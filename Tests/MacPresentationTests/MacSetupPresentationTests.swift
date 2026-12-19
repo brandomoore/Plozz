@@ -4647,24 +4647,28 @@ final class MacSetupPresentationTests: XCTestCase {
     }
 
     func testProtectedSeriesArtRejectsResizedEpisodeAliasesButKeepsPlexParentArt() throws {
+        func protected(_ item: MediaItem, portrait: Bool) -> [ArtworkReference] {
+            MacEpisodeArtwork(item, candidates: item.artworkReferences(for: .episodeThumbnail),
+                              spoilers: .init(isEnabled: true, mode: .placeholder), portrait: portrait).candidates
+        }
         let still = try XCTUnwrap(URL(string: "https://example.invalid/Items/episode/Images/Primary?maxWidth=560"))
         let resized = try XCTUnwrap(URL(string: "https://example.invalid/Items/episode/Images/Primary?maxWidth=240"))
         var item = MediaItem(id: "e", title: "Finale", kind: .episode, posterURL: still, seriesPosterURL: resized)
         item.fallbackArtworkURL = still
-        XCTAssertTrue(item.protectedSeriesURLs(portrait: true).isEmpty)
+        XCTAssertTrue(protected(item, portrait: true).isEmpty)
         let parent = try XCTUnwrap(URL(string: "https://example.invalid/photo/:/transcode?width=1280&url=parent"))
         item.posterURL = URL(string: "https://example.invalid/photo/:/transcode?width=560&url=episode")
         item.seriesPosterURL = URL(string: "https://example.invalid/photo/:/transcode?width=900&url=episode")
         item.backdropURL = parent
         item.fallbackArtworkURL = parent
-        XCTAssertEqual(item.protectedSeriesURLs(portrait: true), [parent])
+        XCTAssertEqual(protected(item, portrait: true), [.remote(parent)])
         item.fallbackArtworkURL = nil
         item.seriesPosterURL = parent
-        XCTAssertTrue(item.protectedSeriesURLs(portrait: false).isEmpty)
+        XCTAssertTrue(protected(item, portrait: false).isEmpty)
         let revision = CredentialRevision()
         item.posterURL = AuthenticatedArtworkReference(accountID: "a", credentialRevision: revision, resourceID: "e", size: 320).url
         item.seriesPosterURL = AuthenticatedArtworkReference(accountID: "a", credentialRevision: revision, resourceID: "e", size: 480).url
-        XCTAssertTrue(item.protectedSeriesURLs(portrait: true).isEmpty)
+        XCTAssertTrue(protected(item, portrait: true).isEmpty)
     }
 
     func testSpoilerProtectionUsesSeriesArtWithoutRequestingTheEpisode() async throws {

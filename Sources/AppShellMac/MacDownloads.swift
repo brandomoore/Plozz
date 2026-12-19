@@ -271,7 +271,7 @@ struct MacDownloadRow: View {
             Color.clear
                 .frame(width: 80, height: 56)
                 .overlay {
-                    MacPosterArtwork(urls: artwork.flatMap { $0.isFileURL ? [$0] : nil } ?? [],
+                    MacPosterArtwork(candidates: artwork.flatMap { $0.isFileURL ? [.remote($0)] : nil } ?? [],
                                      maxPixels: 240, blurred: label.blurred,
                                      cornerRadius: CardGeometry.contentRadius, glyphSize: 20)
                 }.clipShape(CardGeometry.content)

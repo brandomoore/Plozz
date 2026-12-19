@@ -208,8 +208,8 @@ private struct MacReleaseArtwork: View {
                     let size = proxy.size
                     ZStack(alignment: .bottomLeading) {
                         MacPreferredArtwork(item: item, area: .homeRows, placements: [.homeHero, .poster],
-                                            local: pictures.macArtworkURLs) { urls in
-                            MacArtwork(candidates: urls, fadeIn: true) { image, _, unavailable in
+                                            local: pictures.uniqueArtwork) { candidates in
+                            MacArtwork(candidates: candidates, fadeIn: true) { image, _, unavailable in
                                 if let image {
                                     FeaturedArtwork.releasePicture(Image(decorative: image, scale: 1),
                                         aspect: FeaturedArtwork.releaseAspect(in: size), reduceTransparency: reduceTransparency)
@@ -221,7 +221,7 @@ private struct MacReleaseArtwork: View {
                         }.frame(width: size.width, height: size.height)
                         FeaturedArtwork.scrim(height: size.height).opacity(ContinueWatchingCardShape.scrimDepth)
                         ReleaseCardCaption(width: size.width, cue: release.cardCue, fontSize: fontSize, inset: 12 * scale) {
-                            let logos = spoilers.shouldHideText(for: item) ? [] : item.artworkReferences(for: .logo).macArtworkURLs
+                            let logos = spoilers.shouldHideText(for: item) ? [] : item.artworkReferences(for: .logo)
                             MacArtwork(candidates: logos, fadeIn: true) { logo, _, _ in
                                 if let logo {
                                     Image(decorative: logo, scale: 1).resizable().scaledToFit()

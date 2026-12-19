@@ -49,9 +49,9 @@ struct MacContinueWatchingDraft {
 }
 
 struct MacResumeSource: Hashable {
-    let artwork: [URL]
+    let artwork: [ArtworkReference]
     let blurred: Bool
-    let logos: [URL]
+    let logos: [ArtworkReference]
 
     init(item: MediaItem, style: ContinueWatchingArtworkStyle, spoilers: SpoilerSettings, settings: ArtworkSettings,
          area: ArtworkArea = .continueWatching) {
@@ -71,9 +71,9 @@ struct MacResumeSource: Hashable {
         }
         let protected = spoilers.shouldHideThumbnail(for: item)
         blurred = protected && !style.showsSeriesArtwork && spoilers.mode == .blur
-        artwork = protected && !blurred ? item.protectedSeriesURLs(portrait: portrait) : references.macArtworkURLs
+        artwork = protected && !blurred ? item.protectedSeriesArtworkReferences(prefersPortrait: portrait) : references.uniqueArtwork
         logos = style == .logoAndArtwork && !spoilers.shouldHideText(for: item)
-            ? item.artworkReferences(for: .logo).macArtworkURLs : []
+            ? item.artworkReferences(for: .logo) : []
     }
 }
 
@@ -101,9 +101,9 @@ struct MacResumeCardFace: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .overlay {
                     MacPreferredArtwork(item: item, area: area, placements: placements,
-                                        local: source.artwork) { urls in
-                      MacArtwork(candidates: urls, blurred: source.blurred) { image, url, unavailable in
-                        let carriesTitle = !unavailable && url.map { item.titleBearingArtwork.contains(.remote($0)) } == true
+                                        local: source.artwork) { candidates in
+                      MacArtwork(candidates: candidates, blurred: source.blurred) { image, reference, unavailable in
+                        let carriesTitle = !unavailable && reference.map { item.titleBearingArtwork.contains($0) } == true
                         MacArtwork(candidates: carriesTitle ? [] : source.logos) { logo, _, missing in
                             MacResumeArtwork(style: style, details: details, item: item, showsCaption: showsCaption,
                                              image: image, logo: logo, title: title, logoPending: logo == nil && !missing,

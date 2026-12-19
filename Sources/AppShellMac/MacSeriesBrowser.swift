@@ -295,18 +295,14 @@ private struct MacSeriesThumbnail: View {
     @Environment(\.macCardScale) private var scale
 
     var body: some View {
-        let url = episode.artworkReferences(for: .episodeThumbnail).compactMap { reference -> URL? in
-            if case .remote(let url) = reference { return url }
-            return nil
-        }.first
-        let art = MacEpisodeArtwork(episode, url: url, spoilers: spoilers)
+        let art = MacEpisodeArtwork(episode, candidates: episode.artworkReferences(for: .episodeThumbnail), spoilers: spoilers)
         Rectangle().fill(.quaternary)
             .aspectRatio(16 / 9, contentMode: .fit)
             .containerRelativeFrame(.horizontal) { width, _ in min(240, max(112, width * 0.25 * scale)) }
             .overlay {
                 MacPreferredArtwork(item: episode, area: .episodes, placements: [.episodeThumbnail],
-                                    local: art.url.map { [$0] } ?? []) { urls in
-                    MacArtwork(candidates: urls, blurred: art.blurred, fadeIn: true) { image, _, unavailable in
+                                    local: art.candidates) { candidates in
+                    MacArtwork(candidates: candidates, blurred: art.blurred, fadeIn: true) { image, _, unavailable in
                         if let image { ArtworkFillImage(Image(decorative: image, scale: 1)) }
                         else if unavailable && episode.isUpcomingUnaired {
                             MediaArtworkPlaceholder(symbol: .media, cornerRadius: CardGeometry.radius)

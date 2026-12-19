@@ -8,6 +8,7 @@ import EnginePlozzigenMac
 import FeatureMusicCore
 import ImageIO
 import SharedRendering
+import ShareRuntimeCore
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -1445,7 +1446,7 @@ final class MacArtworkCache {
     let id = UUID()
     let memory: MacArtworkMemory
     private let images: MacArtworkMemory.Partition
-    private let fallbackChoices = NSCache<NSArray, NSURL>()
+    private let fallbackChoices = NSCache<NSArray, NSNumber>()
     private let slots = ConcurrencyLimiter(limit: 6)
     private let collageSlots = ConcurrencyLimiter(limit: 2)
     private var emptyCovers: [String: ContinuousClock.Instant] = [:]
@@ -1483,8 +1484,26 @@ final class MacArtworkCache {
         fallbackChoices.removeAllObjects()
     }
 
-    private func cacheKey(_ url: URL, maxPixels: Int, blurred: Bool) -> String {
-        "\(blurred ? "spoiler" : String(maxPixels)):\(url.absoluteString)"
+    private func sharePrefix(_ accountID: String, _ revision: CredentialRevision) -> String {
+        "share:\(revision.rawValue.uuidString):\(accountID.utf8.count):\(accountID):"
+    }
+
+    func purgeShare(accountID: String, revision: CredentialRevision) {
+        let prefix = sharePrefix(accountID, revision)
+        for key in transfers.keys where key.hasPrefix(prefix) {
+            transfers.removeValue(forKey: key)?.task.cancel()
+        }
+        emptyCovers = emptyCovers.filter { !$0.key.hasPrefix(prefix) }
+        images.removeAllObjects(withPrefix: prefix)
+    }
+
+    private func cacheKey(_ reference: ArtworkReference, maxPixels: Int, blurred: Bool) -> String {
+        let variant = blurred ? "spoiler" : String(maxPixels)
+        switch reference {
+        case .remote(let url): return "\(variant):\(url.absoluteString)"
+        case .networkFile(let file):
+            return sharePrefix(file.accountID, file.credentialRevision) + "\(variant):\(reference.privacySafeIdentity)"
+        }
     }
 
     func cached(_ url: URL, maxPixels: Int, blurred: Bool = false) -> Image? {
@@ -1492,7 +1511,11 @@ final class MacArtworkCache {
     }
 
     func cachedBitmap(_ url: URL, maxPixels: Int, blurred: Bool) -> CGImage? {
-        let key = cacheKey(url, maxPixels: maxPixels, blurred: blurred)
+        cachedBitmap(.remote(url), maxPixels: maxPixels, blurred: blurred)
+    }
+
+    func cachedBitmap(_ reference: ArtworkReference, maxPixels: Int, blurred: Bool) -> CGImage? {
+        let key = cacheKey(reference, maxPixels: maxPixels, blurred: blurred)
         guard !retired, let image = images.object(forKey: key as NSString) else { return nil }
         #if DEBUG
         hits += 1
@@ -1500,24 +1523,69 @@ final class MacArtworkCache {
         return image
     }
 
-    func preferredURL(in urls: [URL], maxPixels: Int, blurred: Bool) -> URL? {
-        guard urls.count > 1, let fallback = fallbackChoices.object(forKey: urls as NSArray) as URL?,
-              images.object(forKey: cacheKey(fallback, maxPixels: maxPixels, blurred: blurred) as NSString) != nil,
-              let first = urls.first,
+    func preferred(in references: [ArtworkReference], maxPixels: Int, blurred: Bool) -> ArtworkReference? {
+        guard references.count > 1, let index = fallbackChoices.object(forKey: references as NSArray)?.intValue,
+              references.indices.contains(index),
+              images.object(forKey: cacheKey(references[index], maxPixels: maxPixels, blurred: blurred) as NSString) != nil,
+              let first = references.first,
               images.object(forKey: cacheKey(first, maxPixels: maxPixels, blurred: blurred) as NSString) == nil else {
-            return urls.first
+            return references.first
         }
-        return fallback
+        return references[index]
     }
 
-    func rememberFallback(_ url: URL, in urls: [URL]) {
-        fallbackChoices.setObject(url as NSURL, forKey: urls as NSArray)
+    func rememberFallback(_ reference: ArtworkReference, in references: [ArtworkReference]) {
+        // A temporarily unreachable share must get another chance before a cached remote fallback.
+        guard let index = references.firstIndex(of: reference),
+              !references[..<index].contains(where: { if case .networkFile = $0 { true } else { false } }) else { return }
+        fallbackChoices.setObject(NSNumber(value: index), forKey: references as NSArray)
     }
 
     func image(url: URL, maxPixels: Int, library: MacLibrary, blurred: Bool = false) async throws -> CGImage {
-        let key = cacheKey(url, maxPixels: maxPixels, blurred: blurred)
-        return try await image(key: key, library: library) {
-            try await self.load(url, maxPixels: maxPixels, library: library, blurred: blurred)
+        try await image(reference: .remote(url), maxPixels: maxPixels, library: library, blurred: blurred)
+    }
+
+    func image(reference: ArtworkReference, maxPixels: Int, library: MacLibrary, blurred: Bool = false) async throws -> CGImage {
+        let key = cacheKey(reference, maxPixels: maxPixels, blurred: blurred)
+        switch reference {
+        case .remote(let url):
+            return try await image(key: key, library: library) {
+                try await self.load(url, maxPixels: maxPixels, library: library, blurred: blurred)
+            }
+        case .networkFile(let file):
+            try Task.checkCancellation()
+            guard !retired, library.active else { throw CancellationError() }
+            guard let owner = library.shares?.artwork.owner(for: file, in: library) else { throw AppError.accessRestricted }
+            let bitmap = try await image(key: key, library: library) {
+                let loader = try library.shareArtworkLoader(for: file)
+                let bitmap = try await self.slots.runUnlessCancelled {
+                    try await Self.load(file, with: loader, maxPixels: maxPixels, blurred: blurred)
+                }
+                try Task.checkCancellation()
+                guard library.shares?.artwork.owner(for: file, in: library) === owner else {
+                    throw AppError.accessRestricted
+                }
+                return bitmap
+            }
+            guard library.shares?.artwork.owner(for: file, in: library) === owner else { throw AppError.accessRestricted }
+            return bitmap
+        }
+    }
+
+    @concurrent private static func load(_ file: NetworkArtworkReference, with loader: MediaShareArtworkLoader,
+                                         maxPixels: Int, blurred: Bool) async throws -> CGImage {
+        do {
+            let data = try await loader.loadArtwork(file, maximumBytes: ArtworkNetworkFileService.maximumBytes)
+            try Task.checkCancellation()
+            if let failure = ArtworkNetworkFileService.stillImageFailure(data) {
+                throw ArtworkNetworkFileLoadError(failure)
+            }
+            do { return try await decode(data, maxPixels: maxPixels, blurred: blurred) }
+            catch AppError.invalidResponse { throw ArtworkNetworkFileLoadError(.malformed) }
+        } catch let error as ArtworkNetworkFileLoadError {
+            try Task.checkCancellation()
+            await loader.reportArtworkFailure(error.failure, for: file)
+            throw error
         }
     }
 
@@ -1546,10 +1614,10 @@ final class MacArtworkCache {
         }
         defer { release(reader, key: key) }
         return try await withTaskCancellationHandler {
-            let image = try await task.value
+            let result = await task.result
             try Task.checkCancellation()
-            guard !retired else { throw CancellationError() }
-            return image
+            guard !retired, !task.isCancelled else { throw CancellationError() }
+            return try result.get()
         } onCancel: {
             Task { @MainActor in self.release(reader, key: key) }
         }
@@ -1599,20 +1667,29 @@ final class MacArtworkCache {
         guard !retired, library.artwork === self, entry.library.imageURL == nil,
               let owner = library.source(entry.accountID), owner.authorized,
               owner.libraries.contains(entry.library), library.home.isVisibleOnHome(entry) else { throw AppError.accessRestricted }
+        if owner.provider.kind == .mediaShare, owner.shares?.artwork.admits(owner) != true {
+            throw AppError.accessRestricted
+        }
         return owner
+    }
+
+    private func coverKey(_ source: LibraryArtworkSource, owner: MacLibrary) -> String {
+        guard owner.provider.kind == .mediaShare else { return source.cacheIdentity }
+        return sharePrefix(owner.account.id, owner.account.credentialRevision) + source.cacheIdentity
     }
 
     func cachedCollage(for entry: AggregatedLibrary, library: MacLibrary) -> CGImage? {
         guard let owner = try? coverOwner(entry, in: library) else { return nil }
         let source = LibraryArtworkSource(library: entry, account: owner.resolvedAccount, scope: library.profileID)
-        return images.object(forKey: source.cacheIdentity as NSString)
+        return images.object(forKey: coverKey(source, owner: owner) as NSString)
     }
 
     func collage(for entry: AggregatedLibrary, library: MacLibrary) async throws -> CGImage {
         let owner = try coverOwner(entry, in: library)
         let source = LibraryArtworkSource(library: entry, account: owner.resolvedAccount, scope: library.profileID)
-        if let retry = emptyCovers[source.cacheIdentity], retry > .now { throw AppError.notFound }
-        let image = try await image(key: source.cacheIdentity, library: library) {
+        let key = coverKey(source, owner: owner)
+        if let retry = emptyCovers[key], retry > .now { throw AppError.notFound }
+        let image = try await image(key: key, library: library) {
             do {
                 let cover = try await self.collageSlots.runUnlessCancelled {
                     guard try await self.coverOwner(entry, in: library) === owner else { throw AppError.accessRestricted }
@@ -1626,7 +1703,7 @@ final class MacArtworkCache {
             } catch AppError.notFound {
                 try Task.checkCancellation()
                 self.emptyCovers = self.emptyCovers.filter { $0.value > .now }
-                self.emptyCovers[source.cacheIdentity] = .now.advanced(by: .seconds(60))
+                self.emptyCovers[key] = .now.advanced(by: .seconds(60))
                 throw AppError.notFound
             }
         }
@@ -1641,10 +1718,10 @@ final class MacArtworkCache {
                     // A cached cover remains visible when the viewer turns on spoiler protection.
                     let item = candidate.item.artworkLookupItem
                     let references = item.kind == .episode
-                        ? item.protectedSeriesURLs(portrait: true).map(ArtworkReference.remote) : candidate.references
-                    for case let .remote(url) in references.prefix(2) {
+                        ? item.protectedSeriesArtworkReferences(prefersPortrait: true) : candidate.references
+                    for reference in references.prefix(2) {
                         do {
-                            let image = try await self.image(url: url, maxPixels: 360, library: library)
+                            let image = try await self.image(reference: reference, maxPixels: 360, library: library)
                             if image.width <= image.height || item.isPersonalVideo { return (index, image) }
                         } catch is CancellationError {
                             return (index, nil)
@@ -1701,22 +1778,22 @@ final class MacArtworkCache {
 }
 
 struct MacArtwork<Content: View>: View {
-    private let urls: [URL]
+    private let candidates: [ArtworkReference]
     let maxPixels: Int
     let blurred: Bool
     private let fadeIn: Bool
     private var retainWhileLoading = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.macArtworkSelectionPending) private var selectingArtwork
-    private let content: (CGImage?, URL?, Bool) -> Content
+    private let content: (CGImage?, ArtworkReference?, Bool) -> Content
     @Environment(MacSession.self) private var session
     private struct Request: Hashable {
-        let urls: [URL]
+        let candidates: [ArtworkReference]
         let maxPixels: Int
         let blurred: Bool
         let owner: UUID
     }
-    @State private var resolved: (request: Request, image: CGImage?, url: URL?)?
+    @State private var resolved: (request: Request, image: CGImage?, reference: ArtworkReference?)?
 
     init(url: URL?, maxPixels: Int = 560, blurred: Bool = false, fadeIn: Bool = false, retainWhileLoading: Bool = false,
          @ViewBuilder content: @escaping (Image?) -> Content) {
@@ -1727,7 +1804,7 @@ struct MacArtwork<Content: View>: View {
     /// `unavailable` distinguishes a missing or failed logo from a pending one.
     init(url: URL?, maxPixels: Int = 560, blurred: Bool = false, fadeIn: Bool = false, retainWhileLoading: Bool = false,
          @ViewBuilder content: @escaping (_ image: Image?, _ unavailable: Bool) -> Content) {
-        self.urls = url.map { [$0] } ?? []
+        candidates = url.map { [.remote($0)] } ?? []
         self.retainWhileLoading = retainWhileLoading
         self.maxPixels = maxPixels
         self.blurred = blurred
@@ -1738,9 +1815,9 @@ struct MacArtwork<Content: View>: View {
         self.fadeIn = fadeIn
     }
 
-    init(candidates: [URL], maxPixels: Int = 560, blurred: Bool = false, fadeIn: Bool = false,
-         @ViewBuilder content: @escaping (CGImage?, URL?, Bool) -> Content) {
-        self.urls = candidates
+    init(candidates: [ArtworkReference], maxPixels: Int = 560, blurred: Bool = false, fadeIn: Bool = false,
+         @ViewBuilder content: @escaping (CGImage?, ArtworkReference?, Bool) -> Content) {
+        self.candidates = candidates
         self.maxPixels = maxPixels
         self.blurred = blurred
         self.fadeIn = fadeIn
@@ -1749,58 +1826,64 @@ struct MacArtwork<Content: View>: View {
 
     var body: some View {
         let library = session.library.flatMap { $0.active ? $0 : nil }
-        let awaitingMetadata = retainWhileLoading && urls.isEmpty && session.preparingMusic
-        let request = library.flatMap { owner in
+        let awaitingMetadata = retainWhileLoading && candidates.isEmpty && session.preparingMusic
+        let request = library.flatMap { owner -> Request? in
             if awaitingMetadata, resolved?.request.owner == owner.artwork.id { return resolved?.request }
-            return urls.isEmpty ? nil : Request(urls: urls, maxPixels: maxPixels, blurred: blurred, owner: owner.artwork.id)
+            guard !candidates.isEmpty else { return nil }
+            for case let .networkFile(file) in candidates {
+                guard owner.shares?.artwork.owner(for: file, in: owner) != nil else { return nil }
+            }
+            return Request(candidates: candidates, maxPixels: maxPixels, blurred: blurred, owner: owner.artwork.id)
         }
         let current = resolved?.request == request
-        let url = current ? resolved?.url : library?.artwork.preferredURL(in: urls, maxPixels: maxPixels, blurred: blurred)
-        let visible = (current ? resolved?.image : nil) ?? url.flatMap {
+        let reference = current ? resolved?.reference : request.flatMap {
+            library?.artwork.preferred(in: $0.candidates, maxPixels: maxPixels, blurred: blurred)
+        }
+        let visible = (current ? resolved?.image : nil) ?? reference.flatMap {
             library?.artwork.cachedBitmap($0, maxPixels: maxPixels, blurred: blurred)
         }
         // Keep the current library bitmap while a preferred provider image loads.
         // Never carry it over to another source or across a spoiler-policy change.
         let retained = resolved.flatMap { prior -> CGImage? in
             guard !current, prior.request.owner == request?.owner, prior.request.blurred == blurred,
-                  prior.request.maxPixels == maxPixels, let priorURL = prior.url, urls.contains(priorURL) else { return nil }
+                  prior.request.maxPixels == maxPixels, let previous = prior.reference, candidates.contains(previous) else { return nil }
             return prior.image
         }
         let unavailable = !selectingArtwork && (request == nil || (current && visible == nil))
         Group {
             if retainWhileLoading {
                 let held = !unavailable && visible == nil && resolved?.request.owner == request?.owner
-                let thumbnail = maxPixels > 112 && visible == nil ? url.flatMap {
+                let thumbnail = maxPixels > 112 && visible == nil ? reference.flatMap {
                     library?.artwork.cachedBitmap($0, maxPixels: 112, blurred: false)
                 } : nil
                 let shown = (held ? resolved?.image : visible) ?? thumbnail
-                let identity = held ? resolved?.url : url
+                let identity = held ? resolved?.reference : reference
                 content(shown, identity, unavailable)
                     .contentTransition(.opacity)
                     .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: identity)
             } else if fadeIn {
                 MacPosterReveal(image: visible ?? retained, unavailable: unavailable) { image in
-                    content(image, visible == nil && retained != nil ? resolved?.url : url, unavailable)
+                    content(image, visible == nil && retained != nil ? resolved?.reference : reference, unavailable)
                 }
                 .id(request)
                 .transition(.identity)
             } else {
-                content(visible ?? retained, visible == nil && retained != nil ? resolved?.url : url, unavailable)
+                content(visible ?? retained, visible == nil && retained != nil ? resolved?.reference : reference, unavailable)
             }
         }
         .task(id: request) {
             guard !Task.isCancelled else { return }
             guard let request, let library else { resolved = nil; return }
             guard resolved?.request != request || resolved?.image == nil else { return }
-            if let visible { resolved = (request, visible, url); return }
+            if let visible { resolved = (request, visible, reference); return }
             if !retainWhileLoading, retained == nil, resolved != nil { resolved = nil }
-            for candidate in request.urls {
+            for candidate in request.candidates {
                 do {
-                    let image = try await library.artwork.image(url: candidate, maxPixels: maxPixels, library: library,
-                                                               blurred: request.blurred)
+                    let image = try await library.artwork.image(reference: candidate, maxPixels: maxPixels, library: library,
+                                                                 blurred: request.blurred)
                     try Task.checkCancellation()
                     guard session.library === library, library.active else { return }
-                    if candidate != request.urls.first { library.artwork.rememberFallback(candidate, in: request.urls) }
+                    if candidate != request.candidates.first { library.artwork.rememberFallback(candidate, in: request.candidates) }
                     resolved = (request, image, candidate)
                     return
                 } catch is CancellationError {

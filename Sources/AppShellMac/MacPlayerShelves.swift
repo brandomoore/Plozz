@@ -562,12 +562,7 @@ struct MacPlayerEpisodeCard: View {
 
     private var artwork: MacEpisodeArtwork {
         let placements: [ArtworkPlacement] = item.kind == .episode ? [.episodeThumbnail] : [.landscapeCard, .homeHero, .poster]
-        for placement in placements {
-            for case let .remote(url) in item.artworkReferences(for: placement) {
-                return MacEpisodeArtwork(item, url: url, spoilers: spoilers)
-            }
-        }
-        return MacEpisodeArtwork(item, url: nil, spoilers: spoilers)
+        return MacEpisodeArtwork(item, candidates: placements.flatMap { item.artworkReferences(for: $0) }, spoilers: spoilers)
     }
 
     var body: some View {
@@ -589,8 +584,8 @@ struct MacPlayerEpisodeCard: View {
                 .overlay {
                     MacPreferredArtwork(item: item, area: .playback,
                                         placements: item.kind == .episode ? [.episodeThumbnail] : [.landscapeCard, .homeHero],
-                                        local: art.url.map { [$0] } ?? []) { urls in
-                        MacPosterArtwork(urls: urls, maxPixels: 480, blurred: art.blurred, symbol: .init(for: item))
+                                        local: art.candidates) { candidates in
+                        MacPosterArtwork(candidates: candidates, maxPixels: 480, blurred: art.blurred, symbol: .init(for: item))
                     }
                 }
                 .overlay(alignment: .bottom) {

@@ -67,8 +67,9 @@ final class MacArtworkMemory {
             memory.cache.setObject(entry, forKey: entry.key, cost: cost)
         }
 
-        func removeAllObjects() {
-            for entry in memory.entries.allObjects where entry.key.hasPrefix(prefix) {
+        func removeAllObjects(withPrefix keyPrefix: String = "") {
+            let match = prefix + keyPrefix
+            for entry in memory.entries.allObjects where entry.key.hasPrefix(match) {
                 memory.cache.removeObject(forKey: entry.key)
             }
         }

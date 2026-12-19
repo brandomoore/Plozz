@@ -5,12 +5,162 @@ import FeatureShareOnboarding
 import MediaTransportCore
 import ProviderShare
 import SwiftUI
+import Synchronization
 import XCTest
 @testable import AppShellMac
 @testable import EnginePlozzigenMac
 
 @MainActor
 final class MacShareTests: XCTestCase {
+    func testWebDAVPosterPaintsWithoutAURLAndBeatsACachedRemotePoster() async throws {
+        let fixture = try await posterFixture()
+        let owner = fixture.owner
+        defer { owner.deactivate() }
+        let item = fixture.item
+        XCTAssertNil(item.posterURL)
+        let remote = fixture.address.appendingPathComponent("remote.png")
+        _ = try await owner.artwork.image(url: remote, maxPixels: 560, library: owner)
+        let window = offscreenWindow(size: .init(width: 160, height: 240))
+        defer { window.close() }
+        for poster in [nil, remote] {
+            var card = item
+            card.posterURL = poster
+            let host = NSHostingView(rootView: MacCardFace(item: card, style: .poster, titleLogo: .off)
+                .environment(fixture.session).environment(\._accessibilityReduceMotion, true))
+            window.contentView = host
+            window.orderBack(nil)
+            try await waitFor { owner.artwork.cachedBitmap(fixture.reference, maxPixels: 560, blurred: false) != nil }
+            let frame = try renderedShelf(host)
+            let color = try XCTUnwrap(frame.colorAt(x: frame.pixelsWide / 2, y: frame.pixelsHigh / 2)?.usingColorSpace(.sRGB))
+            XCTAssertGreaterThan(color.blueComponent - color.redComponent, 0.5)
+        }
+        XCTAssertNil(fixture.session.player)
+        let requests = await fixture.server.requests
+        XCTAssertTrue(requests.contains { $0.method == "GET" && $0.target.hasSuffix("/poster.png") })
+        XCTAssertFalse(requests.contains { $0.method == "GET" && $0.target.hasSuffix(".mkv") })
+        fixture.session.addProfile(named: "Other")
+        let next = try XCTUnwrap(fixture.session.library)
+        XCTAssertFalse(owner.active)
+        XCTAssertNotEqual(owner.profileID, next.profileID)
+        XCTAssertNil(owner.artwork.cachedBitmap(fixture.reference, maxPixels: 560, blurred: false))
+        XCTAssertNil(next.artwork.cachedBitmap(fixture.reference, maxPixels: 560, blurred: false))
+        next.deactivate()
+    }
+
+    func testWebDAVPosterCancellationAndRetirementFenceLateReads() async throws {
+        let fixture = try await posterFixture()
+        let owner = fixture.owner
+        defer { owner.deactivate() }
+        let shares = try XCTUnwrap(owner.shares)
+        let cache = owner.artwork
+        let reference = fixture.reference
+        func load(_ pixels: Int) async throws -> CGImage {
+            try await cache.image(reference: reference, maxPixels: pixels, library: owner)
+        }
+        _ = try await load(160)
+        enum Stop { case cancel, retire }
+        for action in [Stop.cancel, .retire] {
+            let pixels = action == .cancel ? 220 : 240
+            let started = expectation(description: "Display-time poster read")
+            let gate = AsyncStream.makeStream(of: Void.self)
+            defer { gate.continuation.finish() }
+            fixture.gate.hold.withLock { hold in
+                hold = {
+                    started.fulfill()
+                    for await _ in gate.stream { break }
+                }
+            }
+            let pending = Task { try await load(pixels) }
+            await fulfillment(of: [started], timeout: 5)
+            switch action {
+            case .cancel:
+                // A playback lease would prevent the scanner from starting until the read finishes.
+                let scanned = expectation(description: "Rescan finishes while the artwork read is suspended")
+                var reporter = ShareScanReporter.noop
+                reporter.scanFinished = { _ in scanned.fulfill() }
+                await shares.catalog.configure(reporter: reporter)
+                await shares.catalog.rescan(accountKey: owner.account.id)
+                await fulfillment(of: [scanned], timeout: 8)
+                pending.cancel()
+            case .retire:
+                await shares.artwork.purge(accountID: owner.account.id, credentialRevision: CredentialRevision())
+                XCTAssertNotNil(cache.cachedBitmap(reference, maxPixels: 160, blurred: false))
+                shares.retire(owner.account, removed: false)
+                XCTAssertNil(cache.cachedBitmap(reference, maxPixels: 160, blurred: false))
+            }
+            gate.continuation.finish()
+            do { _ = try await pending.value; XCTFail("Late share artwork escaped retirement") }
+            catch is CancellationError {}
+            XCTAssertNil(cache.cachedBitmap(reference, maxPixels: pixels, blurred: false))
+        }
+        do { _ = try await load(160); XCTFail("Retired credentials reopened the poster") }
+        catch AppError.accessRestricted {}
+    }
+
+    private final class PosterGate: Sendable {
+        let hold = Mutex<(@Sendable () async -> Void)?>(nil)
+    }
+
+    private struct PosterFixture {
+        let gate: PosterGate
+        let session: MacSession
+        let owner: MacLibrary
+        let server: LoopbackHTTPServer
+        let address: URL
+        let item: MediaItem
+        let reference: ArtworkReference
+    }
+
+    private func posterFixture() async throws -> PosterFixture {
+        func png(_ color: Color) throws -> Data {
+            let image = try XCTUnwrap(ImageRenderer(content: color.frame(width: 160, height: 240)).cgImage)
+            return try XCTUnwrap(NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]))
+        }
+        let files = MacShareFixture(files: ["Orbit/Orbit.mkv": Data(repeating: 0, count: 1024),
+                                             "Orbit/poster.png": try png(.blue)])
+        let remote = try png(.red)
+        let gate = PosterGate()
+        let listener = try LoopbackHTTPServer { request in
+            if request.target.hasSuffix("/remote.png") { return .init(headers: ["Content-Type": "image/png"], body: remote) }
+            if request.method == "GET", request.target.hasSuffix("/poster.png"),
+               let hold = gate.hold.withLock({ $0 }) { await hold() }
+            return files.response(to: request)
+        }
+        addTeardownBlock { await listener.stop() }
+        let address = try await listener.start().appendingPathComponent(files.root, isDirectory: true)
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: files.root))
+        addTeardownBlock { UserDefaults.standard.removePersistentDomain(forName: files.root) }
+        let secure = InMemorySecureStore()
+        let state = try DurableLocalStateStore(secureStore: InMemorySecureStore())
+        let store = AccountStore(secureStore: secure, mediaCredentialVault: MediaCredentialVault(secureStore: secure),
+                                 credentialJournal: try CredentialMutationJournal(store: state))
+        let session = MacSession(defaults: defaults, initialVolume: 0, localState: state)
+        session.restore { store }
+        session.choosingServer = true
+        try session.connectShare {
+            try $0.prepareWebDAV(baseURL: address, auth: .anonymous, trustPin: nil, displayName: "Fixture",
+                                 libraryConfiguration: .init(name: "Fixture", contentType: .movies))
+        }
+        let owner = try XCTUnwrap(session.library)
+        let catalog = try XCTUnwrap(owner.shares?.catalog)
+        let id = owner.account.id
+        addTeardownBlock { await catalog.invalidate(accountKey: id) }
+        let libraries = try await owner.provider.libraries()
+        let library = try XCTUnwrap(libraries.first { $0.kind == .movie })
+        let deadline = ContinuousClock.now + .seconds(15)
+        while ContinuousClock.now < deadline {
+            let page = try await owner.provider.items(in: library.id, kind: .movie, page: .init())
+            if let item = page.items.first, case let .networkFile(file)? = item.artworkReferences(for: .poster).first {
+                return PosterFixture(gate: gate, session: session, owner: owner, server: listener, address: address,
+                                     item: item.taggingSource(id), reference: .networkFile(file))
+            }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        owner.deactivate()
+        XCTFail("Share scan did not publish a poster sidecar")
+        throw AppError.notFound
+    }
+
     func testDetectedWebDAVDoesNotAuthorizeUnrelatedBareAddresses() {
         let setup = UnifiedAddShareModel()
         setup.openConnect(for: .init(host: "127.0.0.1", displayName: "Fixture", doors: [

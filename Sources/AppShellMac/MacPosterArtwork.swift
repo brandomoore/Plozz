@@ -4,7 +4,7 @@ import SharedRendering
 import SwiftUI
 
 struct MacPosterArtwork: View {
-    let urls: [URL]
+    let candidates: [ArtworkReference]
     var maxPixels = 560
     var blurred = false
     var symbol: MediaArtworkPlaceholder.Symbol = .playback
@@ -13,7 +13,7 @@ struct MacPosterArtwork: View {
     var glyphSize: CGFloat = 32
 
     var body: some View {
-        MacArtwork(candidates: urls, maxPixels: maxPixels, blurred: blurred, fadeIn: true) { image, _, unavailable in
+        MacArtwork(candidates: candidates, maxPixels: maxPixels, blurred: blurred, fadeIn: true) { image, _, unavailable in
             if let image {
                 ArtworkFillImage(Image(decorative: image, scale: 1))
             } else if unavailable {

@@ -79,7 +79,7 @@ final class MacPlaybackPanel: MacPlayerPanelContent {
     }
 
     struct Artwork: Equatable {
-        let urls: [URL]
+        let references: [ArtworkReference]
         let blurred: Bool
     }
 
@@ -98,40 +98,41 @@ final class MacPlaybackPanel: MacPlayerPanelContent {
         let media = item
         let subject = spoilers.shouldHideThumbnail(for: selected) ? selected : media
         let hidden = spoilers.shouldHideThumbnail(for: subject)
-        var seen = Set<URL>()
-        var urls: [URL] = []
+        var references: [ArtworkReference] = []
         let accountID = owner.account.id
         for source in [media, selected] where (source.selectedSourceAccountID ?? source.sourceAccountID ?? accountID) == accountID {
-            let candidates: [URL]
+            let candidates: [ArtworkReference]
             if hidden && spoilers.mode == .placeholder {
-                candidates = source.protectedSeriesURLs(portrait: false)
+                candidates = source.protectedSeriesArtworkReferences()
             } else {
                 let resume = MacResumeSource(item: source, style: .thumbnail, spoilers: spoilers, settings: owner.cards.artwork,
                                              area: .playback)
                 candidates = source.kind == .episode
-                    ? resume.artwork + source.protectedSeriesURLs(portrait: false)
+                    ? resume.artwork + source.protectedSeriesArtworkReferences()
                     : resume.artwork
             }
-            for url in candidates {
-                let origin = AuthenticatedArtworkReference(url: url)?.accountID
+            for candidate in candidates {
+                let origin: String = switch candidate {
+                case .networkFile(let file): file.accountID
+                case .remote(let url): AuthenticatedArtworkReference(url: url)?.accountID
                     ?? source.artworkSourceAccountID(for: url) ?? source.sourceAccountID ?? accountID
-                guard origin == accountID, seen.insert(url).inserted else { continue }
-                urls.append(url)
+                }
+                if origin == accountID { references.append(candidate) }
             }
         }
-        return urls.isEmpty ? nil : Artwork(urls: urls, blurred: hidden && spoilers.mode == .blur)
+        return references.isEmpty ? nil : Artwork(references: references.uniqueArtwork, blurred: hidden && spoilers.mode == .blur)
     }
 
     private var artwork: AnyView? {
         guard let session else { return nil }
         if let lookupItem {
-            let local = artworkSource?.urls ?? []
-            return AnyView(MacPreferredArtwork(item: lookupItem, area: .playback, placements: placements, local: local) { urls in
-                MacPosterArtwork(urls: urls, maxPixels: 448, symbol: .init(for: lookupItem), glyphSize: 16)
+            let local = artworkSource?.references ?? []
+            return AnyView(MacPreferredArtwork(item: lookupItem, area: .playback, placements: placements, local: local) { candidates in
+                MacPosterArtwork(candidates: candidates, maxPixels: 448, symbol: .init(for: lookupItem), glyphSize: 16)
             }.environment(session))
         }
         guard let art = artworkSource else { return nil }
-        return AnyView(MacPosterArtwork(urls: art.urls, maxPixels: 448, blurred: art.blurred,
+        return AnyView(MacPosterArtwork(candidates: art.references, maxPixels: 448, blurred: art.blurred,
                                         symbol: .init(for: item), glyphSize: 16).environment(session))
     }
 
@@ -139,7 +140,7 @@ final class MacPlaybackPanel: MacPlayerPanelContent {
         guard owner?.active == true, !hideSpoilers, let session else { return nil }
         return { [weak session] chapter in
             guard let session, let url = chapter.imageURL else { return nil }
-            return AnyView(MacPosterArtwork(urls: [url], maxPixels: 448, glyphSize: 16).environment(session))
+            return AnyView(MacPosterArtwork(candidates: [.remote(url)], maxPixels: 448, glyphSize: 16).environment(session))
         }
     }
 
@@ -180,7 +181,7 @@ struct MacSystemMediaUpdates: View {
     private struct Identity: Equatable {
         let title: String // l10n:content — current media title
         let subtitle: String? // l10n:content — episode, artist or album metadata
-        let urls: [URL]
+        let references: [ArtworkReference]
         let blurred: Bool
     }
 
@@ -190,18 +191,19 @@ struct MacSystemMediaUpdates: View {
         let info = panel?.info
         let artwork = panel?.artworkSource
         if let panel, let item = panel.lookupItem {
-            MacPreferredArtwork(item: item, area: .playback, placements: panel.placements, local: artwork?.urls ?? []) { urls in
-                updates(track: nil, panel: panel, info: info, artwork: artwork, urls: urls)
+            MacPreferredArtwork(item: item, area: .playback, placements: panel.placements, local: artwork?.references ?? []) { candidates in
+                updates(track: nil, panel: panel, info: info, artwork: artwork, references: candidates)
             }
         } else {
-            updates(track: track, panel: panel, info: info, artwork: artwork, urls: track?.artworkURL.map { [$0] } ?? artwork?.urls ?? [])
+            updates(track: track, panel: panel, info: info, artwork: artwork,
+                    references: track?.artworkURL.map { [.remote($0)] } ?? artwork?.references ?? [])
         }
     }
 
     private func updates(track: MusicTrack?, panel: MacPlaybackPanel?, info: MacPlayerInfo?,
-                         artwork: MacPlaybackPanel.Artwork?, urls: [URL]) -> some View {
+                         artwork: MacPlaybackPanel.Artwork?, references: [ArtworkReference]) -> some View {
         let identity = Identity(title: track?.title ?? info?.title ?? player.title, subtitle: track?.subtitle ?? info?.subtitle,
-                                urls: urls, blurred: artwork?.blurred == true)
+                                references: references, blurred: artwork?.blurred == true)
         return Color.clear.allowsHitTesting(false).accessibilityHidden(true)
             .onChange(of: player.restartsSongOnPrevious, initial: true) {
                 if session.player === player { session.refreshMusicCommands() }
@@ -210,13 +212,13 @@ struct MacSystemMediaUpdates: View {
                 guard session.player === player, session.unlockRequest == nil, !Task.isCancelled,
                       !player.isMusic || track != nil else { return }
                 if panel != nil { player.setSystemMedia(track: nil) }
-                guard !identity.urls.isEmpty, let library = session.library,
+                guard !identity.references.isEmpty, let library = session.library,
                       let owner = library.source(track?.sourceAccountID ?? panel?.accountID), owner.authorized else { return }
-                for url in identity.urls {
+                for reference in identity.references {
                     guard session.player === player, session.library === library, owner.authorized,
                           !Task.isCancelled, session.unlockRequest == nil else { return }
                     do {
-                        let image = try await library.artwork.image(url: url, maxPixels: player.isMusic ? 560 : 448,
+                        let image = try await library.artwork.image(reference: reference, maxPixels: player.isMusic ? 560 : 448,
                                                                     library: library, blurred: identity.blurred)
                         try Task.checkCancellation()
                         guard session.player === player, session.unlockRequest == nil, session.library === library,

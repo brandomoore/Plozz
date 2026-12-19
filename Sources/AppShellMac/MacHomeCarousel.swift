@@ -412,10 +412,10 @@ struct MacHomeCarousel: View {
             return
         }
         let artwork = request.artwork
-        guard let url = artwork.url else { pending = nil; commit(request.target); return }
+        guard let reference = artwork.candidates.first else { pending = nil; commit(request.target); return }
         do {
             // Keep the outgoing image and actions live until the next protected bitmap is resident.
-            let bitmap = try await library.artwork.image(url: url, maxPixels: 2560, library: library, blurred: artwork.blurred)
+            let bitmap = try await library.artwork.image(reference: reference, maxPixels: 2560, library: library, blurred: artwork.blurred)
             guard !Task.isCancelled, pending == request, session.library === library else { return }
             pending = nil
             slide = MacHeroSlide(target: request.target, artwork: artwork, image: Image(decorative: bitmap, scale: 1),

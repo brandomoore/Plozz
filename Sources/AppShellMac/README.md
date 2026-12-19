@@ -649,6 +649,10 @@ The active library owns a memory-only artwork cache with a 128 MiB decoded
 cost limit. Requests share work by URL and pixel size. Up to six loads run
 concurrently; ImageIO prepares thumbnails off the main actor. Switching
 profiles or servers retires the cache and cancels outstanding requests.
+Network-share cards read catalogued image files through the shared artwork
+loader, without opening playback or stopping a scan. Local posters precede
+remote fallbacks unless the viewer prefers online artwork. Removing a share
+or replacing its credentials cancels its reads and clears its cached images.
 Search and other media grids reserve poster slots at the selected density
 while the first results load. Partial results stay visible as more arrive.
 Cards use the shared neutral loading surface until artwork resolves. Only a

@@ -1473,27 +1473,28 @@ extension SpoilerSettings {
     }
 }
 
-extension MediaItem {
-    func protectedSeriesURLs(portrait: Bool) -> [URL] {
-        protectedSeriesArtworkReferences(prefersPortrait: portrait).macArtworkURLs
-    }
-}
-
 struct MacEpisodeArtwork: Equatable {
-    let url: URL?
+    let candidates: [ArtworkReference]
     let blurred: Bool
 
-    init(hero item: MediaItem, spoilers: SpoilerSettings) {
-        self.init(item, url: item.heroBackdropURL ?? item.backdropURL ?? item.fallbackArtworkURL, spoilers: spoilers)
+    init(hero item: MediaItem, spoilers: SpoilerSettings, detail: Bool = false) {
+        let placement: ArtworkPlacement = detail ? .detailBackdrop : .homeHero
+        let candidates: [ArtworkReference]
+        if item.artworkSelections.contains(where: { $0.placement == placement }) {
+            candidates = item.artworkReferences(for: placement)
+        } else {
+            candidates = (item.heroBackdropURL ?? item.backdropURL ?? item.fallbackArtworkURL).map { [.remote($0)] } ?? []
+        }
+        self.init(item, candidates: candidates, spoilers: spoilers)
     }
 
-    init(_ item: MediaItem, url: URL?, spoilers: SpoilerSettings, portrait: Bool = false) {
+    init(_ item: MediaItem, candidates: [ArtworkReference], spoilers: SpoilerSettings, portrait: Bool = false) {
         let hidden = spoilers.shouldHideThumbnail(for: item)
         blurred = hidden && spoilers.mode == .blur
         if hidden && spoilers.mode == .placeholder {
-            self.url = item.protectedSeriesURLs(portrait: portrait).first
+            self.candidates = item.protectedSeriesArtworkReferences(prefersPortrait: portrait)
         } else {
-            self.url = url
+            self.candidates = candidates.uniqueArtwork
         }
     }
 }
@@ -1581,7 +1582,7 @@ struct MacHero: View {
 
     var body: some View {
         let spoilers = session.spoilers
-        let artwork = MacEpisodeArtwork(hero: item, spoilers: spoilers)
+        let artwork = MacEpisodeArtwork(hero: item, spoilers: spoilers, detail: detail)
         let target = libraryTarget ?? item
         let trailer = session.ambient.trailer
         let showingTrailer = ambientEnabled && slide == nil &&
@@ -1602,8 +1603,8 @@ struct MacHero: View {
             .overlay {
                 MacPreferredArtwork(item: item, area: detail ? .details : .home,
                                     placements: [detail ? .detailBackdrop : .homeHero],
-                                    local: artwork.url.map { [$0] } ?? []) { urls in
-                  MacArtwork(candidates: urls, maxPixels: 2560, blurred: artwork.blurred) { bitmap, _, _ in
+                                    local: artwork.candidates) { candidates in
+                  MacArtwork(candidates: candidates, maxPixels: 2560, blurred: artwork.blurred) { bitmap, _, _ in
                     let image = bitmap.map { Image(decorative: $0, scale: 1) }
                     if image != nil || slide != nil || showingTrailer {
                         ZStack {
@@ -2105,8 +2106,9 @@ struct MacLibraryCard: View {
 
     var body: some View {
         let library = session.library
-        let cover = entry.library.imageURL == nil ? library.flatMap { $0.source(entry.accountID) }.map {
-            Cover(entry: entry, owner: ObjectIdentifier($0))
+        let cover = entry.library.imageURL == nil ? library.flatMap { $0.source(entry.accountID) }.flatMap { owner -> Cover? in
+            guard owner.provider.kind != .mediaShare || owner.shares?.artwork.admits(owner) == true else { return nil }
+            return Cover(entry: entry, owner: ObjectIdentifier(owner))
         } : nil
         let showsCaption = style != .featured && session.viewer?.cards.captions.showsLabels(in: .homeLibraries) != false
         let fallbackTitle = showsCaption || style == .featured ? nil : entry.library.displayName
@@ -2115,7 +2117,7 @@ struct MacLibraryCard: View {
                 .frame(width: width, height: style.map { width / $0.macAspect } ?? width * 0.6)
                 .overlay {
                     if let url = entry.library.imageURL {
-                        MacPosterArtwork(urls: [url], symbol: .media, title: fallbackTitle)
+                        MacPosterArtwork(candidates: [.remote(url)], symbol: .media, title: fallbackTitle)
                     } else if let cover, let library {
                         let finished = collage?.0 == cover
                         let image = finished ? collage?.1 : library.artwork.cachedCollage(for: entry, library: library)
@@ -2551,24 +2553,35 @@ struct MacCardFace: View {
     @Environment(\.plozzShowsProgressBars) private var progressBars
     @Environment(\.plozzShowsContentRatings) private var showsContentRatings
 
-    private var imageURL: URL? {
-        if style == .poster { return item.posterURL ?? item.backdropURL }
-        for placement in [ArtworkPlacement.landscapeCard, .homeHero, .poster] {
-            for case let .remote(url) in item.artworkReferences(for: placement) { return url }
+    private var candidates: [ArtworkReference] {
+        if style == .poster {
+            if item.artworkSelections.isEmpty {
+                return (item.posterURL ?? item.backdropURL).map { [.remote($0)] } ?? []
+            }
+            let placement: ArtworkPlacement = switch item.kind {
+            case .episode: .seriesPoster
+            case .season: .seasonPoster
+            default: .poster
+            }
+            let references = item.artworkReferences(for: placement)
+            let primary = placement == .poster ? [] : item.artworkReferences(for: .poster)
+            return references + primary + (item.libraryArtworkURL(item.backdropURL).map { [.remote($0)] } ?? [])
         }
-        return nil
+        let placements: [ArtworkPlacement] = item.kind == .episode && !item.artworkSelections.isEmpty
+            ? [.episodeThumbnail, .landscapeCard, .homeHero, .poster] : [.landscapeCard, .homeHero, .poster]
+        return placements.flatMap { item.artworkReferences(for: $0) }
     }
 
     var body: some View {
         let spoilers = session.spoilers
-        let artwork = MacEpisodeArtwork(item, url: imageURL, spoilers: spoilers, portrait: style == .poster)
+        let artwork = MacEpisodeArtwork(item, candidates: candidates, spoilers: spoilers, portrait: style == .poster)
         let needsTitle = !showsCaption && style != .featured && !(style == .landscape && titleLogo == .on)
         let face = Color.clear.aspectRatio(style.macAspect, contentMode: .fit)
             .fixedSize(horizontal: false, vertical: true)
             .overlay {
                 MacPreferredArtwork(item: item, area: area, placements: style == .poster ? [.poster] : [.landscapeCard, .detailBackdrop],
-                                    local: artwork.url.map { [$0] } ?? []) { urls in
-                    MacPosterArtwork(urls: urls, blurred: artwork.blurred, symbol: .init(for: item),
+                                    local: artwork.candidates) { candidates in
+                    MacPosterArtwork(candidates: candidates, blurred: artwork.blurred, symbol: .init(for: item),
                                      title: needsTitle ? Text(verbatim: spoilers.title(for: item)) : nil)
                 }
             }

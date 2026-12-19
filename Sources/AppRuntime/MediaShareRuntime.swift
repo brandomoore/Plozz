@@ -6,6 +6,7 @@ import FeatureAuthCore
 import MediaTransportCore
 import MetadataKit
 import ProviderShare
+import ShareRuntimeCore
 
 final class MetadataEnrichmentConfigCache: @unchecked Sendable {
     private let baseline: MetadataEnrichmentConfig
@@ -155,6 +156,7 @@ public final class DefaultMediaShareRuntime: MediaShareRuntime {
     private let coordinator: ShareCatalogCoordinator
     private let composition: MediaShareTransportComposition
     private let artworkCacheLifecycle: any ShareLocalArtworkCacheLifecycle
+    private let artworkLoader: MediaShareArtworkLoader
     public let networkFileResolver: any MediaTransportNetworkFileResolving
     private let streamProber: (any NetworkFileStreamProbing)?
     /// The shared provider runtime (result cache + per-source breakers) the pipeline
@@ -177,6 +179,7 @@ public final class DefaultMediaShareRuntime: MediaShareRuntime {
         self.coordinator = coordinator
         self.composition = composition
         self.artworkCacheLifecycle = artworkCacheLifecycle
+        self.artworkLoader = MediaShareArtworkLoader(resolver: networkFileResolver, catalogCoordinator: coordinator)
         self.providerRuntime = providerRuntime
         self.providerConfig = providerConfig
         self.networkFileResolver = networkFileResolver
@@ -250,18 +253,7 @@ public final class DefaultMediaShareRuntime: MediaShareRuntime {
     }
 
     public var artworkNetworkFileService: ArtworkNetworkFileService {
-        ArtworkNetworkFileService(
-            loader: MediaShareArtworkLoader(
-                // Artwork is a small display-time JPEG read. Taking a PLAYBACK
-                // lease for it drained the running library scan — and artwork
-                // loads continuously while browsing, so the scan was cancelled
-                // over and over and never completed. That, not the scan interval,
-                // was the battery drain.
-                resolver: networkFileResolver.withoutPlaybackAdmission(),
-                catalogCoordinator: coordinator
-            ),
-            failureReporter: self
-        )
+        ArtworkNetworkFileService(loader: artworkLoader, failureReporter: self)
     }
 
     public func registerProvider(
@@ -378,14 +370,6 @@ extension DefaultMediaShareRuntime: ArtworkNetworkFileFailureReporting {
         _ failure: ArtworkNetworkFileFailure,
         for reference: NetworkArtworkReference
     ) async {
-        switch failure {
-        case .empty, .tooLarge, .malformed, .unsupported, .unsafeDimensions:
-            await coordinator.rejectArtwork(
-                accountKey: reference.accountID,
-                reference: reference
-            )
-        case .unavailable, .cancelled:
-            break
-        }
+        await artworkLoader.reportArtworkFailure(failure, for: reference)
     }
 }

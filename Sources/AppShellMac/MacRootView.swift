@@ -33,11 +33,15 @@ final class MacShares {
     let catalog: ShareCatalogCoordinator
     let transport: MediaShareTransportComposition
     let resolver: MediaTransportNetworkFileResolver
+    let artwork = MacShareArtworkLifecycle()
     private var revision: UInt64 = 0
-    weak var root: MacLibrary?
+    var root: MacLibrary? {
+        get { artwork.root }
+        set { artwork.root = newValue }
+    }
 
     init(store: AccountStore, metadata: MacMetadataRuntime? = nil) {
-        catalog = ShareCatalogCoordinator(artworkCacheLifecycle: NoopShareLocalArtworkCacheLifecycle(),
+        catalog = ShareCatalogCoordinator(artworkCacheLifecycle: artwork,
                                           metadataComposition: metadata?.shareComposition ?? .init(),
                                           initialWorkScope: .paused)
         metadata?.catalog = catalog
@@ -56,12 +60,14 @@ final class MacShares {
 
     func scope(_ scope: MediaShareWorkScope) {
         revision += 1
+        artwork.activate(scope)
         Task { [catalog, revision] in
             await catalog.setAutomaticWorkScope(scope, revision: revision)
         }
     }
 
     func retire(_ account: Account, removed: Bool) {
+        artwork.retire(accountID: account.id, revision: account.credentialRevision)
         Task { [transport, catalog] in
             await transport.resolverRegistry.retire(accountID: account.id, credentialRevision: account.credentialRevision)
             if removed { await catalog.invalidate(accountKey: account.id) }

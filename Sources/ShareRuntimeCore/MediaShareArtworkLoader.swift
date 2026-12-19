@@ -6,11 +6,26 @@ import ProviderShare
 /// Credential-safe AppShell adapter from CoreModels' artwork boundary to the
 /// existing direct-file resolver. It is deliberately display-time only: no path,
 /// URL, or credential leaves this type.
-struct MediaShareArtworkLoader: ArtworkNetworkFileLoading {
-    let resolver: any MediaTransportNetworkFileResolving
-    let catalogCoordinator: ShareCatalogCoordinator
+package struct MediaShareArtworkLoader: ArtworkNetworkFileLoading, ArtworkNetworkFileFailureReporting {
+    private let resolver: any MediaTransportNetworkFileResolving
+    private let catalogCoordinator: ShareCatalogCoordinator
 
-    func loadArtwork(
+    package init(resolver: any MediaTransportNetworkFileResolving, catalogCoordinator: ShareCatalogCoordinator) {
+        // Taking playback admission for each poster would repeatedly drain an active library scan.
+        self.resolver = resolver.withoutPlaybackAdmission()
+        self.catalogCoordinator = catalogCoordinator
+    }
+
+    package func reportArtworkFailure(_ failure: ArtworkNetworkFileFailure, for reference: NetworkArtworkReference) async {
+        switch failure {
+        case .empty, .tooLarge, .malformed, .unsupported, .unsafeDimensions:
+            await catalogCoordinator.rejectArtwork(accountKey: reference.accountID, reference: reference)
+        case .unavailable, .cancelled:
+            break
+        }
+    }
+
+    package func loadArtwork(
         _ reference: NetworkArtworkReference,
         maximumBytes: Int
     ) async throws -> Data {
@@ -19,6 +34,9 @@ struct MediaShareArtworkLoader: ArtworkNetworkFileLoading {
             throw ArtworkNetworkFileLoadError(.unavailable)
         }
         try Task.checkCancellation()
+        guard locator.representation.size <= Int64(maximumBytes) else {
+            throw ArtworkNetworkFileLoadError(.tooLarge)
+        }
         let resolved = try await resolver.resolve(locator)
         guard let cursor = resolved.sourceLease.makeCursor() else {
             await resolved.waitForFinalShutdown()
@@ -31,9 +49,6 @@ struct MediaShareArtworkLoader: ArtworkNetworkFileLoading {
             }
         }
 
-        guard locator.representation.size <= Int64(maximumBytes) else {
-            throw ArtworkNetworkFileLoadError(.tooLarge)
-        }
         return try await cursor.readPrefix(maximumBytes: maximumBytes, expectedFileSize: locator.representation.size)
     }
 }

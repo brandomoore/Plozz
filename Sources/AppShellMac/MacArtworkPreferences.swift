@@ -7,12 +7,10 @@ import SharedRendering
 import SwiftUI
 
 extension Array where Element == ArtworkReference {
-    var macArtworkURLs: [URL] {
-        var seen = Set<URL>()
-        return compactMap {
-            guard case let .remote(url) = $0, seen.insert(url).inserted else { return nil }
-            return url
-        }
+    var uniqueArtwork: [ArtworkReference] {
+        guard count > 1 else { return self }
+        var seen = Set<ArtworkReference>()
+        return filter { seen.insert($0).inserted }
     }
 }
 
@@ -112,8 +110,8 @@ struct MacPreferredArtwork<Content: View>: View {
     let item: MediaItem
     let area: ArtworkArea
     let placements: [ArtworkPlacement]
-    let local: [URL]
-    @ViewBuilder let content: ([URL]) -> Content
+    let local: [ArtworkReference]
+    @ViewBuilder let content: ([ArtworkReference]) -> Content
     @Environment(MacSession.self) private var session
     @Environment(\.locale) private var locale
     private struct Scope: Equatable {
@@ -140,7 +138,7 @@ struct MacPreferredArtwork<Content: View>: View {
                                      revision: runtime.credentialRevision, locale: locale.identifier, area: area,
                                      identifiers: item.providerIDs) : nil
         let supplemental = resolved.flatMap { $0.0 == scope ? $0.1 : nil }
-        content(supplemental.map { url in [url] + local.filter { $0 != url } } ?? local)
+        content(supplemental.map { url in [.remote(url)] + local.filter { $0 != .remote(url) } } ?? local)
             .environment(\.macArtworkSelectionPending, scope != nil && resolved?.0 != scope)
             .task(id: scope) {
                 guard let scope else { resolved = nil; return }
