@@ -2084,6 +2084,100 @@ final class MacPlaybackTests: XCTestCase {
         }
     }
 
+    func testAdvancingHebrewCaptionsChangeDirectionallyAndClear() async throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".srt")
+        // The wide word is logically last in the first line, so it should paint on the left.
+        let lines = """
+        1
+        00:00:02,000 --> 00:00:04,000
+        ו        שמש
+
+        2
+        00:00:04,000 --> 00:00:06,000
+        שמש        ו
+
+        3
+        00:00:08,000 --> 00:00:12,000
+        ו        שמש
+
+        """
+        try lines.write(to: file, atomically: true, encoding: .utf8)
+        defer { XCTAssertNoThrow(try FileManager.default.removeItem(at: file)) }
+        try await checkAdvancingCaptions(sidecar: file)
+    }
+
+    func testAdvancingPrimaryPGSChangesPositionAndClears() async throws {
+        try await checkAdvancingCaptions(sidecar: nil)
+    }
+
+    private func checkAdvancingCaptions(sidecar: URL?) async throws {
+        let movie = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "caption-changes", withExtension: "mkv"))
+        let session = try localSession()
+        let viewer = try XCTUnwrap(session.viewer)
+        viewer.subtitles.style = .init(textColor: sidecar == nil ? .cyan : .yellow)
+        session.open(movie)
+        let player = try XCTUnwrap(session.player)
+        XCTAssertEqual(player.engine.volume, 0)
+        let host = NSHostingView(rootView: MacPlayerView(player: player, close: session.closePlayer))
+        let sampleWidth = 480, sampleHeight = 270
+        let window = offscreenWindow(size: .init(width: CGFloat(sampleWidth * 2), height: CGFloat(sampleHeight * 2)))
+        window.contentView = host
+        window.orderBack(nil)
+        defer { session.closePlayer(); window.close() }
+        try await eventually("Silent fixture did not begin playing") {
+            player.state == .playing && player.engine.hasFirstFrameReadyForDisplay && player.engine.currentTime > 0
+        }
+        if let sidecar {
+            player.importSubtitle(sidecar)
+        } else {
+            let track = try XCTUnwrap(player.engine.subtitleTracks.first { $0.codec.contains("pgs") })
+            player.chooseSubtitle(track.id)
+        }
+        let label = sidecar == nil ? "PGS" : "Hebrew"
+        var previous = player.engine.currentTime
+        func sample(at seconds: Double) async throws -> (left: Int, right: Int) {
+            try await eventually("\(label) did not advance to \(seconds)") { player.engine.currentTime >= seconds }
+            let time = player.engine.currentTime
+            XCTAssertGreaterThan(time, previous)
+            XCTAssertLessThan(time, seconds + 0.75)
+            previous = time
+            XCTAssertEqual(player.state, .playing)
+            XCTAssertEqual(player.engine.volume, 0)
+            let frame = try renderedShelf(host)
+            try captureControl(frame, name: "\(label) at \(Int(seconds))s")
+            var left = 0, right = 0
+            for row in 0..<sampleHeight {
+                let y = row * frame.pixelsHigh / sampleHeight
+                for column in 0..<sampleWidth {
+                    let x = column * frame.pixelsWide / sampleWidth
+                    guard let color = frame.colorAt(x: x, y: y)?.usingColorSpace(.sRGB),
+                          color.brightnessComponent > 0.7, color.saturationComponent > 0.45,
+                          (0.10...0.20).contains(color.hueComponent) else { continue }
+                    if column < sampleWidth / 2 { left += 1 } else { right += 1 }
+                }
+            }
+            return (left, right)
+        }
+        let first = try await sample(at: 3)
+        let replacement = try await sample(at: 5)
+        let gap = try await sample(at: 7)
+        let returned = try await sample(at: 9)
+        player.selectSubtitleOff(secondary: false)
+        let off = try await sample(at: 10)
+        for (wide, narrow) in [(first.left, first.right), (replacement.right, replacement.left), (returned.left, returned.right)] {
+            if sidecar == nil {
+                // The yellow 128x36 PGS block occupies 2% of the 640x360 picture.
+                XCTAssertEqual(Double(wide) / Double(sampleWidth * sampleHeight), 0.02, accuracy: 0.002)
+                XCTAssertEqual(narrow, 0, "Previous bitmap still present")
+            } else {
+                XCTAssertGreaterThan(narrow, 0, "Missing single Hebrew letter")
+                XCTAssertGreaterThan(wide, max(20, 2 * narrow), "Incorrect RTL glyph order: \(wide), \(narrow)")
+            }
+        }
+        XCTAssertEqual(gap.left + gap.right, 0, "\(label) stayed visible between cues")
+        XCTAssertEqual(off.left + off.right, 0, "\(label) stayed visible after Off")
+    }
+
     func testSustainedPlaybackWithExternalCaptions() async throws {
         let file = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "glow-hd", withExtension: "mp4"))
         let caption = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".srt")

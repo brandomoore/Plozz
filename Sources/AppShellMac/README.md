@@ -873,6 +873,14 @@ checks subtitle retrieval for the selected file when another version appears
 first. With the server stopped, it switches between two saved languages and
 checks the rendered lines and gaps across paused seeks.
 
+`MacPlaybackTests` also checks Hebrew text and primary PGS subtitles without
+pausing or seeking. The silent `caption-changes.mkv` is a synthetic black
+640×360 video with a yellow 128×36 bitmap on the left at 2 seconds, right at
+4, clear at 6, left at 8 and clear at 12. Both tests sample the mounted
+overlay at 3, 5, 7 and 9 seconds, then turn subtitles off during the last
+cue and check again at 10 seconds. These captures verify caption pixels,
+not the underlying hardware video layer.
+
 `PlaybackComparisonTests` uses the same muted 1080p file in five fresh players
 on Mac, iOS and tvOS. Run `testMutedHDPlaybackAndBidirectionalSeeks` in the
 hosted Debug tests with `SWIFT_OPTIMIZATION_LEVEL=-O` and parallel testing off.
