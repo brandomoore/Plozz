@@ -18,6 +18,7 @@ public struct TrackerPKCE: Sendable {
         clientID: String?,
         authorizationEndpoint: URL,
         redirectURI: URL,
+        scope: String? = nil,
         verifier: String = Self.randomValue(),
         state: String = Self.randomValue()
     ) throws {
@@ -47,6 +48,9 @@ public struct TrackerPKCE: Sendable {
             URLQueryItem(name: "code_challenge", value: Self.base64URL(Data(SHA256.hash(data: Data(verifier.utf8))))),
             URLQueryItem(name: "code_challenge_method", value: "S256"),
         ]
+        if let scope {
+            components?.queryItems?.append(URLQueryItem(name: "scope", value: scope))
+        }
         guard let url = components?.url else { throw AppError.invalidResponse }
         authorizationURL = url
     }

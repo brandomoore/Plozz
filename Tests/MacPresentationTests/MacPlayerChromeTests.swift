@@ -736,10 +736,12 @@ final class MacPlayerChromeTests: XCTestCase {
         try await snapshot("Music")
         try await inspectSongMenu { try tap(594, 150) }
         XCTAssertEqual(player.panel, .song)
+        XCTAssertEqual(player.state, .paused, "Using the song menu must not resume playback")
         try tap(594, 84)
         try await waitFor("Music drawer close button didn't dismiss") { player.panel == nil }
         try tap(500, 29)
         try await waitFor("Music did not reopen after close") { player.panel == .song }
+        XCTAssertEqual(player.state, .paused, "Reopening the drawer must not resume playback")
         try tap(380, 385)
         try await waitFor("Click outside should dismiss, not resume") { player.panel == nil }
         XCTAssertEqual(player.state, .paused)

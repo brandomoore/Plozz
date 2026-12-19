@@ -153,6 +153,48 @@ final class NativeSettingsToggleTests: XCTestCase {
         }
     }
 
+    func testSettingsGroupPadsWrappedTextWithoutChangingCompactOrSelfInsetRows() throws {
+        func height(_ view: some View, width: CGFloat, size: DynamicTypeSize) -> CGFloat {
+            UIHostingController(rootView: view.environment(\.dynamicTypeSize, size))
+                .sizeThatFits(in: CGSize(width: width, height: 1_000)).height
+        }
+        let message = Text(verbatim: "Couldn’t reach the service. Check your internet connection and try again.")
+            .plozzForeground(.secondary)
+        for (width, size) in [(CGFloat(350), DynamicTypeSize.large), (CGFloat(700), .accessibility2)] {
+            let text = height(message, width: width - 32, size: size)
+            let wrapped = height(SettingsSectionGroup { message }, width: width, size: size)
+            XCTAssertEqual(wrapped - text, 24, accuracy: 1)
+            let action = SettingsSectionGroup {
+                Button {} label: { message }.settingsActionRow()
+            }
+            XCTAssertEqual(height(action, width: width, size: size) - text, 32, accuracy: 1)
+            let source = HomeEditorRowLabel(
+                title: Text(verbatim: "Movies"), subtitle: Text(verbatim: "Server"), subtitleProvider: .plex
+            )
+            let choice = SettingsSectionGroup {
+                Button {} label: { source }.settingsActionRow()
+            }
+            let contentHeight = height(source, width: width - 32, size: size)
+            XCTAssertEqual(height(choice, width: width, size: size) - contentHeight, 32, accuracy: 1)
+            for label in [
+                HomeEditorRowLabel(title: Text(verbatim: "Movies")),
+                HomeEditorRowLabel(title: Text(verbatim: "Movies"), accessory: nil, selectionNumber: 1)
+            ] {
+                let row = SettingsSectionGroup {
+                    Button {} label: { label }.settingsActionRow()
+                }
+                let labelHeight = height(label, width: width - 32, size: size)
+                XCTAssertEqual(height(row, width: width, size: size) - labelHeight, 20, accuracy: 1)
+            }
+            let custom = height(SettingsSectionGroup {
+                message.settingsRowInsets(horizontal: 16, vertical: 16)
+            }, width: width, size: size)
+            XCTAssertEqual(custom - text, 32, accuracy: 1)
+        }
+        let compact = SettingsSectionGroup { Text(verbatim: "Connected") }
+        XCTAssertEqual(height(compact, width: 350, size: .large), 52, accuracy: 1)
+    }
+
     func testDescribedControlsKeepPlainRowClearanceAndOneTrailingDivider() async throws {
         final class Frames {
             var plain = CGRect.zero
@@ -183,7 +225,7 @@ final class NativeSettingsToggleTests: XCTestCase {
                             SettingsDescribedControl {
                                 Toggle("Prefer lossless audio", isOn: .constant(true))
                             } description: {
-                                Text("Turn off for surround sound over regular HDMI ARC, which requires compressed audio.")
+                                Text("Only applies when audio needs conversion. Turn off for surround sound over regular HDMI ARC.")
                                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frames.description = $0 }
                             }
                             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frames.described = $0 }

@@ -1414,8 +1414,8 @@ struct DetailHeroView: View, Equatable {
         // resume text (`reservedResumeText`) that survives the watched transition,
         // rather than shrinking after a watched transition. Placeholder dimensions
         // never constrain the ready button.
-        let opensMenu = (actionItem ?? item).selectingVersion(selectedVersionID)
-            .effectiveDiscPlayback(default: discPlaybackDefault) == .openMenu
+        let target = (actionItem ?? item).selectingVersion(selectedVersionID)
+        let opensMenu = target.effectiveDiscPlayback(default: discPlaybackDefault) == .openMenu
         let liveResumeText = opensMenu ? nil : resumeText
         let sizingText = reservedResumeText ?? liveResumeText
         let button = Button {
@@ -1449,7 +1449,7 @@ struct DetailHeroView: View, Equatable {
                         onLight: playButtonHasFocus || colorScheme == .light,
                         isPlaceholder: action == nil,
                         isLoading: pendingPrimaryAction?.kind == .play,
-                        separatesEpisodeText: (actionItem ?? item).startsWatching,
+                        separatesEpisodeText: target.startsWatching,
                         systemImage: opensMenu ? "opticaldisc" : (versions.first(where: { $0.id == selectedVersionID })
                             ?? (versions.allSatisfy(\.isExternalSource) ? versions.first : nil))?.isExternalSource == true
                             ? "arrow.up.forward.app" : "play.fill"
@@ -1463,22 +1463,9 @@ struct DetailHeroView: View, Equatable {
         .focused($heroActionRowFocus, equals: .play)
         .accessibilityIdentifier("detail-hero-play")
         .contextMenu {
-            if let onPlayDisc {
-                DiscPlaybackAlternativeAction(
-                    item: (actionItem ?? item).selectingVersion(selectedVersionID)
-                ) { selection in
-                    guard let behavior = selection.discPlaybackOverride else { return }
-                    preparePrimaryAction()
-                    heroTrailerController.stop()
-                    onPlayDisc(behavior)
-                }
-            }
-            if let onPlayExternal {
-                ExternalPlaybackActions(item: (actionItem ?? item).selectingVersion(selectedVersionID)) { player in
-                    preparePrimaryAction()
-                    heroTrailerController.stop()
-                    onPlayExternal(player)
-                }
+            DetailPlayAlternatives(target: { target }, onPlayDisc: onPlayDisc, onPlayExternal: onPlayExternal) {
+                preparePrimaryAction()
+                heroTrailerController.stop()
             }
             heroContextMenu
         }
@@ -2031,6 +2018,31 @@ struct DetailHeroView: View, Equatable {
         })
     }
 
+}
+
+// Keep both MediaItem-backed actions out of the hero's inline view value. Building
+// them inside the nested Play button exhausts the Apple TV main-thread stack.
+private struct DetailPlayAlternatives: View {
+    let target: () -> MediaItem
+    let onPlayDisc: ((DiscPlaybackBehavior) -> Void)?
+    let onPlayExternal: ((ExternalPlayer) -> Void)?
+    let preparePlayback: () -> Void
+
+    var body: some View {
+        if let onPlayDisc {
+            DiscPlaybackAlternativeAction(item: target()) { selection in
+                guard let behavior = selection.discPlaybackOverride else { return }
+                preparePlayback()
+                onPlayDisc(behavior)
+            }
+        }
+        if let onPlayExternal {
+            ExternalPlaybackActions(item: target()) { player in
+                preparePlayback()
+                onPlayExternal(player)
+            }
+        }
+    }
 }
 
 /// The checkmark glyph used by the watched toggle. `progress` (0...1) is the

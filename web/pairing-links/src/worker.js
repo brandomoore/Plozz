@@ -74,6 +74,7 @@ export default {
     const tracker = {
       "/auth/trakt/callback": "Trakt",
       "/auth/wetrakr/callback": "WeTrakr",
+      "/auth/mdblist/callback": "MDBList",
     }[url.pathname];
     if (tracker) {
       // ASWebAuthenticationSession intercepts this navigation on a verified app.
@@ -93,7 +94,8 @@ export default {
     }
 
     // The wildcards also catch similarly prefixed pages; keep those on the website.
-    if (SHORTLINKS.some(({ path }) => url.pathname.startsWith(path))) {
+    if (url.pathname.startsWith("/auth/mdblist/callback") ||
+        SHORTLINKS.some(({ path }) => url.pathname.startsWith(path))) {
       return fetch(request);
     }
 

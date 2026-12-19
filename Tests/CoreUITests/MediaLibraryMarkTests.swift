@@ -143,6 +143,34 @@ final class MediaLibraryMarkTests: XCTestCase {
     }
     #endif
 
+    #if canImport(UIKit)
+    @MainActor
+    func testFeaturedMDBListTitleUsesSearchMarkWithoutMarkingLibraryMatches() throws {
+        let size = CGSize(width: 300, height: 340)
+        let metrics = PlozzMetrics.touch(density: .standard)
+        func corner(owned: Bool, connected: Bool) throws -> Data {
+            let item = MediaItem(
+                id: "list-movie", title: "Movie", kind: .movie, discoverySources: [.mdbList],
+                allowsTitleBasedMetadataMatching: false, availability: owned ? nil : .unknown,
+                locallyValidatedPlayableSource: owned
+            )
+            let renderer = ImageRenderer(content: FeaturedCardArtwork(item: item, size: size)
+                .environment(\.plozzMetrics, metrics)
+                .environment(\.plozzSeerConnected, connected))
+            renderer.scale = 1
+            let image = try XCTUnwrap(renderer.uiImage?.cgImage)
+            let badge = try XCTUnwrap(image.cropping(to: CGRect(x: 240, y: 0, width: 60, height: 60)))
+            return try XCTUnwrap(UIImage(cgImage: badge).pngData())
+        }
+        let matched = try corner(owned: true, connected: false)
+        XCTAssertEqual(try corner(owned: true, connected: true), matched)
+        let unavailable = try corner(owned: false, connected: false)
+        let requestable = try corner(owned: false, connected: true)
+        XCTAssertNotEqual(unavailable, matched)
+        XCTAssertNotEqual(requestable, unavailable)
+    }
+    #endif
+
     func testMarkAgreesWithTheItemPredicateItIsDerivedFrom() {
         // The mark must never disagree with `isNotInLibraryDiscovery`, which is
         // what suppresses Play/Watchlist/Watched on the detail page. A card

@@ -151,6 +151,21 @@ final class CloudTraktRefreshTransportTests: XCTestCase {
         )))
     }
 
+    func testMDBListGrantsAreIsolatedAndExcludedFromGenericSync() {
+        let scope = "service\0mdblist.oauth.profile"
+        let name = CloudTraktRefreshTransport.recordName(scope: scope)
+        XCTAssertTrue(name.hasPrefix(CloudTraktRefreshTransport.mdbListRecordPrefix))
+        XCTAssertEqual(CloudTraktRefreshTransport.scope(recordName: name), scope)
+        XCTAssertTrue(CloudTraktRefreshTransport.manages(recordName: name))
+        XCTAssertTrue(CloudTraktRefreshTransport.manages(recordName: "trackerToken:service|mdblist.oauth"))
+        XCTAssertTrue(CloudTraktRefreshTransport.manages(recordName: "trackerToken:service|mdblist.oauth.profile"))
+        XCTAssertFalse(CloudTraktRefreshTransport.manages(recordName: "trackerToken:service|mdblist.oauthOther"))
+        XCTAssertNil(CloudTraktRefreshTransport.scope(recordName: name.replacingOccurrences(
+            of: CloudTraktRefreshTransport.mdbListRecordPrefix,
+            with: CloudTraktRefreshTransport.recordPrefix
+        )))
+    }
+
     func testExistingMappingNeverPlacesCredentialPayloadInPlaintextFields() {
         let schema = CloudSyncSchemaDescriptor.trackerTokensV1
         let name = CloudTraktRefreshTransport.recordName(scope: "service\0trakt.oauth")

@@ -1,53 +1,105 @@
 #if canImport(SwiftUI)
 import CoreModels
 import CoreUI
+import MDBListService
 import SwiftUI
 
 struct HomeContentPickerView: View {
+    struct Creation {
+        let spoilers: SpoilerSettings
+        let cards: CardStyleSettingsModel
+        let onAdded: (HomeRowID) -> Void
+    }
+
     @Binding var selections: [HomeContentSource]
     let inventory: HomeSectionCatalogModel
     let visibility: HomeLibraryVisibilityModel
     let libraries: [AggregatedLibrary]
     let accounts: [ResolvedAccount]
     @Environment(\.homeContentSnapshot) private var homeSnapshot
+    @Environment(\.locale) private var locale
+    @Environment(\.mdbListService) private var mdbList
     var allowsEmpty = true
-    @State private var choosingCollections = false
-    @State private var choosingPlaylists = false
+    var creation: Creation?
+    @State private var search = ""
     @State private var revision = 0
+    #if os(tvOS)
+    @Environment(\.settingsPageContext) private var page
+    @FocusState private var doneFocused: Bool
+    #endif
 
     var body: some View {
-        let groupedFeeds = Dictionary(grouping: feedChoices, by: \.libraryKey)
-        HomeEditorPage(title: Text("Content"), showsHeader: true) {
-            HomeContentPickerDoneButton()
+        let groupedFeeds = Dictionary(grouping: feedChoices.filter(matchesSearch), by: \.libraryKey)
+        let shared = HomeGlobalRow.selectable.map { HomeContentSource(home: $0) }.filter(matchesSearch)
+        HomeEditorPage(title: creation == nil ? Text("Manage sources") : Text("Choose a source"), showsHeader: true) {
+            if creation == nil {
+                HomeContentPickerDoneButton()
+                    #if os(tvOS)
+                    .focused($doneFocused)
+                    .onChange(of: page?.isCurrent) { _, current in
+                        // The Selected link is disabled after removing the last draft source.
+                        if current == true, selections.isEmpty { doneFocused = true }
+                    }
+                    #endif
+            }
         } content: {
-            if !selections.isEmpty {
-                HomeContentSelectionSummary(
-                    selections: $selections, libraries: libraries, accounts: accounts,
-                    visibility: visibility.visibility, allowsEmpty: allowsEmpty
-                )
-            }
-            SettingsSectionGroup {
-                Button { choosingCollections = true } label: { HomeEditorRowLabel(title: Text("Collections")) }
-                    .accessibilityIdentifier("home-content-collections")
-                Button { choosingPlaylists = true } label: { HomeEditorRowLabel(title: Text("Playlists")) }
-                    .accessibilityIdentifier("home-content-playlists")
-            }
-            SettingsSectionGroup("Home") {
-                ForEach(HomeGlobalRow.selectable, id: \.self) { kind in
-                    choice(.init(home: kind))
+            if creation == nil {
+                SettingsPageLink {
+                    HomeEditorPage(title: Text("Selected sources"), showsHeader: true) {
+                        #if os(tvOS)
+                        HomeContentPickerDoneButton().settingsPageEntryFocus()
+                        #endif
+                    } content: {
+                        HomeContentSelectionSummary(
+                            selections: $selections, libraries: libraries, accounts: accounts,
+                            visibility: visibility.visibility, allowsEmpty: allowsEmpty
+                        )
+                    }
+                } label: {
+                    HomeEditorRowLabel(title: Text("Selected"), value: Text(selections.count, format: .number))
                 }
+                .buttonStyle(SettingsFormButtonStyle())
+                .disabled(selections.isEmpty)
+                .accessibilityIdentifier("home-content-selected")
+            }
+            HomeRowSearchField(prompt: "Search sources", query: $search)
+            SettingsSectionGroup {
+                if let mdbList, mdbList.connectionID != nil {
+                    SettingsPageLink {
+                        nestedPicker { select in
+                            MDBListPickerView(
+                                service: mdbList, allowsDiscovery: homeSnapshot?.mdbListHome?.allowsDiscovery() == true
+                            ) { list in
+                                var source = HomeContentSource(mdbList: list)
+                                if let existing = selections.first(where: \.isMDBList) {
+                                    source.includesUnavailableTitles = existing.includesUnavailableTitles
+                                }
+                                select(source)
+                            }
+                        }
+                    } label: { HomeEditorRowLabel(title: Text("MDBList")) }
+                    .settingsActionRow()
+                    .accessibilityIdentifier("home-content-mdblist")
+                }
+                containers(playlists: false)
+                containers(playlists: true)
+            }
+            if !shared.isEmpty {
+                SettingsSectionGroup("Home") { ForEach(shared) { choice($0) } }
             }
             ForEach(availableLibraries) { library in
-                SettingsSectionGroup(verbatim: library.library.title) {
-                    if let account = accounts.first(where: { $0.account.id == library.accountID }) {
-                        choice(.init(
-                            feed: .library(library.library.kind), accountID: library.accountID,
-                            serverUserID: account.plexHomeUserID ?? account.provider.session.userID,
-                            libraryID: library.library.id, title: library.library.title
-                        ))
-                    }
-                    ForEach(groupedFeeds[library.key] ?? []) { source in
-                        choice(source)
+                if let account = accounts.first(where: { $0.account.id == library.accountID }) {
+                    let root = HomeContentSource(
+                        feed: .library(library.library.kind), accountID: library.accountID,
+                        serverUserID: account.plexHomeUserID ?? account.provider.session.userID,
+                        libraryID: library.library.id, title: library.library.title
+                    )
+                    let feeds = groupedFeeds[library.key] ?? []
+                    if matchesSearch(root) || !feeds.isEmpty {
+                        SettingsSectionGroup(verbatim: "\(library.library.title) · \(library.serverName)") {
+                            if matchesSearch(root) { choice(root) }
+                            ForEach(feeds) { choice($0) }
+                        }
                     }
                 }
             }
@@ -65,21 +117,11 @@ struct HomeContentPickerView: View {
         }
         #if os(iOS)
         .toolbar {
-            ToolbarItem(placement: .confirmationAction) { HomeContentPickerDoneButton() }
+            if creation == nil {
+                ToolbarItem(placement: .confirmationAction) { HomeContentPickerDoneButton() }
+            }
         }
         #endif
-        .settingsPageDestination(isPresented: $choosingCollections) {
-            HeroCollectionPickerView(
-                selections: $selections[containers: false, allowsEmpty: allowsEmpty], libraries: availableLibraries,
-                accounts: accounts, showsSelectionSummary: false
-            )
-        }
-        .settingsPageDestination(isPresented: $choosingPlaylists) {
-            HeroCollectionPickerView(
-                selections: $selections[containers: true, allowsEmpty: allowsEmpty], libraries: availableLibraries,
-                accounts: accounts, playlists: true, showsSelectionSummary: false
-            )
-        }
         .task(id: HomeSectionCatalogModel.loadID(
             libraries: libraries, accounts: accounts, visibility: visibility, revision: revision
         )) {
@@ -87,6 +129,53 @@ struct HomeContentPickerView: View {
                 libraries: libraries, accounts: accounts, visibility: visibility,
                 recommendationScope: homeSnapshot?.recommendationScope, refreshRecommendations: revision > 0
             )
+        }
+    }
+
+    private func matchesSearch(_ source: HomeContentSource) -> Bool {
+        search.isEmpty || [
+            source.localizedTitle.map { SettingsSearchLabel.localized($0).resolved(locale: locale) }, source.title,
+            accounts.first(where: source.matches)?.account.server.name,
+            libraries.first { $0.key == source.libraryKey }?.library.title
+        ].compactMap { $0 }.contains { $0.localizedStandardContains(search) }
+    }
+
+    private func containers(playlists: Bool) -> some View {
+        SettingsPageLink {
+            nestedPicker { select in
+                HeroCollectionPickerView(
+                    selections: $selections[containers: playlists, allowsEmpty: allowsEmpty],
+                    libraries: availableLibraries, accounts: accounts, playlists: playlists,
+                    showsSelectionSummary: false, onSelect: creation == nil ? nil : { value in
+                        select(HomeContentSource(
+                            feed: playlists ? .playlist(value.collectionID) : .collection(value.collectionID),
+                            accountID: value.accountID, serverUserID: value.serverUserID,
+                            libraryID: value.libraryID, title: value.title
+                        ))
+                    }
+                )
+            }
+        } label: {
+            HomeEditorRowLabel(title: playlists ? Text("Playlists") : Text("Collections"))
+        }
+        .settingsActionRow()
+        .accessibilityIdentifier(playlists ? "home-content-playlists" : "home-content-collections")
+    }
+
+    private func nestedPicker<Content: View>(
+        @ViewBuilder content: @escaping (@escaping (HomeContentSource) -> Void) -> Content
+    ) -> some View {
+        HomeNestedSourcePicker(selections: $selections, creating: creation != nil, content: content, editor: editor)
+    }
+
+    @ViewBuilder private func editor(_ source: HomeContentSource) -> some View {
+        if let creation {
+            CollectionSectionCreationView(
+                inventory: inventory,
+                visibility: visibility, libraries: libraries, accounts: accounts,
+                spoilerSettings: creation.spoilers, source: source, onAdded: creation.onAdded
+            )
+            .environment(creation.cards)
         }
     }
 
@@ -103,23 +192,60 @@ struct HomeContentPickerView: View {
         }
     }
 
-    private func choice(_ source: HomeContentSource) -> some View {
-        let selected = selections.contains { $0.id == source.id }
+    @ViewBuilder private func choice(_ source: HomeContentSource) -> some View {
+        let index = selections.firstIndex { $0.id == source.id }
         let account = accounts.first(where: source.matches)
         let available = source.isAvailable(accounts: accounts, visibility: visibility.visibility)
-        return SettingsCheckableRow(
-            title: source.localizedTitle.map(Text.init) ?? Text(verbatim: source.title),
-            subtitle: !available ? Text("Unavailable source") : source.home != nil ? nil
-                : account.map { Text(verbatim: $0.account.server.name) },
-            subtitleProvider: account?.provider.kind,
-            titleLineLimit: nil, subtitleLineLimit: nil, isChecked: selected,
-            isEnabled: allowsEmpty || !selected || selections.count > 1,
-            flushLeading: false, size: .contained, usesGroupInsets: true
-        ) {
-            if selected { selections.removeAll { $0.id == source.id } }
-            else { selections.append(source) }
+        let title = source.localizedTitle.map(Text.init) ?? Text(verbatim: source.title)
+        let subtitle = !available ? Text("Unavailable source") : account.map { Text(verbatim: $0.account.server.name) }
+        Group {
+            if creation != nil {
+                SettingsPageLink { editor(source) } label: {
+                    HomeEditorRowLabel(title: title, subtitle: subtitle, subtitleProvider: account?.provider.kind)
+                }
+                .settingsActionRow()
+                .disabled(!available)
+            } else {
+                Button {
+                    if let index { selections.remove(at: index) }
+                    else { selections.append(source) }
+                } label: {
+                    HomeEditorRowLabel(
+                        title: title, subtitle: subtitle, accessory: nil,
+                        selectionNumber: index.map { $0 + 1 }, subtitleProvider: account?.provider.kind
+                    )
+                }
+                .settingsActionRow()
+                .disabled(!allowsEmpty && index != nil && selections.count == 1)
+                .accessibilityAddTraits(index == nil ? [] : .isSelected)
+            }
         }
         .accessibilityIdentifier("home-content-choice-\(source.home?.rawValue ?? "server")")
+    }
+}
+
+private struct HomeNestedSourcePicker<Content: View, Editor: View>: View {
+    @Binding var selections: [HomeContentSource]
+    let creating: Bool
+    let content: (@escaping (HomeContentSource) -> Void) -> Content
+    let editor: (HomeContentSource) -> Editor
+    @SettingsPageDismiss private var dismiss
+    @State private var source: HomeContentSource?
+
+    var body: some View {
+        content { selected in
+            if creating {
+                source = selected
+            } else {
+                if !selections.contains(where: { $0.id == selected.id }) { selections.append(selected) }
+                dismiss()
+            }
+        }
+        .settingsPageDestination(isPresented: Binding(
+            get: { source != nil }, set: { if !$0 { source = nil } }
+        )) {
+            if let source { editor(source) }
+        }
     }
 }
 
@@ -171,55 +297,35 @@ private struct HomeContentSelectionSummary: View {
     let accounts: [ResolvedAccount]
     let visibility: HomeLibraryVisibility
     let allowsEmpty: Bool
+    @SettingsPageDismiss private var dismiss
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 8) {
-                Text("Selected")
-                Text(selections.count, format: .number)
-            }
-            .font(.footnote.weight(.semibold))
-            .plozzForeground(.secondary)
+        SettingsSectionGroup {
             ForEach(selections) { source in
-                HStack(spacing: 12) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        (source.localizedTitle.map(Text.init) ?? Text(verbatim: source.title))
-                            .font(.callout)
-                        if !source.isAvailable(accounts: accounts, visibility: visibility) {
-                            Text("Unavailable source")
-                                .font(.footnote)
-                                .plozzForeground(.secondary)
-                        } else if let account = accounts.first(where: source.matches) {
-                            let library = libraries.first {
-                                $0.accountID == source.accountID && $0.library.id == source.libraryID
-                            }
-                            Text(verbatim: [library?.library.title, account.account.server.name]
-                                .compactMap { $0 }.joined(separator: " / "))
-                                .font(.footnote)
-                                .plozzForeground(.secondary)
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    Button {
-                        selections.removeAll { $0.id == source.id }
-                    } label: {
-                        Label("Remove", systemImage: "xmark")
-                            .labelStyle(.iconOnly)
-                            .settingsControlTarget()
-                    }
-                    #if os(tvOS)
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
-                    #else
-                    .buttonStyle(.borderless)
-                    #endif
-                    .accessibilityLabel(Text("Remove \(source.localizedTitle.map(Text.init) ?? Text(verbatim: source.title))"))
-                    .accessibilityIdentifier("home-content-remove-\(source.home?.rawValue ?? "server")")
-                    .disabled(!allowsEmpty && selections.count == 1)
+                let title = source.localizedTitle.map(Text.init) ?? Text(verbatim: source.title)
+                Button {
+                    selections.removeAll { $0.id == source.id }
+                    if selections.isEmpty { dismiss() }
+                } label: {
+                    HomeEditorRowLabel(
+                        title: title, subtitle: subtitle(for: source), accessory: "minus.circle",
+                        subtitleProvider: accounts.first(where: source.matches)?.provider.kind
+                    )
                 }
+                .settingsActionRow()
+                .accessibilityLabel(Text("Remove \(title)"))
+                .accessibilityIdentifier("home-content-remove-\(source.home?.rawValue ?? "server")")
+                .disabled(!allowsEmpty && selections.count == 1)
             }
         }
-        .padding(.horizontal, 16)
+    }
+
+    private func subtitle(for source: HomeContentSource) -> Text? {
+        guard source.isAvailable(accounts: accounts, visibility: visibility) else { return Text("Unavailable source") }
+        if source.isMDBList { return Text("MDBList") }
+        guard let account = accounts.first(where: source.matches) else { return nil }
+        let library = libraries.first { $0.key == source.libraryKey }
+        return Text(verbatim: [library?.library.title, account.account.server.name].compactMap { $0 }.joined(separator: " / "))
     }
 }
 

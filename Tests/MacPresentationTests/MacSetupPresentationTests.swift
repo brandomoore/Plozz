@@ -4063,6 +4063,16 @@ final class MacSetupPresentationTests: XCTestCase {
         host.layoutSubtreeIfNeeded()
         try click(window, at: .init(x: 229, y: 302))
         try await waitFor("Hide failed") { home.visibility.rowSections(choices: choices).enabled == [row] }
+        host.layoutSubtreeIfNeeded()
+        let undo = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command,
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+            characters: "z", charactersIgnoringModifiers: "z", isARepeat: false, keyCode: 6))
+        XCTAssertTrue(window.performKeyEquivalent(with: undo))
+        try await waitFor("Undo did not restore the previous slot") {
+            home.visibility.rowSections(choices: choices).enabled == [other, row]
+        }
+        let saved = MacViewer(profileID: "viewer", defaults: defaults).home
+        XCTAssertEqual(saved.visibility.rowSections(choices: choices).enabled, [other, row])
     }
 
     func testContinueWatchingSheetDiscardsAndSavesProfileLabels() async throws {

@@ -2807,6 +2807,9 @@ public struct MacRootView: View {
         .onReceive(NotificationCenter.default.publisher(for: .universalWatchlistDidChange)) { _ in
             if let runtime = session.library?.universal { session.library?.feeds.updateWatchlist(from: runtime) }
         }
+        .onReceive(NotificationCenter.default.publisher(for: .mdbListCatalogDidChange)) { _ in
+            if let library = session.library, library.activeMDBList != nil { library.revision = UUID() }
+        }
     }
 
     public var body: some View {

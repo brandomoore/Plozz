@@ -14,7 +14,7 @@ struct MacCustomRowDestination: View {
            let section = library.home.visibility.collectionSections.first(where: { $0.id == id }),
            library.home.visibility.isHomeRowVisible(.init(collectionSection: section)) {
             let query = Binding(get: { override ?? section.query }, set: { override = $0 })
-            let requested = applying(query.wrappedValue, to: section)
+            let requested = applying(query.wrappedValue, to: library.presentedRow(section))
             ScrollView {
                 MacCustomRowResults(library: library, section: requested, expanded: true, query: query)
                     .id(MacCustomRowRequest(library: library, section: requested))

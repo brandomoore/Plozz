@@ -2,6 +2,7 @@ import AniListService
 import CoreModels
 import LastFmService
 import MALService
+import MDBListService
 import PublicMetaDBService
 import SimklService
 import SwiftUI
@@ -74,6 +75,7 @@ extension TrackerServices {
         case .trakt: .init(trakt.phase)
         case .simkl: .init(simkl.phase)
         case .wetrakr: .init(wetrakr.phase)
+        case .mdbList: .init(mdbList.phase)
         case .anilist: .init(anilist.phase)
         case .myanimelist: .init(mal.phase)
         case .lastfm: lastfm.map { .init($0.phase) } ?? .unavailable
@@ -105,6 +107,17 @@ package enum TrackerRowPhase: Equatable {
         case .connecting: .connecting
         case .connected: .connected("")
         case .failed, .pairingFailed, .credentialChangeFailed: .error(nil)
+        }
+    }
+
+    package init(_ phase: MDBListConnectionPhase) {
+        self = switch phase {
+        case .unknown, .savingConnection: .loading
+        case .unavailable: .unavailable
+        case .disconnected: .disconnected
+        case .connecting, .authorizing: .connecting
+        case let .connected(name): .connected(name)
+        case let .error(message), let .syncError(message, _): .error(message)
         }
     }
 

@@ -202,6 +202,8 @@ public final class PlaybackDiagnosticsSampler {
         latest?.sessionCache = nil
         latest?.engineStatistics = nil
         latest?.audioDelivery = nil
+        latest?.hdmiPassthroughActive = nil
+        latest?.audioSourceQuality = nil
         latest?.transferredBytes = nil
     }
 
@@ -355,6 +357,7 @@ public final class PlaybackDiagnosticsSampler {
         if let t = engineTelemetry?() {
             if diagnostics.mode == .plozzigen {
                 diagnostics.audioPipelineDescription = t.audioPipelineDescription
+                diagnostics.hdmiPassthroughActive = t.hdmiPassthroughActive
                 diagnostics.sessionCache = t.sessionCache
                 diagnostics.engineStatistics = t.statistics
             }
@@ -387,6 +390,7 @@ public final class PlaybackDiagnosticsSampler {
             if liveStream == nil, let audio = f.activeAudioTrack {
                 let source = PlaybackDiagnostics.base(from: .init(audio: audio), mode: diagnostics.mode)
                 diagnostics.audioCodec = source.audioCodec
+                diagnostics.audioSourceQuality = PlaybackDiagnostics.sourceQuality(for: audio)
                 diagnostics.audioProfile = source.audioProfile
                 diagnostics.audioChannels = source.audioChannels
                 diagnostics.audioChannelLayout = source.audioChannelLayout

@@ -146,6 +146,7 @@ final class MacHomeFeeds {
 
     func refresh(_ root: MacLibrary) async {
         guard root.active, !Task.isCancelled else { return }
+        root.home.prepareRowDay()
         let id = UUID()
         generation = id
         defer { if generation == id { generation = nil } }

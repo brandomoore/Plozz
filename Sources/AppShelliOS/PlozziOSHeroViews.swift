@@ -1554,6 +1554,57 @@ private struct PlozziOSHeroBackdrop: View {
     }
 }
 
+/// The editor shows the current Home slide, without carousel, playback or action controls.
+struct PlozziOSHomeHeroStill: View {
+    let item: MediaItem
+    let spoilers: SpoilerSettings
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.locale) private var locale
+    @Environment(HeroTrailerController.self) private var trailerController
+    @Environment(PlozziOSAppModel.self) private var appModel
+
+    private var subject: MediaItem {
+        guard spoilers.shouldHideText(for: item), let seriesID = item.seriesID,
+              let title = item.parentTitle, !title.isEmpty else { return item }
+        return SeriesEpisodeEntry.seriesSeed(from: item, seriesID: seriesID, sourceAccountID: item.sourceAccountID)
+    }
+
+    var body: some View {
+        let style: HeroArtworkStyle = sizeClass == .compact ? .compactPortrait : .landscape
+        let item = subject
+        let presentation = HeroPresentation(item: item, artworkStyle: style, surface: .home)
+        let settings = appModel.settings.hero.settings
+        let height: CGFloat = style == .compactPortrait ? 240 : 280
+        ZStack {
+            if !spoilers.shouldHideThumbnail(for: item) {
+                PlozziOSHeroBackdrop(
+                    presentation: presentation,
+                    asyncFallbackURL: { [item, language = locale.identifier] in
+                        await PlozziOSHeroArtworkFallback.resolve(
+                            for: item, style: style, surfaceRole: .home, language: language
+                        )
+                    },
+                    sharedResolutionIdentity: nil, style: style, itemID: item.id, height: height,
+                    showsScrim: true, showsTrailer: false, appliesFadeMask: false,
+                    ignoresHorizontalSafeArea: false, surfaceRole: .home, trailerController: trailerController
+                )
+            }
+            PlozziOSHeroMetadata(
+                presentation: presentation, style: style, mode: .home,
+                maskedSubjectTitle: spoilers.shouldHideText(for: item) ? spoilers.maskedTitle(for: item) : nil,
+                logoFallback: PlozziOSHeroMetadata.tmdbLogoFallback(for: item), content: .identity
+            )
+            .environment(\.plozziOSHeroLogoSize, settings.logoSize)
+            .multilineTextAlignment(style == .compactPortrait ? .center : .leading)
+            .plozziOSHeroForegroundPlacement(style: style, logoSize: settings.logoSize)
+        }
+        .frame(maxWidth: .infinity)
+        .frame(height: height)
+        .heroArtworkSource(id: item.id)
+        .heroArtworkScope()
+    }
+}
+
 struct PlozziOSHeroScrim: View {
     @Environment(\.colorScheme) private var colorScheme
 

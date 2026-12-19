@@ -156,6 +156,12 @@ public struct SettingsPageContext {
     let push: (AnyView, UUID, UUID?) -> Void
     let remove: (UUID) -> Void
     let pop: () -> Void
+
+    /// Finish a multi-page task from a child without popping unrelated settings.
+    public func dismissSubtree() {
+        guard depth > 0, depth <= pageIDs.count else { return pop() }
+        remove(pageIDs[depth - 1])
+    }
 }
 
 private struct SettingsPageContextKey: EnvironmentKey {

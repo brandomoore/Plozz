@@ -12,6 +12,7 @@ import PlaybackSelectionKit
 import SeerService
 import SharedRendering
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct MacProfilePicker: View {
     @Environment(MacSession.self) private var session
@@ -985,7 +986,8 @@ struct MacHome: View {
     var body: some View {
         let issues = library.homeIssues
         let choices = Self.choices(for: library, issues: issues)
-        let rows = library.home.visibility.rowSections(choices: choices).enabled
+        let visibility = library.home.visibility
+        let rows = visibility.presentedRowOrder(visibility.rowSections(choices: choices).enabled)
         let requests = library.shelfRequests(discovering: customizing)
         let settings = library.hero.effectiveSettings
         let showsSaved = rows.contains(.global(.watchlist))
@@ -1015,7 +1017,8 @@ struct MacHome: View {
                 ForEach(rows, id: \.self) { row in
                     let name = library.home.visibility.homeRowName(for: row)
                     let appearance = library.home.visibility.homeRowAppearance(for: row)
-                    if case .section = row, let section = choices.first(where: { $0.id == row })?.collectionSection {
+                    if case .section = row, let saved = choices.first(where: { $0.id == row })?.collectionSection {
+                        let section = library.presentedRow(saved)
                         MacCustomRowResults(library: library, section: section)
                             .id(MacCustomRowRequest(library: library, section: section))
                     } else if let presentation = presentations[row], case .releases(let releases) = presentation.source {
@@ -1193,6 +1196,8 @@ struct MacHome: View {
         @State private var creating = false
         @State private var discovery = HomeSectionCatalogModel()
         @State private var pendingPreset: HomeRowCustomization.Defaults?
+        @State private var editorID = UUID()
+        @State private var removal: (id: HomeRowID, index: Int)?
         @Environment(\.dismiss) private var dismiss
 
         private var rowChoices: [HomeRowChoice] {
@@ -1242,6 +1247,15 @@ struct MacHome: View {
                                         .frame(maxWidth: .infinity, alignment: .leading)
                                 }
                                 HStack(spacing: 12) {
+                                    if enabled && rows.enabled.count > 1 {
+                                        Image(systemName: "line.3.horizontal")
+                                            .foregroundStyle(.secondary)
+                                            .frame(width: 24, height: 24)
+                                            .contentShape(.rect)
+                                            .draggable(MacHomeRowDrag(editor: editorID, row: id))
+                                            .help("Drag to reorder")
+                                            .accessibilityHidden(true)
+                                    }
                                     Toggle(isOn: Binding(get: { enabled }, set: { _ in
                                         move(id, enabled ? .hide : .show)
                                     })) {
@@ -1256,6 +1270,18 @@ struct MacHome: View {
                                             }
                                         }.frame(maxWidth: .infinity, alignment: .leading)
                                     }.toggleStyle(MacSettingsSwitchStyle())
+                                    if enabled && home.visibility.shufflesRowsDaily {
+                                        let pinned = home.visibility.isRowPinned(id)
+                                        Button {
+                                            home.setRowPinned(id, pinned: !pinned)
+                                        } label: {
+                                            Label {
+                                                if pinned { Text("Unpin") } else { Text("Pin") }
+                                            } icon: { Image(systemName: pinned ? "pin.fill" : "pin") }
+                                        }
+                                        .labelStyle(.iconOnly).help(pinned ? Text("Unpin") : Text("Pin"))
+                                        .accessibilityHint(choice.macTitle)
+                                    }
                                     Button("Edit", systemImage: "pencil") { editing = choice }
                                         .labelStyle(.iconOnly).help("Edit").accessibilityHint(choice.macTitle)
                                     Button("Move Up", systemImage: "chevron.up") { move(id, .moveUp) }
@@ -1265,12 +1291,23 @@ struct MacHome: View {
                                         .labelStyle(.iconOnly).help("Move Down").accessibilityHint(choice.macTitle)
                                         .disabled(!enabled || id == rows.enabled.last)
                                 }
+                                .dropDestination(for: MacHomeRowDrag.self) { items, _ in
+                                    guard library?.active != false, items.count == 1, let drag = items.first,
+                                          let updated = drag.moving(to: id, in: sections, editor: editorID) else { return false }
+                                    home.applyRows(updated, choices: rowChoices)
+                                    return true
+                                }
                                 if let library, let issue = issues.first(where: { $0.id == id })
                                     ?? library.shelves.customIssue(for: choice, in: library) {
                                     MacHomeIssueView(library: library, issue: issue, editor: true)
                                 }
                             }
                         }
+                        Toggle("Shuffle rows", isOn: Binding(
+                            get: { home.visibility.shufflesRowsDaily }, set: home.setShufflesRowsDaily
+                        ))
+                        .toggleStyle(MacSettingsSwitchStyle())
+                        .accessibilityIdentifier("home-row-shuffle-daily")
                         if loading || discovery.isLoading || library?.shelves.loadingServerRows == true {
                             ProgressView().controlSize(.small)
                         }
@@ -1309,9 +1346,28 @@ struct MacHome: View {
                         .accessibilityIdentifier("home-row-preset")
                         .homeRowPresetConfirmation(home, pending: $pendingPreset)
                     Spacer()
+                    if let removal, rows.disabled.contains(removal.id) {
+                        Button("Undo hide") {
+                            guard library?.active != false,
+                                  let updated = sections.restoring(removal.id, at: removal.index) else { return }
+                            home.applyRows(updated, choices: rowChoices)
+                            self.removal = nil
+                        }
+                        .keyboardShortcut("z")
+                    }
                     Button("Done") { dismiss() }.keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent)
                 }.padding(.horizontal, 24)
             }.padding(.vertical, 16).frame(width: 430, height: 380).background { MacPageBackground(settings: true) }
+                .onChange(of: library?.active, initial: true) {
+                    if library?.active == false { dismiss() }
+                }
+                .onChange(of: ObjectIdentifier(home)) {
+                    editorID = UUID()
+                    removal = nil
+                }
+                .onChange(of: home.rowPreset) {
+                    if home.rowPreset != .custom { removal = nil }
+                }
                 .task(id: followsServer ? nil : library?.revision) {
                     guard !followsServer, let library, library.active else { return }
                     // The Mac shelf loader already discovers library recommendations.
@@ -1331,10 +1387,32 @@ struct MacHome: View {
         }
 
         private func move(_ id: HomeRowID, _ action: OrderedVisibilityList.Action) {
-            if let change = OrderedVisibilityList.applying(action, to: id, in: sections) {
-                home.applyRows(change.sections, choices: rowChoices)
+            let rows = sections
+            guard library?.active != false, let change = OrderedVisibilityList.applying(action, to: id, in: rows) else { return }
+            if action == .hide, let index = rows.enabled.firstIndex(of: id) {
+                removal = (id, index)
+            } else if removal?.id == id {
+                removal = nil
             }
+            home.applyRows(change.sections, choices: rowChoices)
         }
+    }
+}
+
+struct MacHomeRowDrag: Codable, Transferable {
+    let editor: UUID
+    let row: HomeRowID
+
+    static var transferRepresentation: some TransferRepresentation {
+        CodableRepresentation(for: Self.self, contentType: .json).visibility(.ownProcess)
+    }
+
+    func moving(to target: HomeRowID, in rows: OrderedVisibilityList.Sections<HomeRowID>,
+                editor: UUID) -> OrderedVisibilityList.Sections<HomeRowID>? {
+        guard self.editor == editor, row != target, let from = rows.enabled.firstIndex(of: row),
+              let to = rows.enabled.firstIndex(of: target) else { return nil }
+        return OrderedVisibilityList.moving(fromOffsets: IndexSet(integer: from),
+                                            toOffset: from < to ? to + 1 : to, in: rows)
     }
 }
 

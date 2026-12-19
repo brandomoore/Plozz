@@ -1,15 +1,17 @@
 #if os(iOS)
 import CoreModels
 import CoreUI
+import MDBListService
 import SwiftUI
 import FeatureSettings
 
 struct PlozziOSTrackerSettingsView: View {
     let appModel: PlozziOSAppModel
+    @Environment(\.mdbListService) private var mdbList
     @State private var destination: SettingsSearchPage?
 
     private var pages: [SettingsSearchPage] {
-        appModel.trackers.pages
+        appModel.trackers.pages.filter { $0 != .mdbList || mdbList != nil }
     }
 
     var body: some View {
@@ -56,12 +58,27 @@ struct PlozziOSTrackerSettingsView: View {
 struct PlozziOSTrackerAccountPage: View {
     let page: SettingsSearchPage
     let appModel: PlozziOSAppModel
+    @Environment(\.mdbListService) private var mdbList
+    @State private var browser = TrackerBrowserAuthorization()
 
     var body: some View {
-        if let account = page.trackerAccount, appModel.trackers.pages.contains(page) {
+        if let account = page.trackerAccount, appModel.trackers.pages.contains(page), page != .mdbList || mdbList != nil {
             List {
-                TrackerAccountContent(page: page, services: appModel.trackers, makeSession: appModel.makeTrackerHistoryImport)
-                    .settingsSearchGroup(SettingsSearchCatalog.targets(on: page))
+                Group {
+                    if page == .mdbList, let mdbList {
+                        MDBListSettingsContent(service: mdbList, history: MDBListHistoryActions(
+                            makeEnrollment: appModel.makeMDBListHistoryImport,
+                            makeTransfer: appModel.makeMDBListHistoryTransfer
+                        )) {
+                            if mdbList.usesBrowserSignIn {
+                                mdbList.connect { url, callback in try await browser.authorize(url: url, callback: callback) }
+                            } else { mdbList.connect() }
+                        }
+                    } else {
+                        TrackerAccountContent(page: page, services: appModel.trackers, makeSession: appModel.makeTrackerHistoryImport)
+                    }
+                }
+                .settingsSearchGroup(SettingsSearchCatalog.targets(on: page))
             }
             .settingsPageSurface()
             .navigationTitle(Text(verbatim: account.name))

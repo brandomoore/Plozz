@@ -1,5 +1,6 @@
 #if os(macOS)
 import CoreModels
+import MDBListService
 import SharedRendering
 import SwiftUI
 import TrackerRuntime
@@ -34,6 +35,10 @@ struct MacTrackerSettings: View {
                     }
                 }
                 if !controls.showsConnectOnly { controls.id(selected).environment(playback) }
+                if selected == .mdbList, !playback.settings.trackerOnlyWatchHistory,
+                   let activation = runtime.services.mdbList.historyActivationID {
+                    MacMDBListTransfers(runtime: runtime, activation: activation).id(activation)
+                }
             } else {
                 MacSettingsSection(title: "Watch history", systemImage: "clock") {
                     TrackerOnlyWatchHistoryControl(playback: playback)
@@ -58,9 +63,59 @@ struct MacTrackerSettings: View {
         }
         .toggleStyle(MacSettingsSwitchStyle())
         .disabled(!runtime.authorized)
+        .onChange(of: selected) { previous, _ in
+            if previous == .mdbList { runtime.services.mdbList.cancelConnect() }
+        }
+        .onDisappear { if selected == .mdbList { runtime.services.mdbList.cancelConnect() } }
         .task(id: selected) {
             guard runtime.authorized, let selected, pages.contains(selected) else { return }
             await runtime.services.refreshAccount(selected)
+        }
+    }
+}
+
+private struct MacMDBListTransfers: View {
+    let runtime: MacTrackerRuntime
+    let activation: String
+    @State private var transfer: Transfer?
+
+    private enum Transfer: Identifiable {
+        case compare, export
+        var id: Self { self }
+    }
+
+    var body: some View {
+        let service = runtime.services.mdbList
+        Section {
+            Button("Compare watch history") { transfer = .compare }
+            if service.makeHistoryExport != nil {
+                Button("Export server history") { transfer = .export }
+            }
+        } footer: {
+            Text("Review changes before importing from MDBList or exporting to it.")
+        }
+        .sheet(item: $transfer) { action in
+            VStack {
+                HStack {
+                    if action == .compare { Text("Compare watch history").font(.headline) }
+                    else { Text("Export server history").font(.headline) }
+                    Spacer()
+                    Button("Done") { transfer = nil }.keyboardShortcut(.cancelAction)
+                }
+                .padding()
+                if runtime.authorized, service.historyActivationID == activation, !runtime.trackerWatchHistory.enabled {
+                    if action == .compare {
+                        TrackerHistoryImportView { runtime.makeSession(service, purpose: .transfer) }
+                    } else if let export = service.makeHistoryExport {
+                        TrackerHistoryExportView(summary: "Copies watched movies and episodes, without adding repeat plays.",
+                                                 libraryKinds: [.movie, .series], makeSession: export)
+                    }
+                } else {
+                    ContentUnavailableView("Setting unavailable", systemImage: "link")
+                }
+            }
+            .toggleStyle(MacSettingsSwitchStyle())
+            .frame(minWidth: 500, idealWidth: 600, minHeight: 380, idealHeight: 560)
         }
     }
 }

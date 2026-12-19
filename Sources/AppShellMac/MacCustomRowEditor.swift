@@ -51,6 +51,7 @@ struct MacCustomRowEditor: View {
     let serverRows: [HomeServerRowDefinition]
     @State private var edit: MacCustomRowDraft
     @State private var choosingSources = false
+    @State private var previewSource: HomeContentSource.ID?
     @State private var saveError: LocalizedStringResource?
     @Environment(\.dismiss) private var dismiss
     @Environment(\.themePalette) private var palette
@@ -95,6 +96,10 @@ struct MacCustomRowEditor: View {
         .background { MacPageBackground(settings: true) }
         .onChange(of: isCurrent, initial: true) { _, current in if !current { dismiss() } }
         .onChange(of: edit.section) { saveError = nil }
+        .onChange(of: edit.section.sources) {
+            previewSource = nil
+            if edit.section.sources.count < 2 { edit.section.rotatesDaily = false }
+        }
         .sheet(isPresented: $choosingSources) {
             MacCustomRowSources(library: library, sources: $edit.section.sources, serverRows: serverRows)
                 .environment(session)
@@ -110,6 +115,20 @@ struct MacCustomRowEditor: View {
                     MacSelectedRowSources(library: library, sources: $edit.section.sources) {
                         choosingSources = true
                     }
+                    if edit.section.sources.count > 1 {
+                        Picker("Display", selection: $edit.section.rotatesDaily) {
+                            Text("Combined").tag(false)
+                            Text("Rotate daily").tag(true)
+                        }
+                        .accessibilityIdentifier("collection-section-display")
+                        .onChange(of: edit.section.rotatesDaily) { previewSource = nil }
+                        let eligible = library.customRowSources(for: edit.section)
+                        if edit.section.rotatesDaily, eligible.count > 1,
+                           let index = eligible.firstIndex(where: { $0.id == previewSection.sources.first?.id }) {
+                            Button("Preview next source") { previewSource = eligible[(index + 1) % eligible.count].id }
+                                .accessibilityIdentifier("collection-section-next-source")
+                        }
+                    }
                     if library.home.visibility.dismissedEmptyHomeRows.contains(edit.section.rowID) {
                         Button("Show empty message") {
                             library.home.setEmptyHomeRowDismissed(false, id: edit.section.rowID)
@@ -124,13 +143,23 @@ struct MacCustomRowEditor: View {
                 if edit.createsUpcomingRow {
                     MacUpcomingPreview(library: library, categories: edit.categories, appearance: edit.upcomingAppearance)
                 } else {
-                    MacCustomRowPreview(library: library, section: edit.section, paused: choosingSources)
-                        .id(MacCustomRowRequest(library: library, section: edit.section))
+                    let preview = previewSection
+                    MacCustomRowPreview(library: library, section: preview, paused: choosingSources)
+                        .id(MacCustomRowRequest(library: library, section: preview))
                 }
             }
             .frame(width: 214)
             .macMediaPreferences(session.viewer)
         }
+    }
+
+    private var previewSection: CollectionSection {
+        var section = library.presentedRow(edit.section)
+        if section.rotatesDaily, let previewSource,
+           let source = library.customRowSources(for: edit.section).first(where: { $0.id == previewSource }) {
+            section.sources = [source]
+        }
+        return section
     }
 
     private func save() {
@@ -246,6 +275,19 @@ private struct MacSelectedRowSources: View {
             Spacer()
             Button("Choose Sources…", action: choose)
                 .accessibilityIdentifier("collection-section-source")
+        }
+        if library.allowsMDBListDiscovery, sources.contains(where: \.isMDBList) {
+            Picker("Show", selection: Binding(
+                get: { sources.contains(where: \.includesUnavailableTitles) },
+                set: { value in
+                    for index in sources.indices where sources[index].isMDBList {
+                        sources[index].includesUnavailableTitles = value
+                    }
+                }
+            )) {
+                Text("All titles").tag(true)
+                Text("In my libraries").tag(false)
+            }
         }
         ForEach(sources) { source in
             HStack(spacing: 8) {

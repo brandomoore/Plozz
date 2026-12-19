@@ -186,6 +186,7 @@ final class ProfilePickerInteractionTests: XCTestCase {
         XCTAssertTrue(app.buttons["Protected"].waitForExistence(timeout: 10))
         XCTAssertEqual(app.buttons["Protected"].value as? String, "Profile Lock")
         let pickerTitleHeight = app.staticTexts["Who’s watching?"].frame.height
+        let pickerClose = app.buttons["profile-picker-close"].frame
         app.buttons["Protected"].tap()
         XCTAssertTrue(app.staticTexts["Plex PIN"].waitForExistence(timeout: 5), app.debugDescription)
         XCTAssertEqual(
@@ -196,7 +197,15 @@ final class ProfilePickerInteractionTests: XCTestCase {
         XCTAssertFalse(app.staticTexts["Server identity"].exists)
         XCTAssertLessThan(app.staticTexts["pin-entry-title"].frame.height, pickerTitleHeight)
         try assertHomeIsCovered()
-        app.buttons["Cancel"].tap()
+        let close = app.navigationBars.buttons["profile-pin-close"]
+        XCTAssertEqual(close.label, "Close")
+        XCTAssertEqual(close.frame.size, pickerClose.size)
+        XCTAssertLessThan(close.frame.maxY, app.staticTexts["profile-pin-name"].frame.minY)
+        XCTAssertEqual(close.frame.midX, pickerClose.midX, accuracy: 2)
+        XCTAssertEqual(close.frame.midY, pickerClose.midY, accuracy: 2)
+        XCTAssertFalse(app.buttons["Cancel"].exists)
+        app.buttons["1"].tap()
+        close.tap()
         XCTAssertTrue(app.buttons["Protected"].waitForExistence(timeout: 5), app.debugDescription)
         try assertHomeIsCovered()
         app.buttons["Protected"].tap()
@@ -266,7 +275,13 @@ final class ProfilePickerInteractionTests: XCTestCase {
         decline.tap()
         let settings = app.buttons["Settings for Alex"].firstMatch
         XCTAssertTrue(settings.wait(for: \.isHittable, toEqual: true, timeout: 12), app.debugDescription)
+        let opensHomeMenu = settings.identifier == "home-profile-menu"
         settings.tap()
+        if opensHomeMenu {
+            let wholeApp = app.buttons["home-profile-settings"]
+            XCTAssertTrue(wholeApp.waitForExistence(timeout: 5))
+            wholeApp.tap()
+        }
         let settingsMenu = app.scrollViews.containing(.staticText, identifier: "settings-expanded-title").firstMatch
         let profiles = settingsMenu.buttons["Profiles"].firstMatch
         for _ in 0..<6 {
@@ -440,8 +455,8 @@ final class ProfilePickerInteractionTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Plex PIN"].waitForExistence(timeout: 5))
         XCTAssertEqual(app.staticTexts["profile-pin-name"].label, "Protected")
         XCTAssertFalse(app.buttons["profile-picker-close"].exists)
-        XCTAssertEqual(app.buttons.matching(identifier: "Cancel").count, 1)
-        app.buttons["Cancel"].tap()
+        XCTAssertEqual(app.buttons.matching(identifier: "profile-pin-close").count, 1)
+        app.buttons["profile-pin-close"].tap()
         XCTAssertTrue(profile.wait(for: \.isEnabled, toEqual: true, timeout: 5))
         XCTAssertEqual(profile.frame.midX, originalFrame.midX, accuracy: 1)
         XCTAssertEqual(profile.frame.midY, originalFrame.midY, accuracy: 1)
@@ -493,7 +508,7 @@ final class ProfilePickerInteractionTests: XCTestCase {
         app.buttons["Protected"].tap()
         XCTAssertTrue(app.staticTexts["Plex PIN"].waitForExistence(timeout: 5), app.debugDescription)
         try assertHomeIsCovered()
-        app.buttons["Cancel"].tap()
+        app.buttons["profile-pin-close"].tap()
         XCTAssertTrue(app.buttons["Alex"].waitForExistence(timeout: 5), app.debugDescription)
         XCTAssertFalse(app.buttons["profile-picker-close"].exists)
         try assertHomeIsCovered()
@@ -537,7 +552,7 @@ final class ProfilePickerInteractionTests: XCTestCase {
             app.buttons["Protected"].tap()
             XCTAssertTrue(app.staticTexts["Plex PIN"].waitForExistence(timeout: 5))
             try assertHomeIsCovered()
-            app.buttons["Cancel"].tap()
+            app.buttons["profile-pin-close"].tap()
             XCTAssertTrue(app.buttons["Alex"].waitForExistence(timeout: 5))
             XCTAssertFalse(app.buttons["1"].exists)
             app.buttons["Alex"].tap()
@@ -569,7 +584,7 @@ final class ProfilePickerInteractionTests: XCTestCase {
         XCTAssertTrue(app.buttons["Protected"].waitForExistence(timeout: 10))
         app.buttons["Protected"].tap()
         XCTAssertTrue(app.staticTexts["Plex PIN"].waitForExistence(timeout: 5), app.debugDescription)
-        app.buttons["Cancel"].tap()
+        app.buttons["profile-pin-close"].tap()
         XCTAssertTrue(app.buttons["Protected"].waitForExistence(timeout: 5), app.debugDescription)
         try assertHomeIsCovered()
         app.buttons["Protected"].tap()

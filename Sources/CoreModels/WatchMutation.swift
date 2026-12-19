@@ -92,6 +92,43 @@ public struct TraktScrobbleIntent: Codable, Hashable, Sendable {
     }
 }
 
+/// An explicit edit is not a playback sample. Only user actions may carry it;
+/// server history imports and ordinary playback convergence never create one.
+public struct TrackerHistoryEdit: Codable, Hashable, Sendable {
+    public let trackerID: String
+    public let admission: String
+    public let watched: Bool
+    public let capturedAt: Date
+    public let item: TraktScrobbleIntent
+    var retryAt: Date?
+
+    public init(trackerID: String, admission: String, watched: Bool, capturedAt: Date, item: TraktScrobbleIntent) {
+        self.trackerID = trackerID
+        self.admission = admission
+        self.watched = watched
+        self.capturedAt = capturedAt
+        self.item = item
+    }
+
+    func supersedes(_ delivery: TrackerPlaybackDelivery) -> Bool {
+        let sample = delivery.sample
+        guard delivery.trackerID == trackerID, delivery.connectionID == admission,
+              sample.capturedAt <= capturedAt, sample.kind == item.kind else { return false }
+        if sample.kind == .episode {
+            guard sample.season == item.seasonNumber, sample.episode == item.episodeNumber else { return false }
+        }
+        let keys: [ProviderIDNamespace] = sample.kind == .movie
+            ? [.tmdb, .imdb, .tvdb] : [.seriesTmdb, .seriesImdb, .seriesTvdb, .tmdb, .tvdb]
+        var matched = false
+        for key in keys {
+            guard let lhs = sample.providerIDs.providerID(key), let rhs = item.providerIDs.providerID(key) else { continue }
+            guard lhs == rhs else { return false }
+            matched = true
+        }
+        return matched
+    }
+}
+
 /// A single watch-state INTENT, persisted to disk **before** the network call so a
 /// watch is never silently lost when a server is asleep / the app is offline / the
 /// app is killed mid-write.
@@ -196,6 +233,7 @@ public struct WatchMutation: Codable, Hashable, Sendable, Identifiable {
     /// Pending partial playback for Trakt only; separate from completed-watch
     /// mirrors so it cannot mark an episode watched on another tracker.
     public var traktProgress: TraktScrobbleIntent?
+    public var trackerEdit: TrackerHistoryEdit?
     /// Whether the Trakt mirror still needs writing (cleared on success).
     public var traktPending: Bool
     /// Whether the Simkl mirror still needs writing (cleared on success).
@@ -340,7 +378,7 @@ public struct WatchMutation: Codable, Hashable, Sendable, Identifiable {
     private enum CodingKeys: String, CodingKey {
         case id, capturedAt, canonicalMediaID, seasonNumber, episodeNumber
         case resumePosition, played, clearResume, targets, optimisticTargets, trakt, traktProgress, traktPending
-        case simklPending, anilistPending, malPending
+        case simklPending, anilistPending, malPending, trackerEdit
         case wetrakrPending, wetrakrAccountIdentity, wetrakrCapturedAt, wetrakrIdempotencyKey
         case attempts, targetRetries, episodeOrigin, expansionPending, appliedTargetIDs, expansionStartedAt, identities, kind
         case anchorTitle, anchorYear, authorization, serverScope, rejectedSourceIDs
@@ -430,6 +468,7 @@ public struct WatchMutation: Codable, Hashable, Sendable, Identifiable {
         ) ?? targets
         trakt = try container.decodeIfPresent(TraktScrobbleIntent.self, forKey: .trakt)
         traktProgress = try container.decodeIfPresent(TraktScrobbleIntent.self, forKey: .traktProgress)
+        trackerEdit = try container.decodeIfPresent(TrackerHistoryEdit.self, forKey: .trackerEdit)
         traktPending = try container.decodeIfPresent(Bool.self, forKey: .traktPending) ?? (trakt != nil)
         simklPending = try container.decodeIfPresent(Bool.self, forKey: .simklPending) ?? false
         wetrakrPending = try container.decodeIfPresent(Bool.self, forKey: .wetrakrPending) ?? false
@@ -505,6 +544,7 @@ public struct WatchMutation: Codable, Hashable, Sendable, Identifiable {
         try container.encode(optimisticTargets, forKey: .optimisticTargets)
         try container.encodeIfPresent(trakt, forKey: .trakt)
         try container.encodeIfPresent(traktProgress, forKey: .traktProgress)
+        try container.encodeIfPresent(trackerEdit, forKey: .trackerEdit)
         try container.encode(traktPending, forKey: .traktPending)
         try container.encode(simklPending, forKey: .simklPending)
         try container.encode(wetrakrPending, forKey: .wetrakrPending)
@@ -641,7 +681,8 @@ public struct WatchMutation: Codable, Hashable, Sendable, Identifiable {
     /// Whether every server target AND all tracker mirrors are done **and** no
     /// cross-server twin expansion is still owed — safe to prune.
     public var isFullyApplied: Bool {
-        targets.isEmpty && !traktPending && traktProgress == nil && !simklPending && !wetrakrPending && !anilistPending && !malPending && !expansionPending
+        targets.isEmpty && !traktPending && traktProgress == nil && trackerEdit == nil
+            && !simklPending && !wetrakrPending && !anilistPending && !malPending && !expansionPending
     }
 
     // MARK: - Canonical id

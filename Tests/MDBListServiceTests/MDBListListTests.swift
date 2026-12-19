@@ -1,0 +1,232 @@
+import CoreModels
+import CoreNetworking
+import Foundation
+@testable import MDBListService
+@testable import TestSupportNetworking
+import XCTest
+
+final class MDBListListTests: XCTestCase {
+    func testSearchRequiresDiscoveryAndExplicitQueryAndPagesByRawResults() async throws {
+        let http = RecordingHTTPClient()
+        let client = MDBListClient(http: http, accessToken: "fixture")
+        do {
+            _ = try await client.searchPublicLists(query: "films", allowsDiscovery: false)
+            XCTFail("Restricted profiles cannot discover public lists")
+        } catch AppError.accessRestricted {}
+        do {
+            _ = try await client.searchPublicLists(query: " \n ", allowsDiscovery: true)
+            XCTFail("Empty searches must not show suggestions")
+        } catch MDBListCatalogError.invalidPage {}
+        XCTAssertTrue(http.sent.isEmpty)
+        let path = "/lists/search"
+        http.stub(pathSuffix: path, json: """
+        [{"id":4,"name":"Films","private":false,"user_name":"Viewer"},{"id":8,"name":"Private","private":true}]
+        """, headers: ["X-Has-More": "true"])
+        http.stub(pathSuffix: path, json: #"[{"id":7,"name":"More films","private":false}]"#,
+                  headers: ["X-Total-Items": "3"])
+        let first = try await client.searchPublicLists(query: " films ", limit: 25, allowsDiscovery: true)
+        XCTAssertEqual(first.lists.map(\.id), [4])
+        XCTAssertEqual(first.lists.first?.owner, "Viewer")
+        XCTAssertEqual(first.nextOffset, 2)
+        let next = try await client.searchPublicLists(query: "films", offset: 2, limit: 25, allowsDiscovery: true)
+        XCTAssertNil(next.nextOffset)
+        XCTAssertEqual(http.sentPaths, [path, path])
+        XCTAssertEqual(http.sent.last?.queryItems, [
+            URLQueryItem(name: "query", value: "films"),
+            URLQueryItem(name: "limit", value: "25"),
+            URLQueryItem(name: "offset", value: "2")
+        ])
+    }
+
+    func testPublicMovieListLinkResolvesWrappedMetadataWithoutSearching() async throws {
+        let http = RecordingHTTPClient()
+        let client = MDBListClient(http: http, accessToken: "fixture")
+        let path = "/lists/linaspurinis/top-watched-movies-of-the-week"
+        http.stub(pathSuffix: path, json: """
+        [{"id":14,"name":"Top Watched Movies of The Week / >60","private":false,
+          "user_name":"linaspurinis","slug":"top-watched-movies-of-the-week","mediatype":"movie"}]
+        """)
+        let reference = try await client.publicList(link: "https://mdblist.com\(path)")
+        XCTAssertEqual(reference, MDBListReference(id: 14, title: "Top Watched Movies of The Week / >60"))
+        XCTAssertEqual(http.sentPaths, [path])
+    }
+
+    func testPairedPublicLinkKeepsBothChoicesAndExcludesNonpublicMetadata() async throws {
+        let http = RecordingHTTPClient()
+        let client = MDBListClient(http: http, accessToken: "fixture")
+        let path = "/lists/viewer/both"
+        http.stub(pathSuffix: path, json: """
+        [{"id":2,"name":"Both","mediatype":"movie","private":false},
+         {"id":3,"name":"Both","mediatype":"show","private":false},
+         {"id":4,"name":"Private","private":true},{"id":5,"name":"Unknown"}]
+        """)
+        let entries = try await client.publicLists(link: "https://mdblist.com\(path)")
+        XCTAssertEqual(entries.map(\.id), [2, 3])
+        XCTAssertEqual(entries.compactMap(\.mediaType), ["movie", "show"])
+    }
+
+    func testEmptyOrPrivateLinkResultsNeverBecomeAHomeSource() async throws {
+        let http = RecordingHTTPClient()
+        let client = MDBListClient(http: http, accessToken: "fixture")
+        let path = "/lists/viewer/hidden"
+        http.stub(pathSuffix: path, json: "[]")
+        http.stub(pathSuffix: path, json: #"[{"id":1,"name":"Private","private":true}]"#)
+        let link = "https://mdblist.com\(path)"
+        do {
+            _ = try await client.publicLists(link: link)
+            XCTFail("An empty response is not a list")
+        } catch AppError.notFound {}
+        do {
+            _ = try await client.publicLists(link: link)
+            XCTFail("Private lists must be selected from the account")
+        } catch MDBListCatalogError.privateList {}
+    }
+
+    func testOnlyPublicWebsiteListLinksResolveAndNeverForwardSecrets() async throws {
+        let http = RecordingHTTPClient()
+        let client = MDBListClient(http: http, accessToken: "fixture")
+        for link in [
+            "http://mdblist.com/lists/user-name/list", "https://example.org/lists/user-name/list",
+            "https://mdblist.com@other.example/lists/user-name/list", "https://mdblist.com/lists/share/token",
+            "https://mdblist.com/lists/user-name/list?apikey=private", "https://mdblist.com/lists/user-name/%2Fitem",
+            "https://mdblist.com/lists/user-name/..", "https://mdblist.com/lists/user/membership",
+            "https://mdblist.com/lists/recommended/movies", "https://mdblist.com/lists/official/movies"
+        ] {
+            XCTAssertThrowsError(try MDBListCatalogLink(link))
+        }
+        let path = "/lists/viewer/my-films"
+        http.stub(pathSuffix: path, json: #"{"id":24,"name":"Films","private":false}"#)
+        http.stub(pathSuffix: path, json: #"{"id":24,"name":"Films","private":true}"#)
+        let link = "https://mdblist.com/lists/viewer/my-films/"
+        let reference = try await client.publicList(link: link)
+        XCTAssertEqual(reference, MDBListReference(id: 24, title: "Films"))
+        do {
+            _ = try await client.publicList(link: link)
+            XCTFail("A private URL must not become a public Home source")
+        } catch MDBListCatalogError.privateList {}
+        XCTAssertEqual(http.sentPaths, [path, path])
+        XCTAssertTrue(http.sent.allSatisfy { $0.baseURL.host == "api.mdblist.com" && $0.queryItems.isEmpty })
+    }
+
+    func testMixedListPagesPreserveOrderAndAdvanceByUnfilteredCursorPosition() async throws {
+        let http = RecordingHTTPClient()
+        let client = MDBListClient(http: http, accessToken: "fixture")
+        let path = "/lists/24/items"
+        http.stub(pathSuffix: path, json: """
+        {"items":[
+          {"mediatype":"show","title":"A","id":7,"ids":{"tmdb":17,"tvdb":18},"release_year":2024},
+          {"mediatype":"movie","title":"Excluded","id":99,"adult":1},
+          {"mediatype":"episode","title":"Not a title","id":86},
+          {"mediatype":"movie","title":"B","id":11,"imdb_id":"tt0000011"}
+        ],"pagination":{"next_cursor":"opaque+token"}}
+        """)
+        http.stub(pathSuffix: path, json: """
+        {"movies":[{"rank":2,"mediatype":"movie","title":"D","id":20}],
+         "shows":[{"rank":1,"mediatype":"show","title":"C","id":13}],"pagination":{"next_cursor":null}}
+        """)
+        let first = try await client.listItems(id: 24, offset: 0, limit: 4)
+        XCTAssertEqual(first.items, [
+            MDBListTitle(title: "A", year: 2024, tmdbID: 17, tvdbID: 18, isMovie: false),
+            MDBListTitle(title: "B", tmdbID: 11, imdbID: "tt0000011", isMovie: true)
+        ])
+        XCTAssertEqual(first.nextOffset, 4)
+        let next = try await client.listItems(id: 24, offset: 4, limit: 4)
+        XCTAssertEqual(next.items.map(\.title), ["C", "D"])
+        XCTAssertNil(next.nextOffset)
+        XCTAssertTrue(http.sent[1].queryItems.contains(URLQueryItem(name: "cursor", value: "opaque+token")))
+        XCTAssertFalse(http.sent[1].queryItems.contains { $0.name == "offset" })
+        _ = try await client.listItems(id: 24, offset: 0, limit: 4)
+        XCTAssertEqual(http.sent.count, 2)
+        try await client.refreshLists()
+        _ = try await client.listItems(id: 24, offset: 0, limit: 4)
+        XCTAssertEqual(http.sent.count, 3)
+    }
+
+    func testCachedTitlesNeverBypassScopeValidationOrSurviveRevocationAsFallback() async throws {
+        let http = RecordingHTTPClient()
+        let client = MDBListClient(http: http, accessToken: "fixture")
+        let path = "/lists/3/items"
+        http.stub(pathSuffix: path, json: #"[{"mediatype":"movie","title":"Film","id":42}]"#)
+        http.stub(pathSuffix: path, json: "{}", status: 403)
+        let first = try await client.listItems(id: 3, offset: 0, limit: 10)
+        do {
+            _ = try await MDBListClient.$validateScope.withValue({ throw CancellationError() }) {
+                try await client.listItems(id: 3, offset: 0, limit: 10)
+            }
+            XCTFail("A detached account must not read the cache")
+        } catch is CancellationError {}
+        try await client.refreshLists()
+        http.error = .serverUnreachable
+        let offline = try await client.listItems(id: 3, offset: 0, limit: 10)
+        XCTAssertEqual(offline, first)
+        http.error = nil
+        do {
+            _ = try await client.listItems(id: 3, offset: 0, limit: 10)
+            XCTFail("Access denial is not an offline fallback")
+        } catch AppError.accessRestricted {}
+    }
+
+    func testOwnedListsOnlyShowsEmptyForAValidEmptyResponse() async throws {
+        let http = RecordingHTTPClient()
+        let client = MDBListClient(http: http, accessToken: "fixture")
+        let path = "/lists/user"
+        http.stub(pathSuffix: path, json: "[]")
+        http.stub(pathSuffix: path, json: #"{"error":"unavailable"}"#)
+        http.stub(pathSuffix: path, json: "[]")
+        let empty = try await client.ownedLists()
+        XCTAssertTrue(empty.isEmpty)
+        XCTAssertEqual(http.sentPaths, [path])
+        let recovered = try await client.ownedLists()
+        XCTAssertTrue(recovered.isEmpty)
+        XCTAssertEqual(http.sentPaths, [path, path, path])
+        XCTAssertTrue(http.sent[1].queryItems.contains(URLQueryItem(name: "unified", value: "true")))
+        XCTAssertTrue(http.sent[2].queryItems.isEmpty)
+    }
+
+    func testOwnedListsKeepsUnreadableResultsAndAccessFailuresDistinctFromEmpty() async throws {
+        let http = RecordingHTTPClient()
+        let client = MDBListClient(http: http, accessToken: "fixture")
+        let path = "/lists/user"
+        http.stub(pathSuffix: path, json: "null")
+        http.stub(pathSuffix: path, json: #"[{"name":"Confidential fixture"}]"#)
+        http.stub(pathSuffix: path, json: "[]", status: 403)
+        do {
+            _ = try await client.ownedLists()
+            XCTFail("Malformed lists must offer Retry")
+        } catch AppError.decoding {}
+        do {
+            _ = try await client.ownedLists()
+            XCTFail("Access denial must reach the picker")
+        } catch AppError.accessRestricted {}
+        XCTAssertEqual(http.sentPaths, [path, path, path])
+        let report = ServerConnectionDiagnostics.shared.export(scope: DiagnosticExportScope())
+        let json = String(decoding: try JSONEncoder().encode(report), as: UTF8.self)
+        XCTAssertTrue(json.contains("mdbListOwnedLists"))
+        XCTAssertTrue(json.contains("missingKey"))
+        XCTAssertFalse(json.contains("Confidential fixture"))
+    }
+
+    func testOwnedAndLikedListsPreserveAllKindsAndOrderForHomeWithoutMembershipRequests() async throws {
+        let http = RecordingHTTPClient()
+        let client = MDBListClient(http: http, accessToken: "fixture")
+        http.stub(pathSuffix: "/lists/user", json: """
+        [{"id":2,"name":"Queue","type":"static","private":true},
+         {"id":3,"name":"Rules","dynamic":true},{"id":4,"name":"Feed","type":"feed","dynamic":false}]
+        """)
+        http.stub(pathSuffix: "/lists/liked", json: """
+        {"lists":[{"id":5,"name":"Liked"}],"pagination":{"offset":0,"has_more":true}}
+        """)
+        let lists = try await client.ownedLists()
+        let liked = try await client.likedLists()
+        XCTAssertEqual(liked.nextOffset, 1)
+        XCTAssertEqual(lists.map(\.reference), [
+            MDBListReference(id: 2, title: "Queue"),
+            MDBListReference(id: 3, title: "Rules"),
+            MDBListReference(id: 4, title: "Feed")
+        ])
+        XCTAssertEqual(lists.first?.isPrivate, true)
+        XCTAssertEqual(liked.lists.map(\.reference), [MDBListReference(id: 5, title: "Liked")])
+        XCTAssertEqual(http.sentPaths, ["/lists/user", "/lists/liked"])
+        XCTAssertTrue(http.sent.allSatisfy { $0.body == nil })
+    }
+}

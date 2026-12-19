@@ -60,6 +60,7 @@ let package = Package(
         .library(name: "TraktService", targets: ["TraktService"]),
         .library(name: "CoreTrackerAuth", targets: ["CoreTrackerAuth"]),
         .library(name: "WetrakrService", targets: ["WetrakrService"]),
+        .library(name: "MDBListService", targets: ["MDBListService"]),
         .library(name: "PublicMetaDBService", targets: ["PublicMetaDBService"]),
         .library(name: "SeerService", targets: ["SeerService"]),
         .library(name: "SimklService", targets: ["SimklService"]),        .library(name: "AniListService", targets: ["AniListService"]),
@@ -102,8 +103,8 @@ let package = Package(
         // Powers the native HLS-fMP4 remux path for MKV → DoVi + Atmos + seek.
         // See docs/playback-engines.md for integration and fork corrections.
         //
-        // Pinned to the playback-corrected fork integrating upstream 7.82.0
-        // (422784f7f1309129537f307decddb29acb093062). This retains Plozz's
+        // Pinned to the playback-corrected fork integrating upstream 7.84.0
+        // (da31ca6ab0286ae2363c6a53b728f7379e81bd76). This retains Plozz's
         // AAC timing, ASS duration, dynamic linkage, frame/cache APIs and privacy manifest,
         // plus bounded position-aware compressed-source preparation and older-runtime cleanup.
         //
@@ -275,7 +276,7 @@ let package = Package(
         // 7.78.0 keeps Plozz's bounded native subtitle reads and gates MetalFX at tvOS 27.2.
         localASSEngine.map { .package(path: $0, traits: ["DolbyVisionFelCurves"]) } ?? .package(
             url: "https://github.com/brandomoore/AetherEngine",
-            revision: "83fa3aa26960eaadb0da25ccdf974387a7b64514",
+            revision: "ffd6f631fc2107fa76acb838358557942c6538ec",
             traits: ["DolbyVisionFelCurves"]
         ),
         // NOTE: FFmpegBuild (FFmpeg n9.1 media libraries) and LibDovi (Dolby Vision
@@ -351,7 +352,7 @@ let package = Package(
                 "SharedRendering", "FeatureDiscoveryCore", "FeatureLiveTVCore", "FeatureSearchCore", "HeroKit", "MetadataKit",
                 "PlaybackSelectionKit", "HomeBrowseKit", "HomeWidgetRuntime", "FeatureMusicCore", "TrackerRuntime", "TrackerSettingsUI",
                 "FeatureWatchlistCore", "CloudSyncRuntime", "FeatureSyncCloud", "FeatureSyncSetup",
-                "RatingsService", "DiscoveryBrowseKit", "SeerService"
+                "RatingsService", "DiscoveryBrowseKit", "SeerService", "MDBListService"
             ]
         ),
         .target(
@@ -463,6 +464,10 @@ let package = Package(
         ),
         .target(
             name: "WetrakrService",
+            dependencies: ["CoreModels", "CoreNetworking", "CoreSecureStore", "CoreTrackerAuth"]
+        ),
+        .target(
+            name: "MDBListService",
             dependencies: ["CoreModels", "CoreNetworking", "CoreSecureStore", "CoreTrackerAuth"]
         ),
         .target(
@@ -598,7 +603,7 @@ let package = Package(
         .target(
             name: "TrackerSettingsUI",
             dependencies: [
-                "TrackerRuntime", "CoreModels", "CoreNetworking", "SharedRendering",
+                "TrackerRuntime", "CoreModels", "CoreNetworking", "SharedRendering", "MDBListService",
                 .target(name: "CoreUI", condition: .when(platforms: [.iOS, .tvOS])),
                 "TraktService", "SimklService", "WetrakrService", "PublicMetaDBService", "AniListService", "MALService", "LastFmService"
             ],
@@ -606,7 +611,7 @@ let package = Package(
         ),
         .target(
             name: "FeatureSettings",
-            dependencies: ["CoreModels", "CoreUI", "CoreNetworking", "CrashReporting", "FeatureProfiles", "TraktService", "WetrakrService", "PublicMetaDBService", "SeerService", "SimklService", "AniListService", "MALService", "LastFmService", "OpenSubtitlesService", "TrackerSettingsUI"]
+            dependencies: ["CoreModels", "CoreUI", "CoreNetworking", "CrashReporting", "FeatureProfiles", "TraktService", "WetrakrService", "MDBListService", "PublicMetaDBService", "SeerService", "SimklService", "AniListService", "MALService", "LastFmService", "OpenSubtitlesService", "TrackerSettingsUI"]
         ),
         .target(
             name: "FeatureProfiles",
@@ -949,7 +954,7 @@ let package = Package(
         .target(
             name: "TrackerRuntime",
             dependencies: [
-                "CoreModels", "CoreNetworking", "CoreSecureStore", "MetadataKit", "HomeBrowseKit", "HeroKit",
+                "CoreModels", "CoreNetworking", "CoreSecureStore", "MetadataKit", "HomeBrowseKit", "HeroKit", "MDBListService",
                 "FeatureWatchlistCore", "ProviderJellyfin", "ProviderPlex", "ProviderSilo",
                 "TraktService", "SimklService", "WetrakrService", "PublicMetaDBService", "AniListService", "MALService", "LastFmService"
             ]
@@ -1057,6 +1062,7 @@ let package = Package(
                 "SeerService",
                 "SimklService",
                 "WetrakrService",
+                "MDBListService",
                 "PublicMetaDBService",
                 "AniListService",
                 "MALService",
@@ -1116,6 +1122,7 @@ let package = Package(
                 "TraktService",
                 "SimklService",
                 "WetrakrService",
+                "MDBListService",
                 "PublicMetaDBService",
                 "AniListService",
                 "MALService",
@@ -1241,6 +1248,10 @@ let package = Package(
             dependencies: ["WetrakrService", "CoreTrackerAuth", "CoreModels", "CoreNetworking", "TestSupportNetworking"]
         ),
         .testTarget(
+            name: "MDBListServiceTests",
+            dependencies: ["MDBListService", "CoreTrackerAuth", "CoreModels", "CoreNetworking", "TestSupportNetworking"]
+        ),
+        .testTarget(
             name: "PublicMetaDBServiceTests",
             dependencies: ["PublicMetaDBService", "CoreModels", "CoreNetworking", "CoreSecureStore", "FeatureWatchlistCore", "TestSupportNetworking"]
         ),
@@ -1319,7 +1330,7 @@ let package = Package(
         ),
         .testTarget(
             name: "FeatureSettingsTests",
-            dependencies: ["FeatureSettings", "CoreModels", "PublicMetaDBService", "TestSupportNetworking"]
+            dependencies: ["FeatureSettings", "CoreModels", "CoreTrackerAuth", "MDBListService", "PublicMetaDBService", "TestSupportNetworking"]
         ),
         .testTarget(
             name: "MediaTransportCoreTests",

@@ -251,9 +251,17 @@ struct PlaybackDiagnosticsOverlay: View {
             optionalRow("Bitrate", d.audioBitrateText)
             optionalRow(LocalizedStringResource("Bridge bitrate", comment: "Playback diagnostics: measured bitrate of locally converted audio, not the original audio track."),
                         PlaybackDiagnostics.formatBitrate(d.engineStatistics?.audioBridgeBitrate))
-            optionalRow(LocalizedStringResource("Audio delivery", comment: "Playback diagnostics: how the engine delivers audio, including no source audio or audio dropped by the engine."),
-                        d.audioDeliveryDescription)
+            if presentation != .television || d.audioDelivery != .streamCopy || !d.showsStreamCopyProcessing {
+                optionalRow(LocalizedStringResource("Audio delivery", comment: "Playback diagnostics: how the engine delivers audio, including no source audio or audio dropped by the engine."),
+                            d.audioDeliveryDescription)
+            }
             if d.mode == .plozzigen {
+                if presentation == .television {
+                    optionalRow(LocalizedStringResource("Passthrough", comment: "Playback diagnostics: whether Plozz is using its HDMI bitstream renderer, not confirmation from a receiver."),
+                                d.hdmiPassthroughDescription)
+                    optionalRow(LocalizedStringResource("Source quality", comment: "Playback diagnostics: whether the original audio track uses lossy or lossless compression."),
+                                d.audioSourceQuality)
+                }
                 optionalRow(LocalizedStringResource("Encoding", comment: "Playback diagnostics: the active engine's audio encoding step, not the original recording's quality or the receiver's output."),
                             d.audioEncodingDescription)
                 row(LocalizedStringResource("Processing", comment: "Playback diagnostics label for the engine's actual audio conversion or stream-copy pipeline."),

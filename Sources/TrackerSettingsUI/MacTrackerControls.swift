@@ -33,10 +33,26 @@ struct SettingsDescribedControl<Control: View, Description: View>: View {
 
 struct GroupedSettingsPage<Content: View>: View {
     let title: LocalizedStringResource
+    var backIdentifier: String?
     @ViewBuilder let content: Content
 
     var body: some View {
         Form { content }.formStyle(.grouped).navigationTitle(Text(title))
+    }
+}
+
+enum SettingsFormMetrics {
+    static let relatedControlSpacing: CGFloat = 8
+}
+
+struct SettingsMenuRow<Options: View>: View {
+    let title: LocalizedStringResource
+    let value: Text
+    @ViewBuilder let options: Options
+
+    var body: some View {
+        LabeledContent { options.pickerStyle(.menu).labelsHidden() } label: { Text(title) }
+            .accessibilityValue(value)
     }
 }
 
@@ -48,11 +64,27 @@ struct SettingsCheckmark: View {
 }
 
 extension View {
+    func settingsSignInFields() -> some View { textFieldStyle(.roundedBorder) }
     func settingsActionRow() -> some View { controlSize(.large) }
     func settingsRowSecondary() -> some View { foregroundStyle(.secondary) }
     func plozzForeground(_ style: HierarchicalShapeStyle) -> some View { foregroundStyle(style) }
     func settingsSearchAnchor(_ id: String, fallbackFor targets: [String] = []) -> some View {
         modifier(TrackerSearchAnchor(id: id, targets: targets))
+    }
+}
+
+struct SettingsDisclosureLabel<Title: View, Value: View>: View {
+    @ViewBuilder let title: Title
+    @ViewBuilder let value: Value
+
+    var body: some View {
+        HStack {
+            title
+            Spacer()
+            value.foregroundStyle(.secondary)
+            Image(systemName: "chevron.forward").accessibilityHidden(true)
+        }
+        .contentShape(.rect)
     }
 }
 

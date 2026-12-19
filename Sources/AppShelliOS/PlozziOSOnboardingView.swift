@@ -4,7 +4,7 @@ import CoreUI
 import SwiftUI
 
 /// iOS/iPadOS first-run onboarding — mirrors the tvOS entry: the branded Plozz
-/// logo + "Free forever and open source." tagline, a direct provider chooser
+/// wordmark + "Free forever and open source." tagline, a direct provider chooser
 /// and a "Set up from another device" button.
 @MainActor
 struct PlozziOSOnboardingView: View {

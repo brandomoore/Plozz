@@ -2,6 +2,26 @@ import XCTest
 @testable import CoreModels
 
 final class LosslessAudioSettingsTests: XCTestCase {
+    #if os(tvOS)
+    func testPassthroughRequiresAnExplicitDeviceChoiceAndNeverTransfers() throws {
+        try withDefaults { source in
+            try withDefaults { target in
+                let key = HDMIAudioPassthrough.storageKey
+                XCTAssertEqual(HDMIAudioPassthrough.load(defaults: source), .off)
+                source.set("unknown", forKey: key)
+                XCTAssertEqual(HDMIAudioPassthrough.load(defaults: source), .off)
+                source.set(HDMIAudioPassthrough.includeLossless.rawValue, forKey: key)
+                LosslessAudioSettingsStore(defaults: source).save(false)
+                XCTAssertEqual(HDMIAudioPassthrough.load(defaults: source), .includeLossless)
+                let snapshot = ProfileSettingsTransfer.capture(namespace: nil, defaults: source)
+                XCTAssertNil(snapshot[key])
+                ProfileSettingsTransfer.apply(snapshot, namespace: nil, defaults: target)
+                XCTAssertEqual(HDMIAudioPassthrough.load(defaults: target), .off)
+            }
+        }
+    }
+    #endif
+
     func testNewAndUpgradingDevicesDefaultToLosslessWithoutPersistingAnImplicitChoice() throws {
         try withDefaults { defaults in
             for namespace: String? in [nil, "guest"] {

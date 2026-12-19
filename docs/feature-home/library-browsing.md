@@ -233,6 +233,7 @@ top-level destinations. Mobile retains its existing Watchlist destination handof
 temporarily admitting a hidden navigation entry without changing the saved layout.
 Both reuse the full profile-scoped Watchlist and its saved sorting/filtering
 preferences instead of creating a separate row browser.
+
 On TV, browser entry keeps query controls and later cards out of focus until
 the first grid item actually receives native focus. This also covers delayed
 loads and nested Watchlist; empty and failed loads release the controls. Once
@@ -301,6 +302,35 @@ navigation/supersession, and profile/source visibility is checked again after
 asynchronous work. Watchlist reuses Home's full retained data in its existing tab;
 the preview does not reinterpret its account-wide membership. Browse controls
 are destination-local and do not change the Home row's settings or order.
+
+### MDBList rows
+
+Pinned lists store the numeric list ID, display name and per-row availability
+choice in the profile's Home settings, not a pasted URL or credential. The
+editor, Home and See all share the same 20-entry cursor pages. Paging advances
+by raw list position, not by the number of visible cards. The first occurrence
+of a movie or show wins across duplicate IDs; a movie and a show can share a
+TMDb number. The ordinary Home preview bounds the number of entries inspected.
+
+**All titles** is the default for viewers allowed to discover titles. Unowned
+titles use Search's request mark when Seerr is connected and the not-in-library
+mark otherwise. Selecting a card opens details; it never submits a request.
+**In my libraries** remains available and an explicit selection is preserved.
+Restricted viewers only see verified library matches.
+
+The active viewer's identity index supplies
+candidate copies; Jellyfin, Emby and Plex can also suggest candidates on a cold
+index. Silo and indexed share titles depend on index coverage. Only a live
+library record of the right kind with a matching external ID and no conflicting
+IDs earns playback. Music-only libraries and live channels are not movie/show
+matches. An index hint alone cannot turn a discovery card into a playable item.
+
+The connected client caches catalog pages in memory for up to 24 hours, not
+playback rights. Refresh happens on use, not on a guaranteed background schedule.
+Edit lists on mdblist.com. **Trackers → MDBList → Refresh lists** expires the
+cached pages and requests a Home reload. Editing or removing a Home row never
+changes the list on MDBList.
+Playback and watch state always come from the viewer's authorized sources.
 
 ## Browse failures
 
@@ -393,8 +423,12 @@ library names or identifiers.
   library-scoped Continue Watching and Recently Added plus native Plex hubs
   or Jellyfin/Emby movie recommendation categories. TV uses Showcase, showing
   its mode tabs only while the first row is active; mobile uses touch-sized rows.
-  iPhone and iPad keep Recommended, Browse, Collections, and Playlists in a
+  iPhone and iPad keep Recommended, Browse, Collections, Playlists and Folders in a
   horizontally scrolling tab strip, limited to the provider's capabilities.
+  Settings → App navigation previews and edits that shared order. Open
+  **Edit library** from the library toolbar, its tab name in App navigation
+  or Settings → Sources, even if the library has no tab. Auto, Posters and
+  Landscape affect collection covers, not the titles inside a collection.
   `LibraryPresentationSettings` shares tab order/visibility and TV logo size
   across libraries, independently of Home and detail pages. Recommended row
   order/visibility is account-and-library-qualified within that profile.

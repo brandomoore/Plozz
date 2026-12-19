@@ -1379,6 +1379,7 @@ final class LiveHomeContentTests: XCTestCase {
         case .recommendation: "recommendation"
         case .server: "server"
         case .home: "snapshot"
+        case .mdbList: "mdblist"
         }
     }
 }

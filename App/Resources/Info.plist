@@ -71,6 +71,10 @@
 	<string>$(LASTFM_SHARED_SECRET)</string>
 	<key>MALClientID</key>
 	<string>$(MAL_CLIENT_ID)</string>
+	<key>MDBListDeviceClientID</key>
+	<string>$(MDBLIST_DEVICE_CLIENT_ID)</string>
+	<key>MDBListPKCEClientID</key>
+	<string>$(MDBLIST_PKCE_CLIENT_ID)</string>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsArbitraryLoads</key>
@@ -91,6 +95,8 @@
 	</array>
 	<key>OMDBAPIKey</key>
 	<string>$(OMDB_API_KEY)</string>
+	<key>OpenSubtitlesAPIKey</key>
+	<string>$(OPENSUBTITLES_API_KEY)</string>
 	<key>PlozzDevelopmentFeature</key>
 	<string>$(PLOZZ_DEV_FEATURE)</string>
 	<key>PlozzReleaseChannel</key>
@@ -109,8 +115,6 @@
 	<string>$(TMDB_PROXY_BASE_URL)</string>
 	<key>TVDBAPIKey</key>
 	<string>$(TVDB_API_KEY)</string>
-	<key>OpenSubtitlesAPIKey</key>
-	<string>$(OPENSUBTITLES_API_KEY)</string>
 	<key>TraktClientID</key>
 	<string>$(TRAKT_CLIENT_ID)</string>
 	<key>UIAppFonts</key>

@@ -258,7 +258,7 @@ extension MacLibrary {
                                 isLibraryTileVisible: visibility.isVisibleOnHome,
                                 isGlobalRowEnabled: visibility.isGlobalRowEnabled)
         return HomePresentationRow.resolve(rows: rows, content: content, visibility: visibility, upcoming: homeReleases,
-                                           presentation: homePresentation.settings)
+                                           presentation: homePresentation.settings, accounts: customRowAccounts)
     }
 
     func shelfRequests(discovering: Bool) -> [MacHomeShelves.Request] {

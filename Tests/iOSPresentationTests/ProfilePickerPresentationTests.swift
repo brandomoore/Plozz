@@ -649,7 +649,10 @@ final class ProfilePickerPresentationTests: XCTestCase {
         for (size, typeSize) in cases {
             let model = ProfilePINLayoutFixtureModel()
             try await withWindow(
-                ProfilePINLayoutFixture(model: model, usesLongName: typeSize.isAccessibilitySize)
+                NavigationStack {
+                    ProfilePINLayoutFixture(model: model, usesLongName: typeSize.isAccessibilitySize)
+                        .toolbarBackground(.hidden, for: .navigationBar)
+                }
                     .environment(\.dynamicTypeSize, typeSize)
                     .environment(\.themePalette, .dark)
                     .environment(\.locale, Locale(identifier: "en"))
@@ -660,6 +663,8 @@ final class ProfilePickerPresentationTests: XCTestCase {
                     model.availability = availability
                     try await Task.sleep(for: .milliseconds(750))
                     let scroll = try XCTUnwrap(self.scrollViews(window).first)
+                    let top = -scroll.adjustedContentInset.top
+                    scroll.setContentOffset(CGPoint(x: 0, y: top), animated: false)
                     XCTAssertLessThanOrEqual(scroll.contentSize.width, scroll.bounds.width + 1)
                     let text = try self.recognize(self.capture(
                         window, name: "profile-pin-\(Int(size.width))-\(typeSize)-\(availability)"
@@ -670,15 +675,21 @@ final class ProfilePickerPresentationTests: XCTestCase {
                         XCTAssertFalse(text.contains { $0.contains("Plex PIN") }, "\(text)")
                     }
                     scroll.setContentOffset(CGPoint(
-                        x: 0, y: max(0, scroll.contentSize.height - scroll.bounds.height)
+                        x: 0, y: max(top, scroll.contentSize.height - scroll.bounds.height + scroll.adjustedContentInset.bottom)
                     ), animated: false)
                     try await Task.sleep(for: .milliseconds(80))
                     let bottomText = try self.recognize(self.capture(
                         window, name: "profile-pin-bottom-\(Int(size.width))-\(typeSize)-\(availability)"
                     ))
-                    XCTAssertTrue(bottomText.contains { $0 == "Cancel" },
-                                  "\(size), \(typeSize), \(availability): \(bottomText)")
-                    scroll.setContentOffset(.zero, animated: false)
+                    XCTAssertFalse(bottomText.contains { $0 == "Cancel" },
+                                   "\(size), \(typeSize), \(availability): \(bottomText)")
+                    let bar = try XCTUnwrap(self.navigationBar(in: window))
+                    XCTAssertFalse(bar.isHidden)
+                    let item = try XCTUnwrap(bar.topItem)
+                    let leading = (item.leftBarButtonItems ?? []) + item.leadingItemGroups.flatMap(\.barButtonItems)
+                    XCTAssertEqual(leading.count, 1)
+                    XCTAssertNotNil(leading.first?.image)
+                    scroll.setContentOffset(CGPoint(x: 0, y: top), animated: false)
                 }
             }
         }
@@ -815,6 +826,11 @@ final class ProfilePickerPresentationTests: XCTestCase {
 
     private func scrollViews(_ view: UIView) -> [UIScrollView] {
         (view as? UIScrollView).map { [$0] } ?? view.subviews.flatMap(scrollViews)
+    }
+
+    private func navigationBar(in view: UIView) -> UINavigationBar? {
+        if let bar = view as? UINavigationBar { return bar }
+        return view.subviews.lazy.compactMap { self.navigationBar(in: $0) }.first
     }
 
     private func capture(_ window: UIWindow, name: String? = nil, afterUpdates: Bool = true) -> UIImage {

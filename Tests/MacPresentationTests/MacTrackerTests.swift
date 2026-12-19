@@ -6,6 +6,7 @@ import CoreTrackerAuth
 import FeatureAuthCore
 import LastFmService
 import MALService
+import MDBListService
 import MediaDownloads
 @testable import MetadataKit
 import PublicMetaDBService
@@ -36,6 +37,9 @@ final class MacTrackerTests: XCTestCase {
         let http = StubHTTPClient()
         let simkl = StubHTTPClient()
         let music = StubHTTPClient()
+        let lists = StubHTTPClient()
+        let listTokens = InMemoryTrackerTokenStore()
+        var enablesLists = false
         let store = AccountStore(secureStore: InMemorySecureStore())
         let state: DurableLocalStateStore
         let login: UserSession
@@ -69,6 +73,9 @@ final class MacTrackerTests: XCTestCase {
                                                tokenStore: simklTokens, namespace: namespace),
                 wetrakr: WetrakrServiceFactory.make(config: .init(clientID: weTrakr ? "fixture" : nil), http: http,
                                                    tokenStore: InMemoryTrackerTokenStore(), namespace: namespace),
+                mdbList: MDBListService(config: .init(deviceClientID: enablesLists ? "fixture" : nil),
+                                        http: lists, tokenStore: listTokens, namespace: namespace,
+                                        coordinator: .init(), defaults: defaults),
                 publicMetaDB: PublicMetaDBService(credentials: Keys(), http: http, namespace: namespace,
                                                   defaults: defaults, watchlistReceiptStore: state),
                 anilist: AniListService(config: .init(clientID: "fixture"), http: http,
@@ -391,6 +398,146 @@ final class MacTrackerTests: XCTestCase {
         XCTAssertFalse(runtime.authorized)
         XCTAssertFalse(try XCTUnwrap(session.viewer).playback.trackerWatchHistory.enabled)
         XCTAssertNil(session.trackers)
+    }
+
+    func testMDBListDeviceCodeStaysVisibleUntilTheViewerChanges() async throws {
+        let fixture = try Fixture()
+        defer { fixture.defaults.removePersistentDomain(forName: fixture.suite) }
+        fixture.enablesLists = true
+        fixture.lists.stub(pathSuffix: "/oauth/device-authorization/", json: """
+            {"device_code":"fixture","user_code":"TEST-CODE","verification_uri":"https://mdblist.com/oauth/device/","expires_in":300,"interval":60}
+            """)
+        let session = try fixture.session()
+        defer { fixture.close(session) }
+        let runtime = try XCTUnwrap(session.trackers)
+        XCTAssertEqual(MacSettingsCatalog(session: session).pages["mdblist-account"], .trackers)
+        let host = NSHostingView(rootView: MacTrackerSettings(runtime: runtime, selected: .constant(.mdbList))
+            .formStyle(.grouped).environment(\.locale, Locale(identifier: "en_US")))
+        let window = offscreenWindow(size: .init(width: 600, height: 620))
+        window.contentView = host
+        window.orderFront(nil)
+        defer { window.close() }
+        try await press("Connect MDBList", in: host)
+        try await verifyApprovalCode(in: host, expected: "https://mdblist.com/oauth/device/?user_code=TEST-CODE",
+                                     name: "MDBList device approval")
+        session.addProfile(named: "Second")
+        XCTAssertFalse(runtime.services.mdbList.permitsTracking())
+        XCTAssertEqual(runtime.services.mdbList.phase, .disconnected)
+        XCTAssertNil(fixture.listTokens.load())
+    }
+
+    func testMountedMDBListSourcePickerAndRefreshUseTheConnectedAccountWithoutWatchlistSync() async throws {
+        let fixture = try Fixture()
+        defer { fixture.defaults.removePersistentDomain(forName: fixture.suite) }
+        fixture.enablesLists = true
+        fixture.lists.stub(pathSuffix: "/lists/user", json: #"[{"id":24,"name":"Weekend"}]"#)
+        fixture.lists.stub(pathSuffix: "/user", json: #"{"username":"Fixture"}"#)
+        fixture.lists.stub(pathSuffix: "/lists/liked", json: #"{"lists":[],"pagination":{"offset":0,"has_more":false}}"#)
+        fixture.lists.stubSequence(pathSuffix: "/lists/24/items", jsons: [
+            #"[{"mediatype":"movie","title":"Orbit","id":24}]"#,
+            #"[{"mediatype":"movie","title":"Landing","id":25}]"#
+        ])
+        let session = try fixture.session()
+        defer { fixture.close(session) }
+        let runtime = try XCTUnwrap(session.trackers)
+        let library = try XCTUnwrap(session.library)
+        let service = runtime.services.mdbList
+        try fixture.listTokens.save(.init(accessToken: "fixture", refreshToken: "fixture", expiresAt: .distantFuture,
+                                          accountIdentity: "fixture-viewer", clientID: "fixture"))
+        await runtime.services.refresh(.mdbList)
+        service.setTrackingEnabled(false)
+        let client = try XCTUnwrap(service.client)
+        var selected = [HomeContentSource]()
+        let picker = NSHostingView(rootView: MacCustomRowSources(library: library, sources: Binding(
+            get: { selected }, set: { selected = $0 }
+        )).environment(session).environment(\.locale, Locale(identifier: "en_US")))
+        let window = offscreenWindow(size: .init(width: 600, height: 880))
+        window.contentView = picker
+        window.orderFront(nil)
+        defer { window.close() }
+        try await press("MDBList", in: picker)
+        try await press("Weekend", in: picker)
+        XCTAssertEqual(selected.compactMap(\.mdbList).map(\.id), [24])
+        XCTAssertTrue(try XCTUnwrap(selected.first).includesUnavailableTitles)
+        let original = try await client.listItems(id: 24, offset: 0, limit: 6)
+        XCTAssertEqual(original.items.map(\.title), ["Orbit"])
+        let account = NSHostingView(rootView: MacTrackerSettings(runtime: runtime, selected: .constant(.mdbList))
+            .formStyle(.grouped).environment(\.locale, Locale(identifier: "en_US")))
+        window.contentView = account
+        let refreshed = expectation(forNotification: .mdbListCatalogDidChange, object: nil)
+        try await press("Refresh lists", in: account)
+        await fulfillment(of: [refreshed], timeout: 4)
+        let updated = try await client.listItems(id: 24, offset: 0, limit: 6)
+        XCTAssertEqual(updated.items.map(\.title), ["Landing"])
+        XCTAssertFalse(service.isTrackingEnabled)
+        XCTAssertFalse(service.isWatchlistEnabled)
+    }
+
+    func testMDBListHistoryAndWatchlistAreIndependentAndRowsRetireWithTheViewer() async throws {
+        let fixture = try Fixture()
+        defer { fixture.defaults.removePersistentDomain(forName: fixture.suite) }
+        fixture.enablesLists = true
+        fixture.lists.stub(pathSuffix: "/user", json: #"{"username":"Fixture"}"#)
+        fixture.lists.stub(pathSuffix: "/lists/24/items", json: #"[{"mediatype":"movie","title":"Orbit","id":24}]"#)
+        let session = try fixture.session()
+        defer { fixture.close(session) }
+        let runtime = try XCTUnwrap(session.trackers)
+        let service = runtime.services.mdbList
+        try fixture.listTokens.save(.init(accessToken: "fixture", refreshToken: "fixture", expiresAt: .distantFuture,
+                                          accountIdentity: "fixture-viewer", clientID: "fixture"))
+        await runtime.services.refresh(.mdbList)
+        XCTAssertTrue(runtime.services.historyReaders.contains { $0.historySyncTrackerID == "mdblist" })
+        service.setTrackingEnabled(true)
+        XCTAssertNotNil(service.historyActivationID)
+        let makeExport = try XCTUnwrap(service.makeHistoryExport)
+        let export = try makeExport()
+        XCTAssertEqual(export.source.accounts.map(\.id), runtime.accounts.map(\.id))
+        XCTAssertFalse(export.hasCompared)
+        XCTAssertTrue(export.outcomes.isEmpty)
+        XCTAssertNil(service.watchlistDestination)
+        XCTAssertFalse(runtime.services.playbackTargets(namespace: service.namespace).isEmpty)
+        service.setWatchlistEnabled(true)
+        let destination = try XCTUnwrap(service.watchlistDestination)
+        XCTAssertTrue(runtime.services.destinations.contains { $0.id == destination.id })
+        service.setTrackingEnabled(false)
+        XCTAssertNil(service.historyActivationID)
+        XCTAssertThrowsError(try makeExport())
+        XCTAssertNotNil(service.watchlistDestination)
+        service.setWatchlistEnabled(false)
+        XCTAssertFalse(runtime.services.destinations.contains { $0.id == destination.id })
+
+        let owner = try XCTUnwrap(session.library)
+        let http = StubHTTPClient()
+        http.stub(pathSuffix: "/Users/viewer/Items", json: #"{"Items":[],"TotalRecordCount":0}"#)
+        let library = try MacLibrary(account: owner.account, store: fixture.store, http: http, viewer: owner.viewer)
+        defer { library.deactivate() }
+        let source = HomeContentSource(mdbList: .init(id: 24, title: "Weekend"))
+        var draft = MacCustomRowDraft(library: library, section: nil)
+        draft.section.sources = [source]
+        try draft.save()
+        let pager = try library.customRowPager(for: draft.section)
+        let page = try await pager.loadNext(limit: 6)
+        XCTAssertEqual(page.items.map(\.title), ["Orbit"])
+        XCTAssertFalse(try XCTUnwrap(page.items.first).locallyValidatedPlayableSource)
+        draft.section.sources[0].includesUnavailableTitles = false
+        let local = try await library.customRowPage(for: draft.section, limit: 6)
+        XCTAssertTrue(local.items.isEmpty)
+        let originalGrant = try XCTUnwrap(fixture.listTokens.load())
+        try fixture.listTokens.save(.init(accessToken: "replacement", refreshToken: "replacement", expiresAt: .distantFuture,
+                                          accountIdentity: "replacement-viewer", clientID: "fixture"))
+        do {
+            _ = try await pager.loadNext(limit: 6)
+            XCTFail("A cached page survived a change of grant before status refresh")
+        } catch is CancellationError {}
+        try fixture.listTokens.save(originalGrant)
+        session.addProfile(named: "Second")
+        XCTAssertFalse(service.permitsTracking())
+        XCTAssertThrowsError(try export.source.requireCurrent())
+        XCTAssertNil(library.activeMDBList)
+        do {
+            _ = try await pager.loadNext(limit: 6)
+            XCTFail("The old viewer's list remained available")
+        } catch is CancellationError {}
     }
 
     func testMountedDeviceCodeIsCancelledWhenViewerChanges() async throws {

@@ -29,8 +29,13 @@ public enum HomeRowBrowseFactory {
             }
             return model
         }
-        if let definition = row.choice.collectionSection {
+        if let section = row.choice.collectionSection {
+            let definition = section.presented(accounts: accounts, visibility: visibility)
             let sources = definition.availableSources(accounts: accounts, visibility: visibility)
+            let readsList = sources.contains(where: \.isMDBList)
+            let listContext = recommendationScope?.mdbListHome
+            let showsCatalog = readsList && sources.contains(where: \.includesUnavailableTitles)
+                && listContext?.allowsDiscovery() == true
             let verifiedHistory = trackerOnly && sources.contains(where: \.isHistoryFeed)
             let recent: HomeRowBrowseModel? = sources.contains(where: { $0.home == .recentlyAdded }) ? make(
                 .init(choice: .init(id: .global(.recentlyAdded), title: "", isProviderDefault: false),
@@ -56,8 +61,9 @@ public enum HomeRowBrowseFactory {
             }
             let admitted = !sources.isEmpty && visibility.isHomeRowVisible(row.choice)
             let preview: [MediaItem]
-            if sources == definition.sources, !verifiedHistory,
-               case let .library(shelf) = row.source {
+            if sources == section.sources, !verifiedHistory,
+               case let .library(shelf) = row.source,
+               !readsList || showsCatalog || shelf.section.items.allSatisfy(\.locallyValidatedPlayableSource) {
                 preview = shelf.section.items
             } else {
                 // A merged preview cannot be attributed to just the remaining sources.
@@ -68,7 +74,10 @@ public enum HomeRowBrowseFactory {
                 snapshot: preview, contentPager: pager(expanded: false),
                 expandedContentPager: sources.contains { $0.expandsForSavedQuery(in: accounts) } ? pager(expanded: true) : nil,
                 watchlistDates: definition.usesWatchlistDates,
-                query: definition.query, trackerOnly: trackerOnly, isCurrent: { admitted && isCurrent() }
+                query: definition.query, trackerOnly: trackerOnly, isCurrent: {
+                    admitted && isCurrent() && (!readsList || (listContext?.isCurrent() == true
+                        && (!showsCatalog || listContext?.allowsDiscovery() == true)))
+                }
             ))
         }
         var loaders: [HomeRowBrowseModel.PageLoader] = []

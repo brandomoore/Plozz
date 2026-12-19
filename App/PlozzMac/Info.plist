@@ -48,6 +48,10 @@
 	<string>$(LASTFM_SHARED_SECRET)</string>
 	<key>MALClientID</key>
 	<string>$(MAL_CLIENT_ID)</string>
+	<key>MDBListDeviceClientID</key>
+	<string>$(MDBLIST_DEVICE_CLIENT_ID)</string>
+	<key>MDBListPKCEClientID</key>
+	<string>$(MDBLIST_PKCE_CLIENT_ID)</string>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsLocalNetworking</key>
@@ -66,6 +70,8 @@
 	</array>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Plozz uses your local network to connect to your media server or network shares and to find nearby devices for setup.</string>
+	<key>OMDBAPIKey</key>
+	<string>$(OMDB_API_KEY)</string>
 	<key>PlozzReleaseChannel</key>
 	<string>$(PLOZZ_RELEASE_CHANNEL)</string>
 	<key>PlozzReleaseID</key>
@@ -80,6 +86,8 @@
 	<string>$(TMDB_BEARER_TOKEN)</string>
 	<key>TMDBProxyBaseURL</key>
 	<string>$(TMDB_PROXY_BASE_URL)</string>
+	<key>TVDBAPIKey</key>
+	<string>$(TVDB_API_KEY)</string>
 	<key>TraktClientID</key>
 	<string>$(TRAKT_CLIENT_ID)</string>
 	<key>WetrakrClientID</key>

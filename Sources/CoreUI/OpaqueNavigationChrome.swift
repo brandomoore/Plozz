@@ -442,7 +442,7 @@ public struct PlozzOpaqueTabBar<Item: Hashable, ItemLabel: View>: View {
             ForEach(items, id: \.self) { item in
                 Button { selection = item } label: {
                     label(item)
-                        .labelStyle(OpaqueTabLabelStyle())
+                        .labelStyle(PlozzTabLabelStyle())
                         .foregroundStyle(selection == item ? surface.selectionForeground : palette.primaryText)
                         .frame(minWidth: 44, minHeight: 44)
                         .padding(.horizontal, 12)
@@ -456,8 +456,10 @@ public struct PlozzOpaqueTabBar<Item: Hashable, ItemLabel: View>: View {
     }
 }
 
-private struct OpaqueTabLabelStyle: LabelStyle {
-    func makeBody(configuration: Configuration) -> some View {
+package struct PlozzTabLabelStyle: LabelStyle {
+    package init() {}
+
+    package func makeBody(configuration: Configuration) -> some View {
         VStack(spacing: 2) {
             configuration.icon.font(.body)
             configuration.title.font(.caption2).lineLimit(1)

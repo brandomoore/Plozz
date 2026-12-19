@@ -543,7 +543,8 @@ library-scoped Latest feed in server order. A new episode can move an existing
 show to the front without changing its series creation date. The library grid's
 explicit Date Added sort still uses the item's own date.
 
-Screens & Navigation > Home > Filtering offers **Recently Added** under
+**Filtering** in Customize Home on Apple TV or **Edit Home > Home options**
+on iPhone and iPad offers **Recently Added** under
 **Hide watched content**, off by default and saved per profile. The shared presentation policy covers combined,
 per-library, and typed server-authored Recently Added rows on TV and mobile. It leaves
 Continue Watching, Next Up, Watchlist, collections, hero, and Top Shelf unchanged.
@@ -610,9 +611,37 @@ server addresses, credentials, media IDs/titles or response bodies.
 
 ## Row customization
 
-- **Home row customization** — Settings > Screens & Navigation > Customize Home > Rows
-  uses the same arrangement editor on TV, iPhone and iPad. Tap a row to configure
-  it, Edit to reorder or remove it, or Add row to choose a collection or another existing feed.
+- **Edit Home on iPhone and iPad** — Open the profile menu on Home and choose
+  **Edit Home**. **Settings** still opens the whole app’s settings. Tap a preview
+  to configure it, hold and drag a row to reorder it, or use the accessibility
+  actions to move it up or down. Dragging lifts a single solid card and its
+  minus button, leaving an empty slot. Hold near an edge to scroll. The order
+  is saved only on drop. The minus removes a row or the fixed hero;
+  **Undo** restores the last removal. Preview cards have 16-point inner insets
+  and 20-point gaps matching the page margins. Each movable row tilts and
+  drifts on both axes with independent phases. The fixed Hero stays still and
+  previews the current slide across the card, without playback controls or
+  trailers. Home shrinks into the editor and expands back on **Done**.
+  Continue Watching stays editable when empty. Its empty message stays visible
+  through reorder refreshes until a live result supplies titles or reports a failure.
+  The top-left **Add row** menu is text-only: **Custom row**, **Existing row**
+  when available, and **Hero** when disabled. If only **Custom row** is available,
+  it opens directly. As the sheet closes, the visible row preview or selected
+  entry moves into its slot in Edit Home. Adjacent rows give way and spring back.
+  The editor keeps the saved preview until Home publishes the row, including
+  an empty or failed result, or its source or viewer changes. The sample never
+  enters the persisted Home snapshot. Reduce Motion skips the
+  rocking, arrival animation and zoom. **Home options** lets you choose a row
+  preset, shuffle rows, show or hide the Hero and hide watched content without
+  opening another page. **Pinned rows** appears when shuffle is on.
+  **Customize hero** and **Card labels** open their detailed settings.
+  Editing uses the saved order even when Home shuffles daily. **Done** returns
+  to the same row when it has content.
+- **Home row customization** — Settings > Customize Home on Apple TV and
+  Settings > Edit Home on iPhone and iPad edit the same profile arrangement.
+  On mobile, Settings opens the same visual editor as Home without creating
+  a second feed. Tap a row to configure it, hold and drag to reorder it,
+  or use Add row to choose a collection or another existing feed.
   Layout/Hero and Card labels have separate destinations. Rows from different
   libraries can be interleaved, reordered or hidden, including the Libraries
   tiles. `HomeRowCustomization` stores typed identity, order and explicit
@@ -810,9 +839,8 @@ server addresses, credentials, media IDs/titles or response bodies.
   Auto/Posters/Landscape cover layout. Overrides are profile-scoped and keyed
   independently by Home row or account/library/browser/Recommended row. Browsers
   resolve Auto from the initial page and retain that shape through later pages.
-  Cover layout controls live only in Settings: Customize Libraries owns each
-  library's collection browser and Recommended rows; Customize Home owns Home
-  rows. Browse headers contain query controls, not cover appearance controls.
+  Edit library on mobile and Libraries customization on TV own each library's
+  collection browser and Recommended rows. Home rows keep their own cover choices.
   Landscape collection covers still open the collection, never direct playback.
   Collection definitions persist with the profile separately from arrangement:
   removing a row or choosing a preset retains its configuration in Add row.
@@ -910,7 +938,9 @@ gate. Disabling the hero or deselecting all its sources removes both the carouse
 and its placeholder, including the reserved height. Only an active hero extends
 under the top safe area; a rows-only Home keeps its first row below navigation.
 On compact Home, the first layout after profile selection places the hero behind
-the status bar and the profile button below it. While a selected title's artwork
+the status bar and the profile button below it. The scrolling profile menu's
+touch target extends halfway into the action spacing without enlarging the
+glass, so the artwork underneath does not claim taps at its edges. While a selected title's artwork
 loads, a single fill occupies the final artwork frame; only a real picture gets
 reflected. The metadata, actions and following row do not wait for the picture.
 The Home artwork, legibility scrim, and dissolve mask share window-wide bounds,

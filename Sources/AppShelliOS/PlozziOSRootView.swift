@@ -12,6 +12,7 @@ import FeatureProfiles
 import FeatureSettings
 import FeatureSyncSetup
 import Foundation
+import MDBListService
 import SwiftUI
 import UIKit
 
@@ -20,6 +21,33 @@ typealias PlozziOSUpcomingFeedLoader =
 
 extension EnvironmentValues {
     @Entry var plozziOSUpcomingFeedLoader: PlozziOSUpcomingFeedLoader?
+}
+
+extension PlozziOSAppModel {
+    var activeMDBListService: MDBListService? {
+        mdbListService.availableForPresentation(
+            isAuthorized: allowsHomeContentAccess && !isOfflineMode && trackersAreScopedToActiveProfile,
+            profile: profiles.activeProfile, activeNamespace: profiles.activeNamespace
+        )
+    }
+
+    var homeModelKey: String {
+        let scope = navigationLibrariesScopeKey
+        return activeMDBListService?.homeModelKey(scope: scope) ?? scope
+    }
+
+    func makeMDBListHome() -> MDBListHomeContext? {
+        guard let service = activeMDBListService, let client = service.client else { return nil }
+        let modelKey = homeModelKey
+        return MDBListHomeRuntime.make(
+            reader: client, identitySources: identityIndex.identitySourcesProvider,
+            isCurrent: { [weak self] in self?.homeModelKey == modelKey },
+            allowsDiscovery: { [weak self] in
+                guard let self, homeModelKey == modelKey else { return false }
+                return profiles.activeProfile.allowsMDBListDiscovery(on: accountsProviders.homeAccounts.map(\.account))
+            }
+        )
+    }
 }
 
 @MainActor
@@ -594,6 +622,8 @@ public struct PlozziOSRootView: View {
 
     private var appContent: some View {
         setupPresentationContent
+        .mdbListTitleActions(service: appModel.activeMDBListService)
+        .environment(\.mdbListService, appModel.activeMDBListService)
         .plozzOpaqueNavigationChrome()
         .environment(contentRefreshCoordinator)
         .environment(appModel.settings.playback)
@@ -1405,7 +1435,7 @@ struct PlozziOSTabShell: View {
     let homeViewModelBox: LazyViewState<HomeViewModel>
     @Environment(\.plozziOSUpcomingFeedLoader) private var upcomingFeedLoader
     var sharedHomeViewModel: HomeViewModel {
-        homeViewModelBox.value(forKey: homeContentIdentity, onDiscard: { $0.invalidate() }) {
+        homeViewModelBox.value(forKey: appModel.homeModelKey, onDiscard: { $0.invalidate() }) {
             Self.makeHomeViewModel(appModel: appModel)
         }
     }
@@ -1575,7 +1605,7 @@ struct PlozziOSTabShell: View {
         )
     }
 
-    private static func automaticallyHiddenNavigationKeys(appModel: PlozziOSAppModel) -> Set<String> {
+    static func automaticallyHiddenNavigationKeys(appModel: PlozziOSAppModel) -> Set<String> {
         NavigationDestinationDefaults.iOSAutomaticallyHiddenKeys(
             available: NavigationDestinationDefaults.iOS(
                 visibleLibraries: appModel.visibleNavigationLibraries,
@@ -1893,14 +1923,15 @@ struct PlozziOSTabShell: View {
         return library.library.navigationSymbolName
     }
 
-    private static func makeHomeViewModel(
+    static func makeHomeViewModel(
         appModel: PlozziOSAppModel
     ) -> HomeViewModel {
-        let scope = appModel.navigationLibrariesScopeKey
+        let scope = appModel.homeModelKey
         return HomeViewModel(
             accounts: appModel.accountsProviders.homeAccounts,
             profileNamespace: appModel.profiles.activeNamespace,
             trackerWatchHistory: appModel.accountsProviders.trackerWatchHistory,
+            mdbListHome: appModel.makeMDBListHome(),
             contentStore: appModel.isOfflineMode
                 ? NoOpHomeContentStore()
                 : HomeContentStore(namespace: appModel.profiles.activeNamespace),
@@ -1915,11 +1946,12 @@ struct PlozziOSTabShell: View {
                 )
             },
             isLoadingAllowed: { [weak appModel] in
-                appModel?.allowsHomeContentLoading == true
+                guard let appModel else { return false }
+                return appModel.allowsHomeContentLoading && appModel.homeModelKey == scope
             },
             isSnapshotAccessAllowed: { [weak appModel] in
                 guard let appModel else { return false }
-                return appModel.allowsHomeContentAccess && appModel.navigationLibrariesScopeKey == scope
+                return appModel.allowsHomeContentAccess && appModel.homeModelKey == scope
             },
             sectionDiagnostics: appModel.settings.homeVisibility.sectionDiagnostics,
             pendingWatchMutations: { [weak appModel] in
@@ -2274,9 +2306,11 @@ struct PlozziOSTabShell: View {
                 systemColorScheme: systemColorScheme
             )
             .homeEditorSnapshot(sharedHomeViewModel)
+            .environment(\.usesScrollingAppTabs, usesOpaqueBottomBar)
+            .environment(\.mdbListService, appModel.activeMDBListService)
             .environment(\.themeMusicPreviewResolver, {
                 try await ThemeMusicPreviewResolver.resolve(
-                    content: homeViewModelBox.existingValue(forKey: homeContentIdentity)?.state.value,
+                    content: homeViewModelBox.existingValue(forKey: appModel.homeModelKey)?.state.value,
                     accounts: appModel.accountsProviders.homeAccounts
                 )
             })

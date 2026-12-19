@@ -4,6 +4,87 @@ import XCTest
 
 @MainActor
 final class MultiSourceRowTests: XCTestCase {
+    func testHomePresentationShufflesOnlyVisibleRowsAndKeepsTheEditorOrder() {
+        let manual: [HomeRowID] = [.global(.watchlist), .global(.continueWatching), .libraries, .global(.recentlyAdded)]
+        var visibility = HomeLibraryVisibility(rowCustomization: .init(
+            defaults: .custom, order: manual, hidden: [.global(.upcoming)], shown: Set(manual)
+        ))
+        let rows = HomeRowKind.allCases.map { HomeRow(kind: $0, loadingPlaceholderCount: 2) }
+        func order() -> [HomeRowID] {
+            HomePresentationRow.resolve(rows: rows, content: .init(), visibility: visibility).map(\.id)
+        }
+        XCTAssertEqual(order(), manual)
+        visibility.shufflesRowsDaily = true
+        let day = HomeRowDay(Date(timeIntervalSince1970: 1_800_000_000))
+        visibility.prepareRowDay(day)
+        let today = order()
+        XCTAssertEqual(order(), today)
+        XCTAssertEqual(Set(today), Set(manual))
+        XCTAssertEqual(today.prefix(2), manual.prefix(2))
+        visibility.prepareRowDay(day.tomorrow)
+        XCTAssertNotEqual(order(), today)
+        XCTAssertEqual(order().prefix(2), manual.prefix(2))
+        XCTAssertEqual(HomeSectionCatalog(libraries: []).sections(in: visibility).enabled, manual)
+        visibility.shufflesRowsDaily = false
+        XCTAssertEqual(order(), manual)
+    }
+
+    func testDailySourceIsSharedByPreviewHomeAndBrowseWithoutLoadingOtherFeeds() async throws {
+        let provider = MultiSourceProvider(memberCount: 36)
+        let account = ResolvedAccount(account: .init(id: "account", from: provider.session), provider: provider)
+        let sources: [HomeContentSource] = [
+            .init(feed: .collection("collection"), accountID: "account", serverUserID: "viewer", title: "Collection"),
+            .init(feed: .playlist("playlist"), accountID: "account", serverUserID: "viewer", title: "Playlist"),
+            .init(feed: .playlist("other"), accountID: "account", serverUserID: "other", title: "Another viewer"),
+            .init(feed: .collection("disabled"), accountID: "account", serverUserID: "viewer",
+                  libraryID: "disabled", title: "Disabled")
+        ]
+        let definition = CollectionSection(sources: sources, rotatesDaily: true)
+        var visibility = settings(definition)
+        visibility.setEnabled(false, for: "account:disabled")
+        let day = HomeRowDay(Date(timeIntervalSince1970: 1_800_000_000))
+        var selected: [String] = []
+        for date in [day, day.tomorrow] {
+            visibility.prepareRowDay(date)
+            let preview = definition.presented(accounts: [account], visibility: visibility)
+            XCTAssertEqual(preview.sources.count, 1)
+            let source = try XCTUnwrap(preview.sources.first)
+            selected.append(source.title)
+            let before = await provider.calls.count
+            let content = await HomeAggregator().unmergedContent(from: [account], visibility: visibility)
+            let row = try XCTUnwrap(content.collectionRows.first)
+            XCTAssertEqual(row.definition, preview)
+            XCTAssertTrue(row.hasMore)
+            let rendered = try XCTUnwrap(HomePresentationRow.resolve(
+                rows: [], content: .init(collectionRows: [row]), visibility: visibility, accounts: [account]
+            ).first)
+            XCTAssertEqual(rendered.choice.title, source.title)
+            let browser = HomeRowBrowseFactory.make(
+                rendered, accounts: [account], visibility: visibility, isCurrent: { true }
+            )
+            XCTAssertEqual(browser.title, source.title)
+            XCTAssertEqual(browser.items, row.items)
+            await browser.load()
+            XCTAssertNil(browser.error)
+            XCTAssertEqual(browser.items.count, 36)
+            let prefix = source == sources[0] ? "collection" : "playlist"
+            XCTAssertEqual(browser.items.map(\.id), (0..<36).map { "\(prefix)-\($0)" })
+            let calls = await provider.calls.dropFirst(before)
+            XCTAssertEqual(Set(calls.filter { $0.hasPrefix("collection:") || $0.hasPrefix("playlist:") }), ["\(prefix):\(prefix)"])
+            var renamed = visibility
+            renamed.collectionSections[0].name = "Movie night"
+            XCTAssertEqual(HomePresentationRow.resolve(
+                rows: [], content: .init(collectionRows: [row]), visibility: renamed, accounts: [account]
+            ).first?.choice.title, "Movie night")
+            let next = visibility.forHomePresentation(accounts: [account], day: date.tomorrow)
+            XCTAssertTrue(HomePresentationRow.resolve(
+                rows: [], content: .init(collectionRows: [row]), visibility: next, accounts: [account]
+            ).isEmpty)
+        }
+        XCTAssertEqual(Set(selected), ["Collection", "Playlist"])
+        XCTAssertEqual(visibility.collectionSections, [definition])
+    }
+
     func testVisibilityFilteringPreservesRawContinuationAndInventoryHint() async throws {
         let provider = MultiSourceProvider(memberCount: 250)
         let account = ResolvedAccount(account: .init(id: "account", from: provider.session), provider: provider)

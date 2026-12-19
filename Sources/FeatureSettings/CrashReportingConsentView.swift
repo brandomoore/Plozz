@@ -66,8 +66,7 @@ private struct CrashReportingConsentPrompt: View {
 
     var body: some View {
         VStack(spacing: 28) {
-            PlozzBrandArtwork(.neutral)
-                .frame(width: 80, height: 80)
+            PlozzSetupWordmark()
                 .accessibilityHidden(true)
                 .frame(maxWidth: .infinity)
 

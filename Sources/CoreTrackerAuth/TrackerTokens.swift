@@ -8,6 +8,8 @@ public struct TrackerTokens: Codable, Sendable, Equatable {
     public var accessToken: String
     public var refreshToken: String
     public var accountIdentity: String?
+    /// The public registration that issued a grant, when it varies by sign-in method.
+    public var clientID: String?
     /// Absolute expiry instant (createdAt + expiresIn).
     public var expiresAt: Date
 
@@ -15,12 +17,14 @@ public struct TrackerTokens: Codable, Sendable, Equatable {
         accessToken: String,
         refreshToken: String,
         expiresAt: Date,
-        accountIdentity: String? = nil
+        accountIdentity: String? = nil,
+        clientID: String? = nil
     ) {
         self.accessToken = accessToken
         self.refreshToken = refreshToken
         self.expiresAt = expiresAt
         self.accountIdentity = accountIdentity
+        self.clientID = clientID
     }
 
     /// Treated as expired a few minutes early so a scrobble never races the
@@ -38,6 +42,7 @@ public struct TrackerTokens: Codable, Sendable, Equatable {
     public func inheritingAccountIdentity(from previous: Self) -> Self {
         var value = self
         value.accountIdentity = previous.stableAccountIdentity
+        value.clientID = previous.clientID ?? clientID
         return value
     }
 }

@@ -6,6 +6,7 @@ package enum HomeSectionIssueResolver {
         visibility: HomeLibraryVisibility, accounts: [ResolvedAccount]
     ) -> [HomeSectionIssue] {
         guard !accounts.isEmpty else { return [] }
+        let visibility = visibility.forHomePresentation(accounts: accounts)
         let recommendations = Dictionary(
             content.librarySections.map { ($0.library.key, $0.sections) },
             uniquingKeysWith: { first, _ in first }

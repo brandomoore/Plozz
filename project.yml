@@ -92,6 +92,8 @@ targets:
         PlozzReleaseVersion: "$(PLOZZ_RELEASE_VERSION)"
         PlozzSentryDSN: "$(PLOZZ_SENTRY_DSN)"
         LSApplicationCategoryType: public.app-category.entertainment
+        MDBListDeviceClientID: "$(MDBLIST_DEVICE_CLIENT_ID)"
+        MDBListPKCEClientID: "$(MDBLIST_PKCE_CLIENT_ID)"
         CFBundleURLTypes:
           - CFBundleURLName: "$(PRODUCT_BUNDLE_IDENTIFIER).deeplink"
             CFBundleURLSchemes:
@@ -105,6 +107,8 @@ targets:
         MALClientID: "$(MAL_CLIENT_ID)"
         LastFmAPIKey: "$(LASTFM_API_KEY)"
         LastFmSharedSecret: "$(LASTFM_SHARED_SECRET)"
+        OMDBAPIKey: "$(OMDB_API_KEY)"
+        TVDBAPIKey: "$(TVDB_API_KEY)"
         TMDBBearerToken: "$(TMDB_BEARER_TOKEN)"
         TMDBProxyBaseURL: "$(TMDB_PROXY_BASE_URL)"
         NSLocalNetworkUsageDescription: "Plozz uses your local network to connect to your media server or network shares and to find nearby devices for setup."
@@ -381,6 +385,8 @@ targets:
         # Config/Secrets.local.xcconfig supplies the registration-specific value.
         TraktClientID: "$(TRAKT_CLIENT_ID)"
         WetrakrClientID: "$(WETRAKR_CLIENT_ID)"
+        MDBListDeviceClientID: "$(MDBLIST_DEVICE_CLIENT_ID)"
+        MDBListPKCEClientID: "$(MDBLIST_PKCE_CLIENT_ID)"
         # MyAnimeList client ID for anime tracking (device-code OAuth). Substituted
         # from MAL_CLIENT_ID build setting (gitignored Config/Secrets.local.xcconfig).
         # Empty by default, which disables MAL sync.
@@ -639,6 +645,8 @@ targets:
           - vlc-x-callback
         TraktClientID: "$(TRAKT_CLIENT_ID)"
         WetrakrClientID: "$(WETRAKR_CLIENT_ID)"
+        MDBListDeviceClientID: "$(MDBLIST_DEVICE_CLIENT_ID)"
+        MDBListPKCEClientID: "$(MDBLIST_PKCE_CLIENT_ID)"
         SimklClientID: "$(SIMKL_CLIENT_ID)"
         AniListClientID: "$(ANILIST_CLIENT_ID)"
         AniListClientSecret: "$(ANILIST_CLIENT_SECRET)"

@@ -4,6 +4,7 @@ import CoreModels
 import ProviderPlex
 import FeatureWatchlistCore
 import Foundation
+import MDBListService
 
 /// iOS/iPadOS adapter onto the shared ``UniversalWatchlistHost`` runtime — see the
 /// tvOS adapter for why the logic itself lives in `AppRuntime` rather than here.

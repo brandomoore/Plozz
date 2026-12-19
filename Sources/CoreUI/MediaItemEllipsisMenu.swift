@@ -20,6 +20,7 @@ public struct MediaItemEllipsisMenu: View {
     @Environment(\.mediaItemActionHandler) private var handler
     @Environment(\.mediaItemActionContext) private var context
     @Environment(\.mediaItemNavigator) private var navigator
+    @Environment(\.mediaTitleActions) private var titleActions
 
     public init(item: MediaItem) {
         self.item = item
@@ -35,7 +36,8 @@ public struct MediaItemEllipsisMenu: View {
 
     public var body: some View {
         let actions = availableActions()
-        if !actions.isEmpty {
+        let titleAction = titleActions?.action(for: item)
+        if !actions.isEmpty || titleAction != nil {
             Menu {
                 ForEach(actions) { action in
                     Button(role: action.isDestructive ? .destructive : nil) {
@@ -47,6 +49,9 @@ public struct MediaItemEllipsisMenu: View {
                     .accessibilityValue(
                         action.accessibilityState.map(Text.init) ?? Text(verbatim: "")
                     )
+                }
+                if let titleAction {
+                    Button(action: titleAction.perform) { Label(titleAction.title, systemImage: titleAction.symbol) }
                 }
             } label: {
                 Image(systemName: "ellipsis")

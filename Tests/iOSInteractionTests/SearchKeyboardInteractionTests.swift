@@ -564,9 +564,7 @@ final class SearchKeyboardInteractionTests: XCTestCase {
         let flatAgain = XCTNSPredicateExpectation(predicate: NSPredicate { [self] _, _ in
             let frame = field.frame
             guard abs(frame.minY - restingFrame.minY) <= 1,
-                  let rgb = try? sampleColor(app.screenshot(), in: CGRect(
-                    x: frame.midX, y: frame.minY - 7, width: 8, height: 3
-                  )) else { return false }
+                  let rgb = try? sampleColor(app.screenshot(), in: fieldFillArea(frame)) else { return false }
             return colorDistance(resting, rgb) < 3
         }, object: nil)
         wait(for: [flatAgain], timeout: 10)
@@ -593,7 +591,7 @@ final class SearchKeyboardInteractionTests: XCTestCase {
             XCTAssertTrue(app.buttons.containing(.staticText, identifier: "Rail poster 1").firstMatch
                 .wait(for: \.isHittable, toEqual: true, timeout: 10))
             let restingFrame = field.frame
-            let sample = CGRect(x: restingFrame.midX, y: restingFrame.minY - 7, width: 8, height: 3)
+            let sample = fieldFillArea(restingFrame)
             let resting = try surfaceColor(field, name: "discover-field-rest")
             try assertDiscoverFilterScrollsBehindHeader(field)
             XCTAssertLessThan(field.frame.minY, restingFrame.minY - 30)
@@ -693,7 +691,7 @@ final class SearchKeyboardInteractionTests: XCTestCase {
                     let field = launch(arguments: ["--search-surface-check", "--search-\(theme)"]
                         + (gradient ? ["--search-gradient"] : []) + (opaque ? ["--search-opaque"] : []))
                     let frame = field.frame
-                    let fillArea = CGRect(x: frame.midX, y: frame.minY - 7, width: 8, height: 3)
+                    let fillArea = fieldFillArea(frame)
                     let edgeArea = CGRect(x: frame.midX, y: frame.midY - 22, width: 8, height: 1)
                     let shadowArea = CGRect(x: frame.midX, y: frame.midY + 24, width: 8, height: 2)
                     let surface = app.screenshot()
@@ -727,6 +725,11 @@ final class SearchKeyboardInteractionTests: XCTestCase {
         XCTAssertTrue(failures.isEmpty, failures.joined(separator: "\n"))
     }
 
+    private func fieldFillArea(_ frame: CGRect) -> CGRect {
+        // The accessibility frame can cover the full 44-point capsule, not just the text.
+        CGRect(x: frame.midX, y: frame.midY - 17, width: 8, height: 3)
+    }
+
     private func surfaceColor(_ field: XCUIElement, name: String) throws -> [UInt8] {
         Thread.sleep(forTimeInterval: 0.6)
         let screenshot = app.screenshot()
@@ -734,9 +737,7 @@ final class SearchKeyboardInteractionTests: XCTestCase {
         attachment.name = name
         attachment.lifetime = .keepAlways
         add(attachment)
-        // Sample the surface above the text, away from its caret and glyphs.
-        let area = CGRect(x: field.frame.midX, y: field.frame.minY - 7, width: 8, height: 3)
-        return try sampleColor(screenshot, in: area)
+        return try sampleColor(screenshot, in: fieldFillArea(field.frame))
     }
 
     private func sampleColor(_ screenshot: XCUIScreenshot, in area: CGRect, screenWidth: CGFloat? = nil) throws -> [UInt8] {

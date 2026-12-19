@@ -247,13 +247,18 @@ loopback WebDAV for browsing, subtitles, seeking, resume and profile isolation.
 They do not verify LAN discovery or live SMB, NFS, SFTP or FTP servers.
 
 **Settings > Trackers** connects Trakt, Simkl, WeTrakr (when configured),
-PublicMetaDB, AniList, MyAnimeList and Last.fm for the unlocked profile. Mac
-uses device codes for Trakt, Simkl and WeTrakr, the shared code-entry forms for
+MDBList (when configured), PublicMetaDB, AniList, MyAnimeList and Last.fm for the unlocked profile. Mac
+uses device codes for Trakt, Simkl, WeTrakr and MDBList, the shared code-entry forms for
 anime accounts, manual API key entry for PublicMetaDB and browser approval
 for Last.fm. Tracker credentials use the profile’s local Keychain. When enabled,
 iCloud Sync transfers supported sign-ins through encrypted CloudKit records.
 Pausing tracking keeps the connection. Last.fm reports music,
 not video, and does not supply Continue Watching.
+
+MDBList list browsing and refresh work independently of playback tracking and
+Watchlist sync. Enabling Watchlist sync requires confirmation. With tracking
+enabled and server history available, compare history or preview an export
+before confirming changes. Switching profiles retires the open account and its lists.
 
 Mac tracker rows and account headers use the services' own icons without
 system tinting: [Trakt](https://avatars.githubusercontent.com/u/5060045?v=4),
@@ -431,7 +436,10 @@ Customize Home can reorder or hide shared, server and per-library rows, includin
 Recently Added, Next Up and provider recommendations. Edit a row to rename it
 or preview Posters, Landscape (with optional logo) or Featured using loaded
 items. Save applies the draft to this profile; clear the name and choose
-Default to restore the original presentation. Continue Watching has its own
+Default to restore the original presentation. Drag the handle or use the arrows
+to move a row. **Undo hide** (Command-Z) restores the last hidden row to its
+previous position. **Shuffle rows** changes the displayed order each day without
+changing the saved arrangement. Pin a row to keep its slot. Continue Watching has its own
 artwork controls. Optional recommendations
 are discovered when the editor opens. A missing section keeps its saved
 position. Retry an unavailable source, or dismiss an empty message without
@@ -442,8 +450,10 @@ libraries. Hiding watched titles in Recently Added keeps in-progress rewatches.
 
 Choose **Customize Home > Add row** from Home or Screens & Navigation > Home. Select
 **Choose Sources** to combine supported video libraries, collections,
-playlists, server recommendations, Continue Watching, Watchlist, Upcoming
-and Recently Added.
+playlists, server recommendations, Continue Watching, Watchlist, Upcoming,
+Recently Added and connected MDBList lists. Where discovery is allowed, choose
+**All titles** or **In my libraries** for MDBList. A catalog match alone never
+grants playback. Combine multiple sources or rotate them daily.
 Reorder sources to change how their titles interleave. You can also sort the
 whole row or filter by media and watch status. Done in the picker returns to
 the draft; Save adds it to this profile. Use the pencil to edit, arrows to

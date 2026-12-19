@@ -16,11 +16,7 @@ final class SettingsWorkspaceNavigationTests: XCTestCase {
         navigation.path = [.appearance, .artwork]
         for _ in 0..<3 {
             navigation.openHomeCustomization()
-            #if os(tvOS)
-            XCTAssertEqual(navigation.section, .screensNavigation)
-            #else
             XCTAssertEqual(navigation.section, .customizeHome)
-            #endif
             XCTAssertEqual(navigation.path, [.customizeHome])
             XCTAssertTrue(navigation.enteringDetail)
             XCTAssertFalse(navigation.restoringSidebar)
@@ -31,9 +27,7 @@ final class SettingsWorkspaceNavigationTests: XCTestCase {
             navigation.path.append(.searchResult("home-row-arrangement"))
         }
         navigation.returnToSidebar()
-        #if os(tvOS)
-        XCTAssertEqual(navigation.section, .screensNavigation)
-        #endif
+        XCTAssertEqual(navigation.section, .customizeHome)
         XCTAssertTrue(navigation.path.isEmpty)
     }
 
@@ -232,7 +226,7 @@ final class SettingsWorkspaceNavigationTests: XCTestCase {
 
     func testEveryCategoryIsTheFirstPageUntilExplicitReturn() {
         let navigation = SettingsNavigationModel()
-        for route: SettingsRoute in [.playback, .myLibraries, .appearance, .screensNavigation, .subtitles,
+        for route: SettingsRoute in [.playback, .myLibraries, .appearance, .customizeHome, .screensNavigation, .subtitles,
                                      .trailersAndMusic, .liveTV, .metadata, .topShelf, .about] {
             navigation.select(route)
             navigation.enterDetail()
@@ -275,7 +269,8 @@ final class SettingsWorkspaceNavigationTests: XCTestCase {
         let navigation = SettingsNavigationModel()
         navigation.select(.screensNavigation)
         navigation.enterDetail()
-        for route: SettingsRoute in [.customizeHome, .navigationLayout, .detailPage] {
+        XCTAssertEqual(SettingsRoute.customizeHome.access(activeProfileID: "child", isKids: true, isParentalSealed: true), .allowed)
+        for route: SettingsRoute in [.customizeLibraries, .navigationLayout, .detailPage] {
             navigation.path.append(route)
             XCTAssertEqual(navigation.section, .screensNavigation)
             XCTAssertEqual(navigation.path, [.screensNavigation, route])

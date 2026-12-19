@@ -22,15 +22,18 @@ struct PlozziOSSettingsToolbarItem<LeadingActions: View>: ToolbarContent {
     @Environment(\.plozziOSUsesVerticalToolbar) private var usesVerticalToolbar
     let horizontalPlacement: ToolbarItemPlacement
     let leadingActions: LeadingActions
+    let onEditHome: (() -> Void)?
     let action: () -> Void
 
     init(
         horizontalPlacement: ToolbarItemPlacement = .topBarTrailing,
         @ViewBuilder leadingActions: () -> LeadingActions = { EmptyView() },
+        onEditHome: (() -> Void)? = nil,
         action: @escaping () -> Void
     ) {
         self.horizontalPlacement = horizontalPlacement
         self.leadingActions = leadingActions()
+        self.onEditHome = onEditHome
         self.action = action
     }
 
@@ -61,6 +64,7 @@ struct PlozziOSSettingsToolbarItem<LeadingActions: View>: ToolbarContent {
                 leadingActions
                 PlozziOSSettingsAvatarButton(
                     diameter: usesVerticalToolbar ? 48 : PlozziOSPageHeaderLayout.actionDiameter,
+                    onEditHome: onEditHome,
                     action: action
                 )
             }
@@ -86,21 +90,36 @@ struct PlozziOSSettingsToolbarItem<LeadingActions: View>: ToolbarContent {
 /// environment app model so any toolbar can drop it in with just an action.
 struct PlozziOSSettingsAvatarButton: View {
     @Environment(PlozziOSAppModel.self) private var appModel
+    @Environment(\.themePalette) private var palette
     var diameter: CGFloat = PlozziOSPageHeaderLayout.actionDiameter
+    var onEditHome: (() -> Void)?
     let action: () -> Void
 
     var body: some View {
         let profile = appModel.profiles.activeProfile
-        Button(action: action) {
-            Label {
-                Text("Settings for \(profile.name)")
-            } icon: {
-                // Native toolbars can extract the Image without its modifiers.
-                // Bake the crop, size and original colors into the image.
-                ProfileAvatarView(
-                    profile: profile, size: diameter - 2 * PlozziOSPageHeaderLayout.profileInset,
-                    rendersAsImage: true
-                )
+        let avatar = Label {
+            Text("Settings for \(profile.name)")
+        } icon: {
+            // Native toolbars can extract the Image without its modifiers.
+            // Bake the crop, size and original colors into the image.
+            ProfileAvatarView(
+                profile: profile, size: diameter - 2 * PlozziOSPageHeaderLayout.profileInset,
+                rendersAsImage: true
+            )
+        }
+        Group {
+            if let onEditHome {
+                Menu {
+                    Button("Edit Home", systemImage: "pencil", action: onEditHome)
+                        .accessibilityIdentifier("home-profile-edit")
+                    Button("Settings", systemImage: "gearshape", action: action)
+                        .accessibilityIdentifier("home-profile-settings")
+                } label: { avatar }
+                .menuIndicator(.hidden)
+                .tint(palette.primaryText)
+                .accessibilityIdentifier("home-profile-menu")
+            } else {
+                Button(action: action) { avatar }
             }
         }
         .plozziOSPageAction(diameter: diameter)

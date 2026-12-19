@@ -1,16 +1,17 @@
-#if canImport(SwiftUI)
+#if canImport(SwiftUI) && !os(macOS)
 import CoreModels
 import CoreUI
 import PublicMetaDBService
 import SwiftUI
 
-struct PublicMetaDBHistoryExportView: View {
+package struct PublicMetaDBHistoryExportView: View {
     let service: PublicMetaDBService
+    package init(service: PublicMetaDBService) { self.service = service }
     @State private var session: PublicMetaDBHistoryExportSession?
     @State private var error: (any Error)?
     @Environment(\.themePalette) private var palette
 
-    var body: some View {
+    package var body: some View {
         GroupedSettingsPage(title: "Export server history", backIdentifier: "publicmetadb.export.back") {
             if let session {
                 PublicMetaDBHistoryExportContent(session: session)

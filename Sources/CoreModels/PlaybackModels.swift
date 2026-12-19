@@ -363,6 +363,9 @@ public struct PlaybackServerDecision: Codable, Hashable, Sendable {
 /// direct-play or transcode and hands back either a legacy resolved URL or a
 /// credential-free typed source.
 public struct PlaybackRequest: Hashable, Sendable {
+    #if os(tvOS)
+    package var hdmiAudioPassthrough: HDMIAudioPassthrough = .off
+    #endif
     /// Host-selected policy for this playback, not provider metadata. Preview/live callers stay conservative.
     public var dolbyVisionFELConversion: Bool = false
     /// Host-resolved policy; nil leaves classification to the engine's playback context.

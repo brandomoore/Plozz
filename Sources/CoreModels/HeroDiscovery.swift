@@ -1,7 +1,11 @@
 import Foundation
 
 public enum HeroDiscoverySource: String, CaseIterable, Codable, Hashable, Sendable, Identifiable {
-    case tmdb, anilist, tvdb, tvmaze
+    case tmdb, anilist, tvdb, tvmaze, mdbList
+
+    /// Selectable public Hero feeds only. A pinned list is attribution for
+    /// live-verified cards, never a public feed or a Featured preference.
+    public static let allCases: [HeroDiscoverySource] = [.tmdb, .anilist, .tvdb, .tvmaze]
 
     public var id: String { rawValue }
     public var usesTitleSeeds: Bool { false }
@@ -15,6 +19,7 @@ public enum HeroDiscoverySource: String, CaseIterable, Codable, Hashable, Sendab
         case .anilist: return "AniList"
         case .tvdb: return "TheTVDB"
         case .tvmaze: return "TVmaze"
+        case .mdbList: return "MDBList"
         }
     }
 
@@ -24,6 +29,7 @@ public enum HeroDiscoverySource: String, CaseIterable, Codable, Hashable, Sendab
         case .anilist: return "Trending and seasonal anime."
         case .tvdb: return "Movies and shows from TheTVDB's catalog."
         case .tvmaze: return "TV premieres and returning shows."
+        case .mdbList: return "MDBList"
         }
     }
 
@@ -33,6 +39,7 @@ public enum HeroDiscoverySource: String, CaseIterable, Codable, Hashable, Sendab
         case .anilist: return URL(string: "https://anilist.co")!
         case .tvdb: return URL(string: "https://thetvdb.com")!
         case .tvmaze: return URL(string: "https://www.tvmaze.com")!
+        case .mdbList: return URL(string: "https://mdblist.com")!
         }
     }
 

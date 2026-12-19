@@ -1,6 +1,7 @@
 import AniListService
 import CoreModels
 import MALService
+import MDBListService
 import SimklService
 import WetrakrService
 import TraktService
@@ -11,14 +12,18 @@ package struct VideoTrackerDelivery: TraktScrobbling {
     let wetrakr: WetrakrScrobbler
     let anilist: any AniListScrobbling
     let mal: any MALScrobbling
+    let mdbList: MDBListScrobbler?
+    let mdbListAdmission: String?
 
     @MainActor
-    package init(namespace: String?, trakt: TraktService? = nil, wetrakr: WetrakrService? = nil) {
+    package init(namespace: String?, trakt: TraktService? = nil, wetrakr: WetrakrService? = nil, mdbList: MDBListService? = nil) {
         self.trakt = trakt?.playbackScrobbler() ?? TraktServiceFactory.make(namespace: namespace).scrobbler
         self.simkl = SimklServiceFactory.make(namespace: namespace).scrobbler
         self.wetrakr = (wetrakr ?? WetrakrServiceFactory.make(namespace: namespace)).playbackScrobbler()
         self.anilist = AniListServiceFactory.make(namespace: namespace).scrobbler
         self.mal = MALServiceFactory.make(namespace: namespace).scrobbler
+        self.mdbList = mdbList?.playbackScrobbler()
+        mdbListAdmission = mdbList?.historyActivationID
     }
 
     /// A viewer-owned registry never changes namespace. Reuse its exact grants,
@@ -30,10 +35,14 @@ package struct VideoTrackerDelivery: TraktScrobbling {
         wetrakr = services.wetrakr.playbackScrobbler()
         anilist = services.anilist.scrobbler
         mal = services.mal.scrobbler
+        mdbList = services.mdbList.playbackScrobbler()
+        mdbListAdmission = services.mdbList.historyActivationID
     }
 
     package var admissions: [String: String] {
-        TrackerPlaybackAdmissions.capture(trakt: trakt, simkl: simkl, wetrakr: wetrakr, anilist: anilist, mal: mal)
+        var values = TrackerPlaybackAdmissions.capture(trakt: trakt, simkl: simkl, wetrakr: wetrakr, anilist: anilist, mal: mal)
+        values["mdblist"] = mdbListAdmission
+        return values
     }
 
     package func endLiveWatch(item: MediaItem, progress: Double) async {
@@ -67,7 +76,8 @@ package struct VideoTrackerDelivery: TraktScrobbling {
             event: event
         )
         async let wetrakrResult: Void = wetrakr.scrobble(item: item, progress: progress, event: event)
-        _ = await (traktResult, simklResult, anilistResult, malResult, wetrakrResult)
+        async let mdbListResult: Void? = mdbList?.scrobble(item: item, progress: progress, event: event)
+        _ = await (traktResult, simklResult, anilistResult, malResult, wetrakrResult, mdbListResult)
     }
 }
 
@@ -101,6 +111,7 @@ extension AppShellWatchMutationApplier {
                                                         idempotencyKey: key, expectedAccountIdentity: identity)
             },
             applyTrackerPlayback: { try await services.reportPlayback($0) },
+            applyTrackerEdit: { try await services.mdbList.applyHistoryEdit($0) },
             allAccountIDs: allAccountIDs,
             indexedSeriesSources: { index.current.sources(for: $0).filter { $0.kind == .series } },
             indexedSources: { index.current.sources(forIdentities: $0, kind: $1, anchorTitle: $2,

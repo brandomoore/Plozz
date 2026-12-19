@@ -28,6 +28,7 @@ import ProviderShare
 import SeerService
 import SimklService
 import WetrakrService
+import MDBListService
 import PublicMetaDBService
 import RatingsService
 import TraktService
@@ -601,6 +602,7 @@ final class PlozziOSAppModel {
     let traktService: TraktService
     let simklService: SimklService
     let wetrakrService: WetrakrService
+    let mdbListService: MDBListService
     let publicMetaDBService: PublicMetaDBService
     let ratingsProvider: any ExternalRatingsProviding
     let anilistService: AniListService
@@ -691,6 +693,7 @@ final class PlozziOSAppModel {
             enqueueWatchMutation: { [unowned self] mutation in
                 self.applyWatchMutation(mutation, confirmsUserAction: true)
             },
+            trackerHistoryEdit: { [unowned self] in self.mdbListService.historyEdit(item: $0, watched: $1, at: $2) },
             universalWatchlistEnabled: { [unowned self] in
                 self.runtimeFeatureFlags.isEnabled(.universalWatchlist)
             },
@@ -960,6 +963,7 @@ final class PlozziOSAppModel {
         self.traktService = trackers.trakt
         self.simklService = trackers.simkl
         self.wetrakrService = trackers.wetrakr
+        self.mdbListService = trackers.mdbList
         self.publicMetaDBService = trackers.publicMetaDB
         self.ratingsProvider = RatingsServiceFactory.make()
         self.anilistService = trackers.anilist
@@ -1140,6 +1144,32 @@ final class PlozziOSAppModel {
                 guard let self, let destination = self.wetrakrService.watchlistDestination else { return }
                 await self.trackerWatchlistConnectionChanged(destination: destination)
             }
+        }
+        self.mdbListService.trackingViewerScope = { [weak self] in self?.accountsProviders.watchMutationServerScope }
+        self.mdbListService.permitsTracking = { [weak self] in
+            guard let self else { return false }
+            return self.trackersAreScopedToActiveProfile && self.allowsHomeContentAccess
+                && !self.profiles.activeProfile.isKids && self.profiles.activeNamespace == self.mdbListService.namespace
+        }
+        self.mdbListService.onConnectionChanged = { [weak self] in
+            Task { await self?.trackerWatchlistRegistrationChanged() }
+        }
+        self.mdbListService.makeHistoryExport = { [weak self] in
+            guard let self, let store = self.durableLocalStateStore else { throw TrackerHistorySyncError.unavailable }
+            let source = self.accountsProviders.makeTrackerHistoryExportSource(
+                reconciler: self.watchReconciler,
+                isPlexIdentityResolved: { [weak self] in self?.plexHomeUsers.hasResolvedWatchMutationIdentity(forAccountID: $0) ?? false },
+                isAuthorized: { [weak self] in
+                    guard let self else { return false }
+                    return !self.isOfflineMode && self.mdbListService.permitsTracking()
+                }
+            )
+            return try self.mdbListService.makeHistoryExportSession(source: source, store: store)
+        }
+        self.mdbListService.resolveTrackingEpisode = { [weak self] series, season, episode in
+            try await self?.publicMetaDBService.resolveEpisodeIdentity?(
+                .init(tmdbID: series, mediaType: .tv, season: season, episode: episode)
+            )
         }
         self.publicMetaDBService.resolveEpisodeIdentity = { [weak self] content in
             guard let self else { throw CancellationError() }
@@ -2374,9 +2404,47 @@ final class PlozziOSAppModel {
         }
     }
 
+    func makeMDBListHistoryImport() -> TrackerHistoryImportSession {
+        makeTrackerHistoryImport(mdbListService)
+    }
+
+    func makeMDBListHistoryTransfer() -> TrackerHistoryImportSession {
+        makeTrackerHistoryImport(mdbListService, purpose: .transfer)
+    }
+
+    func makeWetrakrHistoryImport() -> TrackerHistoryImportSession {
+        makeTrackerHistoryImport(wetrakrService)
+    }
+
+    func makeSimklHistoryImport() -> TrackerHistoryImportSession {
+        makeTrackerHistoryImport(simklService)
+    }
+
+    func makeTraktHistoryImport() -> TrackerHistoryImportSession {
+        makeTrackerHistoryImport(traktService)
+    }
+
+    func makePublicMetaDBHistoryImport() -> TrackerHistoryImportSession {
+        makeTrackerHistoryImport(publicMetaDBService)
+    }
+
+    func makeAniListHistoryImport() -> TrackerHistoryImportSession {
+        makeTrackerHistoryImport(anilistService)
+    }
+
+    func makeMALHistoryImport() -> TrackerHistoryImportSession {
+        makeTrackerHistoryImport(malService)
+    }
+
     func makeTrackerHistoryImport(_ tracker: any TrackerHistoryReading) -> TrackerHistoryImportSession {
+        makeTrackerHistoryImport(tracker, purpose: .enrollment)
+    }
+
+    private func makeTrackerHistoryImport(
+        _ tracker: any TrackerHistoryReading, purpose: TrackerHistoryImportSession.Purpose
+    ) -> TrackerHistoryImportSession {
         return accountsProviders.makeTrackerHistoryImportSession(
-            tracker: tracker, reconciler: watchReconciler, syncStore: durableLocalStateStore,
+            tracker: tracker, purpose: purpose, reconciler: watchReconciler, syncStore: durableLocalStateStore,
             index: { [identityIndex] in identityIndex.identitySnapshotStore.current },
             isPlexIdentityResolved: { [weak self] in self?.plexHomeUsers.hasResolvedWatchMutationIdentity(forAccountID: $0) ?? false },
             isAuthorized: { [weak self] in
@@ -2434,7 +2502,7 @@ final class PlozziOSAppModel {
             initialSnapshot: identityIndex.identitySnapshotStore.current,
             reconciler: watchReconciler,
             downloads: downloads,
-            scrobbler: VideoTrackerDelivery(namespace: namespace, trakt: traktService, wetrakr: wetrakrService),
+            scrobbler: VideoTrackerDelivery(namespace: namespace, trakt: traktService, wetrakr: wetrakrService, mdbList: mdbListService),
             trackerTargets: trackers.playbackTargets(namespace: namespace)
         )
     }
@@ -2462,6 +2530,9 @@ final class PlozziOSAppModel {
               )?.bindingServerScope(accountsProviders.watchMutationServerScope) else { return }
         mutation.id = result.id
         mutation.capturedAt = result.reportedAt
+        if mutation.played == true {
+            mutation.trackerEdit = mdbListService.historyEdit(item: result.item, watched: true, at: result.reportedAt)
+        }
         let identity = externalPlaybackContext().identity
         guard try await result.enqueue(mutation, using: watchReconciler),
               externalPlaybackContext().identity == identity else { return }

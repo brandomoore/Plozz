@@ -1,5 +1,5 @@
 import AppKit
-import CoreModels
+@testable import CoreModels
 import FeatureAuthCore
 import SwiftUI
 import XCTest
@@ -55,6 +55,60 @@ final class MacCustomRowEditorTests: XCTestCase {
         XCTAssertNotNil(saved.localizedTitle)
         XCTAssertEqual(saved.query, expected.query)
         XCTAssertEqual(library.home.visibility.collectionSections.count, 1)
+    }
+
+    func testDraggingRowsPreservesPinnedSlotsAndDoesNotCrossEditorsOrProfiles() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let home = MacViewer(profileID: "first", defaults: defaults).home
+        let first = HomeRowID.global(.continueWatching)
+        let second = HomeRowID.global(.watchlist)
+        let last = HomeRowID.global(.recentlyAdded)
+        let hidden = HomeRowID.global(.upcoming)
+        let choices = HomeRowChoice.shared.filter { [first, second, last, hidden].contains($0.id) }
+        home.applyRows(.init(enabled: [first, second, last], disabled: [hidden]), choices: choices)
+        home.setShufflesRowsDaily(true)
+        home.setRowPinned(last, pinned: true)
+        home.setRowPinned(first, pinned: false)
+        let editor = UUID()
+        let drag = MacHomeRowDrag(editor: editor, row: first)
+        let rows = home.visibility.rowSections(choices: choices)
+        XCTAssertNil(drag.moving(to: hidden, in: rows, editor: editor))
+        XCTAssertNil(drag.moving(to: last, in: rows, editor: UUID()))
+        home.applyRows(try XCTUnwrap(drag.moving(to: last, in: rows, editor: editor)), choices: choices)
+        let saved = MacViewer(profileID: "first", defaults: defaults).home.visibility
+        XCTAssertTrue(saved.shufflesRowsDaily)
+        XCTAssertTrue(saved.isRowPinned(last))
+        XCTAssertFalse(saved.isRowPinned(first))
+        XCTAssertEqual(saved.rowSections(choices: choices).enabled, [second, last, first])
+        XCTAssertEqual(saved.rowSections(choices: choices).disabled, [hidden])
+        let other = MacViewer(profileID: "other", defaults: defaults).home.visibility
+        XCTAssertFalse(other.shufflesRowsDaily)
+        XCTAssertFalse(other.isRowPinned(last))
+    }
+
+    func testRotationKeepsAllSourcesInTheEditorAndUsesOnlyTodaysFeedOnHome() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let session = try makeSession(defaults: defaults)
+        let library = try XCTUnwrap(session.library)
+        defer { library.deactivate() }
+        var draft = MacCustomRowDraft(library: library, section: nil)
+        draft.section.sources = [.init(home: .recentlyAdded), .init(home: .continueWatching)]
+        draft.section.rotatesDaily = true
+        try draft.save()
+        let saved = try XCTUnwrap(library.home.visibility.collectionSections.first)
+        let today = Date(timeIntervalSince1970: 1_800_000_000)
+        library.home.prepareRowDay(now: today)
+        let first = library.presentedRow(saved)
+        XCTAssertEqual(first.sources.count, 1)
+        library.home.prepareRowDay(now: try XCTUnwrap(Calendar.current.date(byAdding: .day, value: 1, to: today)))
+        let next = library.presentedRow(saved)
+        XCTAssertEqual(next.sources.count, 1)
+        XCTAssertNotEqual(first.sources, next.sources)
+        XCTAssertEqual(library.home.visibility.collectionSections, [draft.section])
     }
 
     private struct Host: View {

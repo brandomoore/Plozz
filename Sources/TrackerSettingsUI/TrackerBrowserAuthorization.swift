@@ -5,14 +5,15 @@ import CoreNetworking
 import UIKit
 
 @MainActor
-final class TrackerBrowserAuthorization: NSObject, ASWebAuthenticationPresentationContextProviding {
+package final class TrackerBrowserAuthorization: NSObject, ASWebAuthenticationPresentationContextProviding {
+    package override init() { super.init() }
     private var session: ASWebAuthenticationSession?
     private var continuation: CheckedContinuation<URL, Error>?
     private var anchor: UIWindow?
     private var attemptID: UUID?
 
     @available(iOS 17.4, *)
-    func authorize(url: URL, callback: URL) async throws -> URL {
+    package func authorize(url: URL, callback: URL) async throws -> URL {
         finish(.failure(CancellationError()))
         try Task.checkCancellation()
         guard let host = callback.host,
@@ -66,7 +67,7 @@ final class TrackerBrowserAuthorization: NSObject, ASWebAuthenticationPresentati
         }
     }
 
-    func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
+    package func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
         anchor ?? ASPresentationAnchor()
     }
 

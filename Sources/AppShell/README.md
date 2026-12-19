@@ -24,6 +24,13 @@ The composition root. Wires every other module into a single running app
 and owns the top-level navigation, profile selection, and provider
 registry.
 
+Both roots expose MDBList to Settings, Home editors and media actions only for
+the authorized, non-Kids viewer once the tracker namespace matches. Offline mode
+on mobile hides the integration. A changed MDBList connection replaces the
+retained Home model, not the account scope used by Top Shelf or media links.
+Home and previews use the same scoped list reader. An unverified or managed Plex
+Home mapping cannot opt into unavailable catalog titles.
+
 ## Responsibility
 
 - `AppState` — the `@Observable @MainActor` aggregate root. Holds the
@@ -46,7 +53,9 @@ registry.
   (`shouldStorePreferencesForCurrentUser`) for the `user-management`
   entitlement.
 - `AddAccountView` — first-run "add another server" flow that routes
-  into `FeatureDiscovery` and `FeatureAuth`.
+  into `FeatureDiscovery` and `FeatureAuth`. First-run provider selection,
+  diagnostics consent and mobile setup import use the shared `PlozzSetupWordmark`
+  without the launch mascot.
 - `LibraryDiscoveryModel` — per-account "what libraries does this server
   expose?" coordination.
 - `MediaItemActionCoordinator` — the cross-feature action bus (play,
