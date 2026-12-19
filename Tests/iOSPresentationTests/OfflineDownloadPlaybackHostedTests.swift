@@ -118,6 +118,8 @@ final class OfflineDownloadPlaybackHostedTests: XCTestCase {
             }, maxAttempts: 1
         )
         for kind in [ProviderKind.plex, .emby] {
+            let video = kind == .plex ? "media.mp4" : "primary.mp4"
+            let videoBytes = Int64(try XCTUnwrap(files[video]).count)
             let record = try await queue.enqueue(.init(
                 identity: .external(source: "offline-validation", value: kind.rawValue),
                 versionID: "selected", sourceKind: .managedHTTP, quality: .sd480,
@@ -131,24 +133,42 @@ final class OfflineDownloadPlaybackHostedTests: XCTestCase {
                 await queue.pause(identityKey: record.identityKey)
                 await queue.discardPersistentWork(identityKey: record.identityKey)
             }
-            try await waitUntil {
-                let current = await registry.record(forKey: record.identityKey)
-                return current?.status == .downloading && (current?.bytesDownloaded ?? 0) >= 65_536
-            }
-            await queue.pause(identityKey: record.identityKey)
-            let paused = await registry.record(forKey: record.identityKey)
-            XCTAssertEqual(paused?.status, .paused)
-            await queue.resume(identityKey: record.identityKey)
-            try await waitUntil {
-                let current = await registry.record(forKey: record.identityKey)
-                if current?.status == .failed {
-                    XCTFail("Reduced download failed: \(String(describing: current))")
+            func transfer() async throws -> DownloadedMediaRecord {
+                let stored = await registry.record(forKey: record.identityKey)
+                let current = try XCTUnwrap(stored, "Missing \(kind.rawValue) download")
+                if current.status == .failed || current.status == .paused {
+                    let reason = current.failureReason.map(HandoffDiagnostics.redactedDetail) ?? current.status.rawValue
+                    XCTFail("\(kind.rawValue) download stopped at \(current.bytesDownloaded) bytes: \(reason)")
                     throw AppError.invalidResponse
                 }
-                return current?.status == .completed && current?.subtitleStatus == .saved
+                return current
             }
-            let fullPath = kind == .plex ? "/media.mp4" : "/primary.mp4"
-            XCTAssertEqual(requests.offsets(for: fullPath).filter { $0 == 0 }.count, 1)
+            try await waitUntil {
+                let current = try await transfer()
+                guard current.status != .completed else {
+                    XCTFail("\(kind.rawValue) completed before observing a partial download")
+                    throw AppError.invalidResponse
+                }
+                return current.status == .downloading && current.bytesDownloaded >= 65_536
+            }
+            await queue.pause(identityKey: record.identityKey)
+            let snapshot = await registry.record(forKey: record.identityKey)
+            let paused = try XCTUnwrap(snapshot)
+            XCTAssertEqual(paused.status, .paused)
+            XCTAssertEqual(paused.pauseReason, .manual)
+            XCTAssertGreaterThanOrEqual(paused.bytesDownloaded, 65_536)
+            XCTAssertLessThan(paused.bytesDownloaded, videoBytes)
+            print("Offline validation \(kind.rawValue): paused at \(paused.bytesDownloaded) of \(videoBytes) video bytes")
+            await queue.resume(identityKey: record.identityKey)
+            try await waitUntil {
+                let current = try await transfer()
+                if current.subtitleStatus == .unavailable {
+                    XCTFail("\(kind.rawValue) could not save offline subtitles")
+                    throw AppError.invalidResponse
+                }
+                return current.status == .completed && current.subtitleStatus == .saved
+            }
+            XCTAssertEqual(requests.offsets(for: "/\(video)").filter { $0 == 0 }.count, 1)
             let destination = try context.storage.pinnedFileURL(for: record)
             XCTAssertEqual(try OfflineSubtitleStore.files(beside: destination).map(\.language), ["en", "fr"])
         }
