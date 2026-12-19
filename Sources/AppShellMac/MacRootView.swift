@@ -810,6 +810,7 @@ public final class MacSession {
     private let defaults: UserDefaults
     private let checkpoints: ProfileSetupCheckpointStore
     let mediaLinks = MacMediaLinks()
+    let setupInvitations = MacSetupInvitations()
     let homeWidgets: HomeWidgetPublisher
     let downloadNotifications: DownloadNotificationNavigation
     @ObservationIgnored var downloadNotificationGeneration: UUID?
@@ -1228,6 +1229,7 @@ public final class MacSession {
         trackers?.retire()
         self.viewer?.discovery?.seer.retireProfile()
         let replacingViewer = library != nil
+        if self.viewer != nil { setupInvitations.cancel() }
         library?.deactivate()
         roster = current
         unlockedProfile = target.lock == nil ? nil : target
@@ -1349,7 +1351,10 @@ public final class MacSession {
 
     func select(profile: String, account: String? = nil) {
         if downloadNotifications.pending?.target.profileID != profile { downloadNotifications.cancelPending() }
-        if viewer != nil || switchingProfile { mediaLinks.cancel() }
+        if viewer != nil || switchingProfile {
+            setupInvitations.cancel()
+            mediaLinks.cancel()
+        }
         plexHome.pending = nil
         unlockRequest = nil
         do { try activate(profile, preferring: account) }
@@ -1360,6 +1365,7 @@ public final class MacSession {
     }
 
     func cancelProfileUnlock() {
+        setupInvitations.cancel()
         unlockRequest = nil
         mediaLinks.cancel()
         downloadNotifications.cancelPending()
@@ -1411,6 +1417,7 @@ public final class MacSession {
     }
 
     private func retireViewer() {
+        setupInvitations.cancel()
         homeWidgets.authorize(nil)
         viewer?.discovery?.seer.retireProfile()
         trackers?.retire()
@@ -1549,13 +1556,17 @@ public final class MacSession {
         } catch { failure = "Couldn’t add this profile." }
     }
 
-    func managementModel() throws -> ProfilesModel {
+    func validateManagementAccess() throws {
         guard player == nil, !busy, canManageProfiles, let store else { throw AppError.accessRestricted }
         let current = try profiles.readProfiles()
         try validate(current)
         guard current == roster,
               hasCurrentMembership(try profiles.readActiveAccountIDs(forProfile: profileID) ?? [], visible: store.loadAccounts()),
               accounts.allSatisfy({ library?.source($0.id)?.authorized == true }) else { throw AppError.accessRestricted }
+    }
+
+    func managementModel() throws -> ProfilesModel {
+        try validateManagementAccess()
         let model = try ProfilesModel(preparingForLaunch: profiles)
         guard !model.managementRequiresParentalPIN else { throw AppError.accessRestricted }
         roster = model.profiles
@@ -1754,6 +1765,7 @@ public final class MacSession {
         cancelPreparation()
         resetMusicQueue()
         mediaLinks.cancel()
+        setupInvitations.cancel()
         if enabled { homeWidgets.authorize(nil) }
         offline.set(enabled, sources: library?.downloadSources ?? [])
         let ids = Set(accounts.filter { $0.server.provider == .mediaShare }.map(\.id))
@@ -2774,7 +2786,10 @@ public struct MacRootView: View {
         content.task(id: session.player == nil) {
             if session.player == nil { session.restore() }
         }
-        .onOpenURL { if !session.offlineMode { session.mediaLinks.receive($0, in: session) } }
+        .onOpenURL { session.receiveURL($0) }
+        .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
+            if let url = activity.webpageURL { session.setupInvitations.receive(url, in: session) }
+        }
         .background {
             if session.homeWidgets.store != nil { MacWidgetPublication(session: session) }
         }

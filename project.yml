@@ -87,6 +87,7 @@ targets:
           - CFBundleURLName: com.thatcube.Plozz.Mac.deeplink
             CFBundleURLSchemes:
               - ${PLOZZ_URL_SCHEME}
+              - plozz-pair
         TraktClientID: "$(TRAKT_CLIENT_ID)"
         WetrakrClientID: "$(WETRAKR_CLIENT_ID)"
         SimklClientID: "$(SIMKL_CLIENT_ID)"

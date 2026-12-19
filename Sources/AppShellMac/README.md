@@ -273,9 +273,16 @@ sign-ins need permission to upload. Local files, downloads, device preferences,
 and generated SSH private keys stay on the Mac. Plex Home grants are resolved
 locally. Turning sync off does not erase the household.
 
-In **Device Setup**, choose **Import Setup** to receive settings on this Mac
-or **Send Setup** to configure another device over the local network. Compare
-codes when prompted. Pairing does not opt the Mac into ongoing sync. Servers
+In **Device Setup**, choose **Import Setup** or **Send Setup** and scan the
+displayed QR code on the other device. Nearby devices and manual codes also
+work. On Mac, **Open Setup Invitation** accepts a pasted Plozz link or a saved
+QR image, including during first run. Links and images require a code comparison
+before sending. Confirm **Import** before applying a received setup.
+
+The Mac registers `plozz-pair://`. Automatic handling of `https://plozz.app/pair`
+requires Associated Domains and a matching website association for the Mac app.
+The Preview uses image files rather than camera access. Local pairing does not
+require CloudKit or opt the Mac into ongoing sync. Servers
 that still need access appear under **Servers to Set Up**. **Sync Now** fetches
 before publishing. **Reload From iCloud** fetches a fresh copy; **Reset Sync**
 replaces cloud data from this device. **Erase Sync Data** deletes shared data
