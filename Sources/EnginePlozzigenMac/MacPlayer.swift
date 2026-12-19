@@ -694,6 +694,23 @@ package final class MacPlayer {
         if state == .playing && started && !stopped { report(.progress) }
     }
 
+    func onDemandLoadOptions() -> LoadOptions {
+        let lossless = LosslessAudioSettingsStore(defaults: deviceDefaults).load()
+        var options = LoadOptions(audioBridgeMode: lossless ? .lossless : .surroundCompat)
+        guard case .video(let video) = request else {
+            options.applyUpscaling(PlaybackVideoUpscaling(settings.videoUpscaling))
+            return options
+        }
+        if video.discPlayback != .openMenu, video.externalAudioURL == nil {
+            options.applyUpscaling(video.videoUpscaling ?? PlaybackVideoUpscaling(settings.videoUpscaling))
+        }
+        if case .url(let url) = input, !url.isFileURL, !video.suppressOrdinaryWatchReporting {
+            options.applyReadAhead(PlaybackReadAheadStore(defaults: deviceDefaults).load())
+            options.applyRemoteMatroskaStartup(for: video, url: url)
+        }
+        return options
+    }
+
     private func load() async {
         do {
             try Task.checkCancellation()
@@ -715,18 +732,7 @@ package final class MacPlayer {
             } else if isMusic {
                 options = LoadOptions(audioOnly: true)
             } else {
-                let lossless = LosslessAudioSettingsStore(defaults: deviceDefaults).load()
-                options = LoadOptions(audioBridgeMode: lossless ? .lossless : .surroundCompat)
-                if case .video(let video) = request {
-                    if video.discPlayback != .openMenu, video.externalAudioURL == nil {
-                        options.applyUpscaling(video.videoUpscaling ?? PlaybackVideoUpscaling(settings.videoUpscaling))
-                    }
-                    if case .url(let url) = input, !url.isFileURL, !video.suppressOrdinaryWatchReporting {
-                        options.applyReadAhead(PlaybackReadAheadStore(defaults: deviceDefaults).load())
-                    }
-                } else {
-                    options.applyUpscaling(PlaybackVideoUpscaling(settings.videoUpscaling))
-                }
+                options = onDemandLoadOptions()
             }
             var audioIndex: Int32?
             if case .video(let video) = request {

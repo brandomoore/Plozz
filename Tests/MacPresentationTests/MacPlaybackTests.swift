@@ -878,6 +878,83 @@ final class MacPlaybackTests: XCTestCase {
         return .init(status: 206, headers: headers, body: media.subdata(in: start..<(last + 1)))
     }
 
+    func testMatroskaUsesTheResolvedURLAndCurrentBufferPreference() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = PlaybackReadAheadStore(defaults: defaults)
+        let url = try XCTUnwrap(URL(string: "https://fixture.invalid/videos/42/stream"))
+        var request = PlaybackRequest(item: .init(id: "42", title: "Orbit", kind: .movie), streamURL: url,
+                                      sourceMetadata: .init(container: "mkv", video: .init(codec: "hvc1")))
+        func check(_ resolved: URL, bounded: Bool, short: Bool, segments: Int? = nil, line: UInt = #line) throws {
+            let player = try MacPlayer(url: resolved, title: request.item.title, request: .video(request))
+            defer { player.stop() }
+            player.deviceDefaults = defaults
+            let options = player.onDemandLoadOptions()
+            XCTAssertEqual(options.boundsResumedHeadFetch, bounded, line: line)
+            XCTAssertEqual(options.vodSegmentDuration, short ? 1 : nil, line: line)
+            XCTAssertEqual(options.forwardBufferSegments, segments, line: line)
+            XCTAssertTrue(options.progressiveSegmentDelivery, line: line)
+        }
+        for bitrate: Int? in [nil, 15_999_999, 16_000_000] {
+            request.sourceMetadata?.video?.bitrate = bitrate
+            try check(url, bounded: true, short: bitrate == 16_000_000)
+        }
+        for (preference, count) in zip(PlaybackReadAhead.allCases.dropFirst(), [15, 75, 150, 2_700]) {
+            store.save(preference)
+            try check(url, bounded: true, short: false, segments: count)
+        }
+        try check(URL(fileURLWithPath: "/movie.mkv"), bounded: false, short: false)
+        store.save(.automatic)
+        request.sourceMetadata?.video?.codec = "avc1"
+        try check(url, bounded: true, short: true)
+        request.isManifestStream = true
+        try check(url, bounded: false, short: false)
+        request.isManifestStream = false
+        request.deliveryMode = .remux
+        try check(url, bounded: false, short: false)
+        request.deliveryMode = .plozzigen
+        request.sourceMetadata?.video?.codec = "av1"
+        try check(url, bounded: false, short: false)
+    }
+
+    func testRemoteMatroskaResumeBoundsTheOpeningReadAndPlaysFromTheSavedPosition() async throws {
+        let fixture = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "song-performance", withExtension: "mkv"))
+        let media = try Data(contentsOf: fixture)
+        let server = try LoopbackHTTPServer {
+            Self.mediaResponse($0, media: media, type: "video/x-matroska", etag: "\"fixture\"")
+        }
+        addTeardownBlock { await server.stop() }
+        let origin = try await server.start()
+        try await checkRemoteMatroska(server: server, url: origin.appendingPathComponent("videos/42/stream"), start: 15)
+        try await checkRemoteMatroska(server: server, url: origin.appendingPathComponent("videos/43/stream"), start: 0)
+    }
+
+    private func checkRemoteMatroska(server: LoopbackHTTPServer, url: URL, start: TimeInterval) async throws {
+        let request = PlaybackRequest(
+            item: MediaItem(id: "42", title: "Orbit", kind: .movie), streamURL: url, startPosition: start,
+            sourceMetadata: .init(container: "mkv", video: .init(codec: "h264", bitrate: 16_000_000))
+        )
+        let player = try MacPlayer(url: url, title: request.item.title, request: .video(request))
+        player.volume = 0
+        let window = offscreenWindow(size: .init(width: 960, height: 540))
+        defer { player.stop(); window.close() }
+        window.contentView = NSHostingView(rootView: MacPlayerView(player: player, close: {}))
+        window.orderBack(nil)
+        try await eventually("The MKV did not present at the requested position") {
+            player.state == .playing && player.engine.hasFirstFrameReadyForDisplay && !player.engine.isSeeking
+                && abs(player.engine.currentTime - request.startPosition) < 2
+        }
+        let first = player.engine.currentTime
+        try await eventually("The MKV did not advance") { player.engine.currentTime > first + 0.5 }
+        XCTAssertEqual(player.engine.volume, 0)
+        let requests = await server.requests
+        let head = try XCTUnwrap(requests.first {
+            $0.method == "GET" && $0.target == url.path && ($0.headers["range"]?.hasPrefix("bytes=0-") ?? true)
+        })
+        XCTAssertEqual(head.headers["range"], start > 0 ? "bytes=0-4194303" : "bytes=0-33554431")
+    }
+
     func testWebDAVPersonalVideoPlaybackAndProfileResumeIsolation() async throws {
         let fixture = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "glow-hd", withExtension: "mp4"))
         let files = MacShareFixture(files: [
