@@ -3,6 +3,14 @@ import AppKit
 import CoreModels
 import SwiftUI
 
+package enum MacPlayerDrawerLayout {
+    package static let shelfHeight: CGFloat = 155
+    package static let cardSpacing: CGFloat = 10
+    static let inset: CGFloat = 16
+    static let tabHeight: CGFloat = 32
+    static let tabFillInset: CGFloat = 2
+}
+
 struct MacTitleDrawer: View {
     let player: MacPlayer
     let info: MacPlayerInfo
@@ -20,7 +28,9 @@ struct MacTitleDrawer: View {
 
     var body: some View {
         let available = tabs
-        VStack(alignment: .leading, spacing: 13) {
+        let height = available.isEmpty && info.artwork == nil ? nil : MacPlayerDrawerLayout.shelfHeight
+        let tabGap = MacPlayerDrawerLayout.inset - MacPlayerDrawerLayout.tabFillInset
+        VStack(alignment: .leading, spacing: tabGap) {
             HStack(spacing: 8) {
                 if available.isEmpty {
                     Text("Info").font(.headline).accessibilityAddTraits(.isHeader)
@@ -39,14 +49,17 @@ struct MacTitleDrawer: View {
                 Spacer(minLength: 0)
                 DrawerCloseButton(player: player)
             }
+            .frame(minHeight: MacPlayerDrawerLayout.tabHeight)
             ZStack(alignment: .topLeading) {
-                shelf(available)
+                shelf(available, height: height)
                     .id(selected)
                     .transition(.opacity)
             }
+            .frame(height: height, alignment: .topLeading)
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: selected)
         }
-        .padding(16)
+        .padding(.top, tabGap)
+        .padding([.horizontal, .bottom], MacPlayerDrawerLayout.inset)
         .frame(maxWidth: 706)
         .modifier(MacPlayerGlass(RoundedRectangle(cornerRadius: 22)))
         .onChange(of: available) {
@@ -56,7 +69,7 @@ struct MacTitleDrawer: View {
         .task { await player.panelContent?.load() }
     }
 
-    @ViewBuilder private func shelf(_ available: [PlayerOptionalTab]) -> some View {
+    @ViewBuilder private func shelf(_ available: [PlayerOptionalTab], height: CGFloat?) -> some View {
         if let selected, available.contains(selected) {
             if selected == .chapters {
                 MacPlayerChapters(player: player, chapters: chapters,
@@ -67,7 +80,7 @@ struct MacTitleDrawer: View {
                 player.panelContent?.shelf(selected)
             }
         } else {
-            PlayerInfoCard(player: player, info: info)
+            PlayerInfoCard(player: player, info: info, height: height)
         }
     }
 }
@@ -93,7 +106,7 @@ private struct DrawerTabs: View {
                 } label: {
                     Text(tab?.title ?? LocalizedStringResource("Info"))
                         .font(.body.weight(.semibold))
-                        .padding(.horizontal, 11).frame(minHeight: 32)
+                        .padding(.horizontal, 11).frame(minHeight: MacPlayerDrawerLayout.tabHeight)
                         .contentShape(.capsule)
                 }
                 .buttonStyle(DrawerTabStyle(selected: tab == selected, identifier: identifier))
@@ -152,7 +165,7 @@ private struct DrawerTabStyle: ButtonStyle {
                     .animation(reduceMotion ? nil : fade, value: opacity)
                     .scaleEffect(reduceMotion ? CGSize(width: 1, height: 1) : scale)
                     .animation(reduceMotion ? nil : selected ? release : .easeOut(duration: down ? 0.055 : 0.09), value: scale)
-                    .padding(.vertical, 2)
+                    .padding(.vertical, MacPlayerDrawerLayout.tabFillInset)
                     .allowsHitTesting(false)
             }
             .background { MacPlayerTrackingArea(hovered: $hovered, identifier: identifier).accessibilityHidden(true) }
@@ -173,11 +186,12 @@ struct DrawerCloseButton: View {
 private struct PlayerInfoCard: View {
     let player: MacPlayer
     let info: MacPlayerInfo
+    let height: CGFloat?
 
     var body: some View {
-        HStack(alignment: .top, spacing: 16) {
+        HStack(alignment: .top, spacing: MacPlayerDrawerLayout.inset) {
             if let art = info.artwork {
-                PlayerArtwork(image: art, height: 117, radius: 10)
+                PlayerArtwork(image: art, height: MacPlayerDrawerLayout.shelfHeight, radius: 10)
             }
             VStack(alignment: .leading, spacing: 6) {
                 Text(verbatim: info.name).font(.title2.bold()).lineLimit(2).help(info.name)
@@ -185,9 +199,10 @@ private struct PlayerInfoCard: View {
                     Text(verbatim: facts).font(.subheadline).foregroundStyle(.secondary).lineLimit(1).help(facts)
                 }
                 if let overview = info.overview, !overview.isEmpty {
-                    Text(verbatim: overview).lineLimit(3).help(overview)
+                    Text(verbatim: overview).lineLimit(4).help(overview).layoutPriority(-1)
                 }
                 if !player.isLive {
+                    if height != nil { Spacer(minLength: 0) }
                     HStack {
                         Button("Restart", systemImage: "arrow.counterclockwise") {
                             if player.seek(0) != nil { player.dismissPanel() }
@@ -205,10 +220,10 @@ private struct PlayerInfoCard: View {
                     }
                     .buttonStyle(.bordered).buttonBorderShape(.capsule)
                     .disabled(!player.canChangeStream)
-                    .padding(.top, 3)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(height: height, alignment: .topLeading)
         }
     }
 }

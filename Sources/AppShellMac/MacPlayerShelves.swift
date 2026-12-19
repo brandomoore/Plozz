@@ -323,10 +323,9 @@ struct MacPlayerShelf: View {
     let tab: PlayerOptionalTab
     @State private var person: MacPersonRoute?
     @FocusState private var face: String?
-    nonisolated fileprivate static let videoHeight: CGFloat = 155
-    nonisolated static let spacing: CGFloat = 10
+    nonisolated static let spacing = MacPlayerDrawerLayout.cardSpacing
     nonisolated static let portraitSize: CGFloat = 72
-    fileprivate static let castPortrait: CGFloat = 88
+    fileprivate static let castPortrait: CGFloat = 100
 
     var body: some View {
         if let session = model.session, model.hasContent(tab) {
@@ -349,7 +348,6 @@ struct MacPlayerShelf: View {
                     }
                 }
             }
-            .frame(height: tab == .cast && person == nil ? 144 : Self.videoHeight, alignment: .top)
             .onChange(of: person) { old, new in
                 if new == nil { face = old?.person.id }
             }
@@ -493,7 +491,7 @@ private struct MacPlayerResumeSlot: Layout {
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         guard let card = subviews.first else { return .zero }
         // Start with full-height artwork to measure the actual caption lines and spacing.
-        let height = MacPlayerShelf.videoHeight
+        let height = MacPlayerDrawerLayout.shelfHeight
         let full = card.sizeThatFits(.init(width: height * aspect, height: nil))
         let captions = max(0, full.height - height)
         let maximum = max(1, (height - captions) * aspect)

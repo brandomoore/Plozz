@@ -590,8 +590,10 @@ server responds and removes unavailable copies. It loads history separately
 when Home does not supply it. Choosing a card here always plays it.
 Episode and resume choices go through the owning account and the usual
 version picker. Settings > Playback controls which tabs are shown.
-The drawer keeps tab labels in place and highlights only the hovered, pressed
-or selected label. A menu replaces the tabs when their labels don't fit.
+The drawer keeps the same height and margins across tabs. The Info image
+fills the content height, with playback actions aligned to its bottom edge.
+Only the hovered, pressed or selected label is highlighted. A menu replaces
+the tabs when their labels don't fit.
 With no other tabs, Info is a heading. Only the shelf contents crossfade.
 Reduce Motion switches immediately. Hover highlights interactive controls
 and playable cards without moving the click targets. The pointer hides with
