@@ -1853,15 +1853,11 @@ struct PlozziOSTabShell: View {
             if let library = appModel.visibleNavigationLibraries.first(where: { $0.key == key }) {
                 PlozziOSLibraryDestinationView(
                     appModel: appModel,
-                    route: PlozziOSLibraryRoute(library: library.library, accountID: library.accountID)
+                    route: PlozziOSLibraryRoute(library: library.library, accountID: library.accountID),
+                    onShowSettings: showSettings
                 )
                 .id(homeContentIdentity)
                 .plozziOSItemNavigation(appModel: appModel)
-                .toolbar {
-                    if usesVerticalToolbar || !hasVisibleSettingsNavigationEntry {
-                        PlozziOSSettingsToolbarItem(horizontalPlacement: .primaryAction, action: showSettings)
-                    }
-                }
                 .background { AppBackground(palette: palette) }
             }
         case .settings:

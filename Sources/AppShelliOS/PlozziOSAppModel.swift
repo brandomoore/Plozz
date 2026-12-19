@@ -618,7 +618,7 @@ final class PlozziOSAppModel {
     let malService: MALService
     let crashReporting: CrashReportingSettingsModel
     let crashReportingController: CrashReportingController
-    let appLanguage: AppLanguageSettingsModel
+    var appLanguage: AppLanguageSettingsModel { settings.appLanguage }
     private(set) var requiresLaunchProfileSelection: Bool
     private(set) var settings: PlozziOSSettingsModel
     @ObservationIgnored
@@ -865,7 +865,6 @@ final class PlozziOSAppModel {
         let offline = offlineAvailable && UserDefaults.standard.bool(forKey: OfflineMode.preferenceKey)
         self.offlineMode = PlozziOSOfflineModeModel(isEnabled: offline, monitorsConnectivity: offlineAvailable)
         OfflineMode.shared.setEnabled(offline)
-        self.appLanguage = appLanguage ?? AppLanguageSettingsModel()
         let appAdmission = AppAdmissionModel(store: appAdmissionStore)
         self.appAdmission = appAdmission
         let authenticatedHTTPResolver = ManagedAuthenticatedHTTPResolver()
@@ -983,8 +982,10 @@ final class PlozziOSAppModel {
         self.crashReporting = CrashReportingSettingsModel()
         self.crashReportingController = CrashReportingController()
         self.requiresLaunchProfileSelection = requiresLaunchProfileSelection
+        AppLanguageSettingsStore.migrateSharedLanguage(for: profiles)
         let initialSettings = PlozziOSSettingsModel(
             namespace: profiles.activeNamespace,
+            appLanguage: appLanguage,
             allowsDiscovery: { !profiles.activeProfile.isKids },
             isSeerrConfigured: { seerService.isConfigured }
         )
@@ -1001,7 +1002,7 @@ final class PlozziOSAppModel {
             mediaShareRuntime: mediaShareRuntime,
             accountsProviders: accountsProviders,
             settingsNamespace: profiles.activeNamespace,
-            appLanguage: self.appLanguage,
+            appLanguage: initialSettings.appLanguage,
             authenticatedHTTPResolver: authenticatedHTTPResolver,
             statusPresenter: transientStatusPresenter
         )

@@ -39,10 +39,8 @@ struct PlozzApp: App {
 
     var body: some Scene {
         WindowGroup {
-            // tvOS has no per-app language control in Settings.app, so this is the
-            // only way a household can run Plozz in a language other than the
-            // device's. See CoreUI.AppLanguageScope.
-            AppLanguageScope {
+            // A profile that follows System must not inherit the primary profile's override.
+            Group {
                 if !ReleaseChannelLaunch.shared.isReady {
                     ProgressView()
                 } else if let launchProfiles {

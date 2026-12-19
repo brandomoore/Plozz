@@ -164,8 +164,10 @@ struct PresentationHostApp: App {
         let model: PlozziOSAppModel
         let musicNavigation = ProcessInfo.processInfo.arguments.contains("--music-navigation-fixture")
         let trailerLibraries = ProcessInfo.processInfo.arguments.contains("--trailer-libraries-fixture")
+        // With no media account the shell prefers Live TV, not the Home menu used as the rail baseline.
         if musicNavigation || trailerLibraries || ProcessInfo.processInfo.arguments.contains("--libraries-in-more")
             || ProcessInfo.processInfo.arguments.contains("--content-in-more")
+            || ProcessInfo.processInfo.arguments.contains("--profile-rail-fixture")
             || ProcessInfo.processInfo.arguments.contains("--navigation-scroll-fixture")
             || ProcessInfo.processInfo.arguments.contains("--streaming-settings-source") {
             let accounts = AccountStore(secureStore: InMemorySecureStore())
@@ -180,7 +182,11 @@ struct PresentationHostApp: App {
             let account = Account(id: "navigation-library", from: provider.session)
             let defaults = UserDefaults(suiteName: "MoreNavigationFixture.\(UUID().uuidString)")!
             model = PlozziOSAppModel(accountStore: accounts, profileStore: ProfileStore(defaults: defaults))
-            let profile = model.profiles.add(name: "Navigation", isAwaitingSetup: false)
+            let restricted = ProcessInfo.processInfo.arguments.contains("--restricted-library-fixture")
+            let profile = model.profiles.add(name: "Navigation", isAwaitingSetup: false, isKidsProfile: restricted)
+            if restricted {
+                model.profiles.setParentalPIN(ParentalPIN.make(pin: "1234", iterations: 1))
+            }
             model.profiles.select(profile.id)
             model.refreshActiveProfileSettings()
             model.accountsProviders.registry.register(.plex) { _ in provider }
@@ -206,6 +212,14 @@ struct PresentationHostApp: App {
                     )
                 })
             }
+        } else if ProcessInfo.processInfo.arguments.contains("--long-profile-roster") {
+            let defaults = UserDefaults(suiteName: "ProfileRosterFixture.\(UUID())")!
+            model = PlozziOSAppModel(accountStore: AccountStore(secureStore: InMemorySecureStore()),
+                                    profileStore: ProfileStore(defaults: defaults))
+            for index in 1...24 {
+                _ = model.profiles.add(name: "Viewer \(index)", isAwaitingSetup: false)
+            }
+            model.profiles.markFirstRunProfileSetupComplete()
         } else if ProcessInfo.processInfo.arguments.contains("--kids-settings") {
             let defaults = UserDefaults(suiteName: "KidsSettingsFixture.\(UUID())")!
             model = PlozziOSAppModel(accountStore: AccountStore(secureStore: InMemorySecureStore()),
@@ -265,9 +279,11 @@ struct PresentationHostApp: App {
             let enabled: [String]
             if ProcessInfo.processInfo.arguments.contains("--navigation-scroll-fixture") {
                 available.append("navigation-library:movies")
+                let fourth = ProcessInfo.processInfo.arguments.contains("--profile-rail-fixture")
+                    ? NavigationLibraryLayout.watchlistKey : NavigationLibraryLayout.settingsKey
                 enabled = [
                     NavigationLibraryLayout.homeKey, "navigation-library:movies",
-                    NavigationLibraryLayout.downloadsKey, NavigationLibraryLayout.settingsKey,
+                    NavigationLibraryLayout.downloadsKey, fourth,
                     NavigationLibraryLayout.searchKey
                 ]
             } else if ProcessInfo.processInfo.arguments.contains("--libraries-in-more") {
@@ -292,6 +308,10 @@ struct PresentationHostApp: App {
                 enabled = ProcessInfo.processInfo.arguments.contains("--live-tv-in-more")
                     ? order.filter { $0 != NavigationLibraryLayout.liveTVKey } + [NavigationLibraryLayout.liveTVKey]
                     : order
+            } else if musicNavigation && ProcessInfo.processInfo.arguments.contains("--profile-rail-fixture") {
+                available.append(NavigationLibraryLayout.musicKey)
+                enabled = [NavigationLibraryLayout.homeKey, NavigationLibraryLayout.musicKey,
+                           NavigationLibraryLayout.upcomingKey, NavigationLibraryLayout.searchKey]
             } else if ProcessInfo.processInfo.arguments.contains("--profile-rail-fixture") {
                 enabled = [
                     NavigationLibraryLayout.homeKey, NavigationLibraryLayout.watchlistKey,
@@ -914,6 +934,10 @@ private struct SettingsInteractionFixture: View {
                 .environment(heroTrailers)
                 .task {
                     let arguments = ProcessInfo.processInfo.arguments
+                    if arguments.contains("--music-navigation-fixture") {
+                        appModel.music?.configure(appModel: appModel)
+                        await appModel.music?.probe(appModel: appModel)
+                    }
                     if arguments.contains("--libraries-in-more") || arguments.contains("--navigation-scroll-fixture") {
                         await appModel.refreshNavigationLibraries()
                         precondition(!appModel.visibleNavigationLibraries.isEmpty, "The library fixture must discover Movies")

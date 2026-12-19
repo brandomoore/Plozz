@@ -5,6 +5,7 @@ import SwiftUI
 
 struct PlozziOSAllLibrariesDestinationView: View {
     @Environment(\.locale) private var locale
+    @Environment(\.plozziOSIsOverflowDestination) private var isOverflowDestination
     let appModel: PlozziOSAppModel
 
     private var title: String { // l10n:content - locale-scoped resource for the shared grid's String API
@@ -54,7 +55,7 @@ struct PlozziOSAllLibrariesDestinationView: View {
             }
         }
         .navigationTitle(title)
-        .navigationBarTitleDisplayMode(.inline)
+        .toolbarTitleDisplayMode(isOverflowDestination ? .inline : .large)
     }
 }
 #endif

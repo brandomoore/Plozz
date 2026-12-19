@@ -77,6 +77,14 @@ struct PlozziOSLiveTVDestination: View {
         self.restoreDestination = restoreDestination
     }
 
+    static func sourceApprovalContext(profiles: ProfilesModel, profileID: String) -> LiveTVSourceApprovalContext? {
+        // An unavailable roster yields a display-only fallback with a new creation date
+        // on every read. It cannot authorize sources or serve as a stable change token.
+        guard profiles.activeProfileID == profileID,
+              profiles.profiles.contains(where: { $0.id == profileID }) else { return nil }
+        return LiveTVSourceApprovalContext(profiles: profiles)
+    }
+
     private func liveTVContent(cache: LiveTVIndexedCache, runtime: LiveTVLibraryRuntime) -> some View {
         LiveTVPrototypeView(
             isActive: isActive,
@@ -114,7 +122,9 @@ struct PlozziOSLiveTVDestination: View {
             reloadLibrary: runtime.retry,
             prepareLibraryChannels: runtime.prepareForEditing,
             libraryIsAuthorized: { [weak runtime] in runtime?.authorizationID != nil },
-            sourceApprovalContext: { [profiles] in LiveTVSourceApprovalContext(profiles: profiles) },
+            sourceApprovalContext: { [profiles, profileID] in
+                Self.sourceApprovalContext(profiles: profiles, profileID: profileID)
+            },
             homeModel: HomeLiveTVRuntime.model(profileID: profileID),
             homeAuthorizationID: HomeLiveTVRuntime.authorizationID(profileID: profileID, accounts: accountsProviders),
             onOpenTitle: navigateToItem.map { navigator in { navigator($0) } },

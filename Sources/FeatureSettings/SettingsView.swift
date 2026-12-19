@@ -441,15 +441,22 @@ public struct SettingsView: View {
             supportsCinemaPreviews: cinemaPreviewSupport != nil
         ) {
             VStack(alignment: .leading, spacing: 28) {
-                // The active profile's own container comes FIRST. Almost
-                // everything anyone opens Settings to change is in here —
-                // playback, appearance, trackers — while the device-shared
-                // section is servers and profile management, which is setup
-                // you do once. Ordering by "what belongs to the whole Apple
-                // TV" put the rarely-touched half at the top and pushed the
-                // rest below it. Switching profiles swaps everything inside
-                // this container at once.
                 profileContainer
+                ForEach(ProfileSettingsCategory.Section.allCases) { section in
+                    VStack(alignment: .leading, spacing: SettingsFormMetrics.relatedControlSpacing) {
+                        Text(section.title)
+                            .settingsSectionHeader()
+                            .padding(.horizontal, SettingsFormMetrics.headingInset)
+                            .accessibilityAddTraits(.isHeader)
+                        SettingsControlGroup(dividerLeadingInset: SettingsRowMetrics.iconTitleInset) {
+                            ForEach(section.categories(
+                                isKids: activeProfile.isKids, showsParentalControls: showsParentalControlsSection
+                            )) { category in
+                                profileRow(category)
+                            }
+                        }
+                    }
+                }
 
                 // Then what every profile shares, regardless of who is using
                 // it — unless a Kids Profile is active, in which case the
@@ -482,17 +489,17 @@ public struct SettingsView: View {
         }
     }
 
-    // MARK: - Profile container (header + all settings this profile owns)
+    // MARK: - Profile identity
 
-    /// One visual container that wraps the active profile's identity AND
-    /// every setting it saves. The profile header is the *top* of the same
-    /// card the rows are nested in — so it reads as "the profile owns these."
     private var profileContainer: some View {
         VStack(alignment: .leading, spacing: 0) {
             profileHeaderInline
-            PlozzDivider()
-            profileOwnedRows
-                .padding(SettingsFormMetrics.groupInset)
+            if showsParentalControlsSection {
+                PlozzDivider()
+                sectionRow(KidsProfileCopy.nameAndAvatar, icon: "person.crop.circle",
+                           route: .profileAppearance(profileID: activeProfile.id))
+                    .padding(SettingsFormMetrics.groupInset)
+            }
         }
         .environment(\.settingsFormTextInset, SettingsRowMetrics.horizontalPadding)
         .environment(\.settingsFormRowsFlushLeading, false)
@@ -568,40 +575,21 @@ public struct SettingsView: View {
         .settingsGroupSurface(cornerRadius: PlozzTheme.Metrics.mediumCardCornerRadius)
     }
 
-    /// Categories inside the active profile's panel; household setup stays separate.
     @ViewBuilder
-    private var profileOwnedRows: some View {
-        SettingsControlRows(dividerLeadingInset: SettingsRowMetrics.iconTitleInset) {
-            ForEach(ProfileSettingsCategory.allCases) { category in
-                switch category {
-                case .libraries:
-                    if showsParentalControlsSection {
-                        sectionRow(KidsProfileCopy.nameAndAvatar, icon: "person.crop.circle",
-                                   route: .profileAppearance(profileID: activeProfile.id))
-                    } else {
-                        SettingsLibrariesRow(
-                            accounts: accounts,
-                            isAccountIncluded: isAccountIncludedInActiveProfile
-                        )
-                    }
-                case .language:
-                    AppLanguagePicker(model: appLanguage, isCategoryRow: true)
-                case .seerr:
-                    if !activeProfile.isKids {
-                        SettingsSectionButton(title: Text(verbatim: "Seerr"), icon: category.symbol, assetIcon: category.assetIcon,
-                                              value: seerrRowValue, route: .seerr)
-                    }
-                default:
-                    if let title = category.localizedTitle {
-                        sectionRow(title, icon: category.symbol,
-                                   subtitle: category.summary.map { Text($0) }, route: category.settingsRoute)
-                    }
-                }
+    private func profileRow(_ category: ProfileSettingsCategory) -> some View {
+        switch category {
+        case .libraries:
+            SettingsLibrariesRow(accounts: accounts, isAccountIncluded: isAccountIncludedInActiveProfile)
+        case .language:
+            AppLanguagePicker(model: appLanguage, isCategoryRow: true)
+        case .seerr:
+            SettingsSectionButton(title: Text(verbatim: "Seerr"), icon: category.symbol, assetIcon: category.assetIcon,
+                                  value: seerrRowValue, route: .seerr)
+        default:
+            if let title = category.localizedTitle {
+                sectionRow(title, icon: category.symbol,
+                           subtitle: category.summary.map { Text($0) }, route: category.settingsRoute)
             }
-            // The profile's own PIN gate. Belongs to the profile (it travels with
-            // it to every device), so it sits here rather than in the shared
-            // section — even though "who can open this" reads like a household
-            // concern, the lock is a property of this one profile.
         }
     }
 

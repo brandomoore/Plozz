@@ -209,6 +209,11 @@ private struct PlozziOSSearchPage: View {
         .modifier(SearchNavigationChrome(compact: compactHeader))
         .navigationTitle(Text(verbatim: ""))
         .toolbarTitleDisplayMode(.inline)
+        .toolbar {
+            if usesVerticalToolbar {
+                PlozziOSSettingsToolbarItem(action: onShowSettings)
+            }
+        }
         .environment(\.plozzCardCaptionView, .search)
         .onChange(of: isSearchFocused) { _, focused in
             if focused {
@@ -492,6 +497,7 @@ private struct SearchDiscoverFilter: View {
 private struct PlozziOSSearchTitle: View {
     private var navigationTitles = NavigationTitles()
     @Environment(\.hasVisibleSettingsNavigationEntry) private var hasVisibleSettingsNavigationEntry
+    @Environment(\.plozziOSUsesVerticalToolbar) private var usesVerticalToolbar
     let filterModel: DiscoverBrowseModel?
     let onShowSettings: () -> Void
 
@@ -500,7 +506,7 @@ private struct PlozziOSSearchTitle: View {
             if let filterModel {
                 SearchDiscoverFilter(model: filterModel).plozziOSPageAction()
             }
-            if !hasVisibleSettingsNavigationEntry {
+            if !usesVerticalToolbar && !hasVisibleSettingsNavigationEntry {
                 PlozziOSSettingsAvatarButton(action: onShowSettings)
                     .accessibilityIdentifier("search-settings-avatar")
             }

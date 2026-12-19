@@ -405,11 +405,10 @@ Reduce Motion switches in place. tvOS
 retains native alerts. Opening Settings prepares the selected account's
 request controls; see [Seerr connections](../SeerService/README.md).
 
-On mobile, the active profile's avatar and name form the first row of this same
-settings card, matching the tvOS grouping. The household Profiles entry remains
-under Manage Plozz. The shared section has no scope footer; device and sync
-details belong inside the relevant settings. The profile card has no repeated
-scope footer.
+TV and mobile show the active profile above Watching. On mobile, **Manage Plozz →
+Profiles** keeps **Edit** and **Done** in the trailing navigation bar while the
+list scrolls. In edit mode, tapping a profile opens its settings instead of
+switching profiles. Long-pressing a profile still offers Edit Profile.
 
 The last row in **Player** opens **Player tabs**. All five switches are on that
 child page on TV and mobile; Settings search opens the requested switch directly.
@@ -1060,12 +1059,13 @@ watch history and planning-list behavior are documented in
 
 ## Responsibility
 
-- **Screen customization hierarchy** follows task boundaries. On mobile, Language
-  sits with the profile. **Watching** groups Playback, Subtitles, Trailers & theme
-  music, Live TV and Downloads. **Personalization** links directly to Appearance,
-  Edit Home, App navigation, Movie & show details, and Ratings & spoilers.
+- **Screen customization hierarchy** follows task boundaries on TV and mobile.
+  **Watching** groups Playback, Subtitles, Trailers & theme music, Live TV and
+  mobile-only Downloads. **Personalization** starts with Appearance and ends with
+  Language. Between them, TV offers Customize Home and Screens & Navigation;
+  mobile offers Edit Home, App navigation, Movie & show details, and Ratings & spoilers.
   **Connections** groups Sources, Trackers and Seerr. Parent-controlled Sources
-  remains under Parental Controls. TV retains Screens & Navigation.
+  remains under Parental Controls.
   On TV, **Settings → Customize Home** opens a single column. **Add row** gets
   entry focus, followed by **Shuffle rows** and the current rows. **Home settings**
   groups Hero, Row style, Card labels, Filtering, and the row preset below them.
@@ -1437,7 +1437,7 @@ watch history and planning-list behavior are documented in
   active playback grants; unrelated sign-ins retain their providers. Address
   changes apply to subsequent work, not seamless migration of an active stream.
   Network-share aliases are a separate feature.
-- `ProfileSettingsCategory` in CoreUI owns platform-specific profile category
+- `ProfileSettingsCategory` in CoreUI owns category groups, order, visibility,
   names, icons, and summaries. Compact mobile windows
   use native push navigation; regular-width windows use a sidebar and detail stack.
   Both mobile layouts share their category section and destinations. Appearance
@@ -1479,7 +1479,7 @@ watch history and planning-list behavior are documented in
   exclude that library's content from the combined grid; disabling its content does.
   Settings opens as a sheet from direct tabs or native More without replacing
   the selected page or its navigation history.
-  Manage Plozz uses the TV order; mobile-only Downloads belongs to the profile card. Version/build,
+  Manage Plozz uses the TV order. Version/build,
   release notes, and community links are inline on both mobile root layouts.
   Mobile Community uses standard-height, single-line Discord and GitHub links
   with small brand icons, without subtitles or QR codes. TV keeps its scannable
@@ -1595,12 +1595,11 @@ watch history and planning-list behavior are documented in
   Edit action uses the same `ProfileActionsList` as the profile picker.
   Profile and Everyone headers share title weight/size, icon width, label gap
   and content insets so their icons and names align. Everyone's scope glyph sits
-  inside a circle the same size as the profile avatar. The separators beneath
-  these two headers span the full card; category-row separators stay text-aligned.
+  inside a circle the same size as the profile avatar. Category-row separators stay text-aligned.
   `SettingsFormLayout` groups related controls into one vertical form, retaining
   child pages for longer editors. Single-control preferences such as Language
   use one compact label-and-control row without an extra heading or explanatory
-  paragraphs. Language is a native menu directly on the root, after Trackers,
+  paragraphs. Language is a native menu directly on the root,
   showing the current selection. A translation-feedback QR dialog remains
   available from that menu for non-English languages and restores focus on dismissal. It shares the category
   focus/return behavior without opening an intermediate General page.
@@ -1643,8 +1642,6 @@ watch history and planning-list behavior are documented in
   by server like the detail page. It shows up to three, then a "+N more" count.
   These are configured source names, not discovered sections such as Movies or
   Music, so they remain visible before discovery or while a server is offline.
-  Profile categories start with Playback, Subtitles, Trailers & theme music,
-  Live TV and Libraries, then Appearance, Customize Home, Screens & Navigation, Trackers and Language.
   Appearance, Screens & Navigation and Trackers retain concise explanatory subtitles.
   Artwork remains profile-owned; Metadata Providers remains shared under Everyone.
   Artwork's Metadata Providers row opens a nested page, so Back returns to Artwork and

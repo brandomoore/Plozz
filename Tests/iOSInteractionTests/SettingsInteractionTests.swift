@@ -1087,8 +1087,11 @@ final class SettingsInteractionTests: XCTestCase {
         XCTAssertEqual(heading.frame.midY, back.frame.midY, accuracy: 6)
         XCTAssertEqual(avatar.frame.midY, back.frame.midY, accuracy: 6)
         capture("more-single-header-Movies")
-        let edit = app.buttons["library-edit"]
-        XCTAssertTrue(edit.isHittable, app.debugDescription)
+        XCTAssertFalse(app.buttons["library-edit"].exists)
+        avatar.tap()
+        let edit = app.buttons["library-profile-edit"]
+        XCTAssertTrue(edit.wait(for: \.isHittable, toEqual: true, timeout: 5), app.debugDescription)
+        XCTAssertTrue(app.buttons["library-profile-settings"].exists)
         edit.tap()
         let library = app.buttons["edit-library-choose"]
         XCTAssertTrue(library.waitForExistence(timeout: 5))
@@ -1570,10 +1573,35 @@ final class SettingsInteractionTests: XCTestCase {
         XCTAssertTrue(result.waitForExistence(timeout: 5), "Search must not add Trackers to the back stack.")
     }
 
+    func testProfilesToolbarEditsWithoutScrollingToTheEnd() {
+        openSettingsPage("Profiles", verifyTitleLayout: false, arguments: ["--long-profile-roster"])
+        let bar = app.navigationBars["Profiles"]
+        let edit = bar.buttons["settings-profiles-edit"]
+        XCTAssertTrue(edit.wait(for: \.isHittable, toEqual: true, timeout: 5), app.debugDescription)
+        XCTAssertGreaterThan(edit.frame.midX, bar.frame.midX)
+        let add = app.buttons["Add Profile"]
+        XCTAssertFalse(add.exists && add.isHittable)
+        capture("profiles-toolbar")
+        edit.tap()
+        XCTAssertTrue(edit.wait(for: \.label, toEqual: "Done", timeout: 3))
+        let viewer = button("Viewer 1")
+        XCTAssertTrue(viewer.isHittable)
+        viewer.tap()
+        let profile = app.navigationBars["Viewer 1"]
+        XCTAssertTrue(profile.waitForExistence(timeout: 3))
+        profile.buttons["BackButton"].tap()
+        XCTAssertTrue(edit.wait(for: \.isHittable, toEqual: true, timeout: 3))
+        viewer.swipeUp()
+        XCTAssertFalse(viewer.exists && viewer.isHittable)
+        XCTAssertTrue(edit.isHittable)
+        edit.tap()
+        XCTAssertTrue(edit.wait(for: \.label, toEqual: "Edit", timeout: 3))
+    }
+
     func testRootOrganizationMatchesAcrossAdaptiveLayouts() {
         let titles = [
-            "Language", "Playback", "Subtitles", "Trailers & theme music", "Live TV", "Downloads", "Appearance",
-            "Edit Home", "App navigation", "Movie & show details", "Ratings & spoilers", "Sources", "Trackers", "Seerr"
+            "Playback", "Subtitles", "Trailers & theme music", "Live TV", "Downloads", "Appearance",
+            "Edit Home", "App navigation", "Movie & show details", "Ratings & spoilers", "Language", "Sources", "Trackers", "Seerr"
         ]
         for arguments in [[], ["--compact-settings"], ["--large-text"]] {
             launch(settingsRoot: true, arguments: arguments)

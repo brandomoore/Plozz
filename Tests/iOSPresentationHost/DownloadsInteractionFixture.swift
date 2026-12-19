@@ -12,6 +12,7 @@ import SwiftUI
 
 @MainActor
 struct DownloadsInteractionFixture: View {
+    @Environment(\.plozziOSUsesVerticalToolbar) private var usesVerticalToolbar
     @State private var appModel: PlozziOSAppModel
     @State private var downloads: PlozziOSDownloadsModel
     @State private var trailer = HeroTrailerController()
@@ -128,6 +129,7 @@ struct DownloadsInteractionFixture: View {
                     .safeAreaInset(edge: .bottom) {
                         if let lookupGate, let waiting = lookupGate.waiting {
                             Button(waiting) { lookupGate.complete(waiting) }
+                                .accessibilityValue(Text(verbatim: usesVerticalToolbar ? "vertical" : "horizontal"))
                         }
                     }
             } else {

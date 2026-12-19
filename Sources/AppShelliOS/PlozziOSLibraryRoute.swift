@@ -68,6 +68,8 @@ struct PlozziOSLibraryDestinationView: View {
     @Environment(\.locale) private var locale
     let appModel: PlozziOSAppModel
     let route: PlozziOSLibraryRoute
+    // Only the shell supplies this. A push can target the very same pinned library.
+    var onShowSettings: (() -> Void)?
 
     private var provider: (any MediaProvider)? {
         if let accountID = route.accountID {
@@ -110,7 +112,8 @@ struct PlozziOSLibraryDestinationView: View {
                 provider: provider,
                 settings: appModel.settings,
                 scanStatus: appModel.shareScanStatus,
-                libraryKey: route.browseScope == .library ? route.accountID.map { "\($0):\(route.containerID)" } : nil
+                libraryKey: route.browseScope == .library ? route.accountID.map { "\($0):\(route.containerID)" } : nil,
+                onShowSettings: onShowSettings
             )
         } else {
             ContentUnavailableView(
@@ -118,6 +121,11 @@ struct PlozziOSLibraryDestinationView: View {
                 systemImage: "exclamationmark.triangle",
                 description: Text("This library's server is no longer connected.")
             )
+            .toolbar {
+                if let onShowSettings {
+                    PlozziOSSettingsToolbarItem(action: onShowSettings)
+                }
+            }
         }
     }
 }

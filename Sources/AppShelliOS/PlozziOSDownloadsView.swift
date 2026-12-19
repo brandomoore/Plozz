@@ -92,6 +92,9 @@ struct PlozziOSDownloadsView: View {
             if isOverflowDestination, let overflowNavigation {
                 PlozziOSOverflowBackToolbarItem(action: overflowNavigation.returnToMore)
             }
+            if usesVerticalToolbar {
+                PlozziOSSettingsToolbarItem(action: onShowSettings)
+            }
         }
         .confirmationDialog(
             pendingBulkDeletion.map { Text($0.title) } ?? Text(verbatim: ""),
@@ -126,8 +129,10 @@ struct PlozziOSDownloadsView: View {
     private var pageHeading: some View {
         PlozziOSPageHeader(navigationTitles(NavigationLibraryLayout.downloadsKey, default: Text("Downloads"))) {
             downloadSettingsButton
-            PlozziOSSettingsAvatarButton(action: onShowSettings)
-                .accessibilityIdentifier("downloads-settings-avatar")
+            if !usesVerticalToolbar {
+                PlozziOSSettingsAvatarButton(action: onShowSettings)
+                    .accessibilityIdentifier("downloads-settings-avatar")
+            }
         }
     }
 

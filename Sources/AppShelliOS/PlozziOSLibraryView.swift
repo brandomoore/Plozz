@@ -231,6 +231,9 @@ struct PlozziOSEditLibraryView: View {
 
 struct PlozziOSLibraryGridView: View {
     @Environment(PlozziOSAppModel.self) private var appModel
+    @Environment(\.plozziOSIsOverflowDestination) private var isOverflowDestination
+    @Environment(\.hasVisibleSettingsNavigationEntry) private var hasVisibleSettingsNavigationEntry
+    @Environment(\.plozziOSUsesVerticalToolbar) private var usesVerticalToolbar
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.plozzMetrics) private var metrics
@@ -251,6 +254,7 @@ struct PlozziOSLibraryGridView: View {
     private let scanStatus: ShareScanStatusModel?
     private let isCombinedLibrary: Bool
     private let libraryKey: String?
+    private let onShowSettings: (() -> Void)?
     @State private var editingLibrary = false
 
     private var editableLibrary: AggregatedLibrary? {
@@ -261,6 +265,15 @@ struct PlozziOSLibraryGridView: View {
         return library
     }
 
+    private var editLibraryAction: (() -> Void)? {
+        guard editableLibrary != nil else { return nil }
+        let scope = appModel.navigationLibrariesScopeKey
+        return {
+            guard scope == appModel.navigationLibrariesScopeKey, editableLibrary != nil else { return }
+            editingLibrary = true
+        }
+    }
+
     init(
         viewModel: LibraryBrowseViewModel,
         title: String,   // l10n:content — library name from the server
@@ -268,7 +281,8 @@ struct PlozziOSLibraryGridView: View {
         settings: PlozziOSSettingsModel,
         scanStatus: ShareScanStatusModel? = nil,
         isCombinedLibrary: Bool = false,
-        libraryKey: String? = nil
+        libraryKey: String? = nil,
+        onShowSettings: (() -> Void)? = nil
     ) {
         _viewModel = State(initialValue: viewModel)
         self.title = title
@@ -277,6 +291,7 @@ struct PlozziOSLibraryGridView: View {
         self.scanStatus = scanStatus
         self.isCombinedLibrary = isCombinedLibrary
         self.libraryKey = libraryKey
+        self.onShowSettings = onShowSettings
     }
 
     var body: some View {
@@ -313,7 +328,7 @@ struct PlozziOSLibraryGridView: View {
         .navigationTitle(title)
         .environment(\.plozzCardCaptionView, viewModel.browseScope.cardCaptionView(for: viewModel.contentMode))
         .environment(\.plozzArtworkArea, nil)
-        .navigationBarTitleDisplayMode(.inline)
+        .toolbarTitleDisplayMode((onShowSettings != nil || isCombinedLibrary) && !isOverflowDestination ? .large : .inline)
         .navigationDestination(item: $selectedRecommendedItem) { route in
             PlozziOSItemDetailView(
                 appModel: appModel,
@@ -358,10 +373,13 @@ struct PlozziOSLibraryGridView: View {
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 queryControls.labelStyle(.iconOnly)
-                if editableLibrary != nil {
-                    Button("Edit library", systemImage: "pencil") { editingLibrary = true }
+                if onShowSettings == nil, let editLibraryAction {
+                    Button("Edit library", systemImage: "pencil", action: editLibraryAction)
                         .accessibilityIdentifier("library-edit")
                 }
+            }
+            if let onShowSettings, usesVerticalToolbar || !hasVisibleSettingsNavigationEntry || editableLibrary != nil {
+                PlozziOSSettingsToolbarItem(onEditLibrary: editLibraryAction, action: onShowSettings)
             }
             if let library = viewModel.fileBrowserLibrary {
                 ToolbarItem(placement: .primaryAction) {
@@ -378,12 +396,18 @@ struct PlozziOSLibraryGridView: View {
         }
         .plozzSheet(isPresented: $editingLibrary) {
             NavigationStack {
-                PlozziOSEditLibraryView(appModel: appModel, initialLibrary: editableLibrary)
-                    .toolbar {
-                        ToolbarItem(placement: .cancellationAction) {
-                            Button("Close", systemImage: "xmark") { editingLibrary = false }
-                        }
+                Group {
+                    if let editableLibrary {
+                        PlozziOSEditLibraryView(appModel: appModel, initialLibrary: editableLibrary)
+                    } else {
+                        ContentUnavailableView("Setting unavailable", systemImage: "lock")
                     }
+                }
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Close", systemImage: "xmark") { editingLibrary = false }
+                    }
+                }
             }
         }
         .task { await viewModel.loadFirstPageIfNeeded() }

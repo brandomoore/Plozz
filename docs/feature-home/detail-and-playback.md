@@ -304,10 +304,13 @@ queue activity take precedence, including queue items with no measurable progres
 Release days use the viewer's local calendar day, and missing dates are not guessed.
 The UIKit and SwiftUI hero renderers share the localized status and calendar symbol.
 
-On iPhone and iPad the season request icon beside Downloads appears only after
+On iPhone and iPad the season request icon appears only after
 Seerr coverage and any required local episode checks resolve. These checks stay
 off the browsing path and never block the page. On iOS 26 and later, the native
-toolbar expands its shared glass around the late request icon. If coverage
+toolbar expands its shared glass around the late request icon. On a vertical
+toolbar, Downloads stays at the top of the action group and Season Requests
+appears below it with the native insertion animation only. Horizontal toolbars
+keep Season Requests before Downloads at the trailing edge. If coverage
 arrives during a navigation push, only the toolbar insertion waits for native
 entry to finish. Returning to the same page does not replay the entrance.
 Reduce Motion skips it.

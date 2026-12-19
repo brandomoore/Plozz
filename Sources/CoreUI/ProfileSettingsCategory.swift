@@ -9,8 +9,6 @@ public enum ProfileSettingsCategory: String, CaseIterable, Identifiable, Sendabl
     case liveTV
     #if os(iOS)
     case downloads
-    #else
-    case libraries
     #endif
     case appearance
     #if os(tvOS)
@@ -21,15 +19,60 @@ public enum ProfileSettingsCategory: String, CaseIterable, Identifiable, Sendabl
     case navigation
     case detail
     case ratingsAndSpoilers
-    case libraries
     #else
     case screensNavigation
     #endif
+    case language
+    case libraries
     case trackers
     case seerr
-    case language
 
     public var id: Self { self }
+
+    package enum Section: CaseIterable, Identifiable {
+        case watching, personalization, connections
+
+        package var id: Self { self }
+
+        package var title: LocalizedStringResource {
+            switch self {
+            case .watching: "Watching"
+            case .personalization: "Personalization"
+            case .connections: "Connections"
+            }
+        }
+
+        package func categories(isKids: Bool, showsParentalControls: Bool) -> [ProfileSettingsCategory] {
+            ProfileSettingsCategory.allCases.filter { category in
+                guard category.section == self else { return false }
+                switch category {
+                case .libraries: return !showsParentalControls
+                case .seerr: return !isKids
+                #if os(iOS)
+                case .downloads: return !isKids
+                #endif
+                default: return true
+                }
+            }
+        }
+    }
+
+    private var section: Section {
+        switch self {
+        case .playback, .subtitles, .trailersAndMusic, .liveTV: .watching
+        #if os(iOS)
+        case .downloads: .watching
+        case .editHome, .navigation, .detail, .ratingsAndSpoilers: .personalization
+        #else
+        case .screensNavigation: .personalization
+        #if os(tvOS)
+        case .customizeHome: .personalization
+        #endif
+        #endif
+        case .appearance, .language: .personalization
+        case .libraries, .trackers, .seerr: .connections
+        }
+    }
 
     public var assetIcon: String? { self == .seerr ? "SeerrIcon" : nil }
 
