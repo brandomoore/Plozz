@@ -37,15 +37,22 @@ class DiscArtifactTests(unittest.TestCase):
                 if args[0] == "otool":
                     def slice_for(arch, platform):
                         entry = f" platform {platform}" if "-l" in args else " /usr/lib/libSystem.B.dylib (version 1)"
+                        if "-l" in args and arch == "arm64" and Path(args[-1]).name == "Example":
+                            entry += f"\n cmd LC_RPATH\n cmdsize 128\n path {runpath} (offset 12)"
                         return f"{args[-1]} (architecture {arch}):\n{entry}\n"
                     return slice_for("x86_64", "MACOS") + slice_for("arm64", arm_platform)
                 self.fail(f"Unexpected validation command: {args}")
 
             with patch.object(ARTIFACT, "command", side_effect=command):
                 arm_platform = "1"
+                runpath = "@executable_path/../Frameworks"
                 self.assertEqual(ARTIFACT.validate(app), 3)
                 arm_platform = "IOS"
                 with self.assertRaisesRegex(ValueError, "invalid device platform"):
+                    ARTIFACT.validate(app)
+                arm_platform = "1"
+                runpath = "/tmp/Build Products/Debug/PackageFrameworks"
+                with self.assertRaisesRegex(ValueError, "Example: unexpected Mac runtime search path"):
                     ARTIFACT.validate(app)
 
     def test_native_device_app_does_not_require_a_java_runtime(self):

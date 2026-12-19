@@ -147,6 +147,12 @@ def validate(app):
         commands = command("otool", *flags, "-l", str(binary))
         slices = re.split(r"^.* \(architecture \w+\):\n", commands, flags=re.MULTILINE)
         for part in slices[1:] if len(slices) > 1 else slices:
+            if contents != app:
+                # A Debug package path can shadow the bundled engine after another build.
+                runpaths = re.findall(r"^\s*cmd LC_RPATH\s+cmdsize \d+\s+path (.+?) \(offset \d+\)", part, re.MULTILINE)
+                for path in runpaths:
+                    if path.startswith("/") and not path.startswith(("/usr/lib/", "/System/Library/")):
+                        failures.append(f"{binary.name}: unexpected Mac runtime search path: {path}")
             platforms = set(re.findall(r"^\s*platform\s+(\S+)", part, re.MULTILINE))
             if contents != app and "cmd LC_VERSION_MIN_MACOSX" in part:
                 platforms.add("MACOS")

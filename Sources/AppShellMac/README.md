@@ -3,8 +3,12 @@
 `PlozzMac` is the native target for Apple silicon on macOS 15 and later. Generate the project with
 `tools/generate-project.sh`, select **PlozzMac** and run on **My Mac**. It has
 its own sandbox. Sign in locally, pair another device, or opt into iCloud Sync.
-Debug builds use `com.thatcube.Plozz.Mac` for the separate Preview. Release
-builds use `com.thatcube.Plozz` for the existing App Store Connect record.
+For a standalone **Plozz Mac Preview**, use `tools/build-mac-preview.sh`.
+It builds the app and widget with the separate `com.thatcube.Plozz.Mac`
+identity and checks their embedded dependencies. The script does not install
+or launch the app. Keep Debug builds in Xcode: their Swift package runpaths
+can load a later build's playback engine instead of the bundled copy.
+Normal Release builds use `com.thatcube.Plozz` for the existing App Store Connect record.
 Use the [Mac-only TestFlight path](../../docs/release-versioning.md#native-mac-testflight)
 for the native app. The standard iOS/tvOS lanes do not distribute this target.
 
