@@ -773,6 +773,10 @@ account, credentials, server user and library.
 
 ## Testing
 
+`MacTrackerTests` drives the MDBList review sheets with an in-memory tracker
+and a loopback Jellyfin server. It checks confirmation and readback in both
+directions, including cancellation and switching viewers before approval.
+
 Run the **PlozzMac** scheme's tests on My Mac. `MacLibraryTests` exercises
 managed adapters against fixture responses without contacting a server.
 `MacSetupPresentationTests` captures AppKit-hosted onboarding, Home, library

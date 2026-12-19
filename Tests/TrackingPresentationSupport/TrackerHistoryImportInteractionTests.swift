@@ -379,7 +379,11 @@ final class TrackerHistoryImportInteractionTests: XCTestCase {
         let picker = element(identifier)
         XCTAssertTrue(picker.waitForExistence(timeout: 30), app.debugDescription)
         activate(picker)
+        #if os(tvOS)
+        activate(app.cells.containing(NSPredicate(format: "label == %@", label)).firstMatch)
+        #else
         activate(app.buttons[label].firstMatch)
+        #endif
     }
 
     private func confirmExport() {
@@ -393,7 +397,7 @@ final class TrackerHistoryImportInteractionTests: XCTestCase {
         activate(element("tracker-export.select.movie"))
         activate(app.buttons["tracker-export.apply"])
         XCTAssertTrue(app.buttons["Export selected titles"].firstMatch.waitForExistence(timeout: 5))
-        let message = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Titles to export: 1.")).firstMatch
+        let message = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Title to export: 1.")).firstMatch
         XCTAssertTrue(message.exists)
         XCTAssertTrue(message.label.contains("Copy history from Movies to \(trackerName)?"))
         XCTAssertTrue(message.label.contains("Servers and sync settings stay unchanged."))
@@ -569,15 +573,18 @@ final class TrackerHistoryImportInteractionTests: XCTestCase {
     private func activate(_ target: XCUIElement) {
         #if os(tvOS)
         XCTAssertTrue(target.waitForExistence(timeout: 5), app.debugDescription)
+        // Native menu buttons can delegate focus to their label container.
+        let focusedChild = target.descendants(matching: .any).matching(NSPredicate(format: "hasFocus == true")).firstMatch
+        var focused: Bool { target.hasFocus || focusedChild.exists }
         if app.sheets.firstMatch.exists {
-            for _ in 0..<2 where !target.hasFocus { XCUIRemote.shared.press(.left) }
-            for _ in 0..<2 where !target.hasFocus { XCUIRemote.shared.press(.right) }
+            for _ in 0..<2 where !focused { XCUIRemote.shared.press(.left) }
+            for _ in 0..<2 where !focused { XCUIRemote.shared.press(.right) }
         }
-        for _ in 0..<10 where !target.hasFocus { XCUIRemote.shared.press(.down) }
-        if !target.hasFocus {
-            for _ in 0..<12 where !target.hasFocus { XCUIRemote.shared.press(.up) }
+        for _ in 0..<10 where !focused { XCUIRemote.shared.press(.down) }
+        if !focused {
+            for _ in 0..<12 where !focused { XCUIRemote.shared.press(.up) }
         }
-        XCTAssertTrue(target.hasFocus, "Unreachable \(target.identifier): \(app.debugDescription)")
+        XCTAssertTrue(focused, "Unreachable \(target.identifier): \(app.debugDescription)")
         XCUIRemote.shared.press(.select)
         #else
         if !target.waitForExistence(timeout: 5) || !target.isHittable {
