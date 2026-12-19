@@ -1,11 +1,13 @@
 import AppKit
 import AVFoundation
-import CoreModels
+@testable import CoreModels
 import CoreSecureStore
 import FeatureAuthCore
 import HomeBrowseKit
+import Security
 import SwiftUI
 import Vision
+import WidgetKit
 import XCTest
 @testable import AppShellMac
 @testable import EnginePlozzigenMac
@@ -217,23 +219,118 @@ final class MacMediaLinkPlaybackTests: XCTestCase {
             store.loadCurrent()?.watching.first?.title == "Orbit"
         }
         let snapshot = try XCTUnwrap(store.loadCurrent())
-        let card = try XCTUnwrap(snapshot.watching.first)
-        let url = try XCTUnwrap(HomeWidgetStore.link(scope: snapshot.scope, cardID: card.id))
+        let url = try XCTUnwrap(ShelfProvider(shelf: .watching).entry(
+            snapshot: snapshot, now: .now, family: .systemMedium
+        ).items.first?.link)
         let delegate = try XCTUnwrap(NSApp.delegate)
         XCTAssertNotNil(delegate.application?(NSApp, open: [url]))
+        _ = try await resumedWidgetPlayer(in: session, account: root.account)
+    }
+
+    private func resumedWidgetPlayer(in session: MacSession, account: Account) async throws -> MacPlayer {
         try await wait("The widget URL did not start the scoped video") {
             session.player?.engine.hasFirstFrameReadyForDisplay == true && session.player?.state == .playing
         }
         let player = try XCTUnwrap(session.player)
         guard case .video(let video) = player.request, case .authenticatedHTTP(let locator) = video.playbackSource else {
-            return XCTFail("Expected widget playback")
+            XCTFail("Expected widget playback")
+            throw AppError.invalidResponse
         }
         XCTAssertEqual(locator.itemID, "resume")
-        XCTAssertEqual(locator.accountID, root.account.id)
-        XCTAssertEqual(locator.credentialRevision, root.account.credentialRevision)
+        XCTAssertEqual(locator.accountID, account.id)
+        XCTAssertEqual(locator.credentialRevision, account.credentialRevision)
         XCTAssertEqual(video.startPosition, 10, accuracy: 0.5)
         XCTAssertEqual(player.engine.volume, 0)
         XCTAssertFalse(session.mediaLinks.active)
+        return player
+    }
+
+    private nonisolated static func signedWidgetContainers() throws -> (URL, URL) {
+        let app = Bundle.main
+        let plugins = try XCTUnwrap(app.builtInPlugInsURL)
+        let widget = try XCTUnwrap(Bundle(url: plugins.appendingPathComponent("PlozzMacWidgets.appex")))
+        func signedContainer(_ bundle: Bundle) throws -> URL {
+            var code: SecStaticCode?
+            XCTAssertEqual(SecStaticCodeCreateWithPath(bundle.bundleURL as CFURL, [], &code), errSecSuccess)
+            var info: CFDictionary?
+            let flags = SecCSFlags(rawValue: kSecCSSigningInformation)
+            XCTAssertEqual(SecCodeCopySigningInformation(try XCTUnwrap(code), flags, &info), errSecSuccess)
+            let entitlements = try XCTUnwrap((info as? [String: Any])?[kSecCodeInfoEntitlementsDict as String] as? [String: Any])
+            let groups = try XCTUnwrap(entitlements["com.apple.security.application-groups"] as? [String])
+            let id = try XCTUnwrap(HomeWidgetStore.macGroup(bundleID: bundle.bundleIdentifier, groups: groups))
+            return try XCTUnwrap(FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: id))
+        }
+        return try (signedContainer(app), signedContainer(widget))
+    }
+
+    func testSignedWidgetSnapshotQueuesBeforeRestoreAndRevokesOnPIN() async throws {
+        let (container, widgetContainer) = try await Task.detached { try Self.signedWidgetContainers() }.value
+        XCTAssertEqual(container, widgetContainer)
+        XCTAssertNotNil(HomeWidgetStore.shared)
+        // Never read, replace or revoke the installed viewer's grant.
+        let name = "WidgetFixture-\(UUID().uuidString)"
+        let directory = container.appendingPathComponent(name, isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        defer { XCTAssertNoThrow(try FileManager.default.removeItem(at: directory)) }
+        let writer = HomeWidgetStore(directory: directory)
+        let reader = HomeWidgetStore(directory: widgetContainer.appendingPathComponent(name, isDirectory: true))
+        let storage = InMemorySecureStore()
+        let source = try await makeSession(widgets: writer, storage: storage)
+        let library = try XCTUnwrap(source.library)
+        library.home.setGlobalRowEnabled(true, for: .continueWatching)
+        library.home.setContinueWatchingAction(.play)
+        library.playback.settings.askBeforeResuming = false
+        let scope = try XCTUnwrap(source.homeWidgetScope)
+        source.homeWidgets.authorize(scope)
+        await library.refresh()
+        await source.publishWidgets(source.widgetInput(in: library, scope: scope), in: library)
+        let snapshot = try XCTUnwrap(reader.loadCurrent())
+        let provider = ShelfProvider(shelf: .watching)
+        let entry = provider.entry(snapshot: snapshot, now: .now, family: .systemMedium)
+        XCTAssertEqual(entry.items.map(\.title), ["Orbit"])
+        let url = try XCTUnwrap(entry.items.first?.link)
+        let staged = try writer.stage(snapshot)
+        defer { XCTAssertNoThrow(try FileManager.default.removeItem(at: staged)) }
+        library.deactivate()
+
+        func coldSession() -> MacSession {
+            let session = MacSession(defaults: source.cloud.defaults, initialVolume: 0, liveTVStorage: InMemorySecureStore(),
+                                     homeWidgetStore: HomeWidgetStore(directory: directory))
+            session.receiveURL(url)
+            XCTAssertTrue(session.mediaLinks.active)
+            XCTAssertNil(session.mediaLinks.widgetRequest(in: session))
+            session.restore { AccountStore(secureStore: storage) }
+            return session
+        }
+        let restored = coldSession()
+        defer {
+            PlozzMacApp.hostedWindow.session = nil
+            restored.cancelPreparation()
+            restored.closePlayer()
+            restored.library?.deactivate()
+        }
+        XCTAssertEqual(restored.homeWidgetScope, scope)
+        XCTAssertEqual(reader.loadCurrent(), snapshot)
+        PlozzMacApp.hostedWindow.session = restored
+        let player = try await resumedWidgetPlayer(in: restored, account: library.account)
+        restored.closePlayer()
+        await player.stop()?.value
+        try await restored.setProfilePIN("4567")
+        XCTAssertNil(reader.loadCurrent())
+        XCTAssertFalse(try writer.install(staged, scope: scope))
+        XCTAssertTrue(provider.entry(snapshot: reader.loadCurrent(), now: .now, family: .systemMedium).items.isEmpty)
+        PlozzMacApp.hostedWindow.session = nil
+        restored.lockCurrentProfile()
+
+        let locked = coldSession()
+        defer { locked.cancelPreparation(); locked.closePlayer(); locked.library?.deactivate() }
+        XCTAssertNil(locked.player)
+        try await locked.unlock(XCTUnwrap(locked.unlockRequest), pin: "4567")
+        let tap = try XCTUnwrap(locked.mediaLinks.widgetRequest(in: locked))
+        await locked.mediaLinks.resolveWidget(tap, in: locked) { _ in XCTFail("Revoked card opened details") }
+        XCTAssertFalse(locked.mediaLinks.active)
+        XCTAssertNil(locked.player)
+        XCTAssertNil(reader.loadCurrent())
     }
 
     func testResumeRechecksItsSessionAndLibraryScopeThroughNegotiation() async throws {
@@ -565,7 +662,8 @@ final class MacMediaLinkPlaybackTests: XCTestCase {
     }
 
     private func makeSession(previews: Bool = false, advertised: Bool = false, live: Bool = false,
-                             searched: XCTestExpectation? = nil, widgets: HomeWidgetStore? = nil) async throws -> MacSession {
+                             searched: XCTestExpectation? = nil, widgets: HomeWidgetStore? = nil,
+                             storage: InMemorySecureStore = InMemorySecureStore()) async throws -> MacSession {
         actor Watchlist {
             private(set) var saved = false
             func change(to value: Bool) -> Bool {
@@ -657,7 +755,7 @@ final class MacMediaLinkPlaybackTests: XCTestCase {
             }
             await listener.stop()
         }
-        session.restore { AccountStore(secureStore: InMemorySecureStore()) }
+        session.restore { AccountStore(secureStore: storage) }
         session.choosingServer = true
         let server = MediaServer(id: suite, name: "Cinema", baseURL: try await listener.start(), provider: .jellyfin)
         try session.connect(UserSession(server: server, userID: "viewer", userName: "Viewer", deviceID: "test", accessToken: "fixture"))

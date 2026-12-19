@@ -777,6 +777,12 @@ the grid and returning to one channel. It needs an active display.
 The hosted media-link and setup tests deliver synthetic URLs through AppKit
 to the SwiftUI main scene. They check the widget's actual playback account,
 PIN admission and pairing consent, not which installed app macOS opens by default.
+`testSignedWidgetSnapshotQueuesBeforeRestoreAndRevokesOnPIN` requires a signed
+Mac test host. It resolves the app and embedded widget's signed App Groups,
+publishes into a unique test directory there and reads it with the widget
+timeline code in the host. It checks a tap queued before session restoration
+and rejects stale writes and taps after PIN protection. It never replaces
+the installed viewer's snapshot or requires a desktop widget.
 `MacHeroBadgeTests` clicks each family guidance row after retry and verifies
 the selected section's text. `MacSeriesTests` checks the rendered Watched
 badges and plays from the saved position when a server rejects one episode
