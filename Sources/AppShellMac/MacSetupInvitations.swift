@@ -58,7 +58,11 @@ enum MacSetupInvitation: Equatable, Sendable {
 
 extension MacSession {
     var canPresentDeviceSetup: Bool {
-        !offlineMode && !OfflineMode.shared.isEnabled && !busy && player == nil && musicPanel == nil
+        !offlineMode && !OfflineMode.shared.isEnabled && canPresentStartupSheet
+    }
+
+    var canPresentStartupSheet: Bool {
+        !busy && player == nil && musicPanel == nil
             && !choosingServer && !importing && !switchingProfile && failure == nil
             && !cloud.needsChoice && (cloud.service == nil || cloud.restoration.phase == .hidden)
             && !cloud.status.isRecovering && !cloud.starting && !cloud.syncingManually
@@ -80,6 +84,7 @@ final class MacSetupInvitations {
 
     private var pending: Pending?
     private(set) var active: MacSetupPairing?
+    var hasInvitation: Bool { pending != nil || active != nil }
 
     @discardableResult
     func receive(_ url: URL, in session: MacSession) -> Bool {

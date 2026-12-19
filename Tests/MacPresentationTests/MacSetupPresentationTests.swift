@@ -54,6 +54,17 @@ func click(_ window: NSWindow, at point: CGPoint) throws {
 
 @MainActor
 extension XCTestCase {
+    func waitForSheet(_ window: NSWindow, open: Bool, file: StaticString = #filePath, line: UInt = #line) async throws {
+        let deadline = ContinuousClock.now + .seconds(5)
+        while (window.attachedSheet?.contentView != nil) != open {
+            guard ContinuousClock.now < deadline else {
+                XCTFail(open ? "Sheet did not open" : "Sheet did not close", file: file, line: line)
+                throw AppError.invalidResponse
+            }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+    }
+
     func renderedPoint(_ label: String, in host: NSView, capture name: String? = nil) async throws -> CGPoint {
         var labels: [String] = []
         let deadline = ContinuousClock.now + .seconds(4)

@@ -80,6 +80,7 @@ struct MacSettingsCatalog {
         }
         if canManage && !profile.isKids {
             add(.support, MacSupportSettings.searchEntries.map(\.id))
+            add(.support, ["release-notes-startup"])
             nativeEntries += MacSupportSettings.searchEntries
             add(.profiles, ["manage-profiles", "add-profile"])
             nativeEntries.append(.init("manage-profiles", page: .profiles, title: "Manage Profiles", keywords: "kids parental PIN accounts"))

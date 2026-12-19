@@ -50,6 +50,7 @@ struct MacLanguagePicker: View {
 }
 
 struct MacSupportSettings: View {
+    let notes: ReleaseNotesModel
     static let searchEntries: [SettingsSearchEntry] = [
         .init("report-a-problem", page: .diagnostics, title: "Report a Problem", keywords: "bug GitHub issue"),
         .init("send-feedback", page: .diagnostics, title: "Send Feedback", keywords: "contact email"),
@@ -92,13 +93,17 @@ struct MacSupportSettings: View {
             MacSettingsSection(title: "About", systemImage: "info.circle") {
                 Button("Release Notes") { showingNotes = true }
                     .macSetting("release-notes")
+                Toggle("Show release notes on startup", isOn: Binding(
+                    get: { notes.showsOnStartup }, set: notes.setShowsOnStartup
+                ))
+                .macSetting("release-notes-startup")
                 Button("Attributions") { showingAttributions = true }
                     .macSetting("attributions")
                 Link("Privacy Policy", destination: AppLinks.privacyPolicy).macSetting("privacy-policy")
             }
         }
         .sheet(isPresented: $showingActivity) { MacRecentActivity() }
-        .sheet(isPresented: $showingNotes) { MacReleaseNotes() }
+        .sheet(isPresented: $showingNotes) { MacReleaseNotes(model: notes) }
         .sheet(isPresented: $showingAttributions) { MacAttributions() }
     }
 }
@@ -211,35 +216,81 @@ struct MacReleaseArchive: Sendable {
         television = catalog.versionGroups(platform: .tvOS)
     }
 
-    @concurrent static func load() async throws -> Self {
-        try Self(catalog: ReleaseNotesCatalog.load())
+    @concurrent static func load(catalog: ReleaseNotesCatalog) async -> Self {
+        Self(catalog: catalog)
+    }
+}
+
+extension MacSession {
+    var canPresentReleaseNotes: Bool {
+        canPresentStartupSheet && !needsSetup && activeProfile?.isKids == false && canManageProfiles
+            && !setupInvitations.hasInvitation && !mediaLinks.active && downloadNotificationID == nil
+            && voice.search == nil && cinema.player == nil && versionChoice.prompt == nil && resumeChoice.prompt == nil
+    }
+}
+
+struct MacStartupReleaseNotes: ViewModifier {
+    let session: MacSession
+
+    func body(content: Content) -> some View {
+        let ready = session.canPresentReleaseNotes
+        content
+            .task(id: ready) {
+                guard ready, !Task.isCancelled, session.canPresentReleaseNotes else { return }
+                session.releaseNotes.prepareForStartup()
+            }
+            .sheet(isPresented: Binding(
+                get: { ready && session.releaseNotes.hasPendingStartupNotes },
+                set: { presented in
+                    // A setup or playback presentation can preempt this sheet without reading it.
+                    if !presented, session.canPresentReleaseNotes { session.releaseNotes.dismissStartupNotes() }
+                }
+            )) {
+                MacReleaseNotes(model: session.releaseNotes, startup: true)
+                    .macAppearance(session.appearance)
+            }
     }
 }
 
 private struct MacReleaseNotes: View {
+    let model: ReleaseNotesModel
+    var startup = false
     @Environment(\.dismiss) private var dismiss
     @State private var platform = ReleaseNotesPlatform.iOS
     @State private var archive: MacReleaseArchive?
-    @State private var failed = false
+    @State private var confirmsDisable = false
 
     var body: some View {
         VStack(alignment: .leading) {
             HStack {
-                Text("Release Notes").font(.headline)
-                Spacer()
-                Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
-            }
-            Picker("Platform", selection: $platform) {
-                if let archive, !archive.mac.isEmpty {
-                    Text("Mac").tag(ReleaseNotesPlatform.macOS)
+                Group {
+                    if startup { Text("What’s New in Plozz") } else { Text("Release Notes") }
                 }
-                Text("iPhone & iPad").tag(ReleaseNotesPlatform.iOS)
-                Text("Apple TV").tag(ReleaseNotesPlatform.tvOS)
+                .font(.headline).accessibilityAddTraits(.isHeader)
+                Spacer()
+                Button("Done") {
+                    if startup { model.dismissStartupNotes() } else { dismiss() }
+                }
+                .keyboardShortcut(.cancelAction)
             }
-            .pickerStyle(.segmented)
-            if failed {
+            if startup {
+                versions(model.pendingVersionGroups)
+                Button("Don’t Show Again") { confirmsDisable = true }
+                    .confirmationDialog("Don’t show release notes again?", isPresented: $confirmsDisable, titleVisibility: .visible) {
+                        Button("Don’t Show Again", role: .destructive) { model.setShowsOnStartup(false) }
+                        Button("Cancel", role: .cancel) {}
+                    } message: {
+                        Text("You can still view every release in Settings.")
+                    }
+            } else if !model.isAvailable {
                 ContentUnavailableView("Couldn’t load release notes.", systemImage: "doc.text")
             } else if let archive {
+                Picker("Platform", selection: $platform) {
+                    if !archive.mac.isEmpty { Text("Mac").tag(ReleaseNotesPlatform.macOS) }
+                    Text("iPhone & iPad").tag(ReleaseNotesPlatform.iOS)
+                    Text("Apple TV").tag(ReleaseNotesPlatform.tvOS)
+                }
+                .pickerStyle(.segmented)
                 let groups = switch platform {
                 case .macOS: archive.mac
                 case .iOS: archive.mobile
@@ -248,15 +299,7 @@ private struct MacReleaseNotes: View {
                 if groups.isEmpty {
                     ContentUnavailableView("No Release Notes", systemImage: "doc.text")
                 } else {
-                    ScrollView {
-                        LazyVStack(alignment: .leading) {
-                            ForEach(groups) { group in
-                                MacReleaseVersion(group: group)
-                            }
-                        }
-                        .textSelection(.enabled)
-                    }
-                    .id(platform)
+                    versions(groups).id(platform)
                 }
             } else {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -265,17 +308,25 @@ private struct MacReleaseNotes: View {
         .padding()
         .frame(minWidth: 480, idealWidth: 560, minHeight: 320, idealHeight: 480)
         .task {
-            do {
-                let result = try await MacReleaseArchive.load()
-                try Task.checkCancellation()
-                if !result.mac.isEmpty { platform = .macOS }
-                archive = result
-            } catch {
-                if !Task.isCancelled { failed = true }
-            }
+            guard !startup, model.isAvailable else { return }
+            let result = await MacReleaseArchive.load(catalog: model.catalog)
+            guard !Task.isCancelled else { return }
+            if !result.mac.isEmpty { platform = .macOS }
+            archive = result
         }
     }
 
+    private func versions(_ groups: [ReleaseNotesVersionGroup]) -> some View {
+        ScrollView {
+            LazyVStack(alignment: .leading) {
+                if startup, model.pendingFeaturedContent == .discord {
+                    Link("Join Discord", destination: AppLinks.discord)
+                }
+                ForEach(groups) { group in MacReleaseVersion(group: group) }
+            }
+            .textSelection(.enabled)
+        }
+    }
 }
 
 private struct MacReleaseVersion: View {

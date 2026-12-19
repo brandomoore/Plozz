@@ -820,9 +820,10 @@ final class MacMediaLinkPlaybackTests: XCTestCase {
         root.viewer.spoilers.settings = .init(isEnabled: true, mode: .placeholder)
         await links.resolveWidget(pending, in: session) { _ in XCTFail() }
         XCTAssertNil(links.request)
-        try await wait("Spoiler change did not retire the old grant") {
-            guard let next = store.loadCurrent() else { return false }
-            return next.scope != currentScope
+        let spoilerScope = try XCTUnwrap(session.homeWidgetScope)
+        XCTAssertNotEqual(spoilerScope, currentScope)
+        try await wait("Spoiler change did not publish the newly authorized snapshot") {
+            session.homeWidgets.scope == spoilerScope && store.loadCurrent()?.scope == spoilerScope
         }
         try await session.setProfilePIN("4567")
         try await wait("PIN did not revoke display access") { session.homeWidgets.scope == nil && store.loadCurrent() == nil }

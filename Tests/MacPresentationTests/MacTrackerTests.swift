@@ -216,17 +216,6 @@ final class MacTrackerTests: XCTestCase {
         try click(window, at: point)
     }
 
-    private func waitForSheet(_ window: NSWindow, open: Bool) async throws {
-        let deadline = ContinuousClock.now + .seconds(5)
-        while (window.attachedSheet?.contentView != nil) != open {
-            guard ContinuousClock.now < deadline else {
-                XCTFail(open ? "Sheet did not open" : "Sheet did not close")
-                throw AppError.invalidResponse
-            }
-            try await Task.sleep(for: .milliseconds(20))
-        }
-    }
-
     private func verifyApprovalCode(in host: NSView, expected: String, name: String) async throws {
         let deadline = ContinuousClock.now + .seconds(4)
         repeat {

@@ -813,6 +813,7 @@ public final class MacSession {
     let mediaLinks = MacMediaLinks()
     let voice = MacVoiceRequests()
     let setupInvitations = MacSetupInvitations()
+    @ObservationIgnored lazy var releaseNotes = ReleaseNotesModel.shared
     let homeWidgets: HomeWidgetPublisher
     let downloadNotifications: DownloadNotificationNavigation
     @ObservationIgnored var downloadNotificationGeneration: UUID?
@@ -2843,6 +2844,7 @@ public struct MacRootView: View {
             session.mediaLinks.update(in: session)
         }
         .onDisappear { session.cancelPreparation(); session.closePlayer(); session.lockCurrentProfile() }
+        .modifier(MacStartupReleaseNotes(session: session))
         .modifier(MacResumePrompt(choice: session.resumeChoice))
         .sheet(isPresented: Binding(
             get: { session.versionChoice.prompt != nil },
@@ -3229,7 +3231,7 @@ public struct MacPlaybackSettings: View {
         case .language:
             if let viewer = session.viewer { Form { MacLanguagePicker(model: viewer.appLanguage) } }
         case .support:
-            MacSupportSettings()
+            MacSupportSettings(notes: session.releaseNotes)
         case .metadata:
             MacMetadataSettings(session: session)
         case .navigation:

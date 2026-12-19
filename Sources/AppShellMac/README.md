@@ -21,6 +21,12 @@ On a fresh installation with CloudKit, onboarding offers **iCloud Sync** before
 the server chooser. **Not now** keeps setup local. Existing Mac installations
 stay local until you enable **Settings > iCloud Sync**.
 
+The first released build sets a baseline without interrupting setup. Later
+updates show unseen Mac changes after setup and unlock. A pending setup request
+or playback takes priority. **Don’t Show Again** turns off startup notes on
+this Mac after confirmation. Re-enable them in **Settings > Help & Diagnostics**,
+where **Release Notes** keeps the Mac, iPhone & iPad and Apple TV history.
+
 The server chooser starts with a default profile created silently.
 Use **Add Profile** to choose which accounts to share. New selections start
 empty. **Manage Profiles** controls server and library access, Kids profiles,

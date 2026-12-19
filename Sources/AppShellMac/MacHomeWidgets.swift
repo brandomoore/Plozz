@@ -75,7 +75,9 @@ struct MacWidgetPublication: View {
     var body: some View {
         let scope = session.homeWidgetScope
         let root = session.library
-        let input: HomeWidgetPublisher.Input? = if let scope, scope == session.homeWidgets.scope, let root {
+        // Derive the task ID from the viewer, not the grant written by onChange.
+        // A transient nil between scopes can drop the replacement task in the same frame.
+        let input: HomeWidgetPublisher.Input? = if let scope, let root {
             session.widgetInput(in: root, scope: scope)
         } else { nil }
         Color.clear.frame(width: 0, height: 0).accessibilityHidden(true)
