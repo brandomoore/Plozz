@@ -67,7 +67,6 @@ struct PlozziOSTrackerAccountPage: View {
     let page: SettingsSearchPage
     let appModel: PlozziOSAppModel
     @Environment(\.mdbListService) private var mdbList
-    @State private var browser = TrackerBrowserAuthorization()
 
     var body: some View {
         if let account = page.trackerAccount, page != .lastfm,
@@ -106,15 +105,7 @@ struct PlozziOSTrackerAccountPage: View {
                             makeEnrollment: appModel.makeMDBListHistoryImport,
                             makeTransfer: appModel.makeMDBListHistoryTransfer
                         )
-                    ) {
-                        if mdbList.usesBrowserSignIn {
-                            mdbList.connect { url, callback in
-                                try await browser.authorize(url: url, callback: callback)
-                            }
-                        } else {
-                            mdbList.connect()
-                        }
-                    }
+                    )
                 }
             case .anilist:
                 account(appModel.anilistService, appModel.makeAniListHistoryImport) { AniListSettingsContent(service: appModel.anilistService) }

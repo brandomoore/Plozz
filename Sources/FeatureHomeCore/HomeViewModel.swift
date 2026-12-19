@@ -359,6 +359,16 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
 
     public let upcoming = UpcomingFeedModel(cache: .shared)
     private var episodeReleaseCheckedThrough = Date()
+    private(set) var nextMDBListRefresh: Date?
+
+    func refreshMDBListsIfDue(at deadline: Date, now: Date = Date()) {
+        guard nextMDBListRefresh == deadline, deadline <= now, canLoadContent,
+              mdbListHome?.isCurrent() == true else { return }
+        nextMDBListRefresh = nil
+        guard HomeCollectionRow.plannedDefinitions(accounts: accounts, visibility: currentVisibility())
+            .contains(where: { $0.sources.contains(where: \.isMDBList) }) else { return }
+        scheduleHistoryReload()
+    }
 
     public func homeReleases(
         for content: Content?, visibility: HomeLibraryVisibility, now: Date = Date()
@@ -1386,6 +1396,16 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
             content.collectionRows, previous: previousContent?.collectionRows ?? []
         )
         content = applyingLoadMutations(to: content, pending: pendingForSections)
+        // Ordinary Home revalidation can reuse cached pages. Don't slide their
+        // deadline forward every time the viewer returns to Home.
+        if mdbListHome != nil, content.collectionRows.contains(where: { $0.definition.sources.contains(where: \.isMDBList) }) {
+            let now = Date()
+            if nextMDBListRefresh.map({ $0 <= now }) ?? true {
+                nextMDBListRefresh = now.addingTimeInterval(MDBListHomeContext.refreshInterval)
+            }
+        } else {
+            nextMDBListRefresh = nil
+        }
         loadingRows = []
         rowFailures = loadFailures
         continueWatchingDiagnostic = loadContinueWatchingDiagnostic

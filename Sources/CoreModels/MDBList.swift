@@ -86,6 +86,8 @@ public extension Profile {
 
 /// One authorized Home generation. The runtime owns catalog-to-library proof.
 public struct MDBListHomeContext: Sendable {
+    package static let refreshInterval: TimeInterval = 12 * 60 * 60
+
     package typealias Load = @Sendable (
         _ list: MDBListReference, _ start: Int, _ limit: Int,
         _ accounts: [ResolvedAccount], _ visibility: HomeLibraryVisibility

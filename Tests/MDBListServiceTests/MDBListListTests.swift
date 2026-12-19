@@ -7,6 +7,28 @@ import Foundation
 import XCTest
 
 final class MDBListListTests: XCTestCase {
+    func testPublicAndConnectedListsPickUpNewSourceOrderAfterTwelveHours() async throws {
+        let http = RecordingHTTPClient()
+        let client = MDBListClient(http: http, accessToken: "fixture")
+        let feeds = MDBListPublicFeeds(http: http)
+        let path = try XCTUnwrap(MDBListPublicPath(rawValue: "viewer/films"))
+        let first = #"{"id":1,"title":"First","mediatype":"movie"}"#
+        let second = #"{"id":2,"title":"Second","mediatype":"movie"}"#
+        for endpoint in ["/lists/12/items", "/lists/viewer/films/json"] {
+            http.stub(pathSuffix: endpoint, json: "[\(first),\(second)]")
+            http.stub(pathSuffix: endpoint, json: "[\(second),\(first)]")
+        }
+        let start = Date(timeIntervalSince1970: 0)
+        for elapsed in [0, 43_199, 43_200] {
+            let now = start.addingTimeInterval(TimeInterval(elapsed))
+            let connected = try await client.listCache.read(id: 12, offset: 0, limit: 20, client: client, now: now)
+            let anonymous = try await feeds.page(path, offset: 0, limit: 20, now: now)
+            XCTAssertEqual(connected.items.map(\.title), elapsed < 43_200 ? ["First", "Second"] : ["Second", "First"])
+            XCTAssertEqual(anonymous, connected)
+        }
+        XCTAssertEqual(http.sent.count, 4)
+    }
+
     @MainActor
     func testAnonymousLinkSurvivesHomeSyncAndPagesWithoutAnAccount() async throws {
         let http = RecordingHTTPClient()

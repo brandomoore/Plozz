@@ -22,10 +22,11 @@ discovery, external-ID tools, and the Last.fm listening-history browser are not 
 The implementation notes for those tools below describe deferred code, not shipping entry points.
 
 **Trackers → MDBList** appears only for an authorized adult profile with a usable
-app registration. Apple TV shows a QR code and manual code. iPhone and iPad use
-an ephemeral web session with PKCE when the app has its registered HTTPS callback,
-otherwise a registered device-code client. Like PublicMetaDB, the disconnected
-account shows only its Connect action. Access is explained during authorization,
+device-code registration. Apple TV shows a QR code and manual code. iPhone and
+iPad show the code and **Open MDBList** opens the prefilled approval page in
+the default browser. An approval survives closing and reopening the page.
+Like PublicMetaDB, the disconnected account shows only its Connect action.
+Access is explained during authorization,
 including alongside the device code. Connecting starts playback reporting but
 does not sync the watchlist. **Sync watchlist** asks before adding all titles
 saved in Plozz to MDBList. Only **Enable sync** starts syncing; canceling
@@ -1068,9 +1069,10 @@ watch history and planning-list behavior are documented in
   entry focus, followed by **Shuffle rows** and the current rows. **Home settings**
   groups Hero, Row style, Card labels, Filtering, and the row preset below them.
   On mobile, Settings and Home open the same visual **Edit Home** editor.
-  Home's native profile menu puts the viewer's name above its actions so
-  pressing the avatar again does not select Edit Home. The menu starts closing
-  before the editor lays out. Only the content crossfades and scales; the
+  Home's native profile menu shows only Edit Home and Settings. It accepts
+  actions once the menu opens so a rapid second press does not start editing.
+  The menu starts closing before the editor lays out. Only the content
+  crossfades and scales; the
   toolbar replaces the scrolling controls without animating the avatar into
   Done. Row discovery and card movement start after entry, or immediately
   with Reduce Motion.

@@ -14,23 +14,24 @@
                 })
         }
 
-        func refreshHomeAtEpisodeRelease(
+        func refreshHomeAtContentBoundaries(
             _ model: HomeViewModel, visibility: HomeLibraryVisibility, isVisible: Bool
         ) -> some View {
             background {
                 if isVisible {
-                    HomeEpisodeReleaseObserver(model: model, visibility: visibility)
+                    HomeContentBoundaryObserver(model: model, visibility: visibility)
                         .id(ObjectIdentifier(model))
                 }
             }
         }
     }
 
-    private struct HomeEpisodeReleaseObserver: View {
+    private struct HomeContentBoundaryObserver: View {
         let model: HomeViewModel
         let visibility: HomeLibraryVisibility
         var body: some View {
             let boundary = model.nextEpisodeBoundary(for: visibility)
+            let listDeadline = model.nextMDBListRefresh
             Color.clear.frame(width: 0, height: 0)
                 .task(id: boundary) {
                     guard let boundary else { return }
@@ -39,6 +40,14 @@
                     } catch { return }
                     guard !Task.isCancelled else { return }
                     model.recheckEpisodeRelease(at: boundary, for: visibility)
+                }
+                .task(id: listDeadline) {
+                    guard let listDeadline else { return }
+                    do {
+                        try await Task.sleep(for: .seconds(max(0, listDeadline.timeIntervalSinceNow)))
+                    } catch { return }
+                    guard !Task.isCancelled else { return }
+                    model.refreshMDBListsIfDue(at: listDeadline)
                 }
         }
     }

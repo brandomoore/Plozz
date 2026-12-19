@@ -682,7 +682,7 @@ struct PlozziOSHomeView: View {
                 for: appModel.settings.homeVisibility.visibility
             )
         }
-        .refreshHomeAtEpisodeRelease(
+        .refreshHomeAtContentBoundaries(
             viewModel, visibility: appModel.settings.homeVisibility.visibility,
             isVisible: scenePhase == .active && homeIsFrontmost && homePageIsVisible && appModel.allowsHomeContentLoading
                 && playbackRequest == nil && pendingResumeRequest == nil

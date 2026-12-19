@@ -646,7 +646,7 @@ final class HomeHeroVisibilityPresentationTests: XCTestCase {
         let load = Task { await model.load() }
         await fulfillment(of: [firstRead], timeout: 5)
         if coverHome { await load.value }
-        let observer = Color.clear.refreshHomeAtEpisodeRelease(model, visibility: .default, isVisible: true)
+        let observer = Color.clear.refreshHomeAtContentBoundaries(model, visibility: .default, isVisible: true)
         var air = Date()
         try await withWindow(observer, sizeClass: .compact) { window in
             air = Date().addingTimeInterval(1)

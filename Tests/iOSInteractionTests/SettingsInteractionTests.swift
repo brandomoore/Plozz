@@ -1435,6 +1435,25 @@ final class SettingsInteractionTests: XCTestCase {
         XCTAssertEqual(crossServer.value as? String, previous)
     }
 
+    func testMDBListShowsCodeBeforeOpeningBrowserAndKeepsItOnReturn() {
+        app.launchArguments = ["--mdblist-approval-fixture", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        let connect = app.buttons["mdblist.connect"]
+        XCTAssertTrue(connect.waitForExistence(timeout: 10))
+        connect.tap()
+        let code = app.staticTexts["connection-code"]
+        XCTAssertTrue(code.waitForExistence(timeout: 5))
+        XCTAssertEqual(code.label, "DEMO-CODE")
+        app.buttons["Open MDBList"].tap()
+        let back = app.buttons["Return to Plozz"]
+        XCTAssertTrue(back.waitForExistence(timeout: 5))
+        back.tap()
+        XCTAssertTrue(code.waitForExistence(timeout: 5))
+        XCTAssertEqual(code.label, "DEMO-CODE")
+        app.buttons["Cancel"].tap()
+        XCTAssertTrue(connect.waitForExistence(timeout: 5))
+    }
+
     func testMDBListLinkWithoutConnecting() {
         app.launchArguments = ["--mdblist-link-fixture", "--mdblist-disconnected", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()

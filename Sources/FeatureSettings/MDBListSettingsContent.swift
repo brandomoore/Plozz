@@ -21,18 +21,15 @@ public struct MDBListSettingsContent: View {
     private let service: MDBListService
     private let namespace: String?
     private let history: MDBListHistoryActions?
-    private let connect: @MainActor () -> Void
     @Environment(\.mdbListService) private var activeService
 
     public init(
         service: MDBListService,
-        history: MDBListHistoryActions? = nil,
-        connect: (@MainActor () -> Void)? = nil
+        history: MDBListHistoryActions? = nil
     ) {
         self.service = service
         namespace = service.namespace
         self.history = history
-        self.connect = connect ?? { service.connect() }
     }
 
     public var body: some View {
@@ -41,7 +38,7 @@ public struct MDBListSettingsContent: View {
                 MDBListConnectedSettings(service: service, connection: connection, history: history)
                     .id(connection)
             }
-            MDBListAccountSettings(service: service, namespace: namespace, connect: connect)
+            MDBListAccountSettings(service: service, namespace: namespace)
                 .id(namespace)
         } else {
             ContentUnavailableView("Setting unavailable", systemImage: "link")
@@ -176,8 +173,8 @@ private struct MDBListTransferDestination<Content: View>: View {
 private struct MDBListAccountSettings: View {
     let service: MDBListService
     let namespace: String?
-    let connect: @MainActor () -> Void
     @Environment(\.openURL) private var openURL
+    @State private var browserOpenFailed = false
     @State private var confirmingReconnect = false
     @State private var confirmingDisconnect = false
     @State private var operation: Operation?
@@ -206,13 +203,21 @@ private struct MDBListAccountSettings: View {
                     verificationURLComplete: service.verificationURLComplete?.absoluteString ?? url
                 )
                 #else
-                Text("Enter this code on MDBList:")
-                Text(verbatim: code)
-                    .font(.title2.monospaced().weight(.semibold))
+                ConnectionCodeView(code)
                     .textSelection(.enabled)
-                if let destination = service.verificationURLComplete ?? URL(string: url) {
-                    Button("Open MDBList") { openURL(destination) }
-                        .settingsActionRow()
+                    .frame(maxWidth: .infinity)
+                if let destination = service.verificationURLComplete {
+                    Button {
+                        openApproval(destination)
+                    } label: {
+                        Label("Open MDBList", systemImage: "safari")
+                    }
+                    .settingsActionRow()
+                }
+                if browserOpenFailed {
+                    Text("Couldn’t open the browser. Enter the code at mdblist.com/oauth/device/.")
+                } else {
+                    Text("Waiting for approval…")
                 }
                 cancelButton
                 #endif
@@ -238,7 +243,7 @@ private struct MDBListAccountSettings: View {
         }
         .disabled(operation != nil)
         .confirmationDialog("Reconnect MDBList for this profile?", isPresented: $confirmingReconnect, titleVisibility: .visible) {
-            Button("Reconnect MDBList", role: .destructive, action: connect)
+            Button("Reconnect MDBList", role: .destructive) { service.connect() }
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("Reconnecting starts playback tracking and gives Plozz read and write access to your MDBList account, including lists, ratings, collection and watch history.")
@@ -261,18 +266,24 @@ private struct MDBListAccountSettings: View {
         .onChange(of: service.phase) { _, _ in
             confirmingReconnect = false
             confirmingDisconnect = false
-        }
-        .onDisappear {
-            guard service.namespace == namespace else { return }
-            switch service.phase {
-            case .authorizing, .connecting: service.cancelConnect()
-            default: break
-            }
+            browserOpenFailed = false
         }
     }
 
+    #if os(iOS)
+    private func openApproval(_ destination: URL) {
+        guard service.namespace == namespace, service.permitsTracking(),
+              service.verificationURLComplete == destination, case .connecting = service.phase else { return }
+        browserOpenFailed = false
+        openURL(destination) { accepted in
+            guard service.verificationURLComplete == destination else { return }
+            browserOpenFailed = !accepted
+        }
+    }
+    #endif
+
     private var connectButton: some View {
-        Button("Connect MDBList", action: connect)
+        Button("Connect MDBList") { service.connect() }
             .settingsActionRow()
             .accessibilityIdentifier("mdblist.connect")
             .settingsSearchAnchor("mdblist-account", fallbackFor: Self.targets)

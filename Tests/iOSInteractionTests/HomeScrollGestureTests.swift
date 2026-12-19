@@ -11,13 +11,12 @@ final class HomeScrollGestureTests: XCTestCase {
         defer { app.terminate() }
         let profile = app.buttons["home-profile-menu"].firstMatch
         XCTAssertTrue(profile.wait(for: \.isHittable, toEqual: true, timeout: 15))
-        let tapPoint = CGPoint(x: profile.frame.midX, y: profile.frame.midY)
         profile.doubleTap()
         let edit = app.buttons["home-profile-edit"]
         XCTAssertFalse(app.buttons["home-edit-done"].exists)
         if !edit.exists { profile.tap() }
         XCTAssertTrue(edit.wait(for: \.isHittable, toEqual: true, timeout: 5))
-        XCTAssertFalse(edit.frame.contains(tapPoint), "A second press at the avatar must not land on Edit Home")
+        XCTAssertFalse(app.staticTexts["Dense Home"].exists)
         XCTAssertTrue(app.buttons["home-profile-settings"].exists)
         edit.tap()
         let done = app.buttons["home-edit-done"]

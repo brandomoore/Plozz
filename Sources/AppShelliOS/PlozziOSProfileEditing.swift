@@ -3,6 +3,7 @@ import CoreModels
 import CoreUI
 import FeatureProfiles
 import SwiftUI
+import UIKit
 
 extension EnvironmentValues {
     @Entry var hasVisibleSettingsNavigationEntry = false
@@ -109,26 +110,85 @@ struct PlozziOSSettingsAvatarButton: View {
         }
         Group {
             if let onEditHome {
-                Menu {
-                    // The native menu can open over its trigger. Keep that spot non-actionable.
-                    Section {
-                        Button("Edit Home", systemImage: "pencil", action: onEditHome)
-                            .accessibilityIdentifier("home-profile-edit")
-                        Button("Settings", systemImage: "gearshape", action: action)
-                            .accessibilityIdentifier("home-profile-settings")
-                    } header: {
-                        Text(verbatim: profile.name)
+                avatar.plozziOSPageAction(diameter: diameter)
+                    .accessibilityHidden(true)
+                    .overlay {
+                        HomeProfileMenu(edit: onEditHome, settings: action)
+                            .accessibilityIdentifier("home-profile-menu")
+                            .accessibilityLabel(Text("Settings for \(profile.name)"))
                     }
-                } label: { avatar }
-                .menuIndicator(.hidden)
-                .tint(palette.primaryText)
-                .accessibilityIdentifier("home-profile-menu")
+                    .tint(palette.primaryText)
             } else {
                 Button(action: action) { avatar }
+                    .plozziOSPageAction(diameter: diameter)
             }
         }
-        .plozziOSPageAction(diameter: diameter)
         .accessibilityLabel(Text("Settings for \(profile.name)"))
+    }
+}
+
+private struct HomeProfileMenu: UIViewRepresentable {
+    let edit: () -> Void
+    let settings: () -> Void
+
+    func makeUIView(context: Context) -> Control {
+        let control = Control(type: .custom)
+        control.showsMenuAsPrimaryAction = true
+        return control
+    }
+
+    func updateUIView(_ control: Control, context: Context) {
+        control.actions = self
+        let locale = context.environment.locale
+        guard control.locale != locale else { return }
+        control.locale = locale
+        let edit = UIAction(title: String(localized: "Edit Home", locale: locale),
+                            image: UIImage(systemName: "pencil")) { [weak control] _ in
+            control?.readyActions?.edit()
+        }
+        edit.accessibilityIdentifier = "home-profile-edit"
+        let settings = UIAction(title: String(localized: "Settings", locale: locale),
+                                image: UIImage(systemName: "gearshape")) { [weak control] _ in
+            control?.readyActions?.settings()
+        }
+        settings.accessibilityIdentifier = "home-profile-settings"
+        control.menu = UIMenu(children: [edit, settings])
+    }
+
+    static func dismantleUIView(_ control: Control, coordinator: ()) {
+        control.actions = nil
+        control.contextMenuInteraction?.dismissMenu()
+    }
+
+    final class Control: UIButton {
+        var locale: Locale?
+        var actions: HomeProfileMenu?
+
+        private var opening: UIContextMenuConfiguration?
+        private var ready = false
+        var readyActions: HomeProfileMenu? { ready ? actions : nil }
+
+        // UIKit can put the first action under the avatar before it is visible.
+        override func contextMenuInteraction(
+            _ interaction: UIContextMenuInteraction, willDisplayMenuFor configuration: UIContextMenuConfiguration,
+            animator: (any UIContextMenuInteractionAnimating)?
+        ) {
+            super.contextMenuInteraction(interaction, willDisplayMenuFor: configuration, animator: animator)
+            opening = configuration
+            ready = animator == nil
+            animator?.addCompletion { [weak self] in
+                guard let self, opening === configuration else { return }
+                ready = true
+            }
+        }
+
+        override func contextMenuInteraction(
+            _ interaction: UIContextMenuInteraction, willEndFor configuration: UIContextMenuConfiguration,
+            animator: (any UIContextMenuInteractionAnimating)?
+        ) {
+            opening = nil
+            super.contextMenuInteraction(interaction, willEndFor: configuration, animator: animator)
+        }
     }
 }
 

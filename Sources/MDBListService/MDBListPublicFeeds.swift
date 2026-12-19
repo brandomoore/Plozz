@@ -41,11 +41,11 @@ actor MDBListPublicFeeds {
         snapshots.removeAll()
     }
 
-    func page(_ path: MDBListPublicPath, offset: Int, limit: Int) async throws -> MDBListPage {
+    func page(_ path: MDBListPublicPath, offset: Int, limit: Int, now: Date = Date()) async throws -> MDBListPage {
         guard offset >= 0, (1...1000).contains(limit) else { throw MDBListCatalogError.invalidPage }
         try Task.checkCancellation()
         let snapshot: Snapshot
-        if let cached = snapshots[path], cached.expires > Date() {
+        if let cached = snapshots[path], cached.expires > now {
             snapshot = cached
         } else {
             let startRevision = revision
@@ -68,7 +68,7 @@ actor MDBListPublicFeeds {
             guard rows.isEmpty || rows.contains(where: { $0.mediatype != nil && $0.title != nil }) else {
                 throw AppError.invalidResponse
             }
-            snapshot = Snapshot(rows: rows.map(\.titleValue), expires: Date().addingTimeInterval(24 * 60 * 60))
+            snapshot = Snapshot(rows: rows.map(\.titleValue), expires: now.addingTimeInterval(MDBListHomeContext.refreshInterval))
             if snapshots.count >= 8, let oldest = snapshots.min(by: { $0.value.expires < $1.value.expires }) {
                 snapshots.removeValue(forKey: oldest.key)
             }

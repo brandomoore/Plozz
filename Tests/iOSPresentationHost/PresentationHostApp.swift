@@ -17,6 +17,11 @@ private struct MDBListLinkFixture: View {
         func send(_ endpoint: Endpoint, baseURL: URL) async throws -> (Data, HTTPURLResponse) {
             let body: String
             switch endpoint.path {
+            case "/oauth/device-authorization/":
+                body = #"{"device_code":"fixture","user_code":"DEMO-CODE","verification_uri":"https://mdblist.com/oauth/device/","expires_in":300,"interval":5}"#
+            case "/oauth/token/":
+                return (Data(#"{"error":"authorization_pending"}"#.utf8),
+                        HTTPURLResponse(url: baseURL, statusCode: 400, httpVersion: nil, headerFields: nil)!)
             case "/user": body = #"{"username":"fixture"}"#
             case "/lists/user": body = "[]"
             case "/lists/liked": body = #"{"lists":[],"pagination":{"offset":0,"has_more":false}}"#
@@ -64,6 +69,31 @@ private struct MDBListLinkFixture: View {
             }
             await service.refreshStatus()
         }
+    }
+}
+
+private struct MDBListApprovalFixture: View {
+    @State private var service = MDBListService(
+        config: .init(deviceClientID: "fixture", pkceClientID: "browser"), http: MDBListLinkFixture.Client(),
+        tokenStore: InMemoryTrackerTokenStore(), coordinator: .init()
+    )
+    @State private var inBrowser = false
+
+    var body: some View {
+        NavigationStack {
+            if inBrowser {
+                Button("Return to Plozz") { inBrowser = false }
+            } else {
+                List { MDBListSettingsContent(service: service) }
+                    .task { await service.refreshStatus() }
+            }
+        }
+        .environment(\.mdbListService, service)
+        .environment(\.openURL, OpenURLAction { url in
+            guard url.absoluteString == "https://mdblist.com/oauth/device/?user_code=DEMO-CODE" else { return .discarded }
+            inBrowser = true
+            return .handled
+        })
     }
 }
 
@@ -374,6 +404,8 @@ struct PresentationHostApp: App {
         WindowGroup {
             if ProcessInfo.processInfo.arguments.contains("--mdblist-link-fixture") {
                 MDBListLinkFixture()
+            } else if ProcessInfo.processInfo.arguments.contains("--mdblist-approval-fixture") {
+                MDBListApprovalFixture()
             } else if ProcessInfo.processInfo.arguments.contains("--mdblist-watchlist-fixture") {
                 MDBListWatchlistFixture()
             } else if ProcessInfo.processInfo.arguments.contains("--tracker-history-import-fixture") {

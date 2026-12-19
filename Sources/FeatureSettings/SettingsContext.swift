@@ -10,17 +10,8 @@ public extension EnvironmentValues {
 }
 
 package extension MDBListService {
-    var usesBrowserSignIn: Bool {
-        #if os(iOS)
-        supportsBrowserAuthorization && Bundle.main.bundleIdentifier == "com.thatcube.Plozz"
-        #else
-        false
-        #endif
-    }
-
     func availableForPresentation(isAuthorized: Bool, profile: Profile, activeNamespace: String?) -> MDBListService? {
-        guard isAuthorized, !profile.isKids, namespace == activeNamespace,
-              supportsDeviceAuthorization || usesBrowserSignIn else { return nil }
+        guard isAuthorized, !profile.isKids, namespace == activeNamespace, supportsDeviceAuthorization else { return nil }
         return self
     }
 
