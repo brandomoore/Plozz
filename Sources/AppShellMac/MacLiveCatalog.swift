@@ -119,6 +119,7 @@ final class MacLiveCatalog {
     }
 
     func loadHome() async {
+        guard !Task.isCancelled else { return }
         let request = UUID()
         homeRequest = request
         loading = true
@@ -132,49 +133,62 @@ final class MacLiveCatalog {
             return
         }
         guard model.preferencesIssue == nil else { return }
-        for (owner, source) in sources {
-            guard homeRequest == request, !Task.isCancelled else { return }
-            do {
-                try await loadPreview(from: owner, source: source, request: request)
-            } catch {
-                guard homeRequest == request, !Task.isCancelled else { return }
-                failed = true
-                PlozzLog.playback.error("Couldn’t prepare a Live TV source for Home.")
+        let slots = ConcurrencyLimiter(limit: 4)
+        await withTaskGroup(of: Void.self) { group in
+            for (owner, source) in sources {
+                let identity = owner.liveAuthorizationID
+                group.addTask {
+                    _ = await slots.runUnlessCancelled {
+                        await self.loadPreview(from: owner, source: source, identity: identity, request: request)
+                    }
+                }
             }
         }
     }
 
-    private func loadPreview(from owner: MacLibrary, source: LiveTVServerSource, request: UUID) async throws {
+    private func loadPreview(from owner: MacLibrary, source: LiveTVServerSource, identity: String, request: UUID) async {
+        func current() -> Bool {
+            !Task.isCancelled && homeRequest == request && owner.liveAuthorizationID == identity
+                && root?.source(source.accountID) === owner
+        }
         func loaded() -> Bool {
             imports.serverSources.contains { $0.source == source && $0.phase == .loaded }
         }
-        guard !loaded() else { return }
-        let identity = owner.liveAuthorizationID
-        var snapshot = owner.livePreview
-        if snapshot == nil {
-            let saved: ServerLiveTVCatalogSnapshot
-            let provider = try owner.liveTVProvider()
-            if let cached = try await provider.cachedLiveTVCatalog() {
-                saved = cached
-            } else if owner.provider.kind != .iptv {
-                let discovery = try await owner.guideDiscovery(refresh: false)
-                saved = try await .init(channels: discovery.lineup(from: provider),
-                                        supportsGuide: discovery.availability.supportsGuide)
-            } else {
-                throw AppError.invalidResponse
-            }
-            let selection = Task.detached(priority: .utility) { [preferences] in
-                try HomeLiveTVCatalogProjection.serverPreview(saved.channels, source: source,
-                                                             preferences: preferences.load())
-            }
-            let selected = try await withTaskCancellationHandler { try await selection.value }
-                onCancel: { selection.cancel() }
-            snapshot = .init(channels: selected, supportsGuide: saved.supportsGuide)
+        guard current(), !loaded() else { return }
+        do {
+            let snapshot = try await preview(from: owner, source: source)
+            // A full guide may have arrived while this source's bounded preview was loading.
+            guard current(), !loaded() else { return }
+            try await publish(snapshot, from: owner, source: source)
+        } catch {
+            guard current(), !loaded() else { return }
+            failed = true
+            PlozzLog.playback.error("Couldn’t prepare a Live TV source for Home.")
+        }
+    }
+
+    private func preview(from owner: MacLibrary, source: LiveTVServerSource) async throws -> ServerLiveTVCatalogSnapshot {
+        if let snapshot = owner.livePreview { return snapshot }
+        let saved: ServerLiveTVCatalogSnapshot
+        let provider = try owner.liveTVProvider()
+        if let cached = try await provider.cachedLiveTVCatalog() {
+            saved = cached
+        } else if owner.provider.kind != .iptv {
+            try Task.checkCancellation()
+            let discovery = try await owner.guideDiscovery(refresh: false)
+            saved = try await .init(channels: discovery.lineup(from: provider),
+                                    supportsGuide: discovery.availability.supportsGuide)
+        } else {
+            throw AppError.invalidResponse
         }
         try Task.checkCancellation()
-        guard homeRequest == request, !loaded() else { return }
-        guard owner.liveAuthorizationID == identity, let snapshot else { throw AppError.accessRestricted }
-        try await publish(snapshot, from: owner, source: source)
+        let selection = Task.detached(priority: .utility) { [preferences] in
+            try HomeLiveTVCatalogProjection.serverPreview(saved.channels, source: source,
+                                                         preferences: preferences.load())
+        }
+        let selected = try await withTaskCancellationHandler { try await selection.value }
+            onCancel: { selection.cancel() }
+        return .init(channels: selected, supportsGuide: saved.supportsGuide)
     }
 
     private func publish(_ snapshot: ServerLiveTVCatalogSnapshot, from owner: MacLibrary,

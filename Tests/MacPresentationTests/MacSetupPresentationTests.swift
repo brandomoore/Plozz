@@ -3280,6 +3280,110 @@ final class MacSetupPresentationTests: XCTestCase {
         await (playlist.provider as? any ProviderTeardown)?.teardown()
     }
 
+    func testHomeLivePreviewShowsReadySourceBeforeSlowFirstSourceAndRestoresOrder() async throws {
+        try await checkHeldHomePreview(.finish)
+    }
+
+    func testHomeLivePreviewKeepsTwoUsersOnOneServerDistinct() async throws {
+        try await checkHeldHomePreview(.sameServer)
+    }
+
+    func testHomeLivePreviewDiscardsRevokedSourceAfterReenrollment() async throws {
+        try await checkHeldHomePreview(.revoke)
+    }
+
+    func testCancelledHomeLivePreviewPreservesPublishedChannels() async throws {
+        try await checkHeldHomePreview(.cancel)
+    }
+
+    func testHomeLivePreviewDoesNotOverwriteNewerGuide() async throws {
+        try await checkHeldHomePreview(.guide)
+    }
+
+    private enum PreviewCompletion { case finish, sameServer, revoke, cancel, guide }
+
+    private func checkHeldHomePreview(_ completion: PreviewCompletion) async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let gate = AsyncStream.makeStream(of: Void.self)
+        let waiting = expectation(description: "First lineup held")
+        let readyLineup = LoopbackHTTPServer.Response.json(#"{"Items":[{"Id":"123","Name":"Second","ChannelNumber":"2"}]}"#)
+        let listener = try LoopbackHTTPServer { request in
+            guard request.target.hasPrefix("/LiveTv/Channels") else { return .init(status: 404) }
+            if request.target.contains("UserId=second") { return readyLineup }
+            waiting.fulfill()
+            for await _ in gate.stream { break }
+            return .json(#"{"Items":[{"Id":"123","Name":"First","ChannelNumber":"1"}]}"#)
+        }
+        let other = try LoopbackHTTPServer { request in
+            if request.target == "/LiveTv/Info" { return .json(#"{"IsEnabled":true}"#) }
+            guard request.target.hasPrefix("/LiveTv/Channels") else { return .init(status: 404) }
+            return readyLineup
+        }
+        addTeardownBlock { gate.continuation.finish(); await listener.stop(); await other.stop() }
+        let store = AccountStore(secureStore: InMemorySecureStore())
+        let viewer = MacViewer(profileID: "viewer", defaults: defaults, liveTVStorage: InMemorySecureStore())
+        func account(_ id: String, _ address: URL) throws -> Account {
+            let serverID = completion == .sameServer ? "shared" : id
+            let server = MediaServer(id: serverID, name: serverID, baseURL: address, provider: .jellyfin)
+            return try store.registerAuthenticatedSession(.init(server: server, userID: id, userName: id,
+                                                                 deviceID: "test", accessToken: "fixture")).account
+        }
+        let address = try await listener.start()
+        let first = try MacLibrary(account: account("first", address), store: store, profileID: viewer.profileID, viewer: viewer)
+        defer { first.deactivate() }
+        let otherAddress = completion == .sameServer ? address : try await other.start()
+        let otherAccount = try account("second", otherAddress)
+        first.include([otherAccount], store: store, profileID: viewer.profileID, localState: nil)
+        let second = try XCTUnwrap(first.additional.first)
+        first.liveTV = .init(status: .available, channelCount: 1)
+        if completion == .finish {
+            await second.discoverLiveTV()
+            XCTAssertEqual(second.livePreview?.channels.map(\.name), ["Second"])
+        } else {
+            second.liveTV = .init(status: .available, channelCount: 1)
+        }
+        XCTAssertEqual(first.liveTVAccounts.map(\.account.userID), ["first", "second"])
+        let catalog = first.liveCatalog
+        let loading = Task { await catalog.loadHome() }
+        defer { loading.cancel(); gate.continuation.finish() }
+        await fulfillment(of: [waiting], timeout: 5)
+        try await waitFor("A ready channel was blocked by the first server") {
+            catalog.snapshot.channels.map(\.name) == ["Second"]
+        }
+        XCTAssertTrue(catalog.loading, "First server must still be pending")
+        XCTAssertFalse(catalog.failed, "First server should still be connected")
+        let ready = try XCTUnwrap(catalog.snapshot.channels.first?.route)
+        XCTAssertEqual(ready.accountID, second.account.id)
+        XCTAssertEqual(try catalog.resolve(ready).0.account.userID, "second")
+        switch completion {
+        case .finish, .sameServer: break
+        case .revoke:
+            try first.showLiveTV(false, on: first)
+            try first.showLiveTV(true, on: first)
+            first.liveTV = .init(status: .available, channelCount: 1)
+        case .cancel:
+            loading.cancel()
+        case .guide:
+            _ = try await catalog.guide([.init(id: "456", name: "Guide")], for: first, supportsGuide: true)
+        }
+        gate.continuation.finish()
+        await loading.value
+        XCTAssertFalse(catalog.loading)
+        XCTAssertFalse(catalog.failed)
+        XCTAssertEqual(try catalog.resolve(ready).0.account.userID, "second")
+        let expected: [String] = switch completion {
+        case .finish, .sameServer: ["First", "Second"]
+        case .guide: ["Guide", "Second"]
+        case .cancel, .revoke: ["Second"]
+        }
+        XCTAssertEqual(catalog.model.channels.map(\.name), expected)
+        XCTAssertEqual(catalog.snapshot.channels.map(\.name), expected)
+        let requests = await listener.requests + other.requests
+        XCTAssertEqual(requests.filter { $0.target.hasPrefix("/LiveTv/Channels") }.count, 2)
+    }
+
     func testUnreadableChannelPreferencesKeepRecoveryReachableWithoutDisclosingChannels() async throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

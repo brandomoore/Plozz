@@ -206,8 +206,9 @@ only after a frame appears and playback advances.
 
 Settings > Live TV sets the live buffer for this Mac. Channel order, cleaned
 playlist names and saved-guide refresh intervals follow the profile. Automatic
-updates run only for eligible playlists while the app is active. The Home row and guide
-use the same source-qualified channel IDs and recheck access before playback.
+updates run only for eligible playlists while the app is active. Home shows ready
+channels without waiting for slower sources. The Home row and guide use the same
+source-qualified channel IDs and recheck access before playback.
 The shared Live TV catalog owns guide requests, search and saved channel order.
 Filtering one account does not change the combined guide's saved filters.
 The Mac and mobile players share stream detection and routing, including
