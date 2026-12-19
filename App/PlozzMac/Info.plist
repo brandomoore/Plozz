@@ -66,6 +66,14 @@
 	</array>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Plozz uses your local network to connect to your media server or network shares and to find nearby devices for setup.</string>
+	<key>PlozzReleaseChannel</key>
+	<string>$(PLOZZ_RELEASE_CHANNEL)</string>
+	<key>PlozzReleaseID</key>
+	<string>$(PLOZZ_RELEASE_ID)</string>
+	<key>PlozzReleaseVersion</key>
+	<string>$(PLOZZ_RELEASE_VERSION)</string>
+	<key>PlozzSentryDSN</key>
+	<string>$(PLOZZ_SENTRY_DSN)</string>
 	<key>SimklClientID</key>
 	<string>$(SIMKL_CLIENT_ID)</string>
 	<key>TMDBBearerToken</key>

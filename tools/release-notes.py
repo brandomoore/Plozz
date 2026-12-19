@@ -15,7 +15,7 @@ from typing import Any
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_CATALOG = ROOT / "App" / "Resources" / "ReleaseNotes.json"
 CATEGORIES = ("New", "Updated", "Fixed")
-PLATFORMS = ("tvOS", "iOS")
+PLATFORMS = ("tvOS", "iOS", "macOS")
 
 
 def fail(message: str) -> None:
@@ -215,7 +215,7 @@ def render(
         visible = []
         for item in section["items"]:
             text, platforms = normalized_item(item, release["id"])
-            if platform is None or platforms is None or platform in platforms:
+            if platform is None or platform in (platforms or ("tvOS", "iOS")):
                 visible.append(text)
         if not visible:
             continue

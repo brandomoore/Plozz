@@ -87,6 +87,10 @@ targets:
         CFBundleIconFile: Plozz.icns
         ATSApplicationFontsPath: Fonts
         CFBundleDisplayName: Plozz
+        PlozzReleaseChannel: "$(PLOZZ_RELEASE_CHANNEL)"
+        PlozzReleaseID: "$(PLOZZ_RELEASE_ID)"
+        PlozzReleaseVersion: "$(PLOZZ_RELEASE_VERSION)"
+        PlozzSentryDSN: "$(PLOZZ_SENTRY_DSN)"
         LSApplicationCategoryType: public.app-category.entertainment
         CFBundleURLTypes:
           - CFBundleURLName: "$(PRODUCT_BUNDLE_IDENTIFIER).deeplink"

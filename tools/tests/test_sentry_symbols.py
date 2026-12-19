@@ -100,6 +100,22 @@ class SentrySymbolsTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "do not match"):
                 SYMBOLS.archive_symbols(archive)
 
+    def testMacArchiveRequiresWidgetSymbolsInsideContents(self):
+        archive = self.archive()
+        app = archive / "Products/Applications/Plozz.app"
+        (app / "Contents").mkdir()
+        (app / "PlugIns").rename(app / "Contents/PlugIns")
+        widget = app / "Contents/PlugIns/PlozzTopShelf.appex"
+        for bundle, name in [(app, "Plozz"), (widget, "PlozzTopShelf")]:
+            (bundle / "Contents/MacOS").mkdir(parents=True)
+            (bundle / "Info.plist").rename(bundle / "Contents/Info.plist")
+            (bundle / name).rename(bundle / "Contents/MacOS" / name)
+        with patch.object(SYMBOLS, "debug_ids", side_effect=self.ids):
+            self.assertEqual(SYMBOLS.archive_symbols(archive)[1], {APP_ID, EXTENSION_ID})
+            (archive / "dSYMs/PlozzTopShelf.appex.dSYM/Contents/Resources/DWARF/PlozzTopShelf").unlink()
+            with self.assertRaisesRegex(ValueError, "do not match"):
+                SYMBOLS.archive_symbols(archive)
+
     def testUploadsOnlyDwarfsAndWaitsForAllUuidsWithoutFailureBypass(self):
         archive = self.archive()
         opener = Mock()

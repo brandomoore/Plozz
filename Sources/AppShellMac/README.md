@@ -1,11 +1,12 @@
 # Native Mac app
 
-`PlozzMac` is the native target for macOS 15 and later. Generate the project with
+`PlozzMac` is the native target for Apple silicon on macOS 15 and later. Generate the project with
 `tools/generate-project.sh`, select **PlozzMac** and run on **My Mac**. It has
 its own sandbox. Sign in locally, pair another device, or opt into iCloud Sync.
 Debug builds use `com.thatcube.Plozz.Mac` for the separate Preview. Release
 builds use `com.thatcube.Plozz` for the existing App Store Connect record.
-The current iOS/tvOS Fastlane lanes do not distribute the Mac target.
+Use the [Mac-only TestFlight path](../../docs/release-versioning.md#native-mac-testflight)
+for the native app. The standard iOS/tvOS lanes do not distribute this target.
 
 `AppShellMac` owns the sidebar, navigation paths, media presentation and native
 menus. It uses the shared sign-in models, account store, provider APIs and

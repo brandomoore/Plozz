@@ -143,11 +143,13 @@ final class MacSupportSettingsTests: XCTestCase {
             ReleaseNotesRelease(id: "release/001", version: "1.0.0", build: 1, releasedAt: "2026-01-01",
                                 sections: [.init(category: .new, items: [
                                     .init(text: "Both"),
+                                    .init(text: "Desktop", platforms: [.macOS]),
                                     .init(text: "Mobile", platforms: [.iOS]),
                                     .init(text: "TV", platforms: [.tvOS])
                                 ])])
         ])
         let archive = MacReleaseArchive(catalog: catalog)
+        XCTAssertEqual(archive.mac.first?.sections.first?.items.map(\.text), ["Desktop"])
         XCTAssertEqual(archive.mobile.first?.sections.first?.items.map(\.text), ["Both", "Mobile"])
         XCTAssertEqual(archive.television.first?.sections.first?.items.map(\.text), ["Both", "TV"])
     }

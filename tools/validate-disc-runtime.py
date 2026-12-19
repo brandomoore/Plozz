@@ -85,16 +85,19 @@ def bundle_executable(bundle, metadata):
 
 def bundled_binaries(app, info):
     binaries = []
-    for container in [app, *sorted((app / "PlugIns").glob("*.appex"))]:
+    mac = info["CFBundleSupportedPlatforms"] == ["MacOSX"]
+    extensions = sorted((app / "PlugIns").glob("*.appex"))
+    for container in [app, *(extension / "Contents" if mac else extension for extension in extensions)]:
         metadata = info if container == app else plistlib.loads((container / "Info.plist").read_bytes())
         if metadata["CFBundleSupportedPlatforms"] != info["CFBundleSupportedPlatforms"]:
             raise ValueError(f"Wrong extension platform: {container.name}")
         if container != app and any(metadata[key] != info[key] for key in
                                     ("CFBundleVersion", "CFBundleShortVersionString")):
             raise ValueError(f"Extension version differs from app: {container.name}")
-        binaries.append((bundle_executable(container, metadata), container))
+        binaries.append((bundle_executable(container / "MacOS" if mac else container, metadata), container))
         for framework in sorted((container / "Frameworks").glob("*.framework")):
-            framework_info = plistlib.loads((framework / "Info.plist").read_bytes())
+            resources = framework / "Resources" if mac else framework
+            framework_info = plistlib.loads((resources / "Info.plist").read_bytes())
             binary = bundle_executable(framework, framework_info)
             if framework.name.startswith("PlozzBDJ"):
                 if framework_info.get("CFBundlePackageType") != "FMWK" or binary.name != framework.stem:
@@ -125,29 +128,43 @@ def bundled_binaries(app, info):
 
 
 def validate(app):
-    info = plistlib.loads((app / "Info.plist").read_bytes())
+    contents = app / "Contents" if (app / "Contents/Info.plist").is_file() else app
+    info = plistlib.loads((contents / "Info.plist").read_bytes())
     supported = info["CFBundleSupportedPlatforms"]
-    expected = {"AppleTVOS": {"3", "TVOS"}, "iPhoneOS": {"2", "IOS"}}
+    expected = {"MacOSX": {"1", "MACOS"}} if contents != app else {"AppleTVOS": {"3", "TVOS"}, "iPhoneOS": {"2", "IOS"}}
     if len(supported) != 1 or supported[0] not in expected:
         raise ValueError("A device distribution app is required, not a simulator app")
     validate_no_java(app)
-    binaries = bundled_binaries(app, info)
+    binaries = bundled_binaries(contents, info)
+    allowed = {"arm64", "x86_64"} if contents != app else {"arm64", "arm64e"}
     failures = []
     for binary, executable_root in binaries:
         architectures = command("lipo", "-archs", str(binary)).split()
-        if not architectures or not set(architectures) <= {"arm64", "arm64e"}:
+        compatibility = contents != app and binary.name == "libswiftCompatibilitySpan.dylib"
+        if not architectures or not set(architectures) <= (allowed | {"arm64e"} if compatibility else allowed):
             failures.append(f"{binary.name}: invalid device architecture")
-        platforms = re.findall(r"^\s*platform\s+(\S+)", command("otool", "-l", str(binary)), re.MULTILINE)
-        if not platforms or not set(platforms) <= expected[supported[0]]:
-            failures.append(f"{binary.name}: invalid device platform")
+        flags = ["-arch", "all"] if contents != app else []
+        commands = command("otool", *flags, "-l", str(binary))
+        slices = re.split(r"^.* \(architecture \w+\):\n", commands, flags=re.MULTILINE)
+        for part in slices[1:] if len(slices) > 1 else slices:
+            platforms = set(re.findall(r"^\s*platform\s+(\S+)", part, re.MULTILINE))
+            if contents != app and "cmd LC_VERSION_MIN_MACOSX" in part:
+                platforms.add("MACOS")
+            # Apple's compatibility shim also carries Catalyst load commands.
+            if compatibility:
+                platforms -= {"6", "MACCATALYST"}
+            if not platforms or not platforms <= expected[supported[0]]:
+                failures.append(f"{binary.name}: invalid device platform")
         imports = process_imports(command("nm", "-u", str(binary)))
         if imports:
             failures.append(f"{binary.name}: process imports {', '.join(imports)}")
         if java_symbols(command("nm", "-g", str(binary))):
             failures.append(f"{binary.name}: Java runtime entry points are prohibited")
         for line in command("otool", "-L", str(binary)).splitlines()[1:]:
+            if line.startswith(f"{binary} (architecture ") and line.endswith("):"):
+                continue
             dependency = line.strip().split(" (", 1)[0]
-            dependency_path(dependency, binary, app, executable_root)
+            dependency_path(dependency, binary, contents, executable_root)
     if failures:
         raise ValueError("\n".join(failures))
     command("codesign", "--verify", "--deep", "--strict", str(app))

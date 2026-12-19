@@ -200,12 +200,13 @@ private struct MacRecentActivity: View {
     }
 }
 
-// The archive only covers the distributed apps. `.current` would silently select tvOS on Mac.
 struct MacReleaseArchive: Sendable {
+    let mac: [ReleaseNotesVersionGroup]
     let mobile: [ReleaseNotesVersionGroup]
     let television: [ReleaseNotesVersionGroup]
 
     init(catalog: ReleaseNotesCatalog) {
+        mac = catalog.versionGroups(platform: .macOS)
         mobile = catalog.versionGroups(platform: .iOS)
         television = catalog.versionGroups(platform: .tvOS)
     }
@@ -229,6 +230,9 @@ private struct MacReleaseNotes: View {
                 Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
             }
             Picker("Platform", selection: $platform) {
+                if let archive, !archive.mac.isEmpty {
+                    Text("Mac").tag(ReleaseNotesPlatform.macOS)
+                }
                 Text("iPhone & iPad").tag(ReleaseNotesPlatform.iOS)
                 Text("Apple TV").tag(ReleaseNotesPlatform.tvOS)
             }
@@ -236,7 +240,11 @@ private struct MacReleaseNotes: View {
             if failed {
                 ContentUnavailableView("Couldn’t load release notes.", systemImage: "doc.text")
             } else if let archive {
-                let groups = platform == .iOS ? archive.mobile : archive.television
+                let groups = switch platform {
+                case .macOS: archive.mac
+                case .iOS: archive.mobile
+                case .tvOS: archive.television
+                }
                 if groups.isEmpty {
                     ContentUnavailableView("No Release Notes", systemImage: "doc.text")
                 } else {
@@ -260,6 +268,7 @@ private struct MacReleaseNotes: View {
             do {
                 let result = try await MacReleaseArchive.load()
                 try Task.checkCancellation()
+                if !result.mac.isEmpty { platform = .macOS }
                 archive = result
             } catch {
                 if !Task.isCancelled { failed = true }
