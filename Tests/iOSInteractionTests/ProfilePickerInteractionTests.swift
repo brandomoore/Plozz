@@ -197,10 +197,9 @@ final class ProfilePickerInteractionTests: XCTestCase {
         XCTAssertFalse(app.staticTexts["Server identity"].exists)
         XCTAssertLessThan(app.staticTexts["pin-entry-title"].frame.height, pickerTitleHeight)
         try assertHomeIsCovered()
-        let close = app.buttons["profile-pin-close"]
+        let close = app.navigationBars.buttons["profile-pin-close"]
         XCTAssertEqual(close.label, "Close")
-        XCTAssertGreaterThanOrEqual(close.frame.width, 44)
-        XCTAssertGreaterThanOrEqual(close.frame.height, 44)
+        XCTAssertEqual(close.frame.size, pickerClose.size)
         XCTAssertLessThan(close.frame.maxY, app.staticTexts["profile-pin-name"].frame.minY)
         XCTAssertEqual(close.frame.midX, pickerClose.midX, accuracy: 2)
         XCTAssertEqual(close.frame.midY, pickerClose.midY, accuracy: 2)

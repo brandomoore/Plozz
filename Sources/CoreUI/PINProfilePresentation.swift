@@ -44,9 +44,7 @@ struct PINProfileEntryLayout<Badge: View, Pad: View>: View {
     let onCancel: () -> Void
     @ViewBuilder let badge: () -> Badge
     @ViewBuilder let pad: () -> Pad
-    #if os(iOS)
-    @Environment(\.verticalSizeClass) private var verticalSizeClass
-    #else
+    #if !os(iOS)
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     #endif
 
@@ -78,17 +76,17 @@ struct PINProfileEntryLayout<Badge: View, Pad: View>: View {
         .frame(maxWidth: PINMetrics.compositionWidth, maxHeight: .infinity)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .padding(.horizontal, PINMetrics.horizontalPadding)
-        #elseif os(iOS)
-        VStack(alignment: .leading, spacing: 0) {
-            Button("Close", systemImage: "xmark", action: onCancel)
-                .plozziOSPageAction()
-                .accessibilityIdentifier("profile-pin-close")
-                .padding(.leading, PlozziOSPageHeaderLayout.horizontalInset)
-                .padding(.top, verticalSizeClass == .compact ? PlozzTheme.Spacing.xSmall : 0)
-            scrollableEntry
-        }
         #else
         scrollableEntry
+            #if os(iOS)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Close", systemImage: "xmark", action: onCancel)
+                        .labelStyle(.iconOnly)
+                        .accessibilityIdentifier("profile-pin-close")
+                }
+            }
+            #endif
         #endif
     }
 
