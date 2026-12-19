@@ -790,6 +790,9 @@ host. Only the test process's own synthetic fixture windows are captured.
 `MacHomeBrowseTests/testCompositedMultiviewDisplaysEveryPictureThroughLayoutChangesAndExit`
 checks the video bars in every pane, including after expanding, restoring
 the grid and returning to one channel. It needs an active display.
+`MacSetupPresentationTests/testLiveGuideTunesSecondaryServerAndImportedPlaylistWithoutChangingAccounts`
+also runs a Jellyfin channel and an imported IPTV channel together. Both muted
+players must advance before switching control and closing the server tuner.
 The hosted media-link and setup tests deliver synthetic URLs through AppKit
 to the SwiftUI main scene. They check the widget's actual playback account,
 PIN admission and pairing consent, not which installed app macOS opens by default.

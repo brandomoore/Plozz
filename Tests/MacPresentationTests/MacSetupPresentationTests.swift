@@ -3455,6 +3455,14 @@ final class MacSetupPresentationTests: XCTestCase {
         let replacement = try XCTUnwrap(catalog.snapshot.channels.first { $0.name == "Nature" })
         XCTAssertThrowsError(try catalog.resolve(nature.route))
         XCTAssertTrue(try catalog.resolve(replacement.route).0 === family)
+        let beforeMultiview = await listener.requests.count
+        let revisionBeforeMultiview = root.revision
+        try await checkSimultaneousLiveSources(session: session, root: root, server: family, playlist: playlist)
+        let multiview = await listener.requests.dropFirst(beforeMultiview).map(\.target)
+        XCTAssertTrue(multiview.contains { $0.hasPrefix("/playlist.ts") })
+        XCTAssertTrue(multiview.contains { $0.hasPrefix("/Videos/123/stream.ts") })
+        XCTAssertEqual(multiview.filter { $0.hasPrefix("/LiveStreams/Close?") && $0.contains("family-live") }.count, 1)
+        XCTAssertEqual(root.revision, revisionBeforeMultiview, "Multiview must not change ordinary watch history")
         viewer.appearance.theme = .dark
         try await render("LiveBuffer-dark-760", size: CGSize(width: 760, height: 580), scheme: .dark) {
             MacPlaybackSettings(session: session, page: .liveTV)
@@ -3465,6 +3473,60 @@ final class MacSetupPresentationTests: XCTestCase {
         XCTAssertNotNil(session.failure)
         XCTAssertFalse(session.busy)
         await (playlist.provider as? any ProviderTeardown)?.teardown()
+    }
+
+    private func checkSimultaneousLiveSources(session: MacSession, root: MacLibrary,
+                                              server: MacLibrary, playlist: MacLibrary) async throws {
+        let channels = root.liveCatalog.snapshot.channels
+        let primary = try XCTUnwrap(channels.first { $0.name == "Nature" && $0.route.accountID == server.account.id })
+        let side = try XCTUnwrap(channels.first { $0.name == "Coastline" && $0.route.accountID == playlist.account.id })
+        session.liveBuffer = .tenSeconds
+        session.tune(primary.route)
+        defer { session.cancelPreparation(); session.closePlayer() }
+        try await waitFor("Jellyfin did not tune") { session.livePlayback != nil || session.failure != nil }
+        let live = try XCTUnwrap(session.livePlayback)
+        let first = try XCTUnwrap(session.player)
+        let window = offscreenWindow(size: .init(width: 960, height: 540))
+        window.contentView = NSHostingView(rootView: MacLiveWorkspace(playback: live).environment(session))
+        window.orderBack(nil)
+        defer { window.close() }
+        try await waitFor("Jellyfin did not present") { first.engine.hasFirstFrameReadyForDisplay && first.state == .playing }
+        XCTAssertTrue(live.coordinator.begin())
+        live.choose(side.route, replacing: nil)
+        try await waitFor("IPTV did not join the playing server") {
+            live.players.count == 2 && live.coordinator.panes.last?.hasPresentedFrame == true
+        }
+        let pane = try XCTUnwrap(live.coordinator.panes.last)
+        let stream = try XCTUnwrap(pane.preparation.current)
+        let second = try XCTUnwrap(live.players[stream.id])
+        XCTAssertFalse(first === second)
+        for (player, owner) in [(first, server), (second, playlist)] {
+            guard case .authenticatedHTTP(let source) = player.request?.playbackSource else {
+                return XCTFail("Missing source-qualified live stream")
+            }
+            XCTAssertEqual(source.accountID, owner.account.id)
+            XCTAssertEqual(source.credentialRevision, owner.account.credentialRevision)
+            XCTAssertEqual(player.engine.volume, 0)
+        }
+        let start = (first.engine.currentTime, second.engine.currentTime)
+        try await waitFor("Both live pictures must advance in the same interval") {
+            first.engine.currentTime > start.0 + 1 && second.engine.currentTime > start.1 + 1 &&
+                first.engine.playbackPhase == .playing && second.engine.playbackPhase == .playing
+        }
+        live.coordinator.selectAudio(pane.id)
+        try await waitFor("Playlist did not take playback control") { session.player === second }
+        XCTAssertEqual(first.engine.volume, 0)
+        XCTAssertEqual(second.engine.volume, 0)
+        live.exit()
+        await live.coordinator.pendingCleanup().value
+        XCTAssertEqual(first.engine.state, .idle)
+        XCTAssertTrue(session.library === root && session.player === second)
+        let position = second.engine.currentTime
+        try await waitFor("Exiting Multiview interrupted IPTV") { second.engine.currentTime > position + 0.25 }
+        session.closePlayer()
+        await live.coordinator.pendingCleanup().value
+        XCTAssertTrue(live.players.isEmpty)
+        XCTAssertEqual(second.engine.state, .idle)
     }
 
     func testHomeLivePreviewShowsReadySourceBeforeSlowFirstSourceAndRestoresOrder() async throws {
