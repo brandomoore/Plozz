@@ -676,8 +676,9 @@ final class ProfilePickerPresentationTests: XCTestCase {
                     let bottomText = try self.recognize(self.capture(
                         window, name: "profile-pin-bottom-\(Int(size.width))-\(typeSize)-\(availability)"
                     ))
-                    XCTAssertTrue(bottomText.contains { $0 == "Cancel" },
-                                  "\(size), \(typeSize), \(availability): \(bottomText)")
+                    XCTAssertFalse(bottomText.contains { $0 == "Cancel" },
+                                   "\(size), \(typeSize), \(availability): \(bottomText)")
+                    XCTAssertGreaterThanOrEqual(scroll.convert(scroll.bounds, to: window).minY - window.safeAreaInsets.top, 44)
                     scroll.setContentOffset(.zero, animated: false)
                 }
             }

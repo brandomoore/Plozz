@@ -44,7 +44,11 @@ struct PINProfileEntryLayout<Badge: View, Pad: View>: View {
     let onCancel: () -> Void
     @ViewBuilder let badge: () -> Badge
     @ViewBuilder let pad: () -> Pad
+    #if os(iOS)
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+    #else
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    #endif
 
     var body: some View {
         #if os(tvOS)
@@ -74,7 +78,22 @@ struct PINProfileEntryLayout<Badge: View, Pad: View>: View {
         .frame(maxWidth: PINMetrics.compositionWidth, maxHeight: .infinity)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .padding(.horizontal, PINMetrics.horizontalPadding)
+        #elseif os(iOS)
+        VStack(alignment: .leading, spacing: 0) {
+            Button("Close", systemImage: "xmark", action: onCancel)
+                .plozziOSPageAction()
+                .accessibilityIdentifier("profile-pin-close")
+                .padding(.leading, PlozziOSPageHeaderLayout.horizontalInset)
+                .padding(.top, verticalSizeClass == .compact ? PlozzTheme.Spacing.xSmall : 0)
+            scrollableEntry
+        }
         #else
+        scrollableEntry
+        #endif
+    }
+
+    #if !os(tvOS)
+    private var scrollableEntry: some View {
         GeometryReader { geometry in
             ScrollView {
                 VStack(spacing: 24) {
@@ -103,9 +122,11 @@ struct PINProfileEntryLayout<Badge: View, Pad: View>: View {
                         .frame(minHeight: PINMetrics.dotSize + 28
                             + PINMetrics.keyDiameter * 4 + PINMetrics.keySpacing * 3)
                     }
+                    #if !os(iOS)
                     Button("Cancel", action: onCancel)
                         .plozzActionButton(role: .secondary)
                         .modifier(PINKeyEntrance(enabled: true, position: 0, reduceMotion: reduceMotion))
+                    #endif
                 }
                 .frame(maxWidth: .infinity)
                 .frame(minHeight: max(0, geometry.size.height - 48))
@@ -113,8 +134,8 @@ struct PINProfileEntryLayout<Badge: View, Pad: View>: View {
             }
             .scrollBounceBehavior(.basedOnSize)
         }
-        #endif
     }
+    #endif
 }
 
 private struct PINProfileIdentity<Badge: View>: View {

@@ -1083,6 +1083,8 @@ Density, Dynamic Type, and the minimum height follow the same shared metric.
   confirmed. After PIN entry the keypad stays in place until Home appears.
   Only selections that never presented a PIN use the centered avatar.
   The portrait stack and landscape columns scroll at constrained heights.
+  A top-leading Close button stays above the scrolling PIN pad and returns
+  to the profile picker without completing the switch.
   The mobile PIN row groups the avatar, name and vertically centered lock.
   The submission indicator reserves space outside that group, so it neither
   separates the avatar from the name nor shifts the keypad when it appears.
