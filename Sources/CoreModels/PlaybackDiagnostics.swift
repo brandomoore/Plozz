@@ -151,6 +151,8 @@ public struct PlaybackDiagnostics: Equatable, Sendable {
     public var transferredBytes: Int64?
     public var engineStatistics: EnginePlaybackStatistics?
     public var audioDelivery: EngineAudioDelivery?
+    public var hdmiPassthroughActive: Bool?
+    public var audioSourceQuality: LocalizedStringResource?
     public var videoCodec: String?
     /// Video codec profile, e.g. `Main 10`.
     public var videoProfile: String?
@@ -877,6 +879,34 @@ public extension PlaybackDiagnostics {
     var hdrText: String { hdr == .unknown ? Self.placeholder : hdr.displayName }
     var videoCodecText: String { videoCodec ?? Self.placeholder }
     var audioCodecText: String { audioCodec ?? Self.placeholder }
+    var hdmiPassthroughDescription: LocalizedStringResource? {
+        guard mode == .plozzigen, let hdmiPassthroughActive, let audioDelivery,
+              audioDelivery != .noAudioInSource, audioDelivery != .droppedNoPipeline else { return nil }
+        return hdmiPassthroughActive ? "Active" : "Inactive"
+    }
+
+    /// Use the raw selected codec: the same Atmos badge can describe E-AC-3 or TrueHD.
+    static func sourceQuality(for track: MediaSourceMetadata.AudioStream) -> LocalizedStringResource? {
+        guard let codec = track.codec?.lowercased(), !codec.isEmpty else { return nil }
+        switch codec {
+        case "truehd", "mlp", "alac", "flac", "pcm", "lpcm", "dts-hd ma", "dca-ma":
+            return "Lossless"
+        case "ac3", "ac-3", "eac3", "e-ac-3", "ec-3", "aac", "mp3", "mp2", "opus", "vorbis":
+            return "Lossy"
+        case "dca", "dts", "dts-hd", "dtshd":
+            let profile = track.profile?.lowercased() ?? ""
+            if profile.contains("dts-hd ma") || profile == "ma" || profile.hasPrefix("ma +") {
+                return "Lossless"
+            }
+            if ["dts", "dts core", "dts-es", "dts 96/24", "dts express", "dts-hd hra", "hra"].contains(profile) {
+                return "Lossy"
+            }
+            return "Unknown"
+        default:
+            return codec.hasPrefix("pcm_s") || codec.hasPrefix("pcm_f") ? "Lossless" : "Unknown"
+        }
+    }
+
     var audioDeliveryDescription: LocalizedStringResource? {
         guard let delivery = audioDelivery else { return nil }
         switch delivery {
@@ -901,13 +931,15 @@ public extension PlaybackDiagnostics {
         }
     }
 
+    var showsStreamCopyProcessing: Bool {
+        guard mode == .plozzigen, let pipeline = audioPipelineDescription else { return false }
+        return pipeline.hasPrefix("Stream-copy (") && pipeline.hasSuffix(")") && pipeline.count > "Stream-copy ()".count
+    }
+
     /// Display-only interpretation of the active engine label, not source fidelity or receiver output.
     var audioEncodingDescription: LocalizedStringResource? {
         guard mode == .plozzigen, let pipeline = audioPipelineDescription else { return nil }
-        if pipeline.hasPrefix("Stream-copy ("), pipeline.hasSuffix(")"),
-           pipeline.count > "Stream-copy ()".count {
-            return "No re-encoding"
-        }
+        if showsStreamCopyProcessing { return "No re-encoding" }
         let parts = pipeline.components(separatedBy: " → ")
         guard parts.count == 2, !parts[0].isEmpty else { return nil }
         switch parts[1] {

@@ -179,9 +179,16 @@ struct HomeExistingRowLabel: View {
                 if let first = choices.first {
                     let title = first.homeEditorTitle(in: settings)
                     Group {
-                        if choices.count == 1 { title }
-                        else if choices.count == 2 { Text("\(title), \(choices[1].homeEditorTitle(in: settings))") }
-                        else { Text("\(title), \(choices[1].homeEditorTitle(in: settings)) + \(choices.count - 2) more") }
+                        if choices.count == 1 {
+                            title
+                        } else {
+                            let pair = title + Text(verbatim: ", ") + choices[1].homeEditorTitle(in: settings)
+                            if choices.count == 2 {
+                                pair
+                            } else {
+                                pair + Text(verbatim: " ") + Text("+ \(choices.count - 2) more")
+                            }
+                        }
                     }
                     .font(SettingsRowMetrics.descriptionFont).settingsRowSecondary().lineLimit(2)
                 }

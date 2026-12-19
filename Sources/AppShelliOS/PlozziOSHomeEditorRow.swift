@@ -114,14 +114,10 @@ struct PlozziOSHomeEditCard<Preview: View, Actions: View>: View {
     }
 
     private var heading: Text {
-        let pin = Image(systemName: "pin.fill")
-        let rotate = Image(systemName: "arrow.triangle.2.circlepath")
-        switch (pinned, rotating) {
-        case (true, true): return Text("\(title) \(pin) \(rotate)")
-        case (true, false): return Text("\(title) \(pin)")
-        case (false, true): return Text("\(title) \(rotate)")
-        case (false, false): return title
-        }
+        var label = title
+        if pinned { label = label + Text(verbatim: " ") + Text(Image(systemName: "pin.fill")) }
+        if rotating { label = label + Text(verbatim: " ") + Text(Image(systemName: "arrow.triangle.2.circlepath")) }
+        return label
     }
 
     private var status: Text {

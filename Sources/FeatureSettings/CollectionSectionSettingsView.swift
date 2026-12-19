@@ -286,7 +286,7 @@ struct CollectionSectionSettingsView: View {
         if source.mdbList != nil { return Text(verbatim: source.title) }
         if let library = libraries.first(where: { $0.key == source.libraryKey }), source.title != library.library.title {
             let title = source.localizedTitle.map(Text.init) ?? Text(verbatim: source.title)
-            return Text("\(title) · \(library.library.title) · \(library.serverName)")
+            return title + Text(verbatim: " · \(library.library.title) · \(library.serverName)")
         }
         return choice.homeEditorSource(in: accounts)
     }

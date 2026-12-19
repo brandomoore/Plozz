@@ -1768,6 +1768,10 @@ or a pending menu selection. Codec, profile, channels/layout, sample rate, and
 bitrate are replaced together; unavailable properties clear the previous track's
 values. Server-transcoded renditions and live-stream sampling retain their own
 metadata paths. Source-track refresh does not change Processing or Encoding.
+Apple TV shows **Passthrough** from the active bitstream renderer, not the
+saved preference, HDMI connection or stream-copy label. **Source quality**
+describes the selected track before processing. Neither confirms what a TV or
+receiver decoded; a lossless DTS-HD MA source can still send only its DTS core.
 Both TV and mobile also show **Encoding**: **Lossless encoding** for an active
 FLAC bridge, **Lossy encoding** for EAC3 or APAC, **No re-encoding** for stream-copy,
 and **Decoded to PCM** for the software decoder. These display-only descriptions

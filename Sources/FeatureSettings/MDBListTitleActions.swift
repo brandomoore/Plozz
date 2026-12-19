@@ -134,7 +134,7 @@ private struct MDBListPersonalRatingSection: View {
     }
 
     private func score(_ rating: Double?) -> Text {
-        if let rating { return Text("\(rating, format: .number) / 10") }
+        if let rating { return Text(rating, format: .number) + Text(verbatim: " / 10") }
         return Text("Not rated")
     }
 

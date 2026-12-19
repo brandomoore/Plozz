@@ -46,7 +46,7 @@ struct HDMIAudioPassthroughControl: View {
             .accessibilityIdentifier("hdmi-audio-passthrough")
             .focused($menuFocused)
         } description: {
-            Text("Standard: AC-3, E-AC-3 and DTS core. The lossless option also tries TrueHD and DTS-HD.\nRequires HDMI as the only audio output. Turn off Continuous Audio Connection in Apple TV settings.")
+            Text("On Apple TV, go to Settings → Video and Audio → Audio Format. Continuous Audio Connection must be off, and HDMI must be the only audio output.\nStandard: AC-3, E-AC-3 and DTS core. The lossless option also tries TrueHD and DTS-HD.")
         }
         .alert("Enable experimental passthrough?", isPresented: Binding(
             get: { pending != nil }, set: { if !$0 { pending = nil } }

@@ -248,7 +248,8 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
             sessionCache: cache,
             statistics: engine.isSessionReady
                 ? Self.playbackStatistics(t, route: engine.videoRoute, decoder: engine.activeVideoDecoder) : nil,
-            audioDelivery: engine.isSessionReady ? Self.playbackAudioDelivery(engine.audioDelivery) : nil
+            audioDelivery: engine.isSessionReady ? Self.playbackAudioDelivery(engine.audioDelivery) : nil,
+            hdmiPassthroughActive: engine.isSessionReady ? engine.isHDMIPassthroughActive : nil
         )
     }
 
@@ -598,6 +599,9 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
         let handoff = HandoffDiagnostics.isEnabled
         guard trace || handoff else { return }
         EngineLog.handler = { line in
+            if handoff, let event = Self.passthroughDiagnosticEvent(line) {
+                HandoffDiagnostics.emit("aether HDMI event=\(event)")
+            }
             let redacted = HandoffDiagnostics.redactedDetail(line)
             if trace { PlaybackTrace.note("AE " + redacted) }
             // Forward AetherEngine's load() phase timings AND display-criteria
@@ -624,6 +628,20 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
                 )
             }
         }
+    }
+
+    // The raw session log can contain device names. Keep only the routing decision.
+    nonisolated static func passthroughDiagnosticEvent(_ line: String) -> String? {
+        if line.hasPrefix("[Passthrough]") {
+            if line.contains("Continuous Audio Connection is on") { return "continuous-audio-detected" }
+            if line.contains("output NOT ready") { return "transport-refused" }
+            if line.contains("output ready") { return "transport-ready" }
+            if line.contains("frame not packed") { return "packet-dropped" }
+        } else if line.hasPrefix("[AetherEngine] bitstream passthrough:") {
+            if line.contains("picture needs the native route") { return "native-video-required" }
+            if line.contains("takes the software host") { return "bitstream-selected" }
+        }
+        return nil
     }
 
     // MARK: - Scrub stills
@@ -753,6 +771,11 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
         furthestObservedPosition = startPosition
 
         var options = onDemandLoadOptions(for: request, outputPolicy: outputPolicy)
+        #if os(tvOS)
+        if HandoffDiagnostics.isEnabled {
+            HandoffDiagnostics.emit("playback HDMI mode=\(request.hdmiAudioPassthrough.rawValue) requested=\(options.audioBitstreamPassthrough)")
+        }
+        #endif
         if let archiveHeaders {
             options.httpHeaders = archiveHeaders
             options.maxConcurrentSourceRequests = 1
@@ -2697,7 +2720,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
         let phase = Self.livePhase(engine.playbackPhase).diagnosticCode
         let identity = "\(outputLoadGeneration):\(phase):\(engine.videoRoute.rawValue):"
             + "\(engine.activeAudioTrackIndex ?? -1):\(engine.audioDelivery.rawValue):"
-            + "\(engine.activeSubtitleTrackIndex ?? -1)"
+            + "\(engine.activeSubtitleTrackIndex ?? -1):\(engine.isHDMIPassthroughActive)"
         guard pipelineDiagnosticCadence.shouldEmit(identity: identity, paused: phase == "paused", now: now) else { return }
         let active = engine.activeAudioTrackIndex.flatMap { id in
             audioTracks.first { $0.id == id }
@@ -2711,13 +2734,14 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
             engineBuffer: liveTelemetry?.bufferedSecondsAhead,
             audio: active,
             audioDelivery: engine.audioDelivery.rawValue,
+            passthrough: engine.isHDMIPassthroughActive,
             subtitleID: engine.activeSubtitleTrackIndex
         ))
     }
 
     nonisolated static func pipelineDiagnosticLine(
         telemetry: LiveTelemetry, instance: String, phase: String, route: String, position: Double,
-        engineBuffer: Double?, audio: MediaTrack?, audioDelivery: String, subtitleID: Int?
+        engineBuffer: Double?, audio: MediaTrack?, audioDelivery: String, passthrough: Bool, subtitleID: Int?
     ) -> String {
         func number(_ value: Double?) -> String {
             guard let value, value.isFinite else { return "unknown" }
@@ -2735,6 +2759,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
             + " audioCodec=\(HandoffDiagnostics.redactedDetail(audio?.codec ?? "unknown"))"
             + " audioChannels=\(audio?.channels.map(String.init) ?? "unknown")"
             + " audioDelivery=\(audioDelivery)"
+            + " passthrough=\(passthrough)"
             + " engineSubtitleID=\(subtitleID.map(String.init) ?? "none")"
     }
 
