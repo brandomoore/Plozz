@@ -77,8 +77,10 @@ The widget needs the sandbox and group, not the app's network, iCloud or push
 entitlements. Verify both signed bundles when changing the target configuration.
 
 Plex and Silo offer browser and QR sign-in alongside the manual code. Plex
-can add several owned or shared servers from one sign-in. Jellyfin, Emby
-and Silo accept a server address or an explicit nearby-server search.
+can add several owned or shared servers from one sign-in. Choosing Jellyfin,
+Emby or Silo automatically looks for nearby servers. Select a result to
+continue, or enter an address while discovery runs. [Silo discovery](../ProviderSilo/README.md)
+uses port 8090; enter a custom port or reverse proxy path manually.
 Jellyfin offers Quick Connect or a password. Emby Connect opens the PIN
 page in a browser or by QR; enter the code there, then choose a linked server.
 

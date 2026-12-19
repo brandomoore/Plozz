@@ -7,7 +7,7 @@ import CoreModels
 import struct CoreModels.MusicTrack
 @testable import EnginePlozzigenMac
 import FeatureAuthCore
-import FeatureDiscoveryCore
+@testable import FeatureDiscoveryCore
 import FeatureLiveTVCore
 import MediaDownloads
 import MediaPlayer
@@ -241,9 +241,13 @@ final class MacSetupPresentationTests: XCTestCase {
     }
 
     private struct Discovery: ServerDiscovering {
-        let server: MediaServer
+        var server: MediaServer?
+        var staysOpen = false
         func discover(timeout: TimeInterval) -> AsyncStream<MediaServer> {
-            AsyncStream { $0.yield(server); $0.finish() }
+            AsyncStream { continuation in
+                if let server { continuation.yield(server) }
+                if !staysOpen { continuation.finish() }
+            }
         }
     }
 
@@ -299,6 +303,82 @@ final class MacSetupPresentationTests: XCTestCase {
         XCTAssertEqual(restored.viewer?.step, .libraries)
     }
 
+    func testSiloDiscoveryStartsOnSelectionAndOpensPairingOnlyAfterClick() async throws {
+        let listener = try LoopbackHTTPServer { request in
+            switch request.target.prefix(while: { $0 != "?" }) {
+            case "/api/v2/system/info":
+                return .json(#"{"api_major":2,"server_version":"2.0","contract_digest":"fixture"}"#)
+            case "/api/v2/auth/device/capability":
+                return .json(#"{"state":"available","protocol_versions":[2],"allowed":true}"#)
+            case "/api/v2/auth/device/start":
+                return .json("""
+                {"device_code":"fixture","user_code":"ABCD-EFGH","match_code":"calm river",
+                 "verification_uri":"/activate","verification_uri_complete":"/activate?code=ABCD-EFGH",
+                 "expires_in":600,"interval":30}
+                """)
+            default: return .init(status: 404)
+            }
+        }
+        addTeardownBlock { await listener.stop() }
+        let address = try await listener.start()
+        let discovery = SiloServerDiscovery(candidates: { [address] }, validator: ServerValidator(provider: .silo))
+        let model = ServerPickerViewModel(provider: .silo, discovery: discovery, store: DiscoveryOnlyServerStore())
+        let view = MacSignIn(deviceID: "test", connect: { _ in XCTFail("Unexpected login") },
+                             connectMany: { _ in XCTFail("Unexpected connections") }, initialProvider: nil,
+                             discoveryModel: { kind in
+                                 XCTAssertEqual(kind, .silo)
+                                 return model
+                             }) { _ in XCTFail("Unexpected share") }
+        let window = offscreenWindow(size: .init(width: 760, height: 480))
+        let host = NSHostingView(rootView: view)
+        window.contentView = host
+        window.orderBack(nil)
+        defer { window.close() }
+        let silo = try await renderedPoint("Silo", in: host)
+        XCTAssertEqual(model.phase, .idle)
+        try click(window, at: silo)
+        let row = try await renderedPoint("127.0.0.1", in: host, capture: "Automatic Silo discovery")
+        XCTAssertEqual(model.discoveredServers.map(\.baseURL), [address])
+        XCTAssertTrue(model.manualURLText.isEmpty)
+        let before = await listener.requests
+        XCTAssertEqual(before.map(\.target), ["/api/v2/system/info", "/api/v2/auth/device/capability"])
+        try click(window, at: row)
+        _ = try await renderedPoint("Link your Silo account", in: host)
+        XCTAssertEqual(model.phase, .idle)
+        XCTAssertEqual(model.manualURLText, address.absoluteString)
+        let pairing = await listener.requests
+        XCTAssertEqual(pairing.filter { $0.target == "/api/v2/auth/device/start" }.count, 1)
+        let back = try await renderedPoint("Back", in: host)
+        try click(window, at: back)
+        _ = try await renderedPoint("Scan Again", in: host)
+        let returned = await listener.requests
+        XCTAssertEqual(returned.dropFirst(pairing.count).map(\.target), before.map(\.target))
+        XCTAssertEqual(model.manualURLText, address.absoluteString)
+    }
+
+    func testEmbyAutoDiscoveryPreservesSuggestedAddressAndCanBeStoppedAndRetried() async throws {
+        let address = try XCTUnwrap(URL(string: "https://emby.example.test/media"))
+        let model = ServerPickerViewModel(provider: .emby, discovery: Discovery(staysOpen: true),
+                                          store: DiscoveryOnlyServerStore())
+        let window = offscreenWindow(size: .init(width: 760, height: 480))
+        let host = NSHostingView(rootView: MacManagedSignIn(kind: .emby, deviceID: "test",
+            connect: { _ in XCTFail("Unexpected login") }, picker: model, suggestedURL: address))
+        window.contentView = host
+        window.orderBack(nil)
+        defer { window.close() }
+        let stop = try await renderedPoint("Stop", in: host)
+        XCTAssertEqual(model.manualURLText, address.absoluteString)
+        try click(window, at: stop)
+        let retry = try await renderedPoint("Find Nearby Servers", in: host)
+        XCTAssertEqual(model.phase, .idle)
+        model.manualURLText = "custom.example.test:8443"
+        try click(window, at: retry)
+        try await waitFor("Retry did not start discovery") { model.phase == .scanning }
+        XCTAssertEqual(model.manualURLText, "custom.example.test:8443")
+        window.contentView = nil
+        try await waitFor("Closing the picker left discovery running") { model.phase == .idle }
+    }
+
     func testNearbyServerValidationAndPasswordRetry() async throws {
         let http = MobileOnboardingHTTP(rejectsFirstPassword: true, rejectsFirstQuickConnect: true)
         let address = try XCTUnwrap(URL(string: "https://living-room.example.test"))
@@ -306,12 +386,11 @@ final class MacSetupPresentationTests: XCTestCase {
         let model = ServerPickerViewModel(provider: .jellyfin, discovery: Discovery(server: server),
                                           validator: ServerValidator(provider: .jellyfin, http: http),
                                           store: DiscoveryOnlyServerStore())
-        model.startScan()
-        defer { model.stopScan() }
-        try await waitFor("Missing nearby server") { model.phase == .idle && !model.discoveredServers.isEmpty }
-        let found = try XCTUnwrap(model.discoveredServers.first)
         var validated: MediaServer?
-        try await render("Nearby-dark-760", size: CGSize(width: 760, height: 480), scheme: .dark, beforeClose: {
+        try await render("Nearby-dark-760", size: CGSize(width: 760, height: 480), scheme: .dark, beforeCapture: {
+            try await self.waitFor("Missing nearby server") { model.phase == .idle && !model.discoveredServers.isEmpty }
+        }, beforeClose: {
+            let found = try XCTUnwrap(model.discoveredServers.first)
             model.manualURLText = found.baseURL.absoluteString
             validated = await model.submitManualURL()
             XCTAssertEqual(model.phase, .idle)
@@ -319,7 +398,7 @@ final class MacSetupPresentationTests: XCTestCase {
             MacManagedSignIn(kind: .jellyfin, deviceID: "test", connect: { _ in XCTFail("Unexpected connection") }, picker: model)
         }
         let approved = try XCTUnwrap(validated)
-        XCTAssertEqual(approved.id, found.id)
+        XCTAssertEqual(approved.id, server.id)
         XCTAssertTrue(model.recentServers.isEmpty)
         var completed: [String] = []
         let quick = QuickConnectViewModel(service: .init(server: approved, deviceID: "test", http: http)) {
@@ -2656,7 +2735,9 @@ final class MacSetupPresentationTests: XCTestCase {
                 for kind in [nil] + MacProviderChoices.providers.filter({ $0 != .plex }).map(Optional.some) {
                     try await render("\(kind?.rawValue ?? "Connect")-\(label)", size: size, scheme: scheme, composited: kind == nil) {
                         MacSignIn(deviceID: "fixture", connect: { _ in XCTFail("Unexpected connection") },
-                                  connectMany: { _ in XCTFail("Unexpected connections") }, initialProvider: kind) { _ in
+                                  connectMany: { _ in XCTFail("Unexpected connections") }, initialProvider: kind,
+                                  discoveryModel: { ServerPickerViewModel(provider: $0, discovery: Discovery(),
+                                                                           store: DiscoveryOnlyServerStore()) }) { _ in
                             XCTFail("Unexpected share")
                         }
                     }
