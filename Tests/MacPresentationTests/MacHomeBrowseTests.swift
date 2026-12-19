@@ -610,7 +610,33 @@ final class MacHomeBrowseTests: XCTestCase {
         XCTAssertTrue(requests.contains { $0.hasPrefix("/Videos/123/stream.ts") })
     }
 
+    private func playerControl(in node: Any, depth: Int = 0, matching matches: (AnyObject) -> Bool) -> AnyObject? {
+        guard depth < 16 else { return nil }
+        let element = node as AnyObject
+        // Exclude channel-row menus when looking for the picker's own controls.
+        if element.accessibilityRole?() == .outline || element.accessibilityRole?() == .table { return nil }
+        if matches(element) { return element }
+        for child in element.accessibilityChildren?() ?? [] {
+            if let found = playerControl(in: child, depth: depth + 1, matching: matches) { return found }
+        }
+        return nil
+    }
+
+    private func button(_ title: String, in node: Any) -> AnyObject? {
+        playerControl(in: node) {
+            $0.accessibilityRole?() == .button && ($0.accessibilityLabel?() ?? $0.accessibilityTitle?()) == title
+        }
+    }
+
     func testSavedMultiviewRestoresBeyondHomePreviewAndReusesPlayingSideChannel() async throws {
+        try await checkSavedMultiview(failMain: false)
+    }
+
+    func testSavedMultiviewFallsBackToPlayingSideWhenMainCannotTune() async throws {
+        try await checkSavedMultiview(failMain: true)
+    }
+
+    private func checkSavedMultiview(failMain: Bool) async throws {
         let media = try Data(contentsOf: XCTUnwrap(Bundle(for: Self.self).url(forResource: "iptv", withExtension: "ts")))
         let count = HomeLiveTVSnapshot.maximumCandidateCount + 2
         let server = try LoopbackHTTPServer { request in
@@ -623,6 +649,7 @@ final class MacHomeBrowseTests: XCTestCase {
                 return .json(#"{"Items":[\#(items.joined(separator: ","))]}"#)
             }
             if path.hasSuffix("/PlaybackInfo") {
+                if second && failMain { return .init(status: 403) }
                 let id = (second ? "east-" : "west-") + path.split(separator: "/")[1]
                 return .json(#"{"PlaySessionId":"\#(id)","MediaSources":[{"Id":"station","LiveStreamId":"\#(id)","Container":"ts","SupportsDirectStream":true}]}"#)
             }
@@ -679,31 +706,60 @@ final class MacHomeBrowseTests: XCTestCase {
         let side = try XCTUnwrap(session.player)
         let live = try XCTUnwrap(session.livePlayback)
         let window = offscreenWindow(size: .init(width: 960, height: 540))
-        window.contentView = NSHostingView(rootView: MacLiveWorkspace(playback: live).environment(session))
-        window.orderBack(nil)
+        let host = NSHostingView(rootView: MacLiveWorkspace(playback: live).environment(session)
+            .environment(\.accessibilityEnabled, true).environment(\.locale, Locale(identifier: "en_US")))
+        host.sizingOptions = []
+        window.contentView = host
+        window.makeKeyAndOrderFront(nil)
         defer { window.close() }
         try await wait { model.recentChannelIDs.first == ids[1] }
         let coordinator = live.coordinator
         let retained = try XCTUnwrap(coordinator.audiblePane?.preparation.current?.id)
-        XCTAssertTrue(coordinator.begin())
-        await live.restore(saved)
-        try await wait { live.players.count == 3 && live.players.values.allSatisfy { $0.engine.hasFirstFrameReadyForDisplay } }
+        side.reveal()
+        try await wait { button("Multiview", in: host) != nil }
+        XCTAssertTrue(button("Multiview", in: host)?.accessibilityPerformPress?() == true)
+        try await wait { window.attachedSheet?.isVisible == true && coordinator.isEnabled }
+        let sheet = try XCTUnwrap(window.attachedSheet)
+        func savedMenu() -> AnyObject? {
+            playerControl(in: sheet) { $0.accessibilityRole?() == .menuButton }
+        }
+        try await wait { savedMenu() != nil }
+        let control = try XCTUnwrap(savedMenu())
+        try await choose(saved.name) { XCTAssertTrue(control.accessibilityPerformPress?() == true) }
+        let expected = failMain ? 2 : 3
+        try await wait {
+            window.attachedSheet == nil && live.players.count == expected
+                && live.players.values.allSatisfy { $0.engine.hasFirstFrameReadyForDisplay }
+                && (!failMain || coordinator.panes.first?.preparation.failure != nil)
+        }
         XCTAssertTrue(coordinator.matches(saved))
-        XCTAssertEqual(coordinator.audiblePane?.channel?.id, ids[0])
-        XCTAssertEqual(session.player?.title, "East \(count)")
+        XCTAssertEqual(coordinator.audiblePane?.channel?.id, ids[failMain ? 1 : 0])
+        XCTAssertEqual(session.player?.title, failMain ? "West 1" : "East \(count)")
+        XCTAssertEqual(session.player === side, failMain)
+        XCTAssertEqual(session.acceptsPlaybackCommands(for: side), failMain)
         XCTAssertTrue(live.players[retained] === side)
         XCTAssertTrue(live.players.values.allSatisfy { $0.engine.volume == 0 })
         XCTAssertEqual(coordinator.panes.map { $0.preparation.current?.accountID },
-                       [root.additional.first?.account.id, root.account.id, root.account.id])
+                       [failMain ? nil : root.additional.first?.account.id, root.account.id, root.account.id])
         let requests = await server.requests.map(\.target)
         XCTAssertEqual(requests.filter { $0.contains("PlaybackInfo") }.count, 3)
         XCTAssertEqual(requests.filter { $0.hasPrefix("/Items/1/PlaybackInfo") }.count, 1)
+        if failMain {
+            XCTAssertFalse(model.recentChannelIDs.contains(ids[0]))
+            side.reveal()
+            try await wait { button("Close Multiview", in: host) != nil }
+            XCTAssertTrue(button("Close Multiview", in: host)?.accessibilityPerformPress?() == true)
+            try await wait { !coordinator.isEnabled && live.players.count == 1 }
+            XCTAssertTrue(session.player === side)
+            let time = side.engine.currentTime
+            try await wait { side.engine.currentTime > time }
+        }
         session.suspendCloudViewer()
         await coordinator.pendingCleanup().value
         XCTAssertTrue(live.players.isEmpty)
         XCTAssertNil(session.player)
         let closed = await server.requests.filter { $0.target.hasPrefix("/LiveStreams/Close?") }
-        XCTAssertEqual(closed.count, 3)
+        XCTAssertEqual(closed.count, expected)
     }
 
     func testMountedMultiviewKeepsAudibleRendererAndDrainsReplacedAndLateTuners() async throws {
@@ -767,16 +823,6 @@ final class MacHomeBrowseTests: XCTestCase {
         window.makeKeyAndOrderFront(nil)
         defer { window.close() }
         try await wait { catalog.model.recentChannelIDs.first == harbor.channelID }
-        func button(_ title: String, in node: Any, depth: Int = 0) -> AnyObject? {
-            guard depth < 16 else { return nil }
-            let element = node as AnyObject
-            if element.accessibilityRole?() == .button,
-               (element.accessibilityLabel?() ?? element.accessibilityTitle?()) == title { return element }
-            for child in element.accessibilityChildren?() ?? [] {
-                if let found = button(title, in: child, depth: depth + 1) { return found }
-            }
-            return nil
-        }
         primary.reveal()
         try capture(host, "Live controls")
         try await wait { button("Multiview", in: host) != nil }

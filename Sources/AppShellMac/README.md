@@ -209,6 +209,8 @@ Watch up to four at once. Click a picture to switch audio, or use its menu to
 replace, expand, promote or remove it. **Layout** switches between the grid,
 main picture and corner arrangements. The star saves the layout and channels
 for this profile. Reopen it from **Multiviews** in the channel picker.
+The saved main picture gets audio even if another channel is already playing.
+If the main picture fails to open, audio falls back to an available picture.
 Closing Multiview keeps the selected channel playing without reopening its tuner.
 
 Settings > Live TV sets the live buffer for this Mac. Channel order, cleaned
