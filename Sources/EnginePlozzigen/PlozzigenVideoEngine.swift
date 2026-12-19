@@ -1424,7 +1424,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
         } else {
             isLocalFile = (request.streamURL ?? source?.publicURL)?.isFileURL == true
         }
-        let options = Self.onDemandLoadOptions(
+        var options = Self.onDemandLoadOptions(
             losslessAudioEnabled: losslessAudioPreference(),
             dolbyVisionFELConversion: request.dolbyVisionFELConversion
                 && Self.supportsFELConversion(for: request),
@@ -1436,6 +1436,14 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
             readAhead: isLocalFile || request.suppressOrdinaryWatchReporting
                 ? .default : readAheadPreference()
         )
+        #if os(tvOS)
+        if outputPolicy.isAudible, !outputPolicy.sharesAudioSession,
+           !request.suppressOrdinaryWatchReporting, !request.item.isTrailer, !request.item.isYouTubeTrailer,
+           request.externalAudioURL == nil, request.sourceProvider != .iptv, !request.usesUnidentifiedDiscTimeline {
+            options.audioBitstreamPassthrough = request.hdmiAudioPassthrough != .off
+            options.audioBitstreamPassthroughLossless = request.hdmiAudioPassthrough == .includeLossless
+        }
+        #endif
         return options
     }
 
@@ -1571,6 +1579,12 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
     }
 
     nonisolated static func applyLiveOutputPolicy(_ policy: LiveChannelOutputPolicy, to options: inout LoadOptions) {
+        #if os(tvOS)
+        if policy.sharesAudioSession || !policy.isAudible {
+            options.audioBitstreamPassthrough = false
+            options.audioBitstreamPassthroughLossless = false
+        }
+        #endif
         options.preparesNativeHLSVolumeGain = !policy.sharesAudioSession
         #if os(tvOS)
         options.displayCriteriaOwner = policy.suppressesDisplayMatching ? .host : .engine
@@ -3249,6 +3263,10 @@ extension PlozzigenVideoEngine {
         // could not decode them ("no tfhd") and a long seek then stalled playback
         // with HTTP 404, so song identification stays off on that route.
         guard engine.videoRoute != .remoteBypass else { return nil }
+        #if os(tvOS)
+        // A tap on a compressed software route starts a second, local decoder just for recognition.
+        guard engine.videoRoute != .software || engine.audioDelivery != .streamCopy else { return nil }
+        #endif
         let tap = engine.installAudioTap(channels: .downmix)
         guard engine.audioTapHasDeliverySource else {
             engine.removeAudioTap()

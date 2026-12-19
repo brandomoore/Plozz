@@ -2436,6 +2436,10 @@ public final class PlayerViewModel {
         awaitsDiscoveredAudio = false
         var request = request
         lastDiscoveredAudioInventory = nil
+        #if os(tvOS)
+        request.hdmiAudioPassthrough = engineKind == .plozzigen && !isCinemaPreview
+            ? HDMIAudioPassthrough.load() : .off
+        #endif
         request.dolbyVisionFELConversion = dolbyVisionFELOverride ?? playbackSettings.dolbyVisionFELConversion
         cancelVideoUpscalingChange()
         request.videoUpscaling = PlaybackVideoUpscaling(videoUpscalingOverride ?? playbackSettings.videoUpscaling)

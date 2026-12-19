@@ -730,6 +730,15 @@ It defaults on for new and upgrading devices and is shared by Plozz
 profiles on that device, not synced to other audio setups. Off selects the
 ordinary compatibility-surround bridge. Height-channel conversion is disabled.
 
+On Apple TV, **HDMI audio passthrough (Experimental)** is a separate device-local
+choice in Playback → Audio. It defaults to **Off**. Selecting **Standard** from
+Off or switching to **Include lossless formats** requires confirmation; cancelling
+keeps the previous choice. The setting applies to the next on-demand playback.
+It never changes the decoded fallback or syncs to another receiver.
+An empty, mixed or wireless route disables the menu without clearing the choice.
+Returning to HDMI alone lets a reloadable title retry the selected format.
+See [receiver requirements and limitations](../../docs/playback-engines.md#experimental-hdmi-audio-passthrough).
+
 Title navigation uses native page opening and closing. The former
 **Zoom when opening titles** setting is removed, and saved values are ignored.
 The hero's staged content reveal remains, without waiting for backdrop artwork,

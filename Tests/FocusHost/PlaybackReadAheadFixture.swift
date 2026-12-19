@@ -1,4 +1,5 @@
 import AppShell
+import AVFAudio
 import CoreModels
 import CoreUI
 @testable import FeatureSettings
@@ -17,6 +18,9 @@ struct PlaybackReadAheadFixture: View {
         if ProcessInfo.processInfo.arguments.contains("--reset-read-ahead") {
             PlaybackReadAheadStore().save(.default)
             LivePlaybackBufferStore().save(.default)
+        }
+        if ProcessInfo.processInfo.arguments.contains("--passthrough-settings-fixture") {
+            UserDefaults.standard.removeObject(forKey: HDMIAudioPassthrough.storageKey)
         }
         let models = ProfileSettingsModel(namespace: "read-ahead-fixture")
         if ProcessInfo.processInfo.arguments.contains("--zoom-settings-fixture") {
@@ -40,7 +44,10 @@ struct PlaybackReadAheadFixture: View {
                 section: subtitleWorkspace ? .subtitles : .playback
             )
             Group {
-                if ProcessInfo.processInfo.arguments.contains("--zoom-settings-fixture") {
+                if ProcessInfo.processInfo.arguments.contains("--passthrough-settings-fixture") {
+                    SettingsSearchLanding(targetID: "hdmi-audio-passthrough") { page }
+                        .environment(\.playbackOutputPorts, { [.HDMI] })
+                } else if ProcessInfo.processInfo.arguments.contains("--zoom-settings-fixture") {
                     SettingsSearchLanding(targetID: "default-video-zoom") {
                         page
                     }

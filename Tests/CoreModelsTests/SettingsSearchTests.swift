@@ -135,10 +135,21 @@ final class SettingsSearchTests: XCTestCase {
     }
 
     func testEmptyAndUnsupportedQueriesDoNotInventCapabilities() {
-        for query in ["", "   ", "!?...", "how do I", "passthrough", "AI upscaling", "teletext"] {
+        for query in ["", "   ", "!?...", "how do I", "AI upscaling", "teletext"] {
             XCTAssertTrue(index.results(for: query).isEmpty, query)
         }
+
         XCTAssertTrue(index.results(for: String(repeating: "z", count: 10_000)).isEmpty)
+    }
+
+    func testHDMIPassthroughOnlyFindsTheReceiverSettingOnTV() {
+        for platform: SettingsSearchEntry.Platform in [.phone, .tablet, .television] {
+            let search = SettingsSearchIndex(entries: SettingsSearchCatalog.entries(on: platform), locale: Locale(identifier: "en_US"))
+            for query in ["passthrough", "bitstream", "TrueHD"] {
+                XCTAssertEqual(search.results(for: query).first?.id, platform == .television ? "hdmi-audio-passthrough" : nil)
+            }
+            XCTAssertEqual(search.results(for: "Prefer lossless audio").first?.id, "lossless-audio")
+        }
     }
 
     func testDownloadTracksFindQualityWithoutAdvertisingRemovedSwitches() {

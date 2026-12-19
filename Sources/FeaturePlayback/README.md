@@ -247,7 +247,9 @@ bounded language-match/accessibility flags without track titles or URLs.
   marks a discontinuity instead of blocking playback. Audio discontinuities restart matching
   rather than stitching unrelated samples. Only supported Plozzigen routes take
   part; standalone native playback and remote-HLS/server-transcode bypass
-  return no tap. `SongRecognitionModel` independently expires the card after
+  return no tap. On Apple TV the compressed software route also skips the
+  tap so HDMI passthrough does not start a separate decoder for recognition.
+  `SongRecognitionModel` independently expires the card after
   25 seconds without an accepted match. Pausing preserves the remaining lifetime;
   resuming restarts it even if the new matcher never returns a result. Repeated
   accepted sightings renew expiry without changing equal observable state, and

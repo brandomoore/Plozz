@@ -193,6 +193,37 @@ final class PlaybackReadAheadRemoteTests: XCTestCase {
             .matching(NSPredicate(format: "hasFocus == true")).firstMatch.exists)
     }
 
+    func testPassthroughRequiresConsentBeforeEnablingOrAddingLosslessFormats() {
+        let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")
+        app.launchArguments = ["--read-ahead-settings-fixture", "--playback-settings-workspace", "--passthrough-settings-fixture"]
+        app.launch()
+        defer { app.terminate() }
+        let row = app.buttons.matching(NSPredicate(format: "label == %@", "HDMI audio passthrough (Experimental)")).firstMatch
+        XCTAssertTrue(waitUntil { self.hasFocus(row) })
+        XCTAssertEqual(row.value as? String, "Off")
+        for (option, accept, expected) in [
+            ("Standard", false, "Off"), ("Standard", true, "Standard"),
+            ("Include lossless formats", true, "Include lossless formats"), ("Off", false, "Off")
+        ] {
+            XCUIRemote.shared.press(.select)
+            let choice = app.cells.containing(.any, identifier: option).firstMatch
+            XCTAssertTrue(choice.waitForExistence(timeout: 5))
+            for _ in 0..<3 where !choice.hasFocus { XCUIRemote.shared.press(option == "Off" ? .up : .down) }
+            XCTAssertTrue(waitUntil { choice.hasFocus })
+            XCUIRemote.shared.press(.select)
+            if option != "Off" {
+                let alert = app.alerts.firstMatch
+                XCTAssertTrue(alert.waitForExistence(timeout: 5))
+                XCTAssertTrue(alert.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "loud static")).firstMatch.exists)
+                let decision = alert.buttons.matching(NSPredicate(format: "label == %@", accept ? "Enable" : "Cancel")).firstMatch
+                if !decision.hasFocus { XCUIRemote.shared.press(accept ? .right : .left) }
+                XCTAssertTrue(waitUntil { decision.hasFocus })
+                XCUIRemote.shared.press(.select)
+            }
+            XCTAssertTrue(waitUntil { self.hasFocus(row) && row.value as? String == expected })
+        }
+    }
+
     func testPlaybackAudioRowNoLongerOffersHeightConversion() {
         let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")
         app.launchArguments = ["--read-ahead-settings-fixture"]

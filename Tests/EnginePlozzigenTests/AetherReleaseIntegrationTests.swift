@@ -9,6 +9,26 @@ import XCTest
 @testable import TestSupportNetworking
 
 final class AetherReleaseIntegrationTests: XCTestCase {
+    #if DEBUG && targetEnvironment(simulator)
+    // In unhosted XCTest, Xcode embeds SwiftPM resources in the test bundle,
+    // not in the xctest executable or the dynamic engine framework.
+    private static let resourcePathKey = "PACKAGE_RESOURCE_BUNDLE_PATH"
+    private static let previousResourcePath = ProcessInfo.processInfo.environment[resourcePathKey]
+
+    override class func setUp() {
+        super.setUp()
+        if previousResourcePath == nil, let root = Bundle(for: self).resourceURL,
+           Bundle(url: root.appendingPathComponent("AetherEngine_AetherEngine.bundle")) != nil {
+            setenv(resourcePathKey, root.path, 0)
+        }
+    }
+
+    override class func tearDown() {
+        if previousResourcePath == nil { unsetenv(resourcePathKey) }
+        super.tearDown()
+    }
+    #endif
+
     @MainActor
     func testRadioBoostFollowsBothAudioOnlyHostsWithoutRestartingTheStation() async throws {
         let suite = UUID().uuidString
@@ -716,8 +736,8 @@ final class AetherReleaseIntegrationTests: XCTestCase {
         addTeardownBlock { await server.stop() }
         let base = try await server.start()
         let url = try XCTUnwrap(URL(string: "/variables.m3u8?media=sub%2Fmain", relativeTo: base)?.absoluteURL)
-        let relay = try XCTUnwrap(RemoteHLSSubtitleProxy.relayOnly(originURL: url, httpHeaders: [:],
-                                                                  timelineOrigin: nil, captureAudio: true, proxied: false))
+        let relay = try XCTUnwrap(RemoteHLSStandIn.relayOnly(originURL: url, httpHeaders: [:],
+                                                            timelineOrigin: nil, captureAudio: true, proxied: false))
         defer { relay.tearDown() }
         let client = URLSession(configuration: .ephemeral)
         defer { client.invalidateAndCancel() }
@@ -838,8 +858,8 @@ final class AetherReleaseIntegrationTests: XCTestCase {
         let server = try gainHLSServer()
         addTeardownBlock { await server.stop() }
         let url = try await server.start().appendingPathComponent("master.m3u8")
-        let relay = try XCTUnwrap(RemoteHLSSubtitleProxy.relayOnly(originURL: url, httpHeaders: [:],
-                                                                  timelineOrigin: nil, captureAudio: true, proxied: false))
+        let relay = try XCTUnwrap(RemoteHLSStandIn.relayOnly(originURL: url, httpHeaders: [:],
+                                                            timelineOrigin: nil, captureAudio: true, proxied: false))
         defer { relay.tearDown() }
         let media = try XCTUnwrap(relay.server.relay?.gainMedia)
         let player = AVPlayer(url: relay.masterURL)
@@ -1703,7 +1723,7 @@ final class AetherReleaseIntegrationTests: XCTestCase {
             let options = PlozzigenVideoEngine.onDemandLoadOptions(videoUpscaling: mode)
             let decision = UpscaleRouteDecision.decide(
                 preference: options.upscalesLowResolutionVideo,
-                osSupportsStage: true, metalFXSupported: true,
+                osSupportsStage: true, buildsAutomaticStage: true,
                 source: SourceGeometry(width: width, height: height, sarNum: 1, sarDen: 1),
                 isSDR: sdr, isDolbyVision: false, isEightBit420: !tenBit,
                 display: CGSize(width: 3840, height: 2160),
@@ -1719,7 +1739,7 @@ final class AetherReleaseIntegrationTests: XCTestCase {
             XCTAssertEqual(
                 UpscaleRouteDecision.decide(
                     preference: options.upscalesLowResolutionVideo,
-                    osSupportsStage: true, metalFXSupported: true,
+                    osSupportsStage: true, buildsAutomaticStage: true,
                     source: SourceGeometry(width: 1280, height: 720, sarNum: 1, sarDen: 1),
                     isSDR: true, isDolbyVision: false, isEightBit420: true,
                     display: CGSize(width: 1280, height: 720),
@@ -1794,7 +1814,7 @@ final class AetherReleaseIntegrationTests: XCTestCase {
     }
 
     func testResolvedEngineAndSourceCreditIdentifyPinnedReleaseIntegration() throws {
-        XCTAssertEqual(AetherEngine.version, "7.82.0")
+        XCTAssertEqual(AetherEngine.version, "7.84.0")
         XCTAssertTrue(PlozzigenVideoEngine.onDemandLoadOptions().readsContainerAttachmentsAtOpen)
         XCTAssertTrue(PlozzigenVideoEngine.liveLoadOptions(httpHeaders: [:]).readsContainerAttachmentsAtOpen)
         let credit = try XCTUnwrap(PlozzAttributions.entries.first { $0.title == "AetherEngine" })

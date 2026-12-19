@@ -1005,6 +1005,10 @@ struct PlaybackDetailView: View {
                 SettingsControlRows {
                     LosslessAudioControl()
                         .settingsSearchAnchor("lossless-audio")
+                    #if os(tvOS)
+                    HDMIAudioPassthroughControl()
+                        .settingsSearchAnchor("hdmi-audio-passthrough")
+                    #endif
                     SettingsDescribedControl {
                         Toggle("Identify songs", isOn: $playback.settings.identifySongs)
                     } description: {
