@@ -12,6 +12,7 @@ import FeatureMusicCore
 import FeatureSearchCore
 import HeroKit
 import HomeBrowseKit
+import HomeWidgetRuntime
 import IPTVGuideRuntime
 import MediaTransportCore
 import MetadataKit
@@ -809,6 +810,7 @@ public final class MacSession {
     private let defaults: UserDefaults
     private let checkpoints: ProfileSetupCheckpointStore
     let mediaLinks = MacMediaLinks()
+    let homeWidgets: HomeWidgetPublisher
     let downloadNotifications: DownloadNotificationNavigation
     @ObservationIgnored var downloadNotificationGeneration: UUID?
     let cloud: MacCloudSync
@@ -983,7 +985,7 @@ public final class MacSession {
         self.init(defaults: .standard, homeCacheDirectory: HomeContentStore.defaultDirectory(), publishesSystemPlayback: true,
                   trackerDirectory: URL.applicationSupportDirectory.appendingPathComponent("PlozzMediaState", isDirectory: true),
                   trackerFactory: { TrackerServices(namespace: $0, music: true) }, metadata: .live(), discovery: .production,
-                  downloadNotifications: .shared)
+                  downloadNotifications: .shared, homeWidgetStore: .shared)
     }
 
     init(defaults: UserDefaults, initialVolume: Double = 1, localState: DurableLocalStateStore? = nil,
@@ -991,7 +993,8 @@ public final class MacSession {
          publishesSystemPlayback: Bool = false,
          trackerDirectory: URL? = nil, trackerFactory: (@MainActor (String?) -> TrackerServices)? = nil,
          metadata: MacMetadataRuntime? = nil, discovery: MacDiscovery.Configuration? = nil,
-         downloadNotifications: DownloadNotificationNavigation? = nil) {
+         downloadNotifications: DownloadNotificationNavigation? = nil, homeWidgetStore: HomeWidgetStore? = nil) {
+        homeWidgets = HomeWidgetPublisher(store: homeWidgetStore)
         self.downloadNotifications = downloadNotifications ?? DownloadNotificationNavigation()
         self.metadata = metadata ?? MacMetadataRuntime(defaults: defaults)
         discoveryConfiguration = discovery
@@ -1044,6 +1047,7 @@ public final class MacSession {
 
     func restore(using makeStore: () throws -> AccountStore) {
         guard store == nil else { return }
+        defer { homeWidgets.authorize(homeWidgetScope) }
         do {
             let store = try makeStore()
             self.store = store
@@ -1223,6 +1227,7 @@ public final class MacSession {
         resetMusicQueue()
         trackers?.retire()
         self.viewer?.discovery?.seer.retireProfile()
+        let replacingViewer = library != nil
         library?.deactivate()
         roster = current
         unlockedProfile = target.lock == nil ? nil : target
@@ -1253,6 +1258,7 @@ public final class MacSession {
         }
         if let step { checkpoints.recordReached(step, for: id) }
         else { configureTrackers(viewer) }
+        if replacingViewer { homeWidgets.authorize(homeWidgetScope) }
         cloud.viewerChanged()
     }
 
@@ -1405,6 +1411,7 @@ public final class MacSession {
     }
 
     private func retireViewer() {
+        homeWidgets.authorize(nil)
         viewer?.discovery?.seer.retireProfile()
         trackers?.retire()
         cancelPreparation()
@@ -1524,6 +1531,7 @@ public final class MacSession {
         }
         roster = confirmed
         unlockedProfile = lock == nil ? nil : locked
+        if locked.isLocked { homeWidgets.authorize(nil) }
     }
 
     func addProfile(named name: String, sourceIDs: Set<String>? = nil, kids: Bool = false) {
@@ -1700,6 +1708,7 @@ public final class MacSession {
         do {
             try validate(profiles.readProfiles())
             try store.remove(id: library.account.id)
+            homeWidgets.authorize(nil)
             cloud.signedOut(library.account, everywhere: everywhere)
             trackers?.retire()
             viewer?.trackers = nil
@@ -1745,6 +1754,7 @@ public final class MacSession {
         cancelPreparation()
         resetMusicQueue()
         mediaLinks.cancel()
+        if enabled { homeWidgets.authorize(nil) }
         offline.set(enabled, sources: library?.downloadSources ?? [])
         let ids = Set(accounts.filter { $0.server.provider == .mediaShare }.map(\.id))
         shares?.scope(enabled ? .paused : .init(profileID: profileID, accountKeys: ids))
@@ -2765,6 +2775,9 @@ public struct MacRootView: View {
             if session.player == nil { session.restore() }
         }
         .onOpenURL { if !session.offlineMode { session.mediaLinks.receive($0, in: session) } }
+        .background {
+            if session.homeWidgets.store != nil { MacWidgetPublication(session: session) }
+        }
         .onChange(of: session.downloadNotificationContext, initial: true) {
             session.advanceDownloadNotification()
         }

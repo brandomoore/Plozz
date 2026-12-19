@@ -8,11 +8,11 @@ import XCTest
 
 @MainActor
 final class MacHomeBrowseTests: XCTestCase {
-    private func session(at address: URL, users: [String]) throws -> MacSession {
+    private func session(at address: URL, users: [String], widgets: HomeWidgetStore? = nil) throws -> MacSession {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         addTeardownBlock { UserDefaults.standard.removePersistentDomain(forName: suite) }
-        let session = MacSession(defaults: defaults, initialVolume: 0)
+        let session = MacSession(defaults: defaults, initialVolume: 0, homeWidgetStore: widgets)
         session.restore { AccountStore(secureStore: InMemorySecureStore()) }
         for id in users {
             session.choosingServer = true
@@ -137,6 +137,45 @@ final class MacHomeBrowseTests: XCTestCase {
                 root.viewer.cards.captions.setOverride(.show, for: .home)
             }
         }
+    }
+
+    func testWidgetReencodesSeriesArtworkWithoutProtectedStillsOrProviderURLs() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = HomeWidgetStore(directory: directory)
+        let image = ImageRenderer(content: Color.indigo.frame(width: 560, height: 280))
+        let data = try XCTUnwrap(image.nsImage?.tiffRepresentation)
+        let server = try LoopbackHTTPServer { request in
+            guard request.target.hasPrefix("/series") else { return .init(status: 404) }
+            return .init(headers: ["Content-Type": "image/tiff"], body: data)
+        }
+        addTeardownBlock { await server.stop() }
+        let address = try await server.start()
+        let session = try session(at: address, users: ["viewer"], widgets: store)
+        let root = try XCTUnwrap(session.library)
+        defer { root.deactivate() }
+        try session.moveSetup(root.viewer, to: .lockOffer)
+        try session.moveSetup(root.viewer, to: nil)
+        root.viewer.spoilers.settings = .init(isEnabled: true, mode: .blur)
+        let scope = try XCTUnwrap(session.homeWidgetScope)
+        session.homeWidgets.authorize(scope)
+        let still = address.appendingPathComponent("series-still")
+        let alias = still.appending(queryItems: [.init(name: "maxWidth", value: "400")])
+        let safe = address.appendingPathComponent("series").appending(queryItems: [.init(name: "token", value: "fixture")])
+        let item = MediaItem(id: "episode", title: "Secret outcome", kind: .episode, parentTitle: "Orbit",
+                             seasonNumber: 2, episodeNumber: 3, posterURL: still, seriesPosterURL: alias,
+                             backdropURL: still, fallbackArtworkURL: safe, sourceAccountID: root.account.id)
+        _ = try await root.artwork.image(url: alias, maxPixels: 560, library: root)
+        await session.publishWidgets(.init(scope: scope, watching: [item], upcoming: [], language: "en"), in: root)
+        let card = try XCTUnwrap(store.loadCurrent()?.watching.first)
+        XCTAssertEqual(card.title, "Orbit")
+        XCTAssertEqual(card.subtitle, item.seasonEpisodeLabel)
+        let bytes = try XCTUnwrap(card.artwork)
+        XCTAssertEqual(Array(bytes.prefix(2)), [0xff, 0xd8])
+        XCTAssertEqual(NSBitmapImageRep(data: bytes)?.pixelsWide, 320)
+        XCTAssertNotNil(root.artwork.cachedBitmap(safe, maxPixels: 320, blurred: false))
+        let encoded = String(decoding: try JSONEncoder().encode(card), as: UTF8.self)
+        for secret in ["fixture", "series-still", "127.0.0.1", item.title] { XCTAssertFalse(encoded.contains(secret)) }
     }
 
     func testWideLightUpcomingCardsRejectCachedEpisodeStillsDisguisedAsSeriesArt() async throws {

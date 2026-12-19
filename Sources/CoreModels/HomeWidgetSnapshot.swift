@@ -1,5 +1,8 @@
 import Foundation
 import OSLog
+#if os(macOS)
+import Security
+#endif
 
 /// The extension reads display-ready data only. It never opens a provider or the account store.
 public struct HomeWidgetCard: Codable, Equatable, Identifiable, Sendable {
@@ -67,15 +70,23 @@ public struct HomeWidgetStore: Sendable {
     public static let upcomingKind = "PlozzUpcoming"
     public static let cardLimit = 8
     public static var maximumVisibleCards: Int {
-        if #available(iOS 27.0, *) { return 6 }
+        if #available(iOS 27.0, macOS 27.0, *) { return 6 }
         return 5
     }
     private static let maximumBytes = 4 * 1_024 * 1_024
     private static let log = Logger(subsystem: "com.plozz.app", category: "home-widgets")
     public static let shared: Self? = {
-        guard ["com.thatcube.Plozz", "com.thatcube.Plozz.Widgets"].contains(Bundle.main.bundleIdentifier),
-              let group = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: "group.com.thatcube.Plozz")
-        else { return nil }
+        #if os(macOS)
+        // The native app and Designed for iPad can coexist with different viewers.
+        guard ["com.thatcube.Plozz.Mac", "com.thatcube.Plozz.Mac.Widgets"].contains(Bundle.main.bundleIdentifier),
+              let task = SecTaskCreateFromSelf(nil),
+              let groups = SecTaskCopyValueForEntitlement(task, "com.apple.security.application-groups" as CFString, nil) as? [String],
+              let identifier = groups.first(where: { $0.hasSuffix(".com.thatcube.Plozz.Mac") }) else { return nil }
+        #else
+        guard ["com.thatcube.Plozz", "com.thatcube.Plozz.Widgets"].contains(Bundle.main.bundleIdentifier) else { return nil }
+        let identifier = "group.com.thatcube.Plozz"
+        #endif
+        guard let group = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: identifier) else { return nil }
         return Self(directory: group.appendingPathComponent("Library/Caches/HomeWidgets-v1", isDirectory: true))
     }()
 

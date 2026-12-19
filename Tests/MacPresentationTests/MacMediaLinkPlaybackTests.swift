@@ -3,6 +3,7 @@ import AVFoundation
 import CoreModels
 import CoreSecureStore
 import FeatureAuthCore
+import HomeBrowseKit
 import SwiftUI
 import Vision
 import XCTest
@@ -374,7 +375,7 @@ final class MacMediaLinkPlaybackTests: XCTestCase {
         XCTAssertEqual(engine.volume, 0)
     }
 
-    private func makeSession(previews: Bool = false, advertised: Bool = false) async throws -> MacSession {
+    private func makeSession(previews: Bool = false, advertised: Bool = false, widgets: HomeWidgetStore? = nil) async throws -> MacSession {
         actor Watchlist {
             private(set) var saved = false
             func save() { saved = true }
@@ -383,6 +384,12 @@ final class MacMediaLinkPlaybackTests: XCTestCase {
         let movie = try Data(contentsOf: movieURL())
         let listener = try LoopbackHTTPServer { request in
             let path = request.target.prefix { $0 != "?" }
+            if widgets != nil, path.hasSuffix("/Items/Resume") {
+                return .json("""
+                {"Items":[{"Id":"resume","Name":"Orbit","Type":"Movie","RunTimeTicks":350000000,
+                 "UserData":{"PlaybackPositionTicks":150000000}}],"TotalRecordCount":1}
+                """)
+            }
             if previews, path == "/Items/direct/Intros" {
                 if advertised {
                     return .json("""
@@ -427,7 +434,7 @@ final class MacMediaLinkPlaybackTests: XCTestCase {
         }
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        let session = MacSession(defaults: defaults, initialVolume: 0)
+        let session = MacSession(defaults: defaults, initialVolume: 0, homeWidgetStore: widgets)
         addTeardownBlock {
             await MainActor.run {
                 session.mediaLinks.cancel()
@@ -449,6 +456,122 @@ final class MacMediaLinkPlaybackTests: XCTestCase {
         viewer.playback.settings.resumeRewindInterval = .five
         viewer.playback.settings.versionSelectionMode = .serverOrder
         return session
+    }
+
+    func testWidgetPublicationAndTapsUseOnlyConfirmedRowsAndCurrentViewer() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = HomeWidgetStore(directory: directory)
+        let session = try await makeSession(widgets: store)
+        let root = try XCTUnwrap(session.library)
+        root.home.setGlobalRowEnabled(true, for: .continueWatching)
+        root.home.setGlobalRowEnabled(true, for: .upcoming)
+        root.home.setContinueWatchingAction(.openDetails)
+        let scope = try XCTUnwrap(session.homeWidgetScope)
+        let links = session.mediaLinks
+        root.continuing = [.init(id: "local", title: "Prediction", kind: .movie)]
+        XCTAssertNil(session.widgetInput(in: root, scope: scope).watching)
+        await root.refresh()
+        let item = MediaItem(id: "direct", title: "First Light", kind: .movie).taggingSource(root.account.id)
+        let release = UpcomingRelease(id: "premiere", titleKey: "first", item: item, date: .now.addingTimeInterval(86_400),
+                                      datePrecision: .dateOnly, kind: .digital, interests: [.watchlist])
+        await root.upcoming.refresh(scope: root.releaseScope, namespace: nil, isCurrent: { true }) {
+            UpcomingFeedSnapshot(releases: [release])
+        }
+        let window = NSWindow(contentViewController: NSHostingController(rootView: MacWidgetPublication(session: session)))
+        window.isReleasedWhenClosed = false
+        window.orderBack(nil)
+        defer { window.close() }
+        try await wait("No mounted Home widget snapshot") { store.loadCurrent() != nil }
+        let snapshot = try XCTUnwrap(store.loadCurrent())
+        XCTAssertEqual(snapshot.watching.map(\.title), ["Orbit"])
+        XCTAssertEqual(snapshot.upcoming.map(\.title), ["First Light"])
+        let resume = try XCTUnwrap(snapshot.watching.first)
+        let watching = try XCTUnwrap(HomeWidgetStore.link(scope: scope, cardID: resume.id))
+        XCTAssertFalse(watching.absoluteString.contains("resume"))
+        links.receive(watching, in: session)
+        await links.resolveWidget(try XCTUnwrap(links.widgetRequest(in: session)), in: session) { _ in XCTFail() }
+        var opened: [String] = []
+        await links.resolve(in: session) { opened.append($0.id) }
+        XCTAssertEqual(opened, ["resume"])
+        XCTAssertNil(session.player)
+        let upcoming = try XCTUnwrap(HomeWidgetStore.link(scope: scope, cardID: XCTUnwrap(snapshot.upcoming.first).id))
+        links.receive(upcoming, in: session)
+        await links.resolveWidget(try XCTUnwrap(links.widgetRequest(in: session)), in: session) { opened.append($0.id) }
+        XCTAssertEqual(opened, ["resume", "direct"])
+        root.upcoming.hide(release)
+        try await wait("Hidden release was retained") { store.loadCurrent()?.upcoming.isEmpty == true }
+        links.receive(upcoming, in: session)
+        await links.resolveWidget(try XCTUnwrap(links.widgetRequest(in: session)), in: session) { _ in XCTFail() }
+        let currentScope = try XCTUnwrap(store.loadCurrent()?.scope)
+        XCTAssertNotEqual(currentScope, scope)
+        links.receive(try XCTUnwrap(HomeWidgetStore.link(scope: currentScope, cardID: resume.id)), in: session)
+        let pending = try XCTUnwrap(links.widgetRequest(in: session))
+        root.viewer.spoilers.settings = .init(isEnabled: true, mode: .placeholder)
+        await links.resolveWidget(pending, in: session) { _ in XCTFail() }
+        XCTAssertNil(links.request)
+        try await wait("Spoiler change did not retire the old grant") {
+            guard let next = store.loadCurrent() else { return false }
+            return next.scope != currentScope
+        }
+        try await session.setProfilePIN("4567")
+        try await wait("PIN did not revoke display access") { session.homeWidgets.scope == nil && store.loadCurrent() == nil }
+        XCTAssertNil(session.homeWidgetScope)
+    }
+
+    func testWidgetRejectsOfflineViewerAndDoesNotReuseRetiredHistoryOrUnconfirmedReleases() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = HomeWidgetStore(directory: directory)
+        let session = try await makeSession(widgets: store)
+        let root = try XCTUnwrap(session.library)
+        let scope = try XCTUnwrap(session.homeWidgetScope)
+        session.homeWidgets.authorize(scope)
+        await root.refresh()
+        let oldItem = MediaItem(id: "old", title: "Old", kind: .movie).taggingSource(root.account.id)
+        let newItem = MediaItem(id: "new", title: "New", kind: .movie).taggingSource(root.account.id)
+        let old = UpcomingRelease(id: "old", titleKey: "old", item: oldItem, date: .now.addingTimeInterval(86_400),
+                                  datePrecision: .dateOnly, kind: .digital, interests: [.requested])
+        let new = UpcomingRelease(id: "new", titleKey: "new", item: newItem, date: .now.addingTimeInterval(172_800),
+                                  datePrecision: .dateOnly, kind: .digital, interests: [.watchlist])
+        await root.upcoming.refresh(scope: root.releaseScope, namespace: nil, isCurrent: { true }) {
+            UpcomingFeedSnapshot(releases: [old])
+        }
+        await root.upcoming.refresh(scope: root.releaseScope, namespace: nil, force: true, isCurrent: { true }) {
+            UpcomingFeedSnapshot(releases: [new], failedSourceCount: 1, requestsFailed: true)
+        }
+        XCTAssertTrue(root.upcoming.releases.contains { $0.id == old.id })
+        let input = session.widgetInput(in: root, scope: scope)
+        XCTAssertEqual(input.upcoming?.map(\.id), [new.id])
+        await session.publishWidgets(input, in: root)
+        let snapshot = try XCTUnwrap(store.loadCurrent())
+        let card = try XCTUnwrap(snapshot.watching.first)
+        let tap = try XCTUnwrap(HomeWidgetStore.link(scope: scope, cardID: card.id))
+        let links = session.mediaLinks
+        links.receive(tap, in: session)
+        let pending = try XCTUnwrap(links.widgetRequest(in: session))
+        let wasOffline = OfflineMode.shared.isEnabled
+        defer { OfflineMode.shared.setEnabled(wasOffline) }
+        OfflineMode.shared.setEnabled(true)
+        XCTAssertNil(session.homeWidgetScope)
+        await links.resolveWidget(pending, in: session) { _ in XCTFail() }
+        XCTAssertNil(links.request)
+        OfflineMode.shared.setEnabled(false)
+        links.receive(tap, in: session)
+        let oldRequest = try XCTUnwrap(links.widgetRequest(in: session))
+        session.addProfile(named: "Other", sourceIDs: [root.account.id])
+        XCTAssertFalse(root.active)
+        XCTAssertNil(store.loadCurrent())
+        let viewer = try XCTUnwrap(session.viewer)
+        try session.moveSetup(viewer, to: .lockOffer)
+        try session.moveSetup(viewer, to: nil)
+        let otherScope = try XCTUnwrap(session.homeWidgetScope)
+        XCTAssertNotEqual(otherScope, scope)
+        session.homeWidgets.authorize(otherScope)
+        await session.publishWidgets(input, in: root)
+        XCTAssertNil(store.loadCurrent())
+        await links.resolveWidget(oldRequest, in: session) { _ in XCTFail() }
+        XCTAssertNil(links.request)
     }
 
     private func wait(_ message: String, until condition: () -> Bool) async throws {

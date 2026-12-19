@@ -379,6 +379,16 @@ struct MacBrowser: View {
                 .frame(width: detailWidth)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { musicInset = $0 }
         }
+        .task(id: session.mediaLinks.widgetRequest(in: session)) {
+            guard let tap = session.mediaLinks.widgetRequest(in: session) else { return }
+            let destination = current
+            let count = paths[destination]?.count
+            await session.mediaLinks.resolveWidget(tap, in: session, isCurrent: {
+                current == destination && paths[destination]?.count == count
+            }) { item in
+                paths[destination, default: NavigationPath()].append(MacTitleRoute(item: item))
+            }
+        }
         .task(id: session.mediaLinks.request?.id) { [request = session.mediaLinks.request] in
             guard let request, request === session.mediaLinks.request else { return }
             let destination = current

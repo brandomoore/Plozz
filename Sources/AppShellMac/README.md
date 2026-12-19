@@ -50,6 +50,18 @@ clips, player rollovers and selection borders use the same continuous shape.
 Profile pictures can use categorized symbols, emoji, colors or photos from
 eligible connected accounts. Account photos are stored as local thumbnails.
 
+Add **Continue Watching** or **Upcoming** from **Edit Widgets** after opening
+Home. The widgets use the same layouts and card rules as iPad. Continue Watching
+follows the profile's play or details preference. Upcoming opens the selected
+release. Hidden libraries and titles, offline mode, Kids profiles and PIN
+challenges restrict what can appear. The extension reads expiring snapshots,
+not server credentials. Each click is checked against the current viewer.
+
+`PlozzMac` embeds `PlozzMacWidgets.appex`. Both use the native Mac App Group
+`$(DEVELOPMENT_TEAM).com.thatcube.Plozz.Mac`, separate from the iPad container.
+The widget needs the sandbox and group, not the app's network, iCloud or push
+entitlements. Verify both signed bundles when changing the target configuration.
+
 Plex and Silo offer browser and QR sign-in alongside the manual code. Plex
 can add several owned or shared servers from one sign-in. Jellyfin, Emby
 and Silo accept a server address or an explicit nearby-server search.

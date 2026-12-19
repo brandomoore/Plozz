@@ -12,6 +12,17 @@ import Observation
 final class MacHomeFeeds {
     var recent: [MediaItem] = []
     var continuing: [MediaItem] = []
+    private var confirmedRequest: MacLibrary.HomeRequest?
+    private var confirmedTracker: String?
+    private var confirmedHistory: [MediaItem]?
+    private(set) var accessDenied = false
+
+    func confirmedWatching(in root: MacLibrary) -> [MediaItem]? {
+        guard !refreshing, root.active, confirmedRequest == root.homeRequest,
+              confirmedTracker == root.playback.trackerWatchHistory.exportScope else { return nil }
+        return confirmedHistory
+    }
+
     private(set) var watchlist: [MediaItem]?
     private(set) var watchlistFailed = false
     @ObservationIgnored private var watchlistRevision: UUID?
@@ -50,6 +61,7 @@ final class MacHomeFeeds {
     @ObservationIgnored private var lastVisibility: HomeLibraryVisibility?
 
     func invalidateHistory() {
+        confirmedHistory = nil
         generation = nil
         heroMutations = []
         previousHistory = [:]
@@ -65,6 +77,7 @@ final class MacHomeFeeds {
     }
 
     func retire() {
+        confirmedHistory = nil
         generation = nil
         exposureStore = nil
         heroFreshness = nil
@@ -137,6 +150,8 @@ final class MacHomeFeeds {
         generation = id
         defer { if generation == id { generation = nil } }
         let request = root.homeRequest
+        confirmedHistory = nil
+        let tracker = root.playback.trackerWatchHistory.exportScope
         let visibility = root.home.visibility
         let owners = [root] + root.additional
         let accounts = owners.filter(\.authorized).map(\.resolvedAccount)
@@ -177,6 +192,13 @@ final class MacHomeFeeds {
         guard isCurrent(id, root, request) else { return }
         let authorized = completeRoster && owners.allSatisfy(\.authorized)
         let denied = result.sourceFailures.values.contains { $0.values.contains(where: \.deniesLibraryAccess) }
+        accessDenied = denied || !authorized
+        if !accessDenied, request.history, result.sourceFailures[.continueWatching]?.isEmpty != false,
+           result.failures[.continueWatching] == nil, result.sourceHistory != nil {
+            confirmedTracker = tracker
+            confirmedRequest = request
+            confirmedHistory = continuing
+        }
         rowFailures = result.failures
         if !authorized || !result.failures.isEmpty { root.failure = "Some server rows couldn’t load." }
         previousHistory = authorized && !denied ? result.sourceHistory ?? [:] : [:]
@@ -205,6 +227,7 @@ final class MacHomeFeeds {
         heroMutations = mutations.sorted { $0.capturedAt < $1.capturedAt }.compactMap(MediaItemMutation.init(watchMutation:))
         loadingRows.formIntersection(update.loadingRows)
         let denied = Set(update.sourceFailures.values.flatMap { $0.compactMap { $0.value.deniesLibraryAccess ? $0.key : nil } })
+        if !denied.isEmpty { accessDenied = true }
         var allowed = Set<String>()
         for owner in [root] + root.additional {
             let key = owner.account.id

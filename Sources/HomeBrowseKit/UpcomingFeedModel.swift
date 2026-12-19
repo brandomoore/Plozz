@@ -32,6 +32,8 @@ public final class UpcomingFeedModel {
     public private(set) var releases: [UpcomingRelease] = []
     public private(set) var isLoading = false
     public private(set) var failedSourceCount = 0
+    // A cache, partial progress, or retained interests from a failed source aren't fresh export evidence.
+    public private(set) var confirmedReleases: [UpcomingRelease]?
     public private(set) var scopeKey: String?
     public var filters = UpcomingFilters()
     public private(set) var hiddenTitles = Set<String>()
@@ -39,6 +41,7 @@ public final class UpcomingFeedModel {
     public var refreshRevision = 0 {
         didSet {
             refreshedAt = nil
+            confirmedReleases = nil
         }
     }
     @ObservationIgnored private var hiddenKey: String?
@@ -103,6 +106,11 @@ public final class UpcomingFeedModel {
         defaults.set(hiddenTitles.sorted(), forKey: hiddenKey)
     }
 
+    public func hiddenTitles(for namespace: String?) -> Set<String> {
+        let key = SettingsKey.scoped("upcoming.hiddenTitles", namespace: namespace)
+        return hiddenKey == key ? hiddenTitles : Set(defaults.stringArray(forKey: key) ?? [])
+    }
+
     public func refreshIfStale(now: Date = Date()) {
         guard !isRetired, task == nil, needsRefresh(now: now) else { return }
         refreshRevision += 1
@@ -130,6 +138,7 @@ public final class UpcomingFeedModel {
 
     public func invalidate() {
         cancelRefresh()
+        confirmedReleases = nil
         scopeKey = nil
         releases = []
         refreshedAt = nil
@@ -172,8 +181,8 @@ public final class UpcomingFeedModel {
             invalidate()
             scopeKey = scope
             let key = SettingsKey.scoped("upcoming.hiddenTitles", namespace: namespace)
+            hiddenTitles = hiddenTitles(for: namespace)
             hiddenKey = key
-            hiddenTitles = Set(defaults.stringArray(forKey: key) ?? [])
         }
         guard isCurrent() else {
             invalidate()
@@ -192,6 +201,7 @@ public final class UpcomingFeedModel {
         }
         if !force, !needsRefresh() { return }
         isLoading = true
+        confirmedReleases = nil
         let generation = generation
         let revision = refreshRevision
         let work = Task { [weak self] in
@@ -267,6 +277,10 @@ public final class UpcomingFeedModel {
                     }
                 }
                 self.releases = UpcomingReleaseBuilder.merging(refreshed)
+                if self.refreshRevision == revision {
+                    self.confirmedReleases = snapshot.failedSourceCount == 0 ? self.releases :
+                        snapshot.releases.filter { !snapshot.failedEpisodeStateTitles.contains($0.titleKey) }
+                }
                 self.failedSourceCount = snapshot.failedSourceCount
                 self.refreshedAt = self.refreshRevision == revision ? Date() : nil
                 if self.refreshRevision == revision, let cacheScope, let cache = self.cache {
