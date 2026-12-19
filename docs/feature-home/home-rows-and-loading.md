@@ -619,8 +619,10 @@ server addresses, credentials, media IDs/titles or response bodies.
   The top-left **Add row** menu is text-only: **Custom row**, **Existing row**
   when available, and **Hero** when disabled. If only **Custom row** is available,
   it opens directly. As the sheet closes, the visible row preview or selected
-  entry moves into its slot in Edit Home. The adjacent rows give way and
-  spring back. Reduce Motion skips the
+  entry moves into its slot in Edit Home. Adjacent rows give way and spring back.
+  The editor keeps the saved preview until Home publishes the row, including
+  an empty or failed result, or its source or viewer changes. The sample never
+  enters the persisted Home snapshot. Reduce Motion skips the
   rocking, arrival animation and zoom. **Home options** lets you shuffle rows,
   show or hide the Hero and hide watched content without opening another page.
   **Pinned rows** appears when shuffle is on. **Manage rows** includes presets;

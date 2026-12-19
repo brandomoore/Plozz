@@ -80,6 +80,8 @@ struct PlozziOSHomeEditor: View {
     }
 
     @Environment(\.themePalette) private var palette
+    @Environment(\.plozzMetrics) private var metrics
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
     @State private var inventory = HomeSectionCatalogModel()
@@ -90,6 +92,7 @@ struct PlozziOSHomeEditor: View {
     @State private var landingRow: HomeRowID?
     @State private var landingFrame: CGRect = .zero
     @State private var landing = HomeRowLanding()
+    @State private var pendingRows: [HomeRowID: (scope: UUID, row: HomeCollectionRow)] = [:]
     @State private var impactRow: HomeRowID?
     @State private var revealRow: HomeRowID?
     @State private var didPosition = false
@@ -209,7 +212,7 @@ struct PlozziOSHomeEditor: View {
             .environment(hero)
             .environment(\.cinemaPreviewSupport, appModel.cinemaPreviewSupport)
             .environment(\.homeRowEditAction, nil)
-            .environment(\.homeRowAddOrigins, reduceMotion ? nil : landing.origins)
+            .environment(\.homeRowAddOrigins, landing.origins)
             .homeEditorSnapshot(viewModel)
             .tint(palette.primaryText)
         }
@@ -229,7 +232,11 @@ struct PlozziOSHomeEditor: View {
                 .onChange(of: addedRow) { _, id in
                     if id == nil { cancelLanding() }
                 }
+                .onChange(of: impactRow) { _, id in
+                    if id != nil { landing.cancel() }
+                }
                 .onChange(of: reduceMotion) { _, _ in cancelLanding() }
+                .onChange(of: viewModel.recommendationScope?.id) { _, _ in cancelLanding() }
                 .onChange(of: scenePhase) { _, phase in if phase != .active { cancelLanding() } }
                 .onDisappear(perform: cancelLanding)
                 .onAppear {
@@ -282,6 +289,9 @@ struct PlozziOSHomeEditor: View {
             if index + 1 < rows.count { offsets[rows[index + 1].id] = 1 }
             return offsets
         }
+        let pending = pendingRows.compactMapValues { sample in
+            viewModel.pendingEditorRow(sample.row, scope: sample.scope)
+        }
         let byID = Dictionary(presentations.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         return HomeEditReorderScroll(
             rows: rows, viewport: viewport, canLift: sheet == nil && visibleLanding == nil,
@@ -315,7 +325,7 @@ struct PlozziOSHomeEditor: View {
                 } actions: { EmptyView() }
             }
         } card: { choice, lifted in
-            let presentation = byID[choice.id]
+            let presentation = pending[choice.id] ?? byID[choice.id]
             let emptyMessage = emptyMessage(for: choice.id)
             let title = visibility.visibility.homeRowName(for: choice.id).map { Text(verbatim: $0) }
                 ?? presentation?.choice.displayName ?? choice.displayName
@@ -332,7 +342,7 @@ struct PlozziOSHomeEditor: View {
                 apply(.hide, to: choice.id, in: arrangement)
             } preview: { heading in
                 PlozziOSHomeRowPreview(
-                    title: heading, presentation: presentation, landingSample: arriving ? landing.sample : nil,
+                    title: heading, presentation: presentation,
                     emptyMessage: emptyMessage, appModel: appModel, viewModel: viewModel
                 )
             } actions: {
@@ -359,9 +369,15 @@ struct PlozziOSHomeEditor: View {
                 if visible, revealRow == choice.id { revealRow = nil }
             }
             .opacity(waiting ? 0 : 1)
-            .scaleEffect(waiting && landing.sample == nil ? 1.12 : 1)
-            .offset(y: (neighbors?[choice.id] ?? 0) * (impactRow == nil ? -10 : 10))
+            .scaleEffect(waiting && !landing.hasSnapshot ? 1.04 : 1)
+            .transaction(value: waiting) { transaction in
+                if landing.hasSnapshot { transaction.animation = nil }
+            }
+            .offset(y: (neighbors?[choice.id] ?? 0) * (impactRow == nil ? 0 : 6))
             .zIndex(arriving ? 1 : 0)
+        }
+        .onChange(of: Set(pendingRows.keys).subtracting(pending.keys)) { _, retired in
+            for id in retired { pendingRows[id] = nil }
         }
     }
 
@@ -386,7 +402,16 @@ struct PlozziOSHomeEditor: View {
                 accounts: accounts, spoilerSettings: spoilers
             ) { id in
                 cancelLanding()
-                if !reduceMotion { landing.capture(source: kind == .existing ? id : nil) }
+                if kind == .custom, let origin = landing.origins[nil], let scope = origin.scope,
+                   let section = origin.section, section.rowID == id, !origin.items.isEmpty {
+                    let row = HomeCollectionRow(definition: section, items: origin.items)
+                    if viewModel.pendingEditorRow(row, scope: scope) != nil {
+                        pendingRows[id] = (scope, row)
+                    }
+                }
+                if !reduceMotion, kind == .existing || id.isUpcoming || pendingRows[id] != nil {
+                    landing.capture(source: kind == .existing ? id : nil, sizeClass: sizeClass, metrics: metrics)
+                }
                 landingFrame = .zero
                 landingRow = reduceMotion ? nil : id
                 addedRow = id

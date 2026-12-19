@@ -3,12 +3,15 @@ import XCTest
 
 @MainActor
 final class HomeScrollGestureTests: XCTestCase {
-    private func openEditor(pageHero: Bool = false, holdRefresh: Bool = false) -> (XCUIApplication, (String) -> Void) {
+    private func openEditor(
+        pageHero: Bool = false, holdRefresh: Bool = false, reduceMotion: Bool = false
+    ) -> (XCUIApplication, (String) -> Void) {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments = ["--dense-home-scroll", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         if pageHero { app.launchArguments += ["--minute-hero", "--editor-hero-pair"] }
         if holdRefresh { app.launchArguments.append("--hold-editor-refresh") }
+        if reduceMotion { app.launchArguments.append("--reduce-editor-motion") }
         app.launch()
         addTeardownBlock { @MainActor in app.terminate() }
         func tap(_ identifier: String) {
@@ -119,7 +122,15 @@ final class HomeScrollGestureTests: XCTestCase {
     }
 
     func testPopulatedCustomRowLandsOnItsEditableHomeCard() {
-        let (app, tap) = openEditor()
+        checkCustomRowHandoff(reduceMotion: false)
+    }
+
+    func testReducedMotionKeepsTheSavedPreviewUntilHomeResponds() {
+        checkCustomRowHandoff(reduceMotion: true)
+    }
+
+    private func checkCustomRowHandoff(reduceMotion: Bool) {
+        let (app, tap) = openEditor(holdRefresh: true, reduceMotion: reduceMotion)
         tap("home-edit-add")
         tap("home-add-collection")
         let search = app.textFields["Search sources"]
@@ -132,11 +143,23 @@ final class HomeScrollGestureTests: XCTestCase {
             XCTAssertTrue(option.wait(for: \.isHittable, toEqual: true, timeout: 8))
             checkPaintedPosters(option, name: "Custom row \(style) sample")
         }
+        tap("collection-section-source")
+        tap("home-content-done")
+        XCTAssertTrue(app.navigationBars["Create row"].waitForExistence(timeout: 5))
+        checkPaintedPosters(app.buttons["collection-section-layout-poster"], name: "After unchanged sources")
         tap("collection-section-save")
         let added = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "home-edit-home-section-")).firstMatch
         XCTAssertTrue(added.wait(for: \.isHittable, toEqual: true, timeout: 10), app.debugDescription)
         XCTAssertTrue(added.label.contains("premieres"), added.label)
-        checkPaintedPosters(added, name: "Custom row after landing")
+        let release = app.buttons["release-editor-refresh"]
+        XCTAssertTrue(release.waitForExistence(timeout: 5))
+        let landed = added.frame
+        checkPaintedPosters(added, name: "Custom row awaiting Home")
+        release.tap()
+        XCTAssertTrue(release.waitForNonExistence(timeout: 10))
+        checkPaintedPosters(added, name: "Custom row after Home refresh")
+        XCTAssertEqual(added.frame.height, landed.height, accuracy: 5)
+        XCTAssertEqual(added.frame.midY, landed.midY, accuracy: 5)
         added.tap()
         XCTAssertTrue(app.navigationBars["Edit row"].waitForExistence(timeout: 5))
     }

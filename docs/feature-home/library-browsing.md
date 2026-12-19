@@ -289,13 +289,18 @@ by raw list position, not by the number of visible cards. The first occurrence
 of a movie or show wins across duplicate IDs; a movie and a show can share a
 TMDb number. The ordinary Home preview bounds the number of entries inspected.
 
-**In my libraries** is the default. The active viewer's identity index supplies
+**All titles** is the default for viewers allowed to discover titles. Unowned
+titles use Search's request mark when Seerr is connected and the not-in-library
+mark otherwise. Selecting a card opens details; it never submits a request.
+**In my libraries** remains available and an explicit selection is preserved.
+Restricted viewers only see verified library matches.
+
+The active viewer's identity index supplies
 candidate copies; Jellyfin, Emby and Plex can also suggest candidates on a cold
 index. Silo and indexed share titles depend on index coverage. Only a live
 library record of the right kind with a matching external ID and no conflicting
 IDs earns playback. Music-only libraries and live channels are not movie/show
-matches. **All titles** also shows unowned discovery cards to unrestricted
-viewers; an index hint alone cannot turn those cards into playable items.
+matches. An index hint alone cannot turn a discovery card into a playable item.
 
 The connected client caches catalog pages in memory for up to 24 hours, not
 playback rights. Refresh happens on use, not on a guaranteed background schedule.

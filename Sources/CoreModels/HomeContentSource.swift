@@ -38,8 +38,8 @@ public struct HomeContentSource: Codable, Hashable, Sendable, Identifiable {
     }
 
     public var includesUnavailableTitles: Bool {
-        get { isMDBList && allTitles == true }
-        set { allTitles = isMDBList && newValue ? true : nil }
+        get { isMDBList && (allTitles ?? true) }
+        set { allTitles = isMDBList ? newValue : nil }
     }
 
     /// Full inventories can amortize round trips; Home feeds retain their endpoint limits.

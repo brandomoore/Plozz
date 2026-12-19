@@ -1196,7 +1196,9 @@ watch history and planning-list behavior are documented in
   immediately, with its name as the default. **Sources** reopens the picker to
   combine collections, video playlists, video libraries, recommendation feeds,
   Watchlist, Continue Watching, Recently Added, and [MDBList](../MDBListService)
-  lists for a connected profile. Multiple sources can instead **Rotate daily**;
+  lists for a connected profile. MDBList defaults to **All titles** where discovery
+  is allowed; **In my libraries** limits the row to verified matches.
+  Multiple sources can instead **Rotate daily**;
   previewing another source never changes the rotation or the stored order.
   **Shuffle rows** changes the order daily, independently of source rotation.
   Pinned rows retain their positions, and switching shuffle off restores manual
@@ -1225,7 +1227,8 @@ watch history and planning-list behavior are documented in
   A single source uses a leading-aligned subtitle below **Sources**. Multiple
   sources keep the selection count. Custom layouts use the same preview cards
   as Appearance, each showing one item from the current preview at its Home
-  proportions. A local illustration fills in for unavailable art. Built-in rows retain
+  proportions. Returning from Sources with the same authorized selection keeps
+  the loaded preview. A local illustration fills in for unavailable art. Built-in rows retain
   the **Default** layout option. Mobile menus match the other editor rows' 44-point minimum
   content height before group insets, without changing unrelated Settings menus.
   Choose Posters, Landscape or Featured presentation, with **Logo** below Layout

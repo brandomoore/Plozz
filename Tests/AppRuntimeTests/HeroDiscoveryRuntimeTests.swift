@@ -62,6 +62,7 @@ final class HeroDiscoveryRuntimeTests: XCTestCase {
             cachesPages: true, mdbListHome: context
         ) { _ in throw AppError.notFound }
         var source = HomeContentSource(mdbList: .init(id: 10, title: "List"))
+        source.includesUnavailableTitles = false
         let available = try await session.load(source, start: 0, limit: 20)
         XCTAssertEqual(available.items.map(\.kind), [.series, .movie])
         XCTAssertEqual(Set(available.items.last?.sources.map(\.accountID) ?? []), ["j", "p"])
@@ -89,8 +90,7 @@ final class HeroDiscoveryRuntimeTests: XCTestCase {
             reader: HomeListReader(items: titles), identitySources: { _ in [] },
             isCurrent: { access.authorized }, allowsDiscovery: { access.allowsDiscovery }
         )
-        var source = HomeContentSource(mdbList: .init(id: 10, title: "List"))
-        source.includesUnavailableTitles = true
+        let source = HomeContentSource(mdbList: .init(id: 10, title: "List"))
         let section = CollectionSection(sources: [source])
         let visibility = HomeLibraryVisibility(
             rowCustomization: .init(defaults: .custom, order: [section.rowID], shown: [section.rowID]),
@@ -102,7 +102,15 @@ final class HeroDiscoveryRuntimeTests: XCTestCase {
         ) { _ in throw AppError.notFound }
         let preview = HomeContentPager(sources: [source]) { try await session.load($0, start: $1, limit: $2) }
         let first = try await preview.loadNext(limit: 20)
+        let pending = HomeCollectionRow(definition: section, items: first.items)
+        let scope = try XCTUnwrap(model.recommendationScope?.id)
+        XCTAssertEqual(model.pendingEditorRow(pending, scope: scope)?.showsHomeMedia, true)
+        XCTAssertNil(model.pendingEditorRow(pending, scope: UUID()))
+        access.allowsDiscovery = false
+        XCTAssertNil(model.pendingEditorRow(pending, scope: scope))
+        access.allowsDiscovery = true
         await model.load()
+        XCTAssertNil(model.pendingEditorRow(pending, scope: scope))
         let content = try XCTUnwrap(model.state.value)
         let row = try XCTUnwrap(content.collectionRows.first)
         XCTAssertEqual(row.items, first.items)
@@ -116,6 +124,32 @@ final class HeroDiscoveryRuntimeTests: XCTestCase {
         XCTAssertTrue(browser.items.isEmpty)
         let retired = model.presentationRows(rows: [], content: content, visibility: visibility)
         XCTAssertFalse(retired.contains { $0.id == section.rowID && $0.showsHomeMedia })
+    }
+
+    @MainActor
+    func testRotatingListPreviewOnlyBridgesTodaysSourceUntilAnEmptyResult() async throws {
+        let account = fixture(records: []).account
+        let context = MDBListHomeRuntime.make(
+            reader: HomeListReader(items: []), identitySources: { _ in [] },
+            isCurrent: { true }, allowsDiscovery: { true }
+        )
+        let section = CollectionSection(sources: [
+            .init(mdbList: .init(id: 1, title: "First")), .init(mdbList: .init(id: 2, title: "Second"))
+        ], rotatesDaily: true)
+        let visibility = HomeLibraryVisibility(
+            rowCustomization: .init(defaults: .custom, order: [section.rowID], shown: [section.rowID]),
+            collectionSections: [section]
+        )
+        let model = HomeViewModel(accounts: [account], mdbListHome: context, currentVisibility: { visibility })
+        let scope = try XCTUnwrap(model.recommendationScope?.id)
+        let today = section.presented(accounts: [account], visibility: visibility)
+        let sample = HomeCollectionRow(definition: today, items: [owned("sample")])
+        var alternate = sample
+        alternate.definition.sources = section.sources.filter { !today.sources.contains($0) }
+        XCTAssertNil(model.pendingEditorRow(alternate, scope: scope))
+        XCTAssertEqual(model.pendingEditorRow(sample, scope: scope)?.choice.title, today.title)
+        await model.load()
+        XCTAssertNil(model.pendingEditorRow(sample, scope: scope))
     }
 
     @MainActor

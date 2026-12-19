@@ -19,6 +19,9 @@ struct HomeRowLayoutPicker: View {
             : AnyLayout(HStackLayout(alignment: .top, spacing: 8))
         VStack(alignment: .leading, spacing: 12) {
             Text("Layout").font(.body.weight(.medium))
+                #if os(iOS)
+                .padding([.top, .horizontal], MobileSettingsMetrics.rowInset - MobileSettingsMetrics.previewGridInset)
+                #endif
             layout {
                 ForEach(options, id: \.self) { style in
                     PreviewCard(
@@ -35,14 +38,14 @@ struct HomeRowLayoutPicker: View {
                 }
             }
         }
-        .settingsIllustratedRow()
+        .settingsPreviewRow()
     }
 
     private var previewHeight: CGFloat {
         #if os(tvOS)
-        160
+        192
         #else
-        96
+        128
         #endif
     }
 }

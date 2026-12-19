@@ -68,7 +68,13 @@ struct HomeContentPickerView: View {
                         nestedPicker { select in
                             MDBListPickerView(
                                 service: mdbList, allowsDiscovery: homeSnapshot?.mdbListHome?.allowsDiscovery() == true
-                            ) { select(.init(mdbList: $0)) }
+                            ) { list in
+                                var source = HomeContentSource(mdbList: list)
+                                if let existing = selections.first(where: \.isMDBList) {
+                                    source.includesUnavailableTitles = existing.includesUnavailableTitles
+                                }
+                                select(source)
+                            }
                         }
                     } label: { HomeEditorRowLabel(title: Text("MDBList")) }
                     .settingsActionRow()

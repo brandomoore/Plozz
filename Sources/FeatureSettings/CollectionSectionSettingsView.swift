@@ -97,6 +97,7 @@ struct CollectionSectionSettingsView: View {
 
     private struct PreviewRequest: Hashable {
         let sources: [HomeContentSource]
+        let scope: UUID?
         let credentials: [String]
         let disabledLibraries: Set<String>
         let profile: ObjectIdentifier
@@ -107,7 +108,7 @@ struct CollectionSectionSettingsView: View {
         var query: HomeContentQuery
 
         func sharesContent(with other: Self) -> Bool {
-            sources == other.sources && credentials == other.credentials
+            sources == other.sources && scope == other.scope && credentials == other.credentials
                 && disabledLibraries == other.disabledLibraries && profile == other.profile && retry == other.retry
                 && expandsRecentShelf == other.expandsRecentShelf && connection == other.connection
                 && allowsDiscovery == other.allowsDiscovery
@@ -133,7 +134,7 @@ struct CollectionSectionSettingsView: View {
         let sources = presented.sources
         let hasList = sources.contains { $0.mdbList != nil }
         return PreviewRequest(
-            sources: sources,
+            sources: sources, scope: homeSnapshot?.recommendationScope?.id,
             credentials: accounts.flatMap {
                 [$0.account.id, $0.credentialRevision.rawValue.uuidString,
                  $0.provider.session.userID, $0.plexHomeUserID ?? ""]
@@ -199,7 +200,7 @@ struct CollectionSectionSettingsView: View {
                     }),
                     titleLogo: $draft.titleLogo, allowsDefault: createsUpcomingRow, showsLogo: true,
                     isShowcase: usesShowcase, showsPreviews: !createsUpcomingRow,
-                    previewItem: currentPreview.value?.first, spoilers: spoilerSettings
+                    previewItem: layoutExample, spoilers: spoilerSettings
                 )
             }
             if createsUpcomingRow {
@@ -418,6 +419,14 @@ struct CollectionSectionSettingsView: View {
         draft.sources.isEmpty ? .empty : loadedRequest == request ? preview : .loading
     }
 
+    // Catalog-only entries can have IDs but no artwork. Keep the actual rail in list order.
+    private var layoutExample: MediaItem? {
+        guard let items = currentPreview.value else { return nil }
+        return items.first { !$0.artworkReferences(for: .poster).isEmpty }
+            ?? items.first { !$0.artworkReferences(for: .homeHero).isEmpty }
+            ?? items.first
+    }
+
     @ViewBuilder
     private var previewContent: some View {
         if let previewFailure, loadedRequest == request {
@@ -438,7 +447,7 @@ struct CollectionSectionSettingsView: View {
                 items: items, style: presentedCardStyle, spoilers: spoilerSettings,
                 hasMore: previewHasMore, isShowcase: usesShowcase
             )
-            .homeRowAddSource(sample: .init(items: Array(items.prefix(8)), nativeStyle: presentedCardStyle))
+            .homeRowAddSource(section: presented, items: Array(items.prefix(8)))
             #if !os(tvOS)
             .padding(.horizontal, -24)
             #endif
@@ -448,6 +457,8 @@ struct CollectionSectionSettingsView: View {
 
     private func loadPreview(_ requested: PreviewRequest) async {
         guard !Task.isCancelled, request == requested else { return }
+        // Returning from Manage Sources restarts the view task, not the preview query.
+        if loadedRequest == requested, preview.value != nil, previewFailure == nil { return }
         loadedRequest = requested
         preview = .loading
         previewFailure = nil

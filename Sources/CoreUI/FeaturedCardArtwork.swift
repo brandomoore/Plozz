@@ -86,6 +86,7 @@ public struct FeaturedCardArtwork<Video: View>: View {
     @Environment(\.plozzArtworkPolicy) private var artworkPolicy
     @Environment(\.plozzNativeFocusSurface) private var nativeFocusSurface
     @Environment(\.plozzShowsContentRatings) private var showsContentRatings
+    @Environment(\.plozzSeerConnected) private var seerConnected
     @Environment(\.plozzMetrics) private var metrics
     #if os(tvOS)
     @Environment(\.locale) private var locale
@@ -119,6 +120,11 @@ public struct FeaturedCardArtwork<Video: View>: View {
     private var title: Text {
         spoilerSettings.shouldHideText(for: item)
             ? Text(spoilerSettings.maskedTitle(for: item)) : Text(verbatim: item.title)
+    }
+
+    private var listMark: MediaLibraryMark? {
+        guard !isLayoutSample, item.discoverySources.contains(.mdbList) else { return nil }
+        return MediaLibraryMark.mark(for: item, seerConnected: seerConnected)
     }
 
     private var metadata: Text? {
@@ -155,6 +161,7 @@ public struct FeaturedCardArtwork<Video: View>: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(title)
         .accessibilityValue(subtitle.map { Text($0) } ?? Text(verbatim: metadata(rating: item.officialRating)))
+        .accessibilityHint(listMark.map { Text($0.accessibilityLabel) } ?? Text(verbatim: ""), isEnabled: listMark != nil)
     }
 
     private var releasePictureHeight: CGFloat? {
@@ -202,8 +209,7 @@ public struct FeaturedCardArtwork<Video: View>: View {
                 fallbackWidth: size.width,
                 title: spoilerSettings.shouldHideText(for: item)
                     ? .localized(spoilerSettings.maskedTitle(for: item)) : .content(item.title),
-                subtitle: subtitle.map { NativePosterText.localized($0).resolve(locale: locale) }
-                    ?? metadata(rating: item.officialRating),
+                subtitle: nativeSubtitle,
                 overlay: layers(scrimOutset: 40) {
                     if let image {
                         picture(Image(uiImage: image))
@@ -219,6 +225,14 @@ public struct FeaturedCardArtwork<Video: View>: View {
             .frame(width: size.width, height: size.height)
         }
     }
+
+    private var nativeSubtitle: String {
+        let value = subtitle.map { NativePosterText.localized($0).resolve(locale: locale) }
+            ?? metadata(rating: item.officialRating)
+        guard let listMark else { return value }
+        let status = NativePosterText.localized(listMark.accessibilityLabel).resolve(locale: locale)
+        return [value, status].filter { !$0.isEmpty }.joined(separator: ", ")
+    }
     #endif
 
     private func layers<Artwork: View>(
@@ -233,6 +247,11 @@ public struct FeaturedCardArtwork<Video: View>: View {
                 .allowsHitTesting(false)
             scrim(outset: scrimOutset)
                 .allowsHitTesting(false)
+            if listMark != nil {
+                MediaCardPlaybackIndicators(item: item, showsProgressBar: false, badgeInset: metrics.cardInset)
+                    .statusOnly
+                    .frame(width: size.width, height: size.height)
+            }
             Group {
                 if let release {
                     HStack(alignment: .lastTextBaseline, spacing: size.width * 0.04) {

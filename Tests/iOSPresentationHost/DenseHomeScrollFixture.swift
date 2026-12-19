@@ -9,6 +9,7 @@ import UIKit
 /// Keep the shipping Home scroll view, geometry, rails, cards and image pipeline.
 /// Only the 20 server accounts and their compressed poster responses are synthetic.
 struct DenseHomeScrollFixture: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var app: PlozziOSAppModel?
     @State private var home: HomeViewModel?
     @State private var trailer = HeroTrailerController()
@@ -27,6 +28,7 @@ struct DenseHomeScrollFixture: View {
                 .environment(trailer)
                 .environment(sidebar)
                 .environment(\.themePalette, .dark)
+                .environment(\._accessibilityReduceMotion, reduceMotion || ProcessInfo.processInfo.arguments.contains("--reduce-editor-motion"))
                 .environment(\.plozzMetrics, .touch(density: .standard))
                 .overlay(alignment: .bottomTrailing) { ScrollControls(home: home, gate: gate, minute: minute) }
                 .overlay(alignment: .bottomLeading) {

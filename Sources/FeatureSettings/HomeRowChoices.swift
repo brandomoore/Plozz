@@ -18,7 +18,9 @@ package final class HomeRowAddOrigins {
 }
 
 package final class HomeRowAddOrigin: UIView {
-    package fileprivate(set) var sample: HomeRowLayoutSample?
+    package fileprivate(set) var section: CollectionSection?
+    package fileprivate(set) var items: [MediaItem] = []
+    package fileprivate(set) var scope: UUID?
     package fileprivate(set) var lift: (() -> Void)?
 }
 
@@ -28,7 +30,8 @@ extension EnvironmentValues {
 
 private struct HomeRowAddMarker: UIViewRepresentable {
     let id: HomeRowID?
-    let sample: HomeRowLayoutSample?
+    let section: CollectionSection?
+    let items: [MediaItem]
     let origins: HomeRowAddOrigins
     let lift: () -> Void
 
@@ -39,7 +42,9 @@ private struct HomeRowAddMarker: UIViewRepresentable {
     }
 
     func updateUIView(_ view: HomeRowAddOrigin, context: Context) {
-        view.sample = sample
+        view.section = section
+        view.items = items
+        view.scope = context.environment.homeContentSnapshot?.recommendationScope?.id
         view.lift = lift
         origins[id] = view
     }
@@ -47,14 +52,15 @@ private struct HomeRowAddMarker: UIViewRepresentable {
 
 private struct HomeRowAddSource: ViewModifier {
     let id: HomeRowID?
-    let sample: HomeRowLayoutSample?
+    let section: CollectionSection?
+    let items: [MediaItem]
     @Environment(\.homeRowAddOrigins) private var origins
     @State private var lifted = false
 
     func body(content: Content) -> some View {
         content.opacity(lifted ? 0 : 1).background {
             if let origins {
-                HomeRowAddMarker(id: id, sample: sample, origins: origins) { lifted = true }
+                HomeRowAddMarker(id: id, section: section, items: items, origins: origins) { lifted = true }
             }
         }
     }
@@ -62,9 +68,11 @@ private struct HomeRowAddSource: ViewModifier {
 #endif
 
 extension View {
-    @ViewBuilder func homeRowAddSource(_ id: HomeRowID? = nil, sample: HomeRowLayoutSample? = nil) -> some View {
+    @ViewBuilder func homeRowAddSource(
+        _ id: HomeRowID? = nil, section: CollectionSection? = nil, items: [MediaItem] = []
+    ) -> some View {
         #if os(iOS)
-        modifier(HomeRowAddSource(id: id, sample: sample))
+        modifier(HomeRowAddSource(id: id, section: section, items: items))
         #else
         self
         #endif

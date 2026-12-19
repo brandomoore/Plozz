@@ -12,6 +12,11 @@ enum HomeEditCardLayout {
     // Leave space inside the row for the remove button's full hit target.
     static let top = PlozzTheme.Spacing.medium
     static let bottom = gap - top
+
+    static func railInset(featured: Bool, sizeClass: UserInterfaceSizeClass?, metrics: PlozzMetrics) -> CGFloat {
+        featured && !metrics.usesDesktopSizing ? PlozziOSPageHeaderLayout.horizontalInset
+            : PlozziOSMediaRailLayout.pageInset(for: sizeClass, usesDesktopSizing: metrics.usesDesktopSizing)
+    }
 }
 
 private struct HomeEditJiggle: ViewModifier {
@@ -139,12 +144,15 @@ final class HomeRowLanding {
     let origins = HomeRowAddOrigins()
     private weak var window: UIWindow?
     private var snapshot: UIView?
-    private(set) var sample: HomeRowLayoutSample?
+    private var isPreview = false
+    private var leadingOffset: CGFloat = 0
+    var hasSnapshot: Bool { snapshot != nil }
 
-    func capture(source: HomeRowID?) {
+    func capture(source: HomeRowID?, sizeClass: UserInterfaceSizeClass?, metrics: PlozzMetrics) {
         cancel()
         guard let marker = origins[source], let window = marker.window else { return }
-        var frame = marker.convert(marker.bounds, to: window)
+        let bounds = marker.convert(marker.bounds, to: window)
+        var frame = bounds
         for case let scroll as UIScrollView in sequence(first: marker as UIView, next: \.superview) {
             frame = frame.intersection(scroll.convert(scroll.bounds.inset(by: scroll.adjustedContentInset), to: window))
         }
@@ -159,7 +167,15 @@ final class HomeRowLanding {
         snapshot.clipsToBounds = true
         self.window = window
         self.snapshot = snapshot
-        sample = marker.sample
+        isPreview = marker.section != nil
+        // The sheet rail includes a page gutter; the editor card supplies its own.
+        if let section = marker.section {
+            let inset = HomeEditCardLayout.railInset(
+                featured: section.cardStyle == .featured, sizeClass: sizeClass, metrics: metrics
+            )
+            leadingOffset = marker.effectiveUserInterfaceLayoutDirection == .rightToLeft
+                ? frame.maxX - (bounds.maxX - inset) : frame.minX - (bounds.minX + inset)
+        }
         window.addSubview(snapshot)
         marker.lift?()
     }
@@ -173,39 +189,33 @@ final class HomeRowLanding {
         }
         let origin = snapshot.center
         UIView.animate(withDuration: 0.12, delay: 0, options: .curveEaseIn) {
-            snapshot.transform = CGAffineTransform(scaleX: 1.06, y: 1.06)
             snapshot.center = CGPoint(x: origin.x + (frame.midX - origin.x) * 0.3,
                                       y: origin.y + (frame.midY - origin.y) * 0.3)
         } completion: { [weak self] _ in
             guard let self, self.snapshot === snapshot else { return }
-            // The lazy stack can replace estimated heights during the lift.
+            // Use the measured destination after the lazy stack has replaced its estimates.
             self.settle(snapshot, in: destination(), impact: impact)
         }
     }
 
     private func settle(_ snapshot: UIView, in frame: CGRect, impact: @escaping @MainActor () -> Void) {
-        let inset = PlozziOSPageHeaderLayout.horizontalInset + (sample == nil ? 0 : HomeEditCardLayout.contentInset)
+        let inset = PlozziOSPageHeaderLayout.horizontalInset + (isPreview ? HomeEditCardLayout.contentInset : 0)
         let scale = max(1, frame.width - 2 * inset) / snapshot.bounds.width
         UIView.animate(withDuration: 0.23, delay: 0, options: .curveEaseOut) {
-            snapshot.center = CGPoint(x: frame.midX, y: frame.minY + HomeEditCardLayout.top
+            snapshot.center = CGPoint(x: frame.midX + self.leadingOffset * scale, y: frame.minY + HomeEditCardLayout.top
                 + (frame.height - HomeEditCardLayout.gap) / 2)
             snapshot.transform = CGAffineTransform(scaleX: scale, y: scale)
         } completion: { [weak self] _ in
             guard let self, self.snapshot === snapshot else { return }
             impact()
-            UIView.animate(withDuration: 0.1) {
-                snapshot.alpha = 0
-            } completion: { [weak self] _ in
-                if self?.snapshot === snapshot { self?.cancel() }
-            }
         }
     }
 
     func cancel() {
         snapshot?.removeFromSuperview()
         snapshot = nil
+        leadingOffset = 0
         window = nil
-        sample = nil
     }
 }
 
@@ -235,7 +245,6 @@ struct PlozziOSHomeHeroPreview: View {
 struct PlozziOSHomeRowPreview: View {
     let title: Text
     let presentation: HomePresentationRow?
-    var landingSample: HomeRowLayoutSample?
     let emptyMessage: Text?
     let appModel: PlozziOSAppModel
     let viewModel: HomeViewModel
@@ -249,17 +258,12 @@ struct PlozziOSHomeRowPreview: View {
             if let presentation, presentation.showsHomeMedia {
                 // The card supplies its own gutter. Give the rail back its page
                 // inset so it fits the artwork to the actual preview width.
-                let inset = presentation.appearance.style == .featured && !metrics.usesDesktopSizing
-                    ? PlozziOSPageHeaderLayout.horizontalInset
-                    : PlozziOSMediaRailLayout.pageInset(for: sizeClass, usesDesktopSizing: metrics.usesDesktopSizing)
+                let inset = HomeEditCardLayout.railInset(
+                    featured: presentation.appearance.style == .featured, sizeClass: sizeClass, metrics: metrics
+                )
                 preview(presentation)
                     .padding(.leading, -inset)
                     .environment(\.plozzLandscapeTitleLogo, presentation.appearance.titleLogo)
-            } else if let landingSample {
-                HomeRowPreviewView(
-                    title: title, items: landingSample.items, style: landingSample.nativeStyle, spoilers: spoilers
-                )
-                .padding(.leading, -PlozziOSMediaRailLayout.pageInset(for: sizeClass, usesDesktopSizing: metrics.usesDesktopSizing))
             } else {
                 VStack(alignment: .leading, spacing: PlozzTheme.Spacing.xxSmall) {
                     title.font(PlozziOSMediaRailLayout.headingFont)

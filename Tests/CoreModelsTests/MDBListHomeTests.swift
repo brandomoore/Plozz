@@ -7,8 +7,9 @@ final class MDBListHomeTests: XCTestCase {
         let list = MDBListReference(id: 45, title: "  Weekend  ")
         var source = HomeContentSource(mdbList: list)
         XCTAssertTrue(source.isValid)
-        XCTAssertFalse(source.includesUnavailableTitles)
-        source.includesUnavailableTitles = true
+        XCTAssertTrue(source.includesUnavailableTitles)
+        XCTAssertTrue(try JSONDecoder().decode(HomeContentSource.self, from: JSONEncoder().encode(source)).includesUnavailableTitles)
+        source.includesUnavailableTitles = false
         let renamed = HomeContentSource(mdbList: .init(id: 45, title: "Renamed"))
         let section = CollectionSection(sources: [source, renamed])
         let data = try JSONEncoder().encode(section)
@@ -16,7 +17,7 @@ final class MDBListHomeTests: XCTestCase {
         XCTAssertEqual(decoded.title, "Weekend")
         XCTAssertEqual(decoded.sources, [source])
         XCTAssertEqual(decoded.sources.first?.mdbList, list)
-        XCTAssertEqual(decoded.sources.first?.includesUnavailableTitles, true)
+        XCTAssertEqual(decoded.sources.first?.includesUnavailableTitles, false)
         let link = HomeContentSource(mdbList: .init(id: 45, title: "https://mdblist.com/lists/name/private?key=secret"))
         XCTAssertFalse(String(decoding: try JSONEncoder().encode(link), as: UTF8.self).contains("secret"))
         XCTAssertFalse(HomeContentSource(mdbList: .init(id: 0, title: "Invalid")).isValid)

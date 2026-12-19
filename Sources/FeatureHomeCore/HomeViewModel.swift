@@ -2538,6 +2538,26 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
         }
     }
 
+    /// The editor can show its saved sample until this Home owner publishes that
+    /// row. Never put an editor sample into Home's cache or treat it as a live result.
+    package func pendingEditorRow(_ sample: HomeCollectionRow, scope: UUID) -> HomePresentationRow? {
+        guard recommendationScope?.id == scope, isHistoryCurrent,
+              sample.canReuseListContent(in: mdbListHome),
+              !(trackerOnly && sample.definition.sources.contains(where: \.isHistoryFeed)) else { return nil }
+        let visibility = currentVisibility()
+        guard let saved = visibility.collectionSections.first(where: { $0.id == sample.definition.id }),
+              saved.presented(accounts: accounts, visibility: visibility) == sample.definition,
+              sample.definition.sources.allSatisfy({ $0.isAvailable(accounts: accounts, visibility: visibility) }),
+              sample.items.allSatisfy({ $0.isVisibleOnHome(isLibraryVisible: visibility.isEnabled) }),
+              visibility.isHomeRowVisible(HomeRowChoice(collectionSection: saved)) else { return nil }
+        if let published = state.value?.collectionRows.first(where: { $0.definition == sample.definition }) {
+            guard published.isLoading, published.failure == nil, published.sourceFailures.isEmpty else { return nil }
+        } else if lastLoadedVisibility == visibility {
+            return nil
+        }
+        return HomePresentationRow(choice: HomeRowChoice(collectionSection: sample.definition), source: .library(sample.row))
+    }
+
     public func layoutSample(for id: HomeRowID, visibility: HomeLibraryVisibility) -> HomeRowLayoutSample? {
         guard !isInvalidated, isSnapshotAccessAllowed(), currentVisibility() == visibility else { return nil }
         if id.isUpcoming {
