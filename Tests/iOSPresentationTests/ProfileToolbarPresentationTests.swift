@@ -178,14 +178,18 @@ final class ProfileToolbarPresentationTests: XCTestCase {
             host.rootView = AnyView(
                 NavigationStack {
                     ScrollView {
-                        PlozziOSPageHeader(Text("Downloads")) {
-                            Button("Download Settings", systemImage: "gearshape", action: {})
-                                .foregroundStyle(.blue)
-                                .plozziOSPageAction()
-                            PlozziOSSettingsAvatarButton(
-                                menuHitPadding: PlozziOSPageHeaderLayout.actionSpacing / 2,
-                                onEditHome: menu ? {} : nil, action: {}
+                        if menu {
+                            PlozziOSHomePageActions(
+                                showsAudio: true, isMuted: true, onToggleMute: {}, onEditHome: {}, onShowSettings: {}
                             )
+                            .foregroundStyle(.blue)
+                        } else {
+                            PlozziOSPageHeader(Text("Downloads")) {
+                                Button("Download Settings", systemImage: "gearshape", action: {})
+                                    .foregroundStyle(.blue)
+                                    .plozziOSPageAction()
+                                PlozziOSSettingsAvatarButton(action: {})
+                            }
                         }
                         Color.clear.frame(height: 1_200)
                     }
