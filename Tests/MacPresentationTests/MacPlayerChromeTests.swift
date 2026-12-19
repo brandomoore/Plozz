@@ -414,6 +414,57 @@ final class MacPlayerChromeTests: XCTestCase {
         XCTAssertEqual(player.engine.volume, 0)
     }
 
+    func testDrawerKeepsEqualArtworkInsetsAndStableBoundsAcrossTabs() async throws {
+        let player = try MacPlayer(url: URL(fileURLWithPath: "/fixture"), title: "Orbit")
+        player.volume = 0
+        defer { player.stop() }
+        player.panelContent = ColorShelves()
+        for width in [706, 570] {
+            let info = MacPlayerInfo(title: width == 706 ? "Orbit" : "Orbit: The Last Voyage to the Far Side of the Moon",
+                                     facts: "2026 · 2h 10m · Adventure",
+                                     overview: String(repeating: "The crew follows a ribbon of light across the horizon. ", count: 6),
+                                     artwork: AnyView(Color(.sRGB, red: 0, green: 0.75, blue: 0.5)))
+            let size = CGSize(width: width, height: 270)
+            let host = NSHostingView(rootView: MacTitleDrawer(player: player, info: info)
+                .frame(width: size.width, height: size.height, alignment: .top).background(.black)
+                .environment(\._accessibilityReduceTransparency, true).environment(\._accessibilityReduceMotion, true)
+                .environment(\.colorScheme, .dark).transaction { $0.disablesAnimations = true })
+            host.sizingOptions = []
+            let window = offscreenWindow(size: size)
+            window.appearance = NSAppearance(named: .darkAqua)
+            window.contentView = host
+            window.orderBack(nil)
+            defer { window.close() }
+            let initial = try await playerTabFrame("info", in: host)
+            func bounds() throws -> (bottom: Int, content: CGRect) {
+                let image = try renderedShelf(host)
+                let scale = image.pixelsWide / width
+                func pixel(_ x: Int, _ y: Int) throws -> NSColor {
+                    try XCTUnwrap(image.colorAt(x: x * scale, y: y * scale)?.usingColorSpace(.sRGB))
+                }
+                let bottom = try XCTUnwrap((0..<Int(size.height)).last { try pixel(width / 2, $0).brightnessComponent > 0.04 })
+                let rows = try (0...bottom).filter { try pixel(70, $0).saturationComponent > 0.35 }
+                let top = try XCTUnwrap(rows.first)
+                let end = try XCTUnwrap(rows.last)
+                let columns = try (0..<width).filter { try pixel($0, (top + end) / 2).saturationComponent > 0.35 }
+                return (bottom, CGRect(x: try XCTUnwrap(columns.first), y: top, width: columns.count, height: end - top + 1))
+            }
+            let first = try bounds()
+            XCTAssertEqual(first.content.minX, CGFloat(first.bottom + 1) - first.content.maxY, accuracy: 1)
+            XCTAssertEqual(first.content.width / first.content.height, 16.0 / 9, accuracy: 0.02)
+            _ = try capture(host, name: "Drawer-\(width)-Info")
+            for tab in ["cast", "episodes", "info"] {
+                try await selectPlayerTab(tab, in: host)
+                await Task.yield()
+                let result = try bounds()
+                XCTAssertEqual(result.bottom, first.bottom, "\(tab) resized the drawer")
+                XCTAssertEqual(result.content.minY, first.content.minY, accuracy: 1)
+                let frame = try await playerTabFrame("info", in: host)
+                XCTAssertEqual(frame, initial)
+            }
+        }
+    }
+
     func testDrawerCrossfadesBetweenShelvesWithoutMovingTheTabs() async throws {
         let player = try MacPlayer(url: URL(fileURLWithPath: "/fixture"), title: "Orbit")
         player.volume = 0
@@ -500,7 +551,8 @@ final class MacPlayerChromeTests: XCTestCase {
         func load() async {}
         func shelf(_ tab: PlayerOptionalTab) -> AnyView? {
             guard tab == .cast || tab == .episodes else { return nil }
-            return AnyView(Color(.sRGB, red: tab == .cast ? 1 : 0, green: 0, blue: tab == .episodes ? 1 : 0).frame(height: 120))
+            return AnyView(Color(.sRGB, red: tab == .cast ? 1 : 0, green: 0, blue: tab == .episodes ? 1 : 0)
+                .frame(height: tab == .cast ? 144 : 155))
         }
     }
 
@@ -1003,7 +1055,7 @@ final class MacPlayerChromeTests: XCTestCase {
 
     func testPlayerArtworkUsesTheSameLandscapeCropInBothSizes() throws {
         let image = AnyView(LinearGradient(colors: [.blue, .orange], startPoint: .leading, endPoint: .trailing))
-        for height in [CGFloat(30), 117] {
+        for height in [CGFloat(30), MacPlayerDrawerLayout.shelfHeight] {
             let view = PlayerArtwork(image: image, height: height, radius: 8)
             let renderer = ImageRenderer(content: view)
             renderer.scale = 3
@@ -1189,10 +1241,10 @@ final class MacPlayerChromeTests: XCTestCase {
         player.panelContent = ColorShelves()
         defer { player.panelContent = nil }
         let host = NSHostingView(rootView: MacTitleDrawer(player: player, info: info)
-            .frame(width: 660, height: 190, alignment: .top).background(.black)
+            .frame(width: 660, height: 255, alignment: .top).background(.black)
             .environment(\._accessibilityReduceTransparency, true).environment(\.colorScheme, .dark))
         host.sizingOptions = []
-        let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 660, height: 190), styleMask: [.titled],
+        let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 660, height: 255), styleMask: [.titled],
                               backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.appearance = NSAppearance(named: .darkAqua)
@@ -1213,9 +1265,9 @@ final class MacPlayerChromeTests: XCTestCase {
         }
         // The horizontal gradient should stay uninterrupted through the bottom of the art.
         for x in [48, 190] {
-            let reference = try pixel(x, 150)
+            let reference = try pixel(x, 190)
             XCTAssertGreaterThan(reference.saturationComponent, 0.35)
-            for y in 158...166 {
+            for y in 198...210 {
                 XCTAssertEqual(try pixel(x, y).redComponent, reference.redComponent, accuracy: 0.03)
             }
         }
@@ -1225,7 +1277,7 @@ final class MacPlayerChromeTests: XCTestCase {
         }
         if ProcessInfo.processInfo.environment["PLOZZ_CAPTURE_PLAYER_GLASS"] == "1" {
             host.rootView = MacTitleDrawer(player: player, info: info)
-                .frame(width: 660, height: 190, alignment: .top).background(.black)
+                .frame(width: 660, height: 255, alignment: .top).background(.black)
                 .environment(\._accessibilityReduceTransparency, false).environment(\.colorScheme, .dark)
             host.layoutSubtreeIfNeeded()
             window.displayIfNeeded()

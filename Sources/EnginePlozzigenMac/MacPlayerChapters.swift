@@ -97,7 +97,7 @@ struct MacPlayerChapters: View {
     @State private var leadingID: MediaChapter.ID?
     @State private var hasNext = false
 
-    private static let spacing: CGFloat = 10
+    private static let spacing = MacPlayerDrawerLayout.cardSpacing
     private static let columns = 3
 
     var body: some View {
@@ -131,7 +131,6 @@ struct MacPlayerChapters: View {
                     .frame(width: Self.spacing * 3)
             }
         }
-        .frame(height: 155, alignment: .top)
         .onChange(of: chapters, initial: true) { _, entries in
             let active = MediaChapter.currentID(in: entries, at: player.engine.currentTime, duration: player.engine.duration)
             currentID = active
