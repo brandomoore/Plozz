@@ -232,7 +232,6 @@
     "CrashReportingConsentChoices",
     "DescribedSegmentedPicker",
     "FocusGatedSwitch",
-    "HeaderReviewScoreCountPicker",
     "HDMIAudioPassthroughControl",
     "LivePlaybackBufferControl",
     "LiveTVGuideDaysPicker",
@@ -721,14 +720,6 @@
       "reason": "Reusable input renderer; configured call sites must carry coverage. The renderer's exact internal controls are separately checked.",
       "controls": {
         "Sources/CoreUI/CollectionCoverLayoutPicker.swift|CollectionCoverLayoutPicker|body|Picker|Text(title)": 1
-      }
-    },
-    "HeaderReviewScoreCountPicker": {
-      "kind": "input",
-      "reason": "Reusable input renderer; configured call sites must carry coverage. The renderer's exact internal controls are separately checked.",
-      "controls": {
-        "Sources/CoreUI/DetailHeaderMetadataRow.swift|HeaderReviewScoreCountPicker|body|SettingsStepper|\"Maximum ratings shown\"": 1,
-        "Sources/CoreUI/DetailHeaderMetadataRow.swift|HeaderReviewScoreCountPicker|body|Picker|\"Maximum ratings shown\"": 1
       }
     },
     "PlaybackVersionPreferencePicker": {
@@ -1624,10 +1615,10 @@
       "reason": "Navigation to an existing editor; its controls are independently discovered.",
       "covered_by": []
     },
-    "Sources/AppShelliOS/PlozziOSSettingsView.swift|PlozziOSDetailPageSettingsView|body|SettingsPageLink|SettingsDisclosureLabel { Text(\"Rating sources & order\") }": {
+    "Sources/FeatureSettings/RatingSourcesView.swift|RatingSourcesLink|body|SettingsPageLink|SettingsDisclosureLabel { Text(\"Rating sources\") }": {
       "count": 1,
-      "reason": "Navigation to an existing editor; its controls are independently discovered.",
-      "covered_by": []
+      "reason": "Shared navigation to the source picker from Home, Showcase and detail settings.",
+      "covered_by": ["hero-rating-count", "showcase-rating-count", "detail-rating-count"]
     },
     "Sources/AppShelliOS/PlozziOSSettingsView.swift|PlozziOSDetailPageSettingsView|body|SettingsPageLink|SettingsDisclosureLabel { Text(SettingsCopy.trailersAndThemeMusic) }": {
       "count": 1,

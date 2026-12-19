@@ -268,6 +268,7 @@ struct PlozziOSHomeEditor: View {
             .environment(session.settings.themeMusic)
             .environment(session.settings.heroBackground)
             .environment(hero)
+            .environment(\.ratingDiscovery, appModel.ratingDiscovery)
             .environment(\.cinemaPreviewSupport, appModel.cinemaPreviewSupport)
             .environment(\.homeRowEditAction, nil)
             .environment(\.homeRowAddOrigins, landing.origins)

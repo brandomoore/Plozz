@@ -2684,12 +2684,37 @@ final class SettingsInteractionTests: XCTestCase {
         }
     }
 
-    func testDetailRatingLinkDoesNotOpenItsNeighboringPicker() {
+    func testDetailRatingSourcesToggleDirectly() {
         openSettingsPage("Detail Page")
-        let priority = app.buttons["Rating sources & order"]
+        let priority = app.buttons["Rating sources"]
         XCTAssertTrue(priority.waitForExistence(timeout: 3), app.debugDescription)
         priority.tap()
-        XCTAssertTrue(app.navigationBars["Rating sources & order"].waitForExistence(timeout: 3), app.debugDescription)
+        XCTAssertTrue(app.navigationBars["Rating sources"].waitForExistence(timeout: 3), app.debugDescription)
+        let categories = app.segmentedControls.firstMatch
+        XCTAssertTrue(categories.buttons["Movies"].isSelected)
+        categories.buttons["TV Shows"].tap()
+        XCTAssertTrue(categories.buttons["TV Shows"].isSelected)
+        categories.buttons["Anime"].tap()
+        XCTAssertTrue(categories.buttons["Anime"].isSelected)
+        categories.buttons["Movies"].tap()
+        XCTAssertFalse(app.staticTexts["Online"].exists)
+        let elements = app.descendants(matching: .any)
+        let other = elements["rating-preview-other"].firstMatch
+        let available = elements["rating-preview-available"].firstMatch
+        let letterboxd = NSPredicate(format: "label BEGINSWITH %@", "Letterboxd rating ")
+        let badge = other.descendants(matching: .any).matching(letterboxd).firstMatch
+        XCTAssertTrue(badge.waitForExistence(timeout: 3), app.debugDescription)
+        XCTAssertFalse(available.descendants(matching: .any).matching(letterboxd).firstMatch.exists)
+        let source = app.switches["Letterboxd"]
+        XCTAssertTrue(source.waitForExistence(timeout: 3), app.debugDescription)
+        reveal(source, fullyVisible: true)
+        let original = source.value as? String
+        source.tap()
+        XCTAssertNotEqual(source.value as? String, original)
+        XCTAssertTrue(badge.waitForNonExistence(timeout: 3))
+        source.tap()
+        XCTAssertEqual(source.value as? String, original)
+        XCTAssertTrue(badge.waitForExistence(timeout: 3))
     }
 
     func testPlaybackIntervalMenusChangeOnlyTheirOwnSelection() {

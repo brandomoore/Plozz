@@ -199,7 +199,7 @@ public struct RatingSourceIcon: View {
     }
 
     public var body: some View {
-        if let display = rating.providerDisplay, rating.source != .tmdb {
+        if let display = rating.providerDisplay, rating.source != .tmdb, rating.source != .letterboxd {
             Text(verbatim: display.name)
                 .font(.system(size: size * 0.65, weight: .semibold))
                 .lineLimit(1)
@@ -216,6 +216,8 @@ public struct RatingSourceIcon: View {
             Image(systemName: "star.fill")
                 .font(.system(size: size * 0.8, weight: .semibold))
                 .foregroundStyle(Self.starGold)
+        case .letterboxd:
+            ratingArtwork("LetterboxdDots", aspect: 2.7)
         case .anilist:
             // AniList ships two lock-ups: the "A" is white on one and near-black
             // on the other, and only the blue bar is constant. Pick by the theme's

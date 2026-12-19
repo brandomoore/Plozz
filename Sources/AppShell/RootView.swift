@@ -19,6 +19,7 @@ import FeatureSettings
 import FeatureSyncCloud
 import MDBListService
 import MetadataKit
+import RatingsService
 
 extension AppState: SiriVideoCatalogSource {
     public var siriVideoSession: SiriVideoCatalog.Session? {
@@ -1064,6 +1065,12 @@ public struct RootView: View {
             accountIDs: appState.accountsProviders.resolvedActiveAccounts.map(\.account.id)
         )
         .environment(\.detailHeaderSettings, appState.profileSettings.detailPageModel)
+        .environment(\.ratingDiscovery, RatingDiscovery(
+            scope: appState.currentHomeScopeKey,
+            accounts: appState.isActiveProfileAuthorized ? appState.accountsProviders.homeAccounts : [],
+            disabledLibraries: appState.profileSettings.homeLibraryVisibilityModel.visibility.disabledKeys,
+            online: RatingsServiceConfig.resolved().availableRatingSources
+        ))
         .environment(appState.profileSettings.libraryPresentationModel)
         .environment(\.libraryPresentationLoader, LibraryPresentationLoader(
             settings: appState.profileSettings.libraryPresentationModel,

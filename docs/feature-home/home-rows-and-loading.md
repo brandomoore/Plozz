@@ -593,6 +593,14 @@ failure does not replace a successful history response with that failure.
 
 ## History failures
 
+In tracker-only mode, `TrackerHistoryFeed` verifies playable matches against
+the viewer's libraries. A failed title batch or show lookup does not discard
+other verified matches. Only complete episode rosters can supply a show.
+The scan stops issuing reads on a rate limit or a second recoverable failure.
+If the requested shelf has no usable matches after a failure, it reports the
+error rather than showing an empty shelf. Cancellation and access denials
+never publish partial results. No failure falls back to server watch history.
+
 Home Continue Watching failures use the existing Details / Try Again actions on
 TV (including focus-following layouts), iPhone and iPad. The report follows the
 same failed source as the visible error and retains bounded, task-scoped HTTP,

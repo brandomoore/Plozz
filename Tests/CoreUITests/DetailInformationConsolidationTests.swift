@@ -60,7 +60,7 @@ final class DetailInformationConsolidationTests: XCTestCase {
     func testTwoRatingHeaderLeavesAllFourScoresInFullInformation() {
         var title = item()
         title.ratings = [tmdb, imdb, critics, audience]
-        let headerRatings = DetailPageSettings.default.headerRatings(
+        let headerRatings = DetailPageSettings(enabledRatingSources: [.rottenTomatoesAudience, .rottenTomatoes]).headerRatings(
             from: title.ratings, isAnime: false, hidesRatings: false
         )
         XCTAssertEqual(headerRatings, [audience, critics])

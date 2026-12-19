@@ -93,24 +93,7 @@ public struct HeroPresentation: Sendable, Equatable {
             .prefix(2)
             .map(\.name)
         studios = Array(item.studios.prefix(3))
-        // Credit classification is intentionally stricter than artwork routing.
-        // A fuzzy tag/provider-key match is useful for trying anime artwork APIs,
-        // but must never turn a live-action movie's "Starring" into "Studio".
-        let animeIDCount = [
-            item.providerID(.aniList),
-            item.providerID(.myAnimeList),
-            item.providerID(.aniDB)
-        ].compactMap { $0 }.count
-        let hasAnimeGenre = item.genres.contains {
-                $0.trimmingCharacters(in: .whitespacesAndNewlines)
-                    .localizedCaseInsensitiveCompare("Anime") == .orderedSame
-            }
-        switch item.kind {
-        case .movie, .video:
-            isAnime = hasAnimeGenre || animeIDCount >= 2
-        default:
-            isAnime = hasAnimeGenre || animeIDCount >= 1
-        }
+        isAnime = item.isAnimeForPresentation
         sourceMaterial = Self.sourceMaterial(from: item.tags)
         isResumable = item.hasVisiblePlaybackProgress && (item.resumePosition ?? 0) > 1
     }

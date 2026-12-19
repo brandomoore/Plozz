@@ -167,7 +167,7 @@ def synchronize(discord, github, matcher=None, dry_run=False):
     matcher = matcher or Mock(match=Mock(return_value=None))
     with redirect_stdout(io.StringIO()):
         BRIDGE.sync(
-            discord, github, matcher, {FORUM: {"default_reaction_emoji": None}},
+            discord, github, matcher, {forum: {"default_reaction_emoji": None} for forum in BRIDGE.FORUMS},
             SINCE, dry_run=dry_run,
         )
     return matcher
@@ -471,13 +471,49 @@ class SynchronizationTests(unittest.TestCase):
             synchronize(discord, github)
         self.assertEqual(records(github, "votes")[0]["body"], old)
 
-    def test_closing_github_alone_does_not_announce_a_fix(self):
+    def test_manual_completion_updates_all_tracking_replies_without_announcing_delivery(self):
+        for forum, kind in BRIDGE.FORUMS.items():
+            with self.subTest(kind=kind), patch.dict(os.environ, {"TESTFLIGHT_RESOLUTION_ENABLED": "true"}):
+                discord = Discord([thread(parent_id=forum), thread(SECOND, parent_id=forum)])
+                github = GitHub()
+                matcher = Mock()
+                matcher.match.side_effect = [None, 1]
+
+                synchronize(discord, github, matcher)
+                discord.writes.clear()
+                github.writes.clear()
+                github.issues[0].update(state="closed", state_reason="completed")
+                synchronize(discord, github, matcher)
+                synchronize(discord, github, matcher)
+                self.assertEqual([method for method, _, _ in discord.writes], ["PATCH", "PATCH"])
+                for identifier in (THREAD, SECOND):
+                    card, = BRIDGE.discord_records(discord.messages[identifier], "issue:1")
+                    embed = card["embeds"][0]
+                    self.assertEqual(embed["title"], "Closed — fixed" if kind == "bug" else "Closed — implemented")
+                    self.assertIn("GitHub issue #1", embed["description"])
+                    self.assertEqual(embed["fields"], [])
+                    self.assertNotIn("TestFlight", str(embed))
+                self.assertFalse(github.writes)
+                github.issues[0].update(state="open", state_reason="reopened")
+                synchronize(discord, github, matcher)
+                for identifier in (THREAD, SECOND):
+                    card, = BRIDGE.discord_records(discord.messages[identifier], "issue:1")
+                    self.assertEqual(card["embeds"][0]["title"], "Reopened on GitHub")
+
+    def test_other_closures_never_claim_implementation(self):
         discord, github = Discord(), GitHub()
         synchronize(discord, github)
-        discord.writes.clear()
-        github.issues[0]["state"] = "closed"
-        synchronize(discord, github)
-        self.assertEqual(discord.writes, [])
+        for reason, labels, title in (
+            (None, [], "Closed on GitHub"),
+            ("not_planned", [], "Closed — not planned"),
+            ("duplicate", [], "Closed — duplicate"),
+            ("completed", [{"name": "duplicate"}], "Closed — duplicate"),
+        ):
+            with self.subTest(reason=reason):
+                github.issues[0].update(state="closed", state_reason=reason, labels=labels)
+                synchronize(discord, github)
+                card, = BRIDGE.discord_records(discord.messages[THREAD], "issue:1")
+                self.assertEqual(card["embeds"][0]["title"], title)
         self.assertFalse(any("state" in data for _, _, data in github.writes))
 
     def test_receipt_links_the_issue_and_ignores_triage_and_human_discussion(self):
