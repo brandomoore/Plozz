@@ -42,6 +42,8 @@ public enum LiveTVPreferencesIssue: Equatable, Sendable {
 public struct LiveTVPrototypeChannel: Codable, Identifiable, Equatable, Sendable {
     public let id: String
     public let number: Int
+    public let providerNumber: String?
+    public var displayNumber: String { providerNumber ?? String(number) }
     public let name: String
     public let category: String
     public let symbol: String
@@ -99,11 +101,13 @@ public struct LiveTVPrototypeChannel: Codable, Identifiable, Equatable, Sendable
         country: String? = nil,
         groups: [String]? = nil,
         plozzChannelMood: LibraryChannelArtworkMood? = nil,
-        replayAvailability: LiveTVReplayAvailability? = nil
+        replayAvailability: LiveTVReplayAvailability? = nil,
+        providerNumber: String? = nil
     ) {
         precondition((0...5).contains(accent), "Live TV fixture accent must be between 0 and 5.")
         self.id = id
         self.number = number
+        self.providerNumber = providerNumber
         self.name = name
         self.category = category
         self.symbol = symbol
@@ -605,6 +609,35 @@ public final class LiveTVPrototypeModel {
     public var unhiddenCatalogChannels: [LiveTVPrototypeChannel] {
         let hidden = effectiveHiddenChannelIDs
         return channels.filter { !hidden.contains($0.id) }
+    }
+
+    package enum ChannelList: Hashable { case all, favorites, recent, hidden }
+
+    /// Account pages share guide search and ordering without changing the saved
+    /// filters of the combined guide or another window's search.
+    package func channelIDs(sourceID: String, list: ChannelList, query: String) async throws -> [String] {
+        guard preferencesIssue == nil else { return [] }
+        let filter = BrowseFilter(query: query, playlistSourceID: sourceID, favoritesOnly: list == .favorites,
+                                  guideOnly: false, sort: sort)
+        let hidden = effectiveHiddenChannelIDs
+        let work = Task.detached(priority: .userInitiated) { [channels, favoriteIDs, favoriteOrder, recentChannelIDs] in
+            try Task.checkCancellation()
+            let candidates = list == .hidden ? channels.filter { hidden.contains($0.id) } : channels
+            let matches = Self.filteredCatalog(
+                channels: candidates, filter: filter, hidden: list == .hidden ? [] : hidden,
+                favoriteIDs: favoriteIDs, categories: [], categoryIndices: [:],
+                previous: .init(channels: [], categories: []), refreshCategoryCounts: false, hasGuide: { _ in false }
+            ).channels
+            try Task.checkCancellation()
+            switch list {
+            case .all, .hidden: return matches.map(\.id)
+            case .favorites, .recent:
+                let ordered = Self.orderedSections(visible: matches, recentIDs: recentChannelIDs,
+                                                   favoriteOrder: favoriteOrder, favoriteIDs: favoriteIDs)
+                return (list == .favorites ? ordered.favorites : ordered.recent).map(\.id)
+            }
+        }
+        return try await withTaskCancellationHandler { try await work.value } onCancel: { work.cancel() }
     }
 
     /// Apply the current profile's IPTV approval and optional scan exclusions.
@@ -1386,7 +1419,8 @@ public final class LiveTVPrototypeModel {
                 guideID: channel.guideID, guideName: channel.guideName, httpHeaders: channel.httpHeaders,
                 playlistSourceID: channel.playlistSourceID, language: value?.language ?? channel.language,
                 country: value?.country ?? channel.country, groups: value?.category.map { [$0] } ?? channel.groups,
-                plozzChannelMood: channel.plozzChannelMood, replayAvailability: channel.replayAvailability
+                plozzChannelMood: channel.plozzChannelMood, replayAvailability: channel.replayAvailability,
+                providerNumber: channel.providerNumber
             )
         }
     }
@@ -1481,7 +1515,7 @@ public final class LiveTVPrototypeModel {
             // Normalize once per match, not on every comparison of a large lineup.
             let name = sort == .name || !normalizedQuery.isEmpty ? Self.normalized(channel.name) : ""
             guard !normalizedQuery.isEmpty else { return (index, 0, channel.number, channel.id, name) }
-            let number = String(channel.number)
+            let number = channel.displayNumber
             if number == normalizedQuery {
                 return (index, 0, channel.number, channel.id, name)
             }
@@ -1707,10 +1741,10 @@ public final class LiveTVPrototypeModel {
         guideChannels = result.rows
     }
 
-    private nonisolated static func guideRows(
+    private nonisolated static func orderedSections(
         visible visibleChannels: [LiveTVPrototypeChannel], recentIDs: [String],
         favoriteOrder: [String], favoriteIDs: Set<String>
-    ) -> GuideRows {
+    ) -> (recent: [LiveTVPrototypeChannel], favorites: [LiveTVPrototypeChannel]) {
         let retainedIDs = Set(recentIDs).union(favoriteOrder)
         let visibleByID = retainedIDs.isEmpty ? [:] : Dictionary(
             uniqueKeysWithValues: visibleChannels.lazy.filter { retainedIDs.contains($0.id) }.map { ($0.id, $0) }
@@ -1719,6 +1753,15 @@ public final class LiveTVPrototypeModel {
         let orderedIDs = Set(favoriteOrder)
         let favorites = favoriteOrder.compactMap { visibleByID[$0] }
             + visibleChannels.filter { favoriteIDs.contains($0.id) && !orderedIDs.contains($0.id) }
+        return (recent, favorites)
+    }
+
+    private nonisolated static func guideRows(
+        visible visibleChannels: [LiveTVPrototypeChannel], recentIDs: [String],
+        favoriteOrder: [String], favoriteIDs: Set<String>
+    ) -> GuideRows {
+        let (recent, favorites) = orderedSections(visible: visibleChannels, recentIDs: recentIDs,
+                                                 favoriteOrder: favoriteOrder, favoriteIDs: favoriteIDs)
         let groups: [(LiveTVGuideSection, [LiveTVPrototypeChannel])] = [
             (.recent, recent), (.favorites, favorites), (.channels, visibleChannels)
         ]

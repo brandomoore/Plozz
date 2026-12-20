@@ -72,8 +72,7 @@ struct MusicLandingView<LandingActions: View>: View {
         // server a moment to index the play before we re-query.
         .task(id: controller.recentPlayReportToken) {
             guard controller.recentPlayReportToken > 0 else { return }
-            do { try await Task.sleep(for: .seconds(1.5)) } catch { return }
-            await viewModel.load()
+            await viewModel.refreshAfterPlay()
         }
     }
 
@@ -132,7 +131,7 @@ struct MusicLandingContent: View {
                 } else if section == .browse {
                     entryTiles(trailing: nil)
                 } else {
-                    MusicRow(title: section.railTitle) {
+                    MusicRow(title: section.title) {
                         MusicLoadingTiles(isArtist: section == .artists)
                     }
                 }
@@ -170,7 +169,7 @@ struct MusicLandingContent: View {
         switch section {
         case .recentlyPlayed:
             if !content.recentlyPlayed.isEmpty {
-                MusicRow(title: section.railTitle, trailing: trailing) {
+                MusicRow(title: section.title, trailing: trailing) {
                     ForEach(content.recentlyPlayed) { item in
                         Group {
                             switch item {
@@ -190,7 +189,7 @@ struct MusicLandingContent: View {
             entryTiles(trailing: trailing)
         case .albums:
             if !content.albums.isEmpty {
-                MusicRow(title: section.railTitle, trailing: trailing) {
+                MusicRow(title: section.title, trailing: trailing) {
                     ForEach(content.albums) { album in
                         AlbumCard(album: album) { onSelectRoute(.album(album)) }
                     }
@@ -198,7 +197,7 @@ struct MusicLandingContent: View {
             }
         case .artists:
             if !content.artists.isEmpty {
-                MusicRow(title: section.railTitle, trailing: trailing) {
+                MusicRow(title: section.title, trailing: trailing) {
                     ForEach(content.artists) { artist in
                         ArtistCard(artist: artist) { onSelectRoute(.artist(artist)) }
                     }
@@ -206,7 +205,7 @@ struct MusicLandingContent: View {
             }
         case .playlists:
             if !content.playlists.isEmpty {
-                MusicRow(title: section.railTitle, trailing: trailing) {
+                MusicRow(title: section.title, trailing: trailing) {
                     ForEach(content.playlists) { playlist in
                         PlaylistCard(playlist: playlist) { onSelectRoute(.playlist(playlist)) }
                     }
@@ -256,18 +255,6 @@ struct MusicLandingContent: View {
             BrowseButton(title: "Albums") { onSelectRoute(.grid(.album)) }
             BrowseButton(title: "Artists") { onSelectRoute(.grid(.artist)) }
             BrowseButton(title: "Genres") { onSelectRoute(.grid(.genre)) }
-        }
-    }
-}
-
-private extension MusicLandingSection {
-    var railTitle: LocalizedStringResource {
-        switch self {
-        case .recentlyPlayed: "Recently Played"
-        case .albums: "Albums"
-        case .artists: "Artists"
-        case .playlists: "Playlists"
-        case .browse: "Browse"
         }
     }
 }
@@ -631,7 +618,7 @@ struct MusicGridView: View {
         case .artist: return "Artists"
         case .playlist: return "Playlists"
         case .genre: return "Genres"
-        case .track: return "Tracks"
+        case .track: return MusicCopy.songs
         }
     }
 
@@ -934,7 +921,7 @@ struct AlbumDetailView: View {
             Text(viewModel.album.title).font(MusicLayout.title).lineLimit(3)
             Text(viewModel.album.subtitleLine).font(.body).plozzForeground(.secondary).lineLimit(2)
             if let count = viewModel.album.trackCount {
-                Text("\(count) tracks · \(MusicFormat.duration(viewModel.album.totalDuration))")
+                (Text(MusicCopy.songCount(count)) + Text(verbatim: " · \(MusicFormat.duration(viewModel.album.totalDuration))"))
                     .font(.subheadline)
                     .plozzForeground(.secondary)
             }
@@ -1049,7 +1036,7 @@ struct PlaylistDetailView: View {
                 .frame(width: columnWidth, height: columnWidth)
                 .frame(maxWidth: MusicLayout.isMobile ? 360 : nil)
             Text(viewModel.playlist.title).font(MusicLayout.title).lineLimit(3)
-            Text("\(viewModel.tracks.count) tracks").font(.body).plozzForeground(.secondary)
+            Text(MusicCopy.songCount(viewModel.tracks.count)).font(.body).plozzForeground(.secondary)
             PlayShuffleButtons(
                 isEmpty: viewModel.tracks.isEmpty,
                 onPlay: { play(from: nil) },

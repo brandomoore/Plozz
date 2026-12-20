@@ -353,6 +353,28 @@ final class HomeContentPagerTests: XCTestCase {
         XCTAssertEqual(requests.filter { $0.source == 1 && $0.start == 0 }.count, 1)
     }
 
+    func testSelectedContinuationDoesNotConsumeAnotherSourcesBufferOrRetryAnOutage() async throws {
+        let fixture = ContentFixture(counts: [3, 9], failing: [0])
+        let pager = fixture.pager()
+        let first = try await pager.loadNext(limit: 3)
+        let healthy = fixture.sources[1].id
+        let unavailable = fixture.sources[0].id
+        XCTAssertEqual(first.items.map(\.id), ["1-0", "1-1", "1-2"])
+        let more = try await pager.loadNext(limit: 2, from: [healthy])
+        XCTAssertEqual(more.items.map(\.id), ["1-0", "1-1", "1-2", "1-3", "1-4"])
+        let before = await fixture.requests
+        XCTAssertEqual(before.filter { $0.source == 0 }.count, 1)
+        await fixture.recover()
+        let retry = try await pager.loadNext(limit: 3, from: [unavailable])
+        XCTAssertEqual(retry.items.map(\.id), more.items.map(\.id) + ["0-0", "0-1", "0-2"])
+        XCTAssertEqual(retry.continuingSources, [healthy])
+        let after = await fixture.requests
+        XCTAssertEqual(after.filter { $0.source == 1 }.count, before.filter { $0.source == 1 }.count)
+        let last = try await pager.loadNext(limit: 6)
+        XCTAssertEqual(last.items.map(\.id), retry.items.map(\.id) + ["1-5", "1-6", "1-7", "1-8"])
+        XCTAssertFalse(last.hasMore)
+    }
+
     func testCancellationLeavesCursorUncommittedAndDrainsOwnedRequests() async throws {
         let fixture = ContentFixture(counts: Array(repeating: 100, count: 8), delay: .milliseconds(50))
         let pager = fixture.pager()

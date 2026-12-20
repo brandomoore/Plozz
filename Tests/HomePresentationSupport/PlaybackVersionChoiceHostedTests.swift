@@ -53,14 +53,19 @@ final class PlaybackVersionChoiceHostedTests: XCTestCase {
         let inventory = """
         {"MediaSources":[\(mediaBrowserSources.joined(separator: ","))]}
         """
-        let detailPath = kind == .plex ? "/library/metadata/42" : "/Users/fixture/Items/42"
+        let detailPath = switch kind {
+        case .plex: "/library/metadata/42"
+        case .jellyfin: "/Users/fixture/Items"
+        default: "/Users/fixture/Items/42"
+        }
+        let detailResponse = kind == .jellyfin ? #"{"Items":[\#(detail)],"TotalRecordCount":1}"# : detail
         let server = try IPTVTestHTTPServer { request in
             let target = request.components(separatedBy: "\r\n").first?
                 .split(separator: " ").dropFirst().first?
                 .split(separator: "?").first.map(String.init)
             switch target {
             case detailPath:
-                return .init(data: Data(detail.utf8), headers: ["Content-Type": "application/json"])
+                return .init(data: Data(detailResponse.utf8), headers: ["Content-Type": "application/json"])
             case "/Items/42/PlaybackInfo" where kind != .plex:
                 return .init(data: Data(inventory.utf8), headers: ["Content-Type": "application/json"])
             default:

@@ -335,7 +335,8 @@ public struct EpisodeColumnCard: View, Equatable {
         MediaArtworkPlaceholder(
             symbol: .init(for: item), cornerRadius: metrics.landscapeCardCornerRadius,
             title: captionsHidden && !(presentation.isUpcoming && item.upcomingReleaseText != nil)
-                ? presentation.titleLine : nil
+                ? presentation.titleLine : nil,
+            titleFont: .system(size: metrics.cardTitleFontSize, weight: .semibold)
         )
         .plozzUpcomingEpisodeArtwork(presentation.isUpcoming && !captionsHidden)
     }

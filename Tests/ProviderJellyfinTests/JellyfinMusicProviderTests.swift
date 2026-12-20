@@ -75,13 +75,23 @@ final class JellyfinMusicProviderTests: XCTestCase {
             XCTAssertEqual(page.totalCount, 7)
             XCTAssertEqual(stub.sentPaths.count, 7)
             for query in stub.sentQueryItems {
-                XCTAssertTrue(query.contains(.init(name: "SearchTerm", value: "A & B")))
+                XCTAssertEqual(query.filter { $0.name == "SearchTerm" }.map(\.value), ["A & B"])
+                XCTAssertTrue(query.contains(.init(name: "EnableTotalRecordCount", value: "false")))
                 XCTAssertTrue(query.contains(.init(name: "Limit", value: "2")))
                 if query.contains(.init(name: "IncludeItemTypes", value: "Playlist")) {
                     XCTAssertFalse(query.contains { $0.name == "ParentId" })
                 }
             }
         }
+    }
+
+    func testPagedArtistLookupStillRequestsTotalsForFurtherPages() async throws {
+        let stub = StubHTTPClient()
+        stub.stub(pathSuffix: "/Artists", requiring: [.init(name: "EnableTotalRecordCount", value: "true")],
+                  json: #"{"Items":[{"Id":"a","Name":"Blue","Type":"MusicArtist"}],"TotalRecordCount":2}"#)
+        let provider = JellyfinProvider(session: makeSession(), http: stub)
+        let page = try await provider.searchMusic("Blue", in: "library", kind: .artist, page: .init(limit: 1))
+        XCTAssertTrue(page.hasMore)
     }
 
     func testMusicSearchDoesNotWidenEmptyScopeOrSwallowFailedLane() async throws {
@@ -100,6 +110,24 @@ final class JellyfinMusicProviderTests: XCTestCase {
             XCTFail("A failed track search is not a successful empty result")
         } catch { XCTAssertEqual(error as? AppError, .unauthorized) }
         XCTAssertFalse(stub.sentQueryItems.flatMap { $0 }.contains { $0.name == "ParentId" })
+    }
+
+    func testMusicSearchPrioritizesDenialOverConcurrentArtistFailure() async throws {
+        for kind in [ProviderKind.jellyfin, .emby] {
+            for denied in ["Audio", "Playlist"] {
+                let stub = StubHTTPClient()
+                stub.stub(pathSuffix: "/Artists", json: "", status: 500)
+                stub.stub(pathSuffix: "/Users/u1/Items", requiring: [.init(name: "IncludeItemTypes", value: denied)],
+                          json: "", status: 403)
+                stub.stub(pathSuffix: "/Users/u1/Items", json: #"{"Items":[]}"#)
+                let provider = JellyfinProvider(session: makeSession(provider: kind), http: stub)
+                do {
+                    _ = try await provider.searchMusic(query: "Blue", limit: 10, libraryIDs: ["first", "second"])
+                    XCTFail("A concurrent denial must revoke this account's other results")
+                } catch { XCTAssertEqual(error as? AppError, .unauthorized) }
+                XCTAssertFalse(stub.sentQueryItems.flatMap { $0 }.contains(.init(name: "ParentId", value: "second")))
+            }
+        }
     }
 
     func testAlbumBrowseMapsFields() async throws {

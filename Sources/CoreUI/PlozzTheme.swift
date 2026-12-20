@@ -56,7 +56,7 @@ public enum PlozzTheme {
         // MARK: Card sizes (fixed artwork dimensions — not density-scaled)
 
         /// Standard poster card width (3:2-ish) tuned for tvOS 10-foot UI.
-        public static let posterWidth: CGFloat = 280
+        public static let posterWidth = MediaWatchIndicatorStyle.posterWidth
         public static let posterHeight: CGFloat = 420
         /// Resting portrait cards visible in a television row at standard density.
         public static let portraitRowVisibleCards: CGFloat = 6.25
@@ -78,9 +78,9 @@ public enum PlozzTheme {
         /// Kept modest. Height is what a rail spends, and past a point the
         /// reflection stops reading as the picture having a soft bottom and
         /// starts being a feature of its own that the chip then sits on top of.
-        public static let continueWatchingReflectionShare: CGFloat = 0.135
+        public static let continueWatchingReflectionShare = ContinueWatchingCardShape.reflectionShare
         /// Narrow portrait slots need a deeper band to keep the resume chip below the full poster.
-        public static let continueWatchingPortraitReflectionShare: CGFloat = 0.10
+        public static let continueWatchingPortraitReflectionShare = ContinueWatchingCardShape.portraitReflectionShare
         /// Fraction of the artwork's width trimmed from **each** side of a
         /// Continue Watching card.
         ///
@@ -89,7 +89,7 @@ public enum PlozzTheme {
         /// less of the card is left to fill underneath it — 3% a side costs
         /// nothing anyone can see on a backdrop (whose subject is centred) and
         /// buys back roughly a fifth of the fill band.
-        public static let continueWatchingArtworkSideCrop: CGFloat = 0.03
+        public static let continueWatchingArtworkSideCrop = ContinueWatchingCardShape.artworkSideCrop
     
         // MARK: Circular tile sizes (round avatars: artists, cast)
 
@@ -499,7 +499,7 @@ public enum PlozzTheme {
         /// `unwatchedFlagMinSize`) in `PlozzMetrics`, so the flag grows/shrinks
         /// with the display-size setting like the rest of the card instead of
         /// staying a fixed pixel size.
-        public static let unwatchedFlagSize: CGFloat = 56
+        public static let unwatchedFlagSize = MediaWatchIndicatorStyle.flagSize
         /// Smallest the density-scaled unwatched flag is allowed to get, so it
         /// stays clearly visible even on the tiniest (micro-density) cards.
         public static let unwatchedFlagMinSize: CGFloat = 42
@@ -510,7 +510,7 @@ public enum PlozzTheme {
         /// and progress bar — it grows/shrinks with the display-size setting
         /// instead of staying a fixed pixel size. Nudged a little larger than its
         /// former fixed 38pt so it reads better on large cards.
-        public static let watchedBadgeSize: CGFloat = 42
+        public static let watchedBadgeSize = MediaWatchIndicatorStyle.badgeSize
         /// TVUIKit's artwork corner, also used by flush numbered corner tiles.
         public static let nativePosterArtworkCornerRadius: CGFloat = 21
         /// Smallest the density-scaled watched badge is allowed to get, so the

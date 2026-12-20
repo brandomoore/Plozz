@@ -431,6 +431,7 @@ struct PlaylistCard: View {
     let playlist: MusicPlaylist
     var width: CGFloat = 260
     let action: () -> Void
+    @Environment(\.locale) private var locale
 
     var body: some View {
         MusicCard(
@@ -438,7 +439,11 @@ struct PlaylistCard: View {
             systemPlaceholder: "music.note.list",
             width: width,
             title: playlist.title,
-            subtitle: playlist.trackCount.map { "\($0) tracks" },
+            subtitle: playlist.trackCount.map { count in
+                var resource = MusicCopy.songCount(count)
+                resource.locale = locale
+                return String(AttributedString(localized: resource).characters)
+            },
             action: action
         )
     }
@@ -510,7 +515,8 @@ public struct MusicSearchResultView: View {
         func caption(_ label: LocalizedStringResource, artist: String? = nil) -> String {
             var label = label
             label.locale = locale
-            return [String(localized: label), artist].compactMap { $0 }.joined(separator: " · ")
+            let kind = String(localized: label) // l10n:content — MusicCard takes a String; recompute with the live locale.
+            return [kind, artist].compactMap { $0 }.joined(separator: " · ")
         }
         switch hit {
         case .artist(let artist): return (artist.artworkURL, "music.mic", caption("Artist"), true)

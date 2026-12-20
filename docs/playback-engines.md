@@ -941,8 +941,8 @@ spatial scaling requires tvOS 27.2; earlier systems retain their existing fallba
 The fork also backports the [software VOD read-ahead fix](https://github.com/superuser404notfound/AetherEngine/commit/f9db2e897a1e762af56034d5f15b5229f1e8bf50):
 when video packets are stored far ahead of audio in a file, the decoder can read
 on to reach the audio without repeatedly buffering. Live playback keeps its packet cap.
-Plozz opts out of the engine's new progressive-segment default except for the
-existing eligible remote-file route; read-ahead and live buffering remain unchanged.
+On iOS and tvOS, Plozz opts out of progressive segments except for eligible
+remote HEVC files. Native macOS retains the engine's progressive VOD default.
 Plozz keeps reading embedded fonts at open so the overlay and frame renderer
 both have the authored typefaces for the first subtitle.
 VC-1 and WMV3 software decoding now uses frame threads. The fork retains
@@ -953,7 +953,9 @@ the existing packet ceiling. The optional frame ASS patch is rebased to this pin
 It adds upstream AAC/PCE handling, PCM decoder coverage, subtitle-seek corrections
 and bounded packet-cache waits. Our authored intervals, custom-title MEL
 inspection and cancellation, and native selection-reader fixes remain intact.
-Plozz keeps Now Playing ownership; the new engine-owned publishers stay off.
+On iOS and tvOS Plozz keeps Now Playing ownership; the engine-owned publishers
+stay off. The [native Mac client](../Sources/AppShellMac/README.md) uses
+the engine's shared macOS publisher for its custom playback surfaces.
 Only the `DolbyVisionFelCurves` optional component is compiled. The fork explicitly
 defines it for Xcode, which does not forward the transitive SwiftPM trait define;
 integration tests assert the linked capability, not just manifest intent.
@@ -1306,17 +1308,19 @@ third-party rights.
 
 ## Remote Matroska startup
 
-For original HTTP(S) H.264 and HEVC Matroska movies and episodes, Plozzigen
-asks Aether to limit the initial header request on resume to 4 MiB instead of
-32 MiB. A header that needs more data can trigger another request. This does
-not cap later range reads or require the player to fill its buffer before starting.
+On iOS, iPadOS, tvOS and native macOS, `EngineTransport` configures startup
+after resolving the source and applying the viewer's buffer preference. For
+original HTTP(S) H.264 and HEVC Matroska files, Aether requests the first
+4 MiB instead of 32 MiB on resume. Large headers may require another request.
+Starting from zero and later range reads keep their normal sizes.
 
 With **Video buffer** set to **Automatic** and a declared video bitrate of at
 least 16 Mbps, the native remux targets one-second segments instead of four.
-The source keyframes determine the actual cuts. Aether scales the automatic
-window to retain roughly 40 seconds; shorter segments cost more temporary
-files and local requests. Explicit buffer presets keep their original cuts
-and counts. The software decoder does not use the native segment plan.
+Keyframe spacing limits the actual cuts. Aether scales the automatic window
+to retain roughly 40 seconds, so diagnostics report the same target even when
+the segment count grows. Shorter cuts cost more temporary files and local
+requests. Explicit buffer presets retain their cuts and counts. The software
+decoder does not use this segment plan.
 
 When playing an original HTTP(S) file identified as HEVC in Matroska,
 Plozzigen lets AVPlayer read fragments of each local HLS segment as they are

@@ -15,6 +15,16 @@ import Foundation
 public struct PinnedMediaSnapshot: Codable, Sendable, Hashable {
     public enum ArtworkRole: CaseIterable, Sendable {
         case landscape, poster, logo
+
+        public func placements(for item: MediaItem) -> [ArtworkPlacement] {
+            if self == .poster { return [.poster] }
+            if self == .logo { return [.logo] }
+            return switch item.kind {
+            case .episode: [.detailBackdrop, .episodeThumbnail, .poster, .seriesPoster]
+            case .season: [.detailBackdrop, .poster, .seriesPoster]
+            default: [.detailBackdrop, .poster]
+            }
+        }
     }
 
     public var title: String  // l10n:content — server-supplied media title

@@ -3,6 +3,7 @@ import CoreModels
 import CoreNetworking
 import CryptoKit
 import MetadataKit
+import SharedRendering
 import Synchronization
 import UIKit
 
@@ -158,52 +159,13 @@ actor LibraryCollageCache {
 
     /// One opaque texture, not a stack of live image views during native focus.
     static func render(_ images: [UIImage]) -> UIImage {
-        let size = CGSize(width: 720, height: 405)
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
         format.opaque = true
         format.preferredRange = .standard
-        return UIGraphicsImageRenderer(size: size, format: format).image { renderer in
-            let context = renderer.cgContext
-            UIColor(red: 0.08, green: 0.10, blue: 0.15, alpha: 1).setFill()
-            context.fill(CGRect(origin: .zero, size: size))
-            guard !images.isEmpty else { return }
-            context.saveGState()
-            context.translateBy(x: -75, y: -170)
-            context.rotate(by: -.pi / 24)
-            let width: CGFloat = 222
-            let height = width * 1.5
-            for row in 0..<3 {
-                for column in 0..<5 {
-                    let image = images[(row * 5 + column) % images.count]
-                    let rect = CGRect(
-                        x: CGFloat(column) * (width + 6),
-                        y: CGFloat(row) * (height + 6) + (column.isMultiple(of: 2) ? 0 : -65),
-                        width: width, height: height
-                    )
-                    context.saveGState()
-                    context.clip(to: rect)
-                    let scale = max(rect.width / image.size.width, rect.height / image.size.height)
-                    image.draw(in: CGRect(
-                        x: rect.midX - image.size.width * scale / 2,
-                        y: rect.midY - image.size.height * scale / 2,
-                        width: image.size.width * scale, height: image.size.height * scale
-                    ))
-                    context.restoreGState()
-                }
-            }
-            context.restoreGState()
-            if let gradient = CGGradient(
-                colorsSpace: CGColorSpaceCreateDeviceRGB(),
-                colors: [
-                    UIColor.black.withAlphaComponent(0.12).cgColor,
-                    UIColor.black.withAlphaComponent(0.25).cgColor,
-                    UIColor.black.withAlphaComponent(0.70).cgColor
-                ] as CFArray, locations: [0, 0.45, 1]
-            ) {
-                context.drawLinearGradient(
-                    gradient, start: .zero, end: CGPoint(x: 0, y: size.height), options: []
-                )
+        return UIGraphicsImageRenderer(size: LibraryCollage.size, format: format).image { renderer in
+            LibraryCollage.draw(images, in: renderer.cgContext, dimensions: \.size) { image, rect in
+                image.draw(in: rect)
             }
         }
     }

@@ -10,15 +10,15 @@ struct MusicFormatBadge: View {
 
     var body: some View {
         if let format = quality.detectedFormat {
-            let label: String = switch format {  // l10n:content — format names and localized lossless tier
-            case .atmos: "Atmos"
-            case .lossless: String(localized: quality.headline)
-            case .codec(let name): name
+            let label: Text = switch format {
+            case .atmos: Text(verbatim: "Atmos")
+            case .lossless: Text(quality.headline)
+            case .codec(let name): Text(verbatim: name)
             }
             HStack(spacing: 4 * scale) {
                 Image(systemName: symbol(for: format))
                     .accessibilityHidden(true)
-                Text(verbatim: label)
+                label
             }
             .font(.caption.weight(.semibold))
             .lineLimit(1)

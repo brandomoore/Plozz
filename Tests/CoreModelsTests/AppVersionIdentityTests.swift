@@ -2,6 +2,15 @@ import XCTest
 @testable import CoreModels
 
 final class AppVersionIdentityTests: XCTestCase {
+    func testServerDeviceFamiliesDoNotAdvertiseHardwareIdentifiers() {
+        XCTAssertEqual(ClientDevice.family(modelIdentifier: "iPhone18,4"), .iPhone)
+        XCTAssertEqual(ClientDevice.family(modelIdentifier: "iPad16,6"), .iPad)
+        XCTAssertEqual(ClientDevice.family(modelIdentifier: "AppleTV14,1"), .appleTV)
+        XCTAssertEqual(ClientDevice.family(modelIdentifier: "Mac16,1"), .mac)
+        XCTAssertEqual(ClientDevice.family(modelIdentifier: "FutureDevice1,1"), .unknown)
+        XCTAssertEqual(ClientDevice.family(modelIdentifier: ""), .unknown)
+    }
+
     func testDevelopmentFeatureIsDisplayOnly() {
         let identity = AppVersionIdentity(infoDictionary: [
             "CFBundleShortVersionString": "2026.9.25",

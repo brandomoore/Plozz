@@ -1000,7 +1000,8 @@ final class HomeRowBrowseTests: XCTestCase {
 
     func testScopedWatchMutationReevaluatesTheWholeLoadedFilter() async {
         let all = [
-            MediaItem(id: "same", title: "A", kind: .movie, isPlayed: true).taggingSource("a"),
+            MediaItem(id: "same", title: "A", kind: .movie, isPlayed: true,
+                      librarySortValues: .init(watched: true)).taggingSource("a"),
             MediaItem(id: "same", title: "B", kind: .movie, isPlayed: true).taggingSource("b")
         ]
         let model = HomeRowBrowseModel(title: "Shelf", snapshot: all)
@@ -1009,6 +1010,8 @@ final class HomeRowBrowseTests: XCTestCase {
         XCTAssertTrue(model.items.isEmpty)
         await model.applyMutation(.init(itemIDs: ["same"], scopedItemIDs: ["a:same"], played: false))
         XCTAssertEqual(model.items.map(\.sourceAccountID), ["a"])
+        await model.applyMutation(.init(itemIDs: ["same"], scopedItemIDs: ["a:same"], played: true))
+        XCTAssertTrue(model.items.isEmpty)
     }
 
     private func items(_ count: Int) -> [MediaItem] {

@@ -3,6 +3,18 @@ import CoreModels
 @testable import FeatureSearchCore
 
 final class SearchPolicyTests: XCTestCase {
+    func testMusicSearchMatchesArtistAndTitleInEitherOrderBeforeRelatedHits() {
+        let song = MusicSearchHit.track(.init(id: "s", title: "Echo", artistName: "Björk"))
+        let album = MusicSearchHit.album(.init(id: "a", title: "Echo", artistName: "Another Artist"))
+        for (term, expected) in [("echo bjork", song), ("Björk Echo", song), ("Another Artist Echo", album)] {
+            let sections = SearchSection.rankedSections(
+                library: [.init(id: "f", title: term + " Story", kind: .movie)], discovery: [],
+                query: .init(term), limit: 40, music: [.artist(.init(id: "p", name: term + " Band")), album, song]
+            )
+            XCTAssertEqual(sections.first?.resultGroups(columns: 2).first?.music.first, expected)
+        }
+    }
+
     func testMusicTitlePhrasesOutrankSubstringAndRelatedHitsBeforeTopResultsCutoff() {
         let music: [MusicSearchHit] = [
             .track(.init(id: "1", title: "Daybreak", albumTitle: "Blue Sky")),
@@ -508,6 +520,14 @@ final class SearchViewModelTests: XCTestCase {
         rejected.query = "Aurora"
         await rejected.search()
         XCTAssertEqual(rejected.state, .failed(.unauthorized))
+
+        let revoked = MusicSearchStub(results: [.init(id: "film", title: "Aurora", kind: .movie)])
+        revoked.musicError = .accessRestricted
+        let restricted = SearchViewModel(accounts: [.init(account: account.account, provider: revoked)], debounceMilliseconds: 0,
+                                         musicLibraries: { ["acct-1": ["music"]] })
+        restricted.query = "Aurora"
+        await restricted.search()
+        XCTAssertEqual(restricted.state, .failed(.accessRestricted))
     }
 
     func testMusicFailureIsNotAnEmptySearchAndDoesNotHideVideoMatches() async {
@@ -521,6 +541,68 @@ final class SearchViewModelTests: XCTestCase {
             if hasVideo { XCTAssertEqual(model.state.value?.first?.items.map(\.id), ["film"]) }
             else { XCTAssertEqual(model.state, .failed(.serverUnreachable)) }
         }
+    }
+
+    func testProgressUsesSharedRankingAndWaitsForOtherOwnersBeforeRecovery() async {
+        for person in [false, true] {
+            let fast = SearchStubProvider(results: [.init(id: "weak", title: "Ironman Triathlon", kind: .series)])
+            let slow = SearchStubProvider(results: [], accountID: "slow")
+            let release = AsyncStream<Void>.makeStream()
+            defer { release.continuation.finish() }
+            slow.onSearch = {
+                for await _ in release.stream {}
+                if person {
+                    return [.init(id: "work", title: "Coast", kind: .movie,
+                                  people: [.init(id: "cast", name: "Alex Ironman")])]
+                }
+                return [.init(id: "exact", title: "Ironman", kind: .movie)]
+            }
+            let model = makeVM(fast, slow)
+            model.query = "ironman"
+            let hint = MediaItem(id: "hint", title: "Iron Man", kind: .movie).taggingSource(fast.accountID)
+            let partial = expectation(description: "Ranked results from first server")
+            let task = Task {
+                await model.search(knownTitles: [hint]) { sections in
+                    XCTAssertEqual(sections.map(\.kind), [.topResults, .tvShows])
+                    XCTAssertEqual(sections.first?.items.map(\.id), ["weak"])
+                    partial.fulfill()
+                }
+            }
+            await fulfillment(of: [partial], timeout: 5)
+            release.continuation.finish()
+            await task.value
+            XCTAssertEqual([fast.callCount, slow.callCount], [1, 1])
+            XCTAssertEqual(model.state.value?.first?.items.map(\.id), [person ? "work" : "exact", "weak"])
+            XCTAssertEqual(model.state.value?.first?.people.map(\.person.id), person ? ["cast"] : [])
+        }
+    }
+
+    func testOnlySuccessfulOwnersRetryAndDeniedCorrectionsCannotRejoinThroughTheIndex() async {
+        let failed = SearchStubProvider(results: [], error: .serverUnreachable, accountID: "failed")
+        let forbidden = StudioSearchStub(results: [], accountID: "forbidden")
+        forbidden.beforeLookup = { throw AppError.accessRestricted }
+        let revoked = SearchStubProvider(results: [], accountID: "revoked")
+        revoked.onSearch = {
+            if revoked.lastQuery == "halloween" { throw AppError.accessRestricted }
+            return []
+        }
+        let healthy = SearchStubProvider(results: [], accountID: "healthy")
+        healthy.onSearch = {
+            healthy.lastQuery == "halloween" ? [.init(id: "film", title: "Halloween", kind: .movie)] : []
+        }
+        defer { revoked.onSearch = nil; healthy.onSearch = nil }
+        let accounts = [failed, forbidden, revoked, healthy].map {
+            ResolvedAccount(account: .init(id: $0.accountID, from: $0.session), provider: $0)
+        }
+        let model = SearchViewModel(accounts: accounts, debounceMilliseconds: 0, identitySources: { _ in
+            accounts.map { MediaSourceRef(accountID: $0.account.id, itemID: "film", libraryID: "films", kind: .movie) }
+        }, spellingCorrection: { _ in "halloween" }, disabledLibraryKeys: { ["forbidden:hidden"] })
+        model.query = "hallwoeen"
+        await model.search()
+        XCTAssertTrue(model.hasSourceFailures)
+        XCTAssertEqual([failed.callCount, forbidden.callCount, revoked.callCount, healthy.callCount], [1, 1, 2, 2])
+        XCTAssertEqual(model.state.value?.first?.items.map(\.id), ["film"])
+        XCTAssertEqual(model.state.value?.first?.items.first?.sources.map(\.accountID), ["healthy"])
     }
 
     func testDunePublishesOneCombinedRankingAcrossLibraries() async {
@@ -552,6 +634,28 @@ final class SearchViewModelTests: XCTestCase {
             let pages = await rankedPages(during: model)
             XCTAssertEqual(pages, [["playable", "seer:1", "seer:2", "mention"]], query)
         }
+    }
+
+    func testProgressPublishesTheLocalLibraryWhileDiscoveryIsPending() async {
+        let local = SearchStubProvider(results: [.init(id: "film", title: "Orbit", kind: .movie)], searchesOnDevice: true)
+        let gate = AsyncStream<Void>.makeStream()
+        let model = makeVM(providers: [local], seerSearch: { _ in
+            for await _ in gate.stream {}
+            return [discoveryItem(1, "Orbit Beyond", .movie)]
+        })
+        model.query = "Orbit"
+        let published = expectation(description: "Indexed title did not wait for discovery")
+        let task = Task {
+            await model.search(knownTitles: []) { sections in
+                XCTAssertEqual(sections.first?.items.map(\.id), ["film"])
+                published.fulfill()
+            }
+        }
+        await fulfillment(of: [published], timeout: 3)
+        XCTAssertEqual(model.state, .loading)
+        gate.continuation.finish()
+        await task.value
+        XCTAssertEqual(model.state.value?.first?.items.map(\.id), ["film", "seer:1"])
     }
 
     func testLocalStudioSearchSkipsNetworkDebounce() async {

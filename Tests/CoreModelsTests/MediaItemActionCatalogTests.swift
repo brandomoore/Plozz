@@ -228,6 +228,36 @@ final class MediaItemActionCatalogTests: XCTestCase {
 
     // MARK: - siblingsToMarkUpToHere
 
+    func testWatchedThroughKeepsSeasonAndEpisodeIDsScopedAndReportsPartialFailure() async throws {
+        actor Writer: WatchStateProviding {
+            private(set) var writes: [String] = []
+
+            func setPlayed(_ played: Bool, itemID: String) async throws {
+                XCTFail("Missing item kind")
+            }
+
+            func setPlayed(_ played: Bool, itemID: String, kind: MediaItemKind?, capturedAt: Date) async throws {
+                XCTAssertTrue(played)
+                XCTAssertEqual(kind, itemID == "s1" ? .season : .episode)
+                writes.append(itemID)
+                if itemID == "missing" { throw AppError.notFound }
+            }
+        }
+        let writer = Writer()
+        let target = item(id: "e3", kind: .episode).taggingSource("west")
+        let rows = [item(id: "e1", kind: .episode, isPlayed: true), item(id: "missing", kind: .episode),
+                    target, item(id: "e4", kind: .episode)].map { $0.taggingSource("west") }
+        let selection = WatchedThroughSelection(item: target, context: .init(orderedSiblings: rows, precedingContainerIDs: ["s1"]))
+        XCTAssertTrue(selection.mutation.matches(accountID: "west", itemID: "e3"))
+        XCTAssertFalse(selection.mutation.matches(accountID: "east", itemID: "e3"))
+        do {
+            try await selection.markPlayed(on: writer, capturedAt: Date(), authorization: .init {})
+            XCTFail("A missing episode must not confirm the entire batch")
+        } catch AppError.notFound {}
+        let writes = await writer.writes
+        XCTAssertEqual(writes, ["s1", "missing", "e3"])
+    }
+
     func testSiblingsToMarkUpToHereReturnsUnwatchedThroughTarget() {
         let e1 = item(id: "e1", kind: .episode, isPlayed: true, episodeNumber: 1)
         let e2 = item(id: "e2", kind: .episode, isPlayed: false, episodeNumber: 2)

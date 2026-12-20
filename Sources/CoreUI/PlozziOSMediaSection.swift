@@ -90,7 +90,7 @@ public enum PlozziOSMediaRailLayout {
     }
     public static let visibleSpacing: CGFloat = 12
     public static let shadowClearance: CGFloat = 10
-    public static let desktopBrowseThreshold = 10
+    public static let desktopBrowseThreshold = DesktopMediaRailLayout.browseThreshold
 
     public static func pageInset(
         for sizeClass: UserInterfaceSizeClass?, usesDesktopSizing: Bool = false

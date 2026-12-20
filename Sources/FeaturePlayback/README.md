@@ -228,7 +228,10 @@ bounded language-match/accessibility flags without track titles or URLs.
     of 24-point titles, 17-point body text, and 14-point metadata. Card geometry,
     weights, and controls retain their existing styling; TV keeps its separate
     across-the-room type scale.
-- **Song identification** (#351) — `SongRecognizer` feeds the engine's
+- **Song identification** (#351) — `SongRecognitionKit` shares matching,
+  expiry, tap lifecycle and service links with the native Mac player.
+  `EngineTransport.DecodedSongTap` supplies the same bounded stream on both
+  software and loopback video routes. `SongRecognizer` feeds the engine's
   decoded-audio tap (not the microphone) to ShazamKit's streaming matcher while
   a title plays, when the profile's **Identify songs** setting is on. A song is
   shown beside the Info card only after a second match whose offset advances
@@ -312,8 +315,9 @@ bounded language-match/accessibility flags without track titles or URLs.
   real local-catalog recognition separately. Fingerprinting is not free, and
   simulator measurements do not establish device energy or native-route cost.
   Matching Apple's music catalog also requires enabling ShazamKit under the
-  app identifier's **App Services** in the Apple Developer portal. Local custom
-  catalog tests do not verify that service authorization.
+  app identifier's **App Services** in the Apple Developer portal, separately
+  for each app ID including the Mac app. Local custom catalog tests and hosted
+  fixtures do not verify that service authorization.
 - **Subtitle rendering** — `SubtitleOverlayView` draws in-app captions from
   sidecars, Plozzigen decoders, and `NativeSubtitleCueOutput` for native legible
   tracks. `SubtitleStyleRules` remains the reduced AVPlayer styling adapter
@@ -591,7 +595,7 @@ reducing text. The fixed-height player additionally prioritizes remaining time
 over an episode qualifier rather than stacking the decorations or wrapping text.
 
 Settings > Playback > **Player tabs** controls Chapters, Cast, Episodes, Playlist,
-and Continue Watching independently on TV, iPhone, and iPad. All five default on;
+and Continue Watching independently on TV, iPhone, iPad and native Mac. All five default on;
 existing Continue Watching choices are preserved. Info is always available.
 The profile-scoped preferences filter the shared tab list without changing its
 order or fixed panel height. Enabled tabs still require relevant content.
@@ -797,8 +801,10 @@ the picker, even alongside a named mix. The original track metadata is unchanged
 For original-file Silo playback, an embedded subtitle's extraction URL and its
 demuxed stream share one row, keyed by the absolute stream index, not the
 inventory position or language. Standalone sidecars remain separate.
-After a quality change that renews sidecar URLs, both subtitle picks restore
-their named track rather than the first track in the same language.
+After a quality change, `PlaybackTrackSnapshot` preserves both subtitle picks
+across Mac, mobile and TV. A delayed decoder inventory is not an Off selection.
+Renewed sidecars match by provider identity or name and role, not language
+alone or a reassigned URL.
 Silo's inventory track ID keeps the selection even when changing quality moves
 the same subtitle between a server sidecar and an embedded stream.
 Colliding subtitle labels first expose known format differences, such as SRT,
@@ -2048,9 +2054,10 @@ releases only its owned tap.
 Manual movie audio selections remember the track for the same profile, account,
 movie and file, independently of the per-series audio-memory toggle. Playback checks
 current track metadata before reusing a stream index. Only the language preference
-travels across servers and versions. Silo's server audio ordinals are not
-container stream IDs. Original MPEG-TS files can also have different provider
-and decoder indices. Match their audio inventories by unambiguous metadata,
+travels across servers and versions. The Mac and mobile/TV players share
+`SeriesTrackMemory`, initial track selection and decoder inventory matching.
+Silo's audio ordinals and original MPEG-TS provider indexes can differ from
+the decoder's stream IDs. Match those inventories by unambiguous metadata,
 not overlapping numbers. Without a language tag or declared default, transport
 movies start on the first usable program mix. Rendition changes map back to a provider
 row only when the metadata identifies it.
@@ -2864,6 +2871,10 @@ Real-server playback automation is documented in
 [`docs/provider-playback-tests.md`](../../docs/provider-playback-tests.md).
 Its synthetic harness checks and real-server results are separate; neither a
 missing provider/configuration nor a skipped XCTest is a successful live run.
+
+`CoreModels.VideoPlaylistPlaybackContext` owns the sparse, account-scoped
+playlist and shared page loads. FeaturePlayback re-exports the type for
+existing clients. The native Mac shell uses it without linking the UIKit player.
 
 The player's Playlist tab uses standalone, full-height media cards spaced like
 Cast. Episodes uses one continuous row across seasons in an Info-style panel,

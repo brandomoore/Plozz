@@ -5,22 +5,6 @@ import CoreUI
 import FeatureProfiles
 import MDBListService
 
-public extension EnvironmentValues {
-    @Entry var mdbListService: MDBListService? = nil
-}
-
-package extension MDBListService {
-    func availableForPresentation(isAuthorized: Bool, profile: Profile, activeNamespace: String?) -> MDBListService? {
-        guard isAuthorized, !profile.isKids, namespace == activeNamespace, supportsDeviceAuthorization else { return nil }
-        return self
-    }
-
-    func homeModelKey(scope: String) -> String {
-        // A public-only reader must replace a model built before profile authorization.
-        "\(scope)#mdblist:\(connectionRevision)"
-    }
-}
-
 /// Shared providers for Settings sub-views.
 ///
 /// Bundled into a single value so each detail page can pull what it needs

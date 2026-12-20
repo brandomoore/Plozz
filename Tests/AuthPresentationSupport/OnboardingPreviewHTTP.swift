@@ -10,7 +10,7 @@ actor OnboardingPreviewHTTP: HTTPClient {
     func send(_ endpoint: Endpoint, baseURL: URL) async throws -> (Data, HTTPURLResponse) {
         let body: String
         switch endpoint.path {
-        case "/api/v2/system/info": body = #"{"api_major":2}"#
+        case "/api/v2/system/info": body = #"{"api_major":2,"server_version":"2.0","contract_digest":"fixture"}"#
         case "/api/v2/auth/device/capability":
             body = #"{"state":"available","protocol_versions":[2],"allowed":true}"#
         case "/api/v2/auth/device/start":

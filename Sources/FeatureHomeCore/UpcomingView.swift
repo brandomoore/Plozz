@@ -846,23 +846,8 @@
 
     private extension UpcomingRelease {
         var compactCaption: CompactCardSubtitle {
-            let day = Date.FormatStyle.dateTime.month(.abbreviated).day()
-            let format = Calendar.current.isDate(date, equalTo: Date(), toGranularity: .year) ? day : day.year()
-            let dateFormat = datePrecision == .dateAndTime ? format.hour().minute() : format
-            let context: LocalizedStringResource
-            if kind == .digital {
-                context = "Digital"
-            } else if episodes.count > 1 {
-                context = "\(episodes.count) episodes"
-            } else if episodes.first?.episodeNumber == 1, let season = episodes.first?.seasonNumber, season > 1 {
-                context = "Season \(season)"
-            } else {
-                context = posterSubtitle ?? "New episode"
-            }
-            return CompactCardSubtitle(
-                short: Text(SeriesUpcoming.releaseDetail(context, date: date, format: dateFormat)),
-                minimum: Text(date, format: dateFormat)
-            )
+            let line = SeriesUpcoming.compactReleaseLine(for: self)
+            return CompactCardSubtitle(short: Text(line.short), minimum: Text(date, format: line.dateFormat))
         }
     }
 

@@ -1,0 +1,589 @@
+#if os(macOS)
+import AppKit
+import CoreModels
+import CoreNetworking
+import HeroKit
+import HomeBrowseKit
+import SharedRendering
+import SwiftUI
+
+extension MacLibrary {
+    var accountLibraries: [AggregatedLibrary] {
+        libraries.map {
+            AggregatedLibrary(accountID: account.id, accountName: account.userName, serverName: sourceName,
+                              providerKind: provider.kind, library: $0)
+        }
+    }
+
+    var homeLibraries: [AggregatedLibrary] {
+        ([self] + additional).flatMap { owner in
+            owner.accountLibraries.filter { entry in
+                !entry.library.isMusic && !entry.isRetiredCollectionShortcut && home.isVisibleOnHome(entry)
+            }
+        }
+    }
+
+    var heroLibraries: [AggregatedLibrary] {
+        homeLibraries.filter { $0.library.kind == .movie || $0.library.kind == .series }
+    }
+
+    var awaitingHeroFeeds: Bool {
+        var loading = feeds.loadingRows
+        if !loaded && feeds.loadingRows.isEmpty { loading.formUnion([.continueWatching, .recentlyAdded, .libraries]) }
+        if hasWatchlist, feeds.watchlist == nil, !feeds.watchlistFailed { loading.insert(.watchlist) }
+        return HomeHeroLaunchPolicy.isAwaitingSources(settings: hero.effectiveSettings, loadingRows: loading)
+    }
+
+    var macFeaturedSources: [HeroSourceKind] {
+        HeroSourceKind.allCases.filter {
+            $0 == .continueWatching || $0 == .recentlyAdded
+                || ($0 == .randomFromLibrary && !heroLibraries.isEmpty)
+                || ($0 == .watchlist && hasWatchlist)
+                || ($0 == .featured && hero.allowsDiscovery)
+                || ($0 == .collection && (!hero.settings.collections.isEmpty || ([self] + additional).contains {
+                    let flags = ($0.provider as? any CapabilityReporting)?.capabilities ?? .videoOnly
+                    return flags.contains(.libraryCollections) || flags.contains(.personalCollections)
+                }))
+        }
+    }
+
+    var heroRandomKey: HeroRandomRollStore.Key? {
+        let settings = hero.effectiveSettings
+        guard active, settings.isActive, settings.isEnabled(.randomFromLibrary),
+              !feeds.loadingRows.contains(.libraries) else { return nil }
+        let libraries = HeroRandomLibrarySelection.resolve(heroLibraries, settings: settings, isVisible: home.isVisibleOnHome)
+        guard !libraries.isEmpty else { return nil }
+        return .init(libraries: libraries, limit: settings.maxItems, hideWatched: settings.hideWatched,
+                     scope: "\(profileID):\(playback.trackerWatchHistory.revision)")
+    }
+
+    func randomTitles(for key: HeroRandomRollStore.Key) async -> [MediaItem] {
+        guard key == heroRandomKey else { return [] }
+        let owners = Set(key.libraries.map(\.accountID)).compactMap { source($0) }
+        let providers = Dictionary(uniqueKeysWithValues: owners.filter(\.authorized).map { ($0.account.id, $0.provider) })
+        let items = await randomRolls.items(for: key) {
+            let limit = HeroCandidatePool.requestLimit(finalLimit: key.limit, hideWatched: key.hideWatched)
+            return await HeroRandomLibraryLoader.load(libraries: key.libraries, limit: limit) { library, limit in
+                guard let provider = providers[library.accountID] else { return [] }
+                do {
+                    let page = try await provider.items(
+                        in: library.libraryID, kind: library.kind,
+                        page: PageRequest(startIndex: 0, limit: limit, sort: .init(field: .random, direction: .descending))
+                    )
+                    return page.items.filter { !key.hideWatched || !$0.hasBeenPlayed }
+                        .map { $0.taggingSource(library.accountID).taggingLibrary(library.libraryID) }
+                } catch {
+                    if !Task.isCancelled { PlozzLog.app.error("Could not load random Home titles from a library.") }
+                    return []
+                }
+            }
+        }
+        guard !Task.isCancelled, key == heroRandomKey else { return [] }
+        let authorized = Set(owners.filter(\.authorized).map(\.account.id))
+        return items.filter { $0.sourceAccountID.map(authorized.contains) == true }
+    }
+
+    func featuredTitles(saved: [MediaItem], random: [MediaItem] = [], external: HeroFreshnessCandidatePool = .empty,
+                        retaining selectedID: String? = nil) -> [MediaItem] {
+        guard active else { return [] }
+        let live = HomeHeroLaunchPolicy.content(.init(continueWatching: continuing, latest: recent, watchlist: saved),
+                                               awaitingLiveContinueWatching: false, loadingRows: feeds.loadingRows)
+        let pool = HeroFreshnessCandidatePool(buckets: external.buckets + [
+            .init(source: .continueWatching, items: live.continueWatching),
+            .init(source: .recentlyAdded, items: live.latest),
+            .init(source: .watchlist, items: live.watchlist),
+            .init(source: .randomFromLibrary, items: random)
+        ])
+        return pool.select(settings: hero.effectiveSettings, freshness: feeds.heroFreshness ?? .disabled,
+                           watchMutations: feeds.heroMutations, retaining: selectedID)
+    }
+}
+
+struct MacHomeSettings: View {
+    let library: MacLibrary
+    var ratingsExpanded = false
+    @State private var customizing = false
+
+    var body: some View {
+        @Bindable var hero = library.hero
+        let libraries = library.heroLibraries
+        Form {
+            MacSettingsSection(title: "Continue Watching", systemImage: "play.circle") {
+                MacContinueWatchingSettings(library: library)
+            }
+            MacSettingsSection(title: "Home rows", systemImage: "rectangle.grid.1x2") {
+                Button("Customize Home", systemImage: "slider.horizontal.3") { customizing = true }
+                    .macSetting("home-row-arrangement")
+                Toggle("Hide watched in Recently Added", isOn: Binding(
+                    get: { library.home.visibility.hideWatchedRecentlyAdded },
+                    set: library.home.setHideWatchedRecentlyAdded
+                )).macSetting("home-hide-watched-recently-added")
+                DisclosureGroup("Card labels") {
+                    MacCaptionPicker(cards: library.cards, view: .home)
+                    MacCaptionPicker(cards: library.cards, view: .homeLibraries)
+                }.macSetting("home-labels")
+            }
+            MacSettingsSection(title: "Hero", systemImage: "rectangle.stack") {
+                Toggle("Show hero", isOn: $hero.settings.isEnabled)
+                    .macSetting("hero-enabled")
+                if hero.settings.isEnabled {
+                    Toggle("Hide watched titles", isOn: $hero.settings.hideWatched)
+                        .macSetting("hero-hide-watched")
+                    LabeledContent("Items to show") {
+                        Text(hero.settings.maxItems, format: .number).monospacedDigit().accessibilityHidden(true)
+                        Stepper("Items to show", value: $hero.settings.maxItems, in: HeroSettings.maxItemsRange)
+                            .labelsHidden()
+                    }
+                    .macSetting("hero-items")
+                    Toggle("Advance automatically", isOn: $hero.settings.autoAdvance)
+                        .macSetting("hero-auto-advance")
+                    if hero.settings.autoAdvance {
+                        let interval = Text(Duration.seconds(hero.settings.autoAdvanceSeconds), format: .units(allowed: [.seconds]))
+                        LabeledContent("Seconds per item") {
+                            interval.monospacedDigit().accessibilityHidden(true)
+                            Stepper("Seconds per item", value: $hero.settings.autoAdvanceSeconds, in: HeroSettings.autoAdvanceRange)
+                                .labelsHidden().accessibilityValue(interval)
+                        }
+                        .macSetting("hero-advance-seconds")
+                    }
+                }
+            }
+            if hero.settings.isEnabled {
+                MacSettingsSection(title: "Appearance", systemImage: "textformat.size") {
+                    Toggle("Show ratings", isOn: $hero.settings.showsRatings)
+                        .macSetting("hero-ratings")
+                    MacHeaderControls(logo: $hero.settings.logoSize, text: $hero.settings.textSize,
+                                      ratings: $hero.settings.ratingPreferences, homeRatings: hero.settings.showsRatings,
+                                      expanded: ratingsExpanded, library: library)
+                }
+                MacSettingsSection(title: "Hero content sources", systemImage: "square.stack") {
+                    ForEach(library.macFeaturedSources) { source in
+                        Toggle(isOn: Binding(get: { hero.effectiveSettings.isEnabled(source) }, set: { enabled in
+                            guard source != .featured || hero.allowsDiscovery else { return }
+                            hero.settings.setEnabled(source, enabled: enabled)
+                        })) {
+                            Text(source.displayName)
+                        }
+                        .macSetting("hero-source-\(source.rawValue)")
+                    }
+                    MacHeroSourceOptions(library: library)
+                }
+                if hero.settings.isEnabled(.randomFromLibrary), !libraries.isEmpty {
+                    MacSettingsSection(title: HeroSourceKind.randomFromLibrary.displayName, systemImage: "shuffle") {
+                        let keys = Set(libraries.map(\.key))
+                        Toggle("All libraries on Home", isOn: Binding(
+                            get: { hero.settings.randomLibraryKeys.isEmpty },
+                            set: { hero.settings.randomLibraryKeys = $0 ? [] : keys }
+                        ))
+                        .macSetting("hero-all-libraries")
+                        if !hero.settings.randomLibraryKeys.isEmpty {
+                            ForEach(libraries) { entry in
+                                Toggle(isOn: Binding(get: { hero.settings.randomLibraryKeys.contains(entry.key) },
+                                                     set: { enabled in
+                                    if enabled { hero.settings.randomLibraryKeys.insert(entry.key) }
+                                    else { hero.settings.randomLibraryKeys.remove(entry.key) }
+                                })) {
+                                    Text(verbatim: "\(entry.serverName) · ") + entry.library.displayName
+                                }
+                                .disabled(hero.settings.randomLibraryKeys.intersection(keys) == [entry.key])
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .sheet(isPresented: $customizing) {
+            let requests = library.shelfRequests(discovering: true)
+            MacHome.MacHomeRows(home: library.home, choices: MacHome.choices(for: library), library: library,
+                                loading: library.shelves.loading, failed: !library.shelves.failures.isEmpty)
+                .task(id: requests) { await library.shelves.load(requests, for: library) }
+        }
+        .onChange(of: ObjectIdentifier(library)) { customizing = false }
+    }
+}
+
+struct MacHeroSlide {
+    let id = UUID()
+    let target: String
+    let artwork: MacEpisodeArtwork
+    let image: Image
+    let forward: Bool
+}
+
+struct MacSlidingBackdrop: View {
+    let slide: MacHeroSlide
+    let outgoing: Image?
+    let completion: () -> Void
+    @State private var progress: CGFloat = 0
+
+    var body: some View {
+        GeometryReader { proxy in
+            let x = HomeHeroMotion.offsets(width: proxy.size.width, progress: progress, forward: slide.forward)
+            ZStack {
+                panel(slide.image, size: proxy.size, offset: x.incoming)
+                if let outgoing {
+                    panel(outgoing, size: proxy.size, offset: x.outgoing)
+                        .opacity(1 - progress)
+                }
+            }
+        }
+        .onGeometryChange(for: Bool.self) { $0.size.width > 0 && $0.size.height > 0 } action: { ready in
+            guard ready, progress == 0 else { return }
+            withAnimation(HomeHeroMotion.slide, completionCriteria: .removed) {
+                progress = 1
+            } completion: { completion() }
+        }
+    }
+
+    private func panel(_ image: Image, size: CGSize, offset: CGFloat) -> some View {
+        let picture = DesktopHomeHero.artwork(image)
+        return HomeHeroMotion.panel(size: size, offset: offset) { picture } edge: { picture }
+    }
+}
+
+struct MacHomeCarousel: View {
+    let titles: [MediaItem]
+    let settings: HeroSettings
+    let obscured: Bool
+    let reduceMotion: Bool
+    @Environment(MacSession.self) private var session
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    @Environment(\.appearsActive) private var active
+    @Binding var selectedID: String?
+    @State private var visible = false
+    @State private var dwellStart = Date()
+    @State private var pointer = HeroPointerActivity()
+    @State private var pending: Selection?
+    @State private var slide: MacHeroSlide?
+    @State private var verified: (request: MacHeroLibraryRequest, copy: MediaItem)?
+    @State private var foregroundVisible = true
+    @FocusState private var focused: Bool
+
+    private struct Selection: Equatable {
+        let target: String
+        let forward: Bool
+        let artwork: MacEpisodeArtwork
+    }
+
+    private struct Dwell: Equatable {
+        let start: Date
+        let seconds: TimeInterval
+        let current: String
+        let next: String
+    }
+
+    var body: some View {
+        if let item = titles.first(where: { $0.stablePresentationID == selectedID }) ?? titles.first {
+            let index = titles.firstIndex { $0.stablePresentationID == item.stablePresentationID } ?? 0
+            let canPage = titles.count > 1 && !obscured && !session.busy && session.player?.isMusic != false
+                && !session.choosingServer && !session.importing && session.unlockRequest == nil && session.failure == nil
+            let running = canPage && settings.autoAdvance && !reduceMotion && !voiceOver
+                && visible && active && !focused && session.player == nil
+            let dwell = running && !pointer.isPaused && pending == nil && slide == nil
+                ? Dwell(start: dwellStart, seconds: dwellDuration, current: item.stablePresentationID,
+                        next: titles[(index + 1) % titles.count].stablePresentationID) : nil
+            let incoming = slide.flatMap { slide in titles.first { $0.stablePresentationID == slide.target } }
+            let validSlide = incoming.map { MacEpisodeArtwork(hero: $0, spoilers: session.spoilers) } == slide?.artwork
+            let pendingTitle = pending.flatMap { request in titles.first { $0.stablePresentationID == request.target } }
+            let validPending = pendingTitle.map { MacEpisodeArtwork(hero: $0, spoilers: session.spoilers) } == pending?.artwork
+            let request = canPage && validPending && slide == nil ? pending : nil
+            let lookup = session.unlockRequest == nil ? MacHeroLibraryRequest(item, in: session.library) : nil
+            let hero = MacHero(item: item, detail: false, libraryTarget: verified?.request == lookup ? verified?.copy : nil,
+                    pager: titles.count > 1 ? MacHeroPager(
+                index: index, titles: titles, spoilers: session.spoilers,
+                gauge: pointer.frozenGauge ?? gauge(running: running, at: .now)
+            ) { target in
+                guard canPage, let destination = titles.firstIndex(where: { $0.stablePresentationID == target.stablePresentationID })
+                else { return }
+                select(target.stablePresentationID, forward: destination > index)
+            } : nil, slide: validSlide ? slide : nil, ambientEnabled: !obscured && visible && pending == nil,
+                    foregroundVisible: foregroundVisible || !validSlide,
+                    finishSlide: finishSlide)
+            .task(id: lookup) {
+                verified = nil
+                guard let lookup, let root = session.library, session.viewer === root.viewer,
+                      let copy = await lookup.resolve(in: root), !Task.isCancelled,
+                      session.library === root, session.viewer === root.viewer, session.unlockRequest == nil else { return }
+                verified = (lookup, copy)
+            }
+            .overlay {
+                if titles.count > 1 {
+                    HStack(spacing: 0) {
+                        MacHeroArrow(forward: false) { page(from: index, forward: false) }
+                        Spacer(minLength: 0)
+                        MacHeroArrow(forward: true) { page(from: index, forward: true) }
+                    }
+                    .padding(.horizontal, DesktopHomeHero.arrowInset)
+                    .disabled(!canPage)
+                }
+            }
+            .focused($focused)
+            .onScrollVisibilityChange(threshold: 0.5) { visible = $0 }
+            hero
+            .observeHeroExposure(item: item, isVisible: visible && active && !obscured && foregroundVisible && slide == nil,
+                                 scopeID: session.library.map(ObjectIdentifier.init)) { exposed in
+                guard let library = session.library, session.unlockRequest == nil else { return }
+                await library.feeds.prepareExposureHistory(in: library)
+                guard !Task.isCancelled, session.library === library, library.active else { return }
+                await library.feeds.recordExposure(exposed)
+            }
+            .onChange(of: item.stablePresentationID, initial: true) { _, id in
+                if selectedID != id { cancelSlide(); commit(id) }
+            }
+            .onChange(of: validSlide) { if !validSlide { cancelSlide() } }
+            .onChange(of: validPending) { if !validPending { pending = nil } }
+            .onChange(of: canPage) { if !canPage { cancelSlide() } }
+            .onChange(of: reduceMotion) {
+                if reduceMotion, let target = pending?.target ?? slide?.target { cancelSlide(); commit(target) }
+            }
+            .onDisappear { cancelSlide() }
+            .task(id: request) {
+                guard let request else { return }
+                await prepare(request)
+            }
+            .onChange(of: running) { _, _ in resetDwell() }
+            .onChange(of: dwellDuration) { _, seconds in
+                if seconds > 0, session.ambient.trailer.isReady { resetDwell() }
+            }
+            .onChange(of: settings.autoAdvanceSeconds) { _, _ in resetDwell() }
+            .background {
+                if canPage && active && visible && session.player == nil {
+                    MacHeroTrackingArea(page: { page(from: index, forward: $0) }) { inside in
+                        guard running else { return }
+                        let now = Date()
+                        if inside { pointer.recordMovement(at: now, gauge: gauge(running: true, at: now)) }
+                        else { resume(pointer.resume(at: now)) }
+                    }
+                }
+            }
+            .task(id: pointer.pauseID) {
+                let pause = pointer.pauseID
+                while let deadline = pointer.resumeDeadline, pause == pointer.pauseID {
+                    do { try await Task.sleep(for: .seconds(max(0, deadline.timeIntervalSinceNow))) }
+                    catch { return }
+                    guard !Task.isCancelled, pause == pointer.pauseID else { return }
+                    resume(pointer.resumeIfIdle(at: .now))
+                }
+            }
+            .task(id: dwell) { await advance(after: dwell) }
+        }
+    }
+
+    private var dwellDuration: TimeInterval {
+        let trailer = session.ambient.trailer
+        return HeroTrailerTimeline.duration(autoAdvanceSeconds: settings.autoAdvanceSeconds,
+                                            mode: trailer.activeSurfaceRole == .home && trailer.isReady ? .trailer : .off,
+                                            trailerDuration: trailer.duration)
+    }
+
+    private func advance(after dwell: Dwell?) async {
+        guard let dwell else { return }
+        let deadline = dwell.start.addingTimeInterval(dwell.seconds)
+        do { try await Task.sleep(for: .seconds(max(0, deadline.timeIntervalSinceNow))) }
+        catch { return }
+        guard !Task.isCancelled, !pointer.isPaused, dwellStart == dwell.start,
+              selectedID == dwell.current else { return }
+        select(dwell.next, forward: true)
+    }
+
+    private func gauge(running: Bool, at now: Date) -> HeroGaugeState {
+        .resolve(autoAdvance: running, dwellStart: dwellStart,
+                 dwellDuration: dwellDuration, now: now)
+    }
+
+    private func page(from index: Int, forward: Bool) {
+        let current = titles.firstIndex { $0.stablePresentationID == (pending?.target ?? slide?.target) } ?? index
+        let target = (current + (forward ? 1 : titles.count - 1)) % titles.count
+        select(titles[target].stablePresentationID, forward: forward)
+    }
+
+    private func select(_ id: String, forward: Bool) {
+        if reduceMotion {
+            cancelSlide()
+            commit(id)
+        } else if let item = titles.first(where: { $0.stablePresentationID == id }) {
+            pending = Selection(target: id, forward: forward, artwork: MacEpisodeArtwork(hero: item, spoilers: session.spoilers))
+        }
+    }
+
+    private func prepare(_ request: Selection) async {
+        guard request.target != selectedID, let library = session.library else {
+            pending = nil
+            return
+        }
+        let artwork = request.artwork
+        guard let reference = artwork.candidates.first else { pending = nil; commit(request.target); return }
+        do {
+            // Keep the outgoing image and actions live until the next protected bitmap is resident.
+            let bitmap = try await library.artwork.image(reference: reference, maxPixels: 2560, library: library, blurred: artwork.blurred)
+            guard !Task.isCancelled, pending == request, session.library === library else { return }
+            pending = nil
+            slide = MacHeroSlide(target: request.target, artwork: artwork, image: Image(decorative: bitmap, scale: 1),
+                                 forward: request.forward)
+            withAnimation(.easeInOut(duration: HomeHeroMotion.duration / 2)) { foregroundVisible = false }
+        } catch {
+            guard !Task.isCancelled, pending == request, session.library === library else { return }
+            PlozzLog.networking.error("Next Home backdrop unavailable.")
+            pending = nil
+            commit(request.target)
+        }
+    }
+
+    private func finishSlide(_ completed: MacHeroSlide) {
+        guard slide?.id == completed.id else { return }
+        slide = nil
+        commit(completed.target)
+        withAnimation(HomeHeroMotion.reveal) { foregroundVisible = true }
+    }
+
+    private func cancelSlide() {
+        pending = nil
+        slide = nil
+        foregroundVisible = true
+    }
+
+    private func commit(_ id: String) {
+        selectedID = id
+        dwellStart = .now
+        pointer.resetSlide(at: dwellStart)
+    }
+
+    private struct MacHeroArrow: View {
+        let forward: Bool
+        let action: () -> Void
+        @State private var hovered = false
+        @FocusState private var focused: Bool
+
+        var body: some View {
+            let label = forward ? Text("Next") : Text("Previous")
+            Button(action: action) {
+                Image(systemName: forward ? "chevron.compact.right" : "chevron.compact.left")
+                    .font(.largeTitle)
+                    .frame(width: DesktopHomeHero.arrowSize.width, height: DesktopHomeHero.arrowSize.height)
+                    .contentShape(.rect)
+            }
+            .buttonStyle(ArrowStyle(emphasized: hovered || focused))
+            .focused($focused)
+            .onHover { hovered = $0 }
+            .accessibilityIdentifier(forward ? "home-hero-next" : "home-hero-previous")
+            .accessibilityLabel(label)
+            .help(label)
+        }
+
+        private struct ArrowStyle: ButtonStyle {
+            let emphasized: Bool
+            @Environment(\.themePalette) private var palette
+            @Environment(\.colorSchemeContrast) private var contrast
+            @Environment(\.macReduceTransparency) private var opaque
+            @Environment(\.legibilityWeight) private var weight
+            @Environment(\.isEnabled) private var enabled
+
+            func makeBody(configuration: Configuration) -> some View {
+                let active = enabled && (emphasized || configuration.isPressed)
+                let solid = opaque || contrast == .increased
+                configuration.label
+                    .fontWeight(weight == .bold ? .semibold : .regular)
+                    .foregroundStyle(active || solid ? Color.white : palette.primaryText.opacity(0.8))
+                    .shadow(color: palette.isLight && !active && !solid ? .white : .black.opacity(0.85), radius: 2)
+                    .background {
+                        if active || solid {
+                            RoundedRectangle(cornerRadius: 10)
+                                .fill(Color(white: 0.15).opacity(solid || configuration.isPressed ? 1 : 0.55))
+                                .padding(.horizontal, 12).padding(.vertical, 10)
+                        }
+                    }
+            }
+        }
+    }
+
+    private func resume(_ result: HeroPointerActivity.Resumption?) {
+        if let result { dwellStart += result.pausedDuration }
+    }
+
+    private func resetDwell() {
+        pointer.reset()
+        dwellStart = .now
+    }
+}
+
+// Track the whole visible hero, including non-interactive artwork and the gaps between controls.
+struct MacHeroTrackingArea: NSViewRepresentable {
+    let page: (Bool) -> Void
+    let movement: (Bool) -> Void
+
+    final class Surface: NSView {
+        var page: ((Bool) -> Void)?
+        var movement: ((Bool) -> Void)?
+        private var monitor: Any?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if let monitor { NSEvent.removeMonitor(monitor); self.monitor = nil }
+            guard window != nil else { return }
+            // A pointer click on an arrow need not give its SwiftUI button keyboard focus.
+            monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+                guard let self, let window, window === event.window, window.attachedSheet == nil,
+                      NSApp.modalWindow == nil, let page, !isHiddenOrHasHiddenAncestor,
+                      !(window.firstResponder is NSText), !(window.firstResponder is NSControl),
+                      event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty,
+                      event.specialKey == .leftArrow || event.specialKey == .rightArrow else { return event }
+                page(event.specialKey == .rightArrow)
+                return nil
+            }
+        }
+
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+        override func mouseEntered(with event: NSEvent) { movement?(true) }
+        override func mouseMoved(with event: NSEvent) { movement?(true) }
+        override func mouseExited(with event: NSEvent) { movement?(false) }
+    }
+
+    func makeNSView(context: Context) -> Surface {
+        let view = Surface()
+        view.addTrackingArea(NSTrackingArea(rect: .zero, options: [.inVisibleRect, .activeInKeyWindow,
+                                                                  .mouseEnteredAndExited, .mouseMoved],
+                                            owner: view, userInfo: nil))
+        return view
+    }
+
+    func updateNSView(_ view: Surface, context: Context) {
+        view.page = page
+        view.movement = movement
+    }
+
+    static func dismantleNSView(_ view: Surface, coordinator: ()) {
+        view.page = nil
+        view.movement = nil
+    }
+}
+
+struct MacHeroProgress: NSViewRepresentable {
+    let gauge: HeroGaugeState
+    let tint: Color
+
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        view.wantsLayer = true
+        view.layer?.addSublayer(context.coordinator)
+        return view
+    }
+
+    func makeCoordinator() -> CALayer { CALayer() }
+
+    func updateNSView(_ view: NSView, context: Context) {
+        let fill = context.coordinator
+        let height = HeroPagingIndicatorMetrics.dotSize
+        let width = HeroPagingIndicatorMetrics.activeWidth
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        fill.backgroundColor = tint.resolve(in: context.environment).cgColor
+        HeroPagingGauge.prepare(fill, height: height, midY: height / 2)
+        CATransaction.commit()
+        if let remaining = gauge.remaining {
+            HeroPagingGauge.animate(fill, from: gauge.fraction, remaining: remaining, trackWidth: width, height: height)
+        } else {
+            HeroPagingGauge.setStatic(fill, fraction: gauge.fraction, trackWidth: width, height: height)
+        }
+    }
+}
+#endif

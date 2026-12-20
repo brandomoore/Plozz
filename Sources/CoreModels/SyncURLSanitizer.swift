@@ -122,7 +122,7 @@ public extension MediaItem {
     /// never become a second credential store. The active provider re-signs owned
     /// watchlist art from `(account, item id)` before render.
     func sanitizingArtworkCredentials() -> Self {
-        var copy = self
+        var copy = mappingArtworkURLs { SyncURLSanitizer.sanitize($0) }
         copy.discoveryURLs = HeroDiscoverySource.validatedURLs(discoveryURLs)
         let sanitizedProvenance: [String: String] = Dictionary(
             artworkSourceAccountIDsByURL.compactMap {
@@ -135,31 +135,6 @@ public extension MediaItem {
             },
             uniquingKeysWith: { first, _ in first }
         )
-        copy.posterURL = SyncURLSanitizer.sanitize(posterURL)
-        copy.seriesPosterURL = SyncURLSanitizer.sanitize(seriesPosterURL)
-        copy.backdropURL = SyncURLSanitizer.sanitize(backdropURL)
-        copy.heroBackdropURL = SyncURLSanitizer.sanitize(heroBackdropURL)
-        copy.fallbackArtworkURL =
-            SyncURLSanitizer.sanitize(fallbackArtworkURL)
-        copy.logoURL = SyncURLSanitizer.sanitize(logoURL)
-        copy.people = people.map { person in
-            var person = person
-            person.imageURL = SyncURLSanitizer.sanitize(person.imageURL)
-            return person
-        }
-        copy.artworkSelections = artworkSelections.map { selection in
-            ArtworkSelection(
-                placement: selection.placement,
-                references: selection.references.map { reference in
-                    switch reference {
-                    case .remote(let url):
-                        return .remote(SyncURLSanitizer.sanitize(url))
-                    case .networkFile:
-                        return reference
-                    }
-                }
-            )
-        }
         copy.artworkSourceAccountIDsByURL = Dictionary(
             copy.remoteArtworkURLs.compactMap {
                 url -> (String, String)? in
@@ -168,6 +143,46 @@ public extension MediaItem {
             },
             uniquingKeysWith: { first, _ in first }
         )
+        return copy
+    }
+
+    /// Restore only resources the original artwork owner recognizes. Never
+    /// attach another server's credentials to a merged title's fallback art.
+    func restoringArtwork(using providers: [String: any MediaProvider]) -> Self {
+        mappingArtworkURLs { url in
+            guard let owner = artworkSourceAccountID(for: url) ?? sourceAccountID,
+                  let provider = providers[owner] else { return nil }
+            guard provider.ownsPersistedImageURL(url) else { return url }
+            return provider.reauthenticatedImageURL(url, maxWidth: nil)
+        }
+    }
+
+    private func mappingArtworkURLs(_ transform: (URL) -> URL?) -> Self {
+        var copy = self
+        copy.posterURL = posterURL.flatMap(transform)
+        copy.seriesPosterURL = seriesPosterURL.flatMap(transform)
+        copy.backdropURL = backdropURL.flatMap(transform)
+        copy.heroBackdropURL = heroBackdropURL.flatMap(transform)
+        copy.fallbackArtworkURL = fallbackArtworkURL.flatMap(transform)
+        copy.logoURL = logoURL.flatMap(transform)
+        copy.people = people.map { person in
+            var person = person
+            person.imageURL = person.imageURL.flatMap(transform)
+            return person
+        }
+        copy.artworkSelections = artworkSelections.map { selection in
+            ArtworkSelection(
+                placement: selection.placement,
+                references: selection.references.compactMap { reference in
+                    switch reference {
+                    case .remote(let url):
+                        return transform(url).map(ArtworkReference.remote)
+                    case .networkFile:
+                        return reference
+                    }
+                }
+            )
+        }
         return copy
     }
 }

@@ -3,6 +3,7 @@ import Observation
 import CoreModels
 import CoreNetworking
 import CoreUI
+import HomeBrowseKit
 
 public enum LibraryBrowseScope: String, Hashable, Sendable {
     case library
@@ -153,10 +154,7 @@ public final class LibraryBrowseViewModel {
     }
 
     public var supportedContentModes: [LibraryContentMode] {
-        if browseScope == .library && containerKind == .mixedLibrary { return [.titles, .folders, .recommended] }
-        return (supportsRecommendations ? [.recommended] : []) + [.titles]
-            + (supportsCollections ? [.collections] : [])
-            + (supportsPlaylists ? [.playlists] : [])
+        browseScope == .library ? LibraryContentMode.supported(for: containerKind, provider: provider) : [.titles]
     }
 
     public var availableContentModes: [LibraryContentMode] {
@@ -1255,27 +1253,20 @@ public final class LibraryBrowseViewModel {
         let libraryID = containerID
         let kind = containerKind
         let accountID = sourceAccountID
-        let limit = 20
-        async let recent = HTTPResponseDiagnostics.capture {
-            try await provider.libraryRecentlyAddedPage(in: libraryID, kind: kind, startIndex: 0, limit: limit)
-        }
-        async let continueWatching = HTTPResponseDiagnostics.capture {
-            // The aggregate has no catalogue of its own. Its history reader proves
-            // membership separately in each underlying account and library.
-            if let aggregate = provider as? AggregatedLibraryProvider {
-                return try await aggregate.continueWatching(limit: limit, inLibraries: [libraryID])
+        let aggregate = provider as? AggregatedLibraryProvider
+        let snapshot = await LibraryRecommendationSnapshot.load(
+            provider: provider, libraryID: libraryID, kind: kind, accountID: accountID,
+            aggregateHistory: aggregate.map { source in
+                { @Sendable limit in try await source.continueWatching(limit: limit, inLibraries: [libraryID]) }
             }
-            return try await provider.viewerContinueWatching(accountID: accountID, limit: limit, inLibraries: [libraryID], separateNextUp: false)
-        }
-        async let hubs = HTTPResponseDiagnostics.capture {
-            try await provider.libraryHubs(libraryID: libraryID, kind: kind, limit: limit)
-        }
-        let (latestResult, watchingResult, hubResult) = await (recent, continueWatching, hubs)
+        )
         guard !Task.isCancelled, generation == recommendationGeneration,
-              watchRevision == recommendationWatchRevision,
-              !latestResult.isCancelled, !watchingResult.isCancelled, !hubResult.isCancelled else { return }
-        let previousSections = recommendationState.value ?? []
-        var sections: [LibrarySection] = []
+              watchRevision == recommendationWatchRevision, !snapshot.cancelled else { return }
+        var sections = snapshot.sections(
+            provider: provider, libraryID: libraryID, accountID: accountID, retaining: recommendationState.value ?? [],
+            retainHistory: provider.trackerWatchHistory?.enabled != true &&
+                aggregate?.sources.contains(where: { $0.provider.trackerWatchHistory?.enabled == true }) != true
+        )
         var failures: [LibraryLoadDiagnostic.Failure] = []
         var failedServers: [MediaServer] = []
         func record(
@@ -1292,64 +1283,18 @@ public final class LibraryBrowseViewModel {
                 section: section, error: mapped, responses: responses, paging: paging, transport: transport, http: http
             ))
         }
-        switch watchingResult.result {
-        case .success(let items):
-            let scoped = items.filter {
-                provider.contains($0, inLibrary: libraryID) && ContinueWatchingPolicy.admits($0)
-            }
-            if !scoped.isEmpty {
-                sections.append(LibrarySection(
-                    id: "continueWatching", title: "Continue Watching", localizedTitle: "Continue Watching",
-                    style: .landscape, items: scoped.map { item in
-                        accountID.map { item.taggingSource($0) } ?? item
-                    }
-                ))
-            }
-        case .failure(let error):
+        let (watchingResult, hubResult, latestResult) = (snapshot.watching, snapshot.hubs, snapshot.recent)
+        if case .failure(let error) = watchingResult.result {
             record(error, section: .continueWatching, responses: watchingResult.responses, paging: watchingResult.paging,
                    transport: watchingResult.transport, http: watchingResult.http)
-            if provider.trackerWatchHistory?.enabled != true,
-               (provider as? AggregatedLibraryProvider)?.sources.contains(where: { $0.provider.trackerWatchHistory?.enabled == true }) != true {
-                sections += previousSections.filter { $0.id == "continueWatching" }
-            }
         }
-        switch hubResult.result {
-        case .success(let hubs):
-            var occurrences: [String: Int] = [:]
-            sections += hubs.compactMap { section -> LibrarySection? in
-                guard !section.items.isEmpty else { return nil }
-                let key = "\(section.id.utf8.count):\(section.id)\(section.title)"
-                let occurrence = occurrences[key, default: 0]
-                occurrences[key] = occurrence + 1
-                return LibrarySection(
-                    id: "hub:\(key):\(occurrence)", title: section.title,
-                    localizedTitle: section.localizedTitle, localizedTitleSuffix: section.localizedTitleSuffix,
-                    style: section.style,
-                    items: section.items.map {
-                        let item = $0.libraryID == nil ? $0.taggingLibrary(libraryID) : $0
-                        return accountID.map { item.taggingSource($0) } ?? item
-                    }
-                )
-            }
-        case .failure(let error):
+        if case .failure(let error) = hubResult.result {
             record(error, section: .recommendations, responses: hubResult.responses, paging: hubResult.paging,
                    transport: hubResult.transport, http: hubResult.http)
-            sections += previousSections.filter { $0.id.hasPrefix("hub:") }
         }
-        switch latestResult.result {
-        case .success(let page):
-            if !page.items.isEmpty {
-                sections.append(LibrarySection(
-                    id: "recentlyAdded", title: "Recently Added", localizedTitle: "Recently Added",
-                    items: page.items.map { item in
-                        accountID.map { item.taggingSource($0) } ?? item
-                    }
-                ))
-            }
-        case .failure(let error):
+        if case .failure(let error) = latestResult.result {
             record(error, section: .recentlyAdded, responses: latestResult.responses, paging: latestResult.paging,
                    transport: latestResult.transport, http: latestResult.http)
-            sections += previousSections.filter { $0.id == "recentlyAdded" }
         }
         do {
             for index in sections.indices {

@@ -271,18 +271,22 @@ def write_mobile_icons(primary, mascot, classic):
                         preview.resize((240, 240), Image.Resampling.LANCZOS))
 
 
-def sync_ios_logo():
-    """Keep the in-app iOS logo identical to the canonical tvOS source."""
+def sync_app_logos():
+    """Keep the in-app Classic TV identical to the canonical tvOS source."""
     os.makedirs(os.path.dirname(IOS_LOGO_SVG), exist_ok=True)
     shutil.copyfile(LOGO_SVG, IOS_LOGO_SVG)
     print("wrote", os.path.relpath(IOS_LOGO_SVG, REPO))
+    mac_set = Path(REPO) / "App/PlozzMac/Assets.xcassets/PlozzLogo.imageset"
+    mac_set.mkdir(parents=True, exist_ok=True)
+    for name in ("plozz_logo.svg", "Contents.json"):
+        shutil.copyfile(Path(LOGO_SVG).with_name(name), mac_set / name)
 
 
 def main():
     if not os.path.exists(LOGO_SVG):
         sys.exit(f"logo not found: {LOGO_SVG}")
     os.makedirs(BRAND, exist_ok=True)
-    sync_ios_logo()
+    sync_app_logos()
 
     save_json(os.path.join(BRAND, "Contents.json"), {
         "assets": [

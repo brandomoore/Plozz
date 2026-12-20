@@ -3,7 +3,7 @@ import Foundation
 extension SettingsSearchCatalog {
     static let additionalEntries: [SettingsSearchEntry] = [
         .init("watch-indicator-color", page: .cards, title: "Color",
-              keywords: "poster thumbnail artwork appearance"),
+              keywords: "watch indicator watched unwatched colour poster thumbnail artwork appearance"),
         .init("episode-count-style", page: .cards, title: "Episode count style",
               keywords: "poster thumbnail artwork appearance"),
         .init("artwork-preset", page: .artwork, title: "Artwork sources",

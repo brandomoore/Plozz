@@ -382,6 +382,13 @@ struct NowPlayingMorphContainer: View {
                 .onChange(of: ui.isFullPresented, initial: true) { _, want in
                     animate(to: want)
                 }
+                .onChange(of: playback.controller.presentationRequest?.id, initial: true) { _, id in
+                    guard let id, let command = playback.controller.consumePresentation(id) else { return }
+                    ui.isFullPresented = command != .minimize
+                    if command == .queue { setPanel(.queue) }
+                    if command == .lyrics { setPanel(.lyrics) }
+                    if command == .nowPlaying { setPanel(nil) }
+                }
                 // Sticky rating bubble (ratings/Plex path): hosted here at the
                 // morph root — a screen-spanning ancestor — so it can catch
                 // outside taps and animate its own height (a system popover can't).
@@ -1138,9 +1145,9 @@ struct NowPlayingMorphContainer: View {
             .frame(maxWidth: .infinity, alignment: .leading)
 
         if let track = playback.currentTrack,
-           TrackNavigationButtons.canNavigate(track, surface: .player) {
+           TrackNavigationButtons.canNavigate(track) {
             Menu {
-                TrackNavigationButtons(track: track, surface: .player, showsSubtitles: true)
+                TrackNavigationButtons(track: track)
             } label: {
                 lines.contentShape(Rectangle())
             }
@@ -1509,7 +1516,7 @@ struct NowPlayingMorphContainer: View {
             dismissingViaPull = false
             receiving = false
             settled = false
-            withAnimation(.spring(response: 0.5, dampingFraction: 0.82)) {
+            withAnimation(MusicPlayerMorph.expand) {
                 p = 1; dragY = 0
             } completion: {
                 // Only now (fully at rest) enable the shadow + backdrop drift.
@@ -1538,7 +1545,7 @@ struct NowPlayingMorphContainer: View {
             // than reviving the root-level traveling star (which sits outside the
             // surface clip and would fling UP off-screen). Everything queue-related is
             // reset in the completion once fully collapsed and invisible.
-            withAnimation(.spring(response: 0.5, dampingFraction: 0.8)) {
+            withAnimation(MusicPlayerMorph.collapse) {
                 p = 0; dragY = 0
             } completion: {
                 receiving = false
@@ -1611,7 +1618,7 @@ struct NowPlayingMorphContainer: View {
             // left visibly moving was the rebuilt panel replaying its own entrance.
             Task { @MainActor in
                 guard generation == panelSwapGeneration else { return }
-                withAnimation(Self.panelSwapFade) {
+                withAnimation(MusicPlayerMorph.panelSwap) {
                     panelSwapP = 1
                 } completion: {
                     guard generation == panelSwapGeneration else { return }
@@ -1697,15 +1704,6 @@ struct NowPlayingMorphContainer: View {
     }
 
     // MARK: Lyrics immersive takeover
-
-    /// The dissolve when swapping the queue body for the lyrics body (or back)
-    /// while the panel stays open.
-    ///
-    /// Deliberately quick. The card and artwork above don't move at all, and the
-    /// two bodies are completely different text — linger over that and you read it
-    /// as both sets of words on screen at once rather than as one changing into the
-    /// other.
-    private static let panelSwapFade = Animation.easeInOut(duration: 0.18)
 
     /// How long the lyrics sit alongside the full transport before the chrome
     /// fades and they take over the screen. Long enough to scrub or skip without
@@ -1912,8 +1910,7 @@ struct NowPlayingMorphContainer: View {
                                  glyphSize: 22,
                                  tint: mode != .off ? .primary : .secondary,
                                  haptics: false,
-                                 label: mode == .one ? "Repeat one"
-                                      : (mode == .all ? "Repeat all" : "Repeat off")) {
+                                 label: mode.title) {
                     playback.cycleRepeatMode()
                 }
                 .frame(width: Self.transportColumns[4])
@@ -2057,7 +2054,7 @@ struct NowPlayingMorphContainer: View {
 // MARK: - Island content (self-contained: swipe + title/artist slide)
 
 /// Shared spring for the island text slide.
-private let islandTextSpring = Animation.spring(response: 0.34, dampingFraction: 1.0)
+private let islandTextSpring = MusicPlayerMorph.songChange
 /// The outgoing (leaving) title/artist clears out faster than the incoming
 /// settles, so the old text doesn't linger under the new one.
 private let islandExitAnimation = Animation.easeOut(duration: 0.20)
@@ -2586,8 +2583,7 @@ private struct IslandContent: View {
                 // carried by the accent and read out by the label.
                 islandExtra(AppIcon.repeatTracks,
                             active: mode != .off,
-                            label: mode == .one ? "Repeat one"
-                                 : (mode == .all ? "Repeat all" : "Repeat off")) {
+                            label: mode.title) {
                     playback.cycleRepeatMode()
                 }
             }
@@ -2628,9 +2624,7 @@ private struct IslandContent: View {
     /// lines unchanged). No target (nothing to skip to) ⇒ no lock, so the
     /// rubber-band feedback is preserved.
     private func updateLineLocks(goNext: Bool) {
-        let target: Track? = goNext
-            ? playback.peekNextTrack
-            : (playback.snapshot.elapsed > 3 ? playback.currentTrack : playback.peekPreviousTrack)
+        let target = playback.preview(goNext ? .next : .previous)
         guard let target else { lockTitle = false; lockArtist = false; return }
         let cur = playback.currentTrack
         lockTitle = (target.title) == (cur?.title ?? "")
@@ -2666,15 +2660,12 @@ private struct IslandContent: View {
                     lockTitle = false; lockArtist = false
                     return
                 }
-                let canGo = w < 0
-                    ? playback.snapshot.hasNext
-                    : (playback.snapshot.hasPrevious || playback.snapshot.elapsed > 3)
+                let canGo = w < 0 ? playback.snapshot.hasNext : playback.snapshot.hasPrevious
                 dragX = canGo ? w : w * 0.3
                 updateLineLocks(goNext: w < 0)
                 var qual = 0
                 if w <= -Self.commitDist, playback.snapshot.hasNext { qual = 1 }
-                else if w >= Self.commitDist,
-                        playback.snapshot.hasPrevious || playback.snapshot.elapsed > 3 { qual = -1 }
+                else if w >= Self.commitDist, playback.snapshot.hasPrevious { qual = -1 }
                 if qual != 0, qual != armedDir { commitTick &+= 1 }
                 armedDir = qual
             }
@@ -2688,7 +2679,7 @@ private struct IslandContent: View {
                 if abs(w) > abs(h) {
                     let goNext = (w < -Self.commitDist || pw < -140) && playback.snapshot.hasNext
                     let goPrev = (w > Self.commitDist || pw > 140)
-                        && (playback.snapshot.hasPrevious || playback.snapshot.elapsed > 3)
+                        && playback.snapshot.hasPrevious
                     if goNext || goPrev {
                         commitTick &+= 1
                         changeTrack(goNext: goNext, from: dragX)
@@ -3074,7 +3065,8 @@ private struct Morph {
     /// below exactly what it was.
     let panelShift: CGFloat
 
-    var p: CGFloat { min(max(pRaw, 0), 1) }
+    private var motion: MusicPlayerMorph { MusicPlayerMorph(pRaw) }
+    var p: CGFloat { motion.progress }
     var q: CGFloat { min(max(queue, 0), 1) }
 
     // MARK: tunables
@@ -3089,10 +3081,6 @@ private struct Morph {
     static let expandedRadius: CGFloat = 24
     static let expandedArtRadius: CGFloat = 18
     static let bottomOverhang: CGFloat = 120    // surface runs off-screen at p=1
-    static let receiveDepth: CGFloat = 4        // how far the island grows UP on the catch
-    static let receiveZone: CGFloat = 0.18      // last fraction of collapse the bounce lives in
-    static let miniFadeFull: CGFloat = 0.10     // p at/below which mini controls are fully shown
-    static let miniFadeEnd: CGFloat = 0.34      // p at/above which mini controls are hidden
     static let expArtTopGap: CGFloat = 39       // grabber + gap above big artwork
 
     // Island touch-target slop: the tappable area extends beyond the 56pt visual
@@ -3230,12 +3218,10 @@ private struct Morph {
     var surfaceHExpanded: CGFloat { height + Self.bottomOverhang }
     /// Upward receive-bounce: a half-sine that is 0 at rest (p=0) and 0 at the
     /// zone edge, peaking in between — so as the drawer lands the island grows
-    /// taller UPWARD by up to `receiveDepth`pt, then settles with no rebound and
+    /// taller UPWARD, then settles with no rebound and
     /// without ever moving the bottom edge. Active only during the collapse.
     var receiveGrow: CGFloat {
-        guard receiving, p < Self.receiveZone else { return 0 }
-        let u = Double(p / Self.receiveZone)   // 1 at zone edge → 0 at rest
-        return Self.receiveDepth * CGFloat(sin(.pi * u))
+        receiving ? motion.receiveGrow : 0
     }
 
     // p-only ("natural") surface frame, before the scroll-minimize drop.
@@ -3294,15 +3280,15 @@ private struct Morph {
     // must NEVER appear until you let go.
     /// Mini controls are hidden while expanding/expanded (the drawer opens OVER
     /// them — they never flash on open). While docked/collapsing they fade in as
-    /// the island forms: fully shown by `miniFadeFull`, gone by `miniFadeEnd`.
+    /// the island forms.
     var miniOpacity: CGFloat {
         guard !isExpanded else { return 0 }
-        return clamp((Self.miniFadeEnd - p) / (Self.miniFadeEnd - Self.miniFadeFull))
+        return motion.miniOpacity
     }
     /// Body fades out fast (gone by p≈0.55) so the collapse reads as a morph.
-    var bodyOpacity: CGFloat { clamp((p - 0.55) / 0.45) }
+    var bodyOpacity: CGFloat { motion.bodyOpacity }
     /// Frost → glass: opaque while expanded/dragging, clear by p≈0.30.
-    var solidBgOpacity: CGFloat { clamp((p - 0.30) / 0.70) }
+    var solidBgOpacity: CGFloat { motion.solidBackground }
     /// Grabber rides with the drawer body and fades out with it on collapse.
     var grabberOpacity: CGFloat { bodyOpacity }
 }

@@ -5,8 +5,7 @@ import Foundation
 
 @MainActor
 public enum LiveTVLibraryStorage {
-    public static let snapshots = LibraryChannelSnapshotStore()
-    private static var stores: [StoreKey: LibraryChannelDefinitionStore] = [:]
+    public static let snapshots = LiveTVSyncLibraryStorage.snapshots
     private static var runtimes: [RuntimeKey: WeakRuntime] = [:]
 
     public static func runtime(profileID: String, profiles: ProfilesModel) -> LiveTVLibraryRuntime {
@@ -23,23 +22,11 @@ public enum LiveTVLibraryStorage {
     }
 
     public static func definitions(profileID: String, namespace: String?) -> LibraryChannelDefinitionStore {
-        let key = StoreKey(profileID: profileID, namespace: namespace)
-        if let existing = stores[key] { return existing }
-        let store = LibraryChannelDefinitionStore(
-            secureStore: LiveTVSourceStorage.catalogSecrets(),
-            namespace: namespace
-        )
-        stores[key] = store
-        return store
+        LiveTVSyncLibraryStorage.definitions(profileID: profileID, namespace: namespace)
     }
 
     static func preferencesNamespace(profileID: String, profiles: ProfilesModel) -> String? {
         profileID == profiles.rootNamespaceOwnerID ? nil : profileID
-    }
-
-    private struct StoreKey: Hashable {
-        let profileID: String
-        let namespace: String?
     }
 
     private struct RuntimeKey: Hashable {

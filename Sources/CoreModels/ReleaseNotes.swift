@@ -10,10 +10,13 @@ public enum ReleaseNotesCategory: String, Codable, CaseIterable, Sendable {
 public enum ReleaseNotesPlatform: String, Codable, CaseIterable, Sendable {
     case tvOS
     case iOS
+    case macOS
 
     public static var current: Self {
         #if os(iOS)
         .iOS
+        #elseif os(macOS)
+        .macOS
         #else
         .tvOS
         #endif
@@ -32,7 +35,8 @@ public struct ReleaseNotesItem: Codable, Equatable, Identifiable, Sendable {
     }
 
     public func applies(to platform: ReleaseNotesPlatform) -> Bool {
-        platforms?.contains(platform) ?? true
+        // Unscoped entries predate native Mac distribution and describe the paired TV/mobile releases.
+        platforms?.contains(platform) ?? (platform != .macOS)
     }
 
     public init(from decoder: Decoder) throws {

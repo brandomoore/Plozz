@@ -156,6 +156,7 @@ struct StreamingQualityPicker: View {
     var body: some View {
         SettingsControlMenu(title, value: Text(selection.title)) {
             Picker(selection: $selection) {
+                let availableQualities = support.supportedPresets
                 ForEach(availableQualities) { quality in
                     Text(quality.title).tag(quality)
                 }
@@ -175,10 +176,6 @@ struct StreamingQualityPicker: View {
         if let message = support.validationMessage(for: selection) {
             Text(message).font(.footnote).foregroundStyle(.red)
         }
-    }
-
-    private var availableQualities: [StreamingQuality] {
-        StreamingQuality.allCases.filter { support.validationMessage(for: $0) == nil }
     }
 }
 

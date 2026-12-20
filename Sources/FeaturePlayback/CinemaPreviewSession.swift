@@ -21,7 +21,7 @@ public final class CinemaPreviewSession {
     public typealias Actions = @MainActor (MediaItem, @escaping @MainActor (Bool) -> Void) -> (any CinemaPreviewActions)?
     public private(set) var player: PlayerViewModel?
     public private(set) var actions: (any CinemaPreviewActions)?
-    public private(set) var index = 0
+    public var index: Int { position.index }
     public private(set) var durations: [TimeInterval] = []
     public private(set) var isEpisode = false
     public var count: Int { clips.count }
@@ -32,20 +32,15 @@ public final class CinemaPreviewSession {
     public var isInteracting: Bool { restorePlayback != nil }
 
     private var clips: [CinemaPreview] = []
-    private var cancelled = false
+    private let queue = CinemaPreviewQueue(log: PlozzLog.playback.error)
+    private var position = CinemaPreviewQueue.Position()
     private var started = false
-    @ObservationIgnored private var cancelDiscovery: (() -> Void)?
     private var restorePlayback: Bool?
-    private enum Command {
-        case finished, skip, feature, failed
-        case jump(Int, TimeInterval, paused: Bool)
-    }
-    @ObservationIgnored private var pending: AsyncStream<Command>.Continuation?
 
     public init() {}
 
     private func setInteracting(_ presented: Bool, with player: PlayerViewModel) {
-        guard self.player === player, pending != nil else { return }
+        guard self.player === player, queue.awaitingCommand else { return }
         if presented, restorePlayback == nil {
             restorePlayback = !player.controls.intendsPause
             player.setPaused(true)
@@ -55,53 +50,36 @@ public final class CinemaPreviewSession {
         }
     }
 
-    public func skip() { send(.skip) }
-    public func playFeature() { send(.feature) }
+    public func skip() { queue.send(.skip) }
+    public func playFeature() { queue.send(.feature) }
 
     public func seek(to seconds: TimeInterval) {
-        guard let player, pending != nil, seconds.isFinite else { return }
-        var local = max(0, seconds)
-        for (target, length) in durations.enumerated() {
-            if local < length {
-                if target == index {
-                    player.requestSeek(to: local)
-                } else {
-                    send(.jump(target, local, paused: player.controls.intendsPause))
-                }
-                return
-            }
-            local -= length
+        guard let player, queue.awaitingCommand, seconds.isFinite else { return }
+        guard let target = CinemaPreviewQueue.destination(for: seconds, durations: durations, paused: player.controls.intendsPause)
+        else { playFeature(); return }
+        if target.index == index {
+            player.requestSeek(to: target.offset)
+        } else {
+            queue.send(.jump(target.index, target.offset, paused: target.paused))
         }
-        playFeature()
     }
 
-    public func cancel() {
-        cancelled = true
-        cancelDiscovery?()
-        pending?.finish()
-        pending = nil
-    }
+    public func cancel() { queue.cancel() }
 
     func ended(_ source: PlayerViewModel) {
         guard source === player else { return }
-        send(.finished)
+        queue.send(.finished)
     }
 
     func failed(_ source: PlayerViewModel) {
         guard source === player else { return }
-        send(.failed)
+        queue.send(.failed)
     }
 
     func updateDuration(_ seconds: TimeInterval, from source: PlayerViewModel) {
         guard source === player, seconds.isFinite, seconds > 0,
               durations.indices.contains(index), durations[index] != seconds else { return }
         durations[index] = seconds
-    }
-
-    private func send(_ command: Command) {
-        pending?.yield(command)
-        pending?.finish()
-        pending = nil
     }
 
     public func run(
@@ -112,53 +90,36 @@ public final class CinemaPreviewSession {
         markWatched: @MainActor (CinemaPreview) -> Void,
         actions: Actions = { _, _ in nil }
     ) async throws {
-        func checkCurrent() throws {
-            try Task.checkCancellation()
-            guard !cancelled, isCurrent() else { throw CancellationError() }
-        }
-        try checkCurrent()
         guard !started else { throw CancellationError() }
         started = true
-        let previews = try await discoverBeforeDeadline(discover)
-        try checkCurrent()
+        let previews = try await queue.discover(isCurrent: isCurrent, discover)
         guard !previews.isEmpty else { return }
         HandoffDiagnostics.emit("cinema queued count=\(previews.count)")
         isEpisode = feature.kind == .episode
         clips = previews
-        // Unknown lengths get an equal share of the known clips' average
-        // until the decoder reports the actual duration.
-        let lengths = previews.compactMap(\.clip.runtime).filter { $0.isFinite && $0 > 0 }
-        let estimate = lengths.isEmpty ? 1 : lengths.reduce(0, +) / Double(lengths.count)
-        durations = previews.map {
-            guard let seconds = $0.clip.runtime, seconds.isFinite, seconds > 0 else { return estimate }
-            return seconds
-        }
+        durations = CinemaPreviewQueue.durations(for: previews)
         defer {
             self.actions = nil
             player = nil
             clips = []
             durations = []
         }
-        var position: TimeInterval = 0
-        var paused = false
         #if os(tvOS)
         var cinemaFocus: ControlBarEntryModel.CinemaFocus?
         #endif
         while let preview = current {
-            try checkCurrent()
+            try queue.checkCurrent(isCurrent)
             let model: PlayerViewModel
             do {
-                model = try makePlayer(preview.clip, position)
+                model = try makePlayer(preview.clip, position.offset)
             } catch is CancellationError {
                 throw CancellationError()
             } catch {
-                PlozzLog.playback.error("Cinema preview source unavailable; skipping clip.")
-                index += 1
-                position = 0
+                guard let landing = try queue.next(after: index, preview: preview, command: .failed, drained: true,
+                                                   isCurrent: isCurrent, markWatched: markWatched) else { return }
+                position = landing
                 continue
             }
-            let (commands, continuation) = AsyncStream<Command>.makeStream()
-            pending = continuation
             #if os(tvOS)
             model.controls.controlBar.cinemaFocus = next == nil && cinemaFocus == .skipAll ? .primary : cinemaFocus
             #endif
@@ -169,12 +130,10 @@ public final class CinemaPreviewSession {
                     self?.setInteracting(presented, with: model)
                 }
             }
-            if paused { model.setPaused(true) }
-            let watchdog = Task { await self.monitor(model, isCurrent: isCurrent) }
-            var iterator = commands.makeAsyncIterator()
-            let command = await iterator.next()
-            watchdog.cancel()
-            pending = nil
+            if position.paused { model.setPaused(true) }
+            let command = await queue.waitForCommand(isCurrent: isCurrent) {
+                (model.videoEngine.currentTime, model.phase == .ready, model.controls.intendsPause || model.controls.isScrubbing)
+            }
             #if os(tvOS)
             // Each clip replaces the entire player. Capture intent before the outgoing controls lose focus.
             cinemaFocus = model.controls.controlBarVisible && model.controls.controlsVisible
@@ -182,101 +141,15 @@ public final class CinemaPreviewSession {
             #endif
             self.actions = nil
             restorePlayback = nil
-            if command != nil, !Task.isCancelled, !cancelled, isCurrent() {
+            if command != nil, queue.canContinue(isCurrent) {
                 await model.fadeBeforeEpisodeHandoff(keepingRange: false)
             }
-            let drained = await stopPreview(model)
+            let drained = await queue.drain { await model.stop() }
             player = nil
-            try checkCurrent()
-            guard let command, !model.isDismissingForDisplayTransition else { throw CancellationError() }
-            if case .finished = command, preview.isTrailer { markWatched(preview) }
-            guard drained else { return }
-            position = 0
-            paused = false
-            switch command {
-            case .finished, .skip:
-                index += 1
-            case .feature:
-                return
-            case .failed:
-                PlozzLog.playback.error("Cinema preview failed; skipping clip.")
-                index += 1
-            case let .jump(target, local, preservePause):
-                index = target
-                position = local
-                paused = preservePause
-            }
-        }
-    }
-
-    /// Bound unresponsive hosts even if an underlying provider ignores cancellation.
-    private func discoverBeforeDeadline(
-        _ discover: @escaping @MainActor () async throws -> [CinemaPreview]
-    ) async throws -> [CinemaPreview] {
-        let (results, output) = AsyncThrowingStream<[CinemaPreview], Error>.makeStream()
-        cancelDiscovery = { output.finish(throwing: CancellationError()) }
-        let work = Task {
-            do {
-                output.yield(try await discover())
-            } catch {
-                // A provider can cancel its own lookup without the viewer
-                // leaving playback. The parent checks authorization separately.
-                guard !Task.isCancelled else { return }
-                PlozzLog.playback.error("Cinema preview lookup failed; playing the feature.")
-                output.yield([])
-            }
-            output.finish()
-        }
-        let deadline = Task {
-            try await Task.sleep(for: .seconds(4))
-            PlozzLog.playback.error("Cinema preview lookup timed out; playing the feature.")
-            output.yield([])
-            output.finish()
-        }
-        defer { cancelDiscovery = nil; work.cancel(); deadline.cancel(); output.finish() }
-        var iterator = results.makeAsyncIterator()
-        guard let result = try await iterator.next() else { throw CancellationError() }
-        return result
-    }
-
-    /// Stop silences the engine before draining transport. Keep its idempotent
-    /// teardown alive, but abandon the rest of the queue if a server hangs.
-    private func stopPreview(_ model: PlayerViewModel) async -> Bool {
-        let (results, output) = AsyncStream<Bool>.makeStream()
-        Task {
-            await model.stop()
-            output.yield(true)
-            output.finish()
-        }
-        let deadline = Task {
-            try await Task.sleep(for: .seconds(3))
-            output.yield(false)
-            output.finish()
-        }
-        defer { deadline.cancel(); output.finish() }
-        var iterator = results.makeAsyncIterator()
-        let drained = await iterator.next() == true
-        if !drained, !Task.isCancelled {
-            PlozzLog.playback.error("Cinema preview cleanup timed out; skipping remaining previews.")
-        }
-        return drained
-    }
-
-    private func monitor(_ model: PlayerViewModel, isCurrent: @MainActor () -> Bool) async {
-        var lastProgress = ContinuousClock.now
-        var previous: TimeInterval = 0
-        while !Task.isCancelled, pending != nil, player === model {
-            do { try await Task.sleep(for: .seconds(1)) } catch { return }
-            guard player === model, pending != nil else { return }
-            guard isCurrent() else { cancel(); return }
-            let time = model.videoEngine.currentTime
-            if model.phase == .ready && (model.controls.intendsPause || model.controls.isScrubbing || time > previous) {
-                lastProgress = .now
-            } else if lastProgress.duration(to: .now) >= .seconds(12) {
-                failed(model)
-                return
-            }
-            previous = time
+            guard !model.isDismissingForDisplayTransition else { throw CancellationError() }
+            guard let landing = try queue.next(after: index, preview: preview, command: command, drained: drained,
+                                               isCurrent: isCurrent, markWatched: markWatched) else { return }
+            position = landing
         }
     }
 }

@@ -63,8 +63,10 @@ jobs:
       - name: Localization guard
         run: tools/l10n-guard.sh
 
-      - name: Localization importer regression tests
-        run: python3 -m unittest discover -s tools/tests -p 'test_l10n_*.py'
+      - name: Localization pipeline regression tests
+        run: |
+          python3 -m unittest discover -s tools/tests -p 'test_l10n_*.py'
+          python3 -m unittest discover -s tools/tests -p 'test_validation_scopes.py'
 
       - name: Release notes regression tests
         run: python3 -m unittest discover -s tools/tests -p 'test_release_notes*.py'
@@ -91,7 +93,7 @@ jobs:
         run: python3 -m unittest discover -s tools/tests -p 'test_xcresult_summary.py'
 
       # Freshness still runs locally; CI validates the committed catalog without
-      # rebuilding both platforms for extraction.
+      # rebuilding iOS, macOS and tvOS for extraction.
       - name: Localization catalog validation
         run: python3 tools/l10n-sync.py --validate-only
 

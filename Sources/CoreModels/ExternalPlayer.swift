@@ -174,7 +174,7 @@ public enum ExternalPlayerURL {
 
     public static func make(
         settings: ExternalPlayerSettings, mediaURL: URL, title: String,
-        position: TimeInterval, subtitles: [URL] = [], callbackScheme: String, nonce: UUID,
+        position: TimeInterval, subtitles: [URL] = [], callbackScheme: String?, nonce: UUID,
         allowPassword: Bool = false, ownedLocalURLs: Set<URL> = []
     ) throws -> URL {
         func supported(_ url: URL) -> Bool {
@@ -209,6 +209,8 @@ public enum ExternalPlayerURL {
         ]
         if settings.player.returnsProgress {
             query.append(URLQueryItem(name: "position", value: String(Int(position))))
+        }
+        if settings.player.returnsProgress, let callbackScheme {
             for outcome in ["success", "error"] {
                 var callback = URLComponents()
                 callback.scheme = callbackScheme

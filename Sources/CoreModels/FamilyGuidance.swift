@@ -1,5 +1,12 @@
 import Foundation
 
+package extension MediaItem {
+    var familyGuidanceSummary: FamilyGuidanceSummary? {
+        guard kind == .movie || kind == .series, let familyGuidance, familyGuidance.hasContent else { return nil }
+        return familyGuidance
+    }
+}
+
 public struct FamilyGuidanceSummary: Codable, Hashable, Sendable {
     public let recommendedAge: Double?
     public let qualityRating: Double?

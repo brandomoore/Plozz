@@ -233,10 +233,12 @@ final class JellyfinLiveTVTests: XCTestCase {
             """)]
         ])
         let provider = provider(http, kind: .emby)
-        let available = try await provider.liveTVAvailability()
+        let discovery = try await provider.discoverLiveTV(forceRefresh: false)
+        let available = discovery.availability
         XCTAssertEqual(available.status, .available)
         XCTAssertEqual(available.channelCount, 1)
-        let channels = try await provider.liveTVChannels()
+        let channels = try await discovery.lineup(from: provider)
+        XCTAssertEqual(channels.map(\.id), ["847"])
         XCTAssertNil(channels.first?.currentProgramme)
         let lease = try await provider.openLiveTVChannel(id: "847")
         await lease.close()
@@ -247,6 +249,7 @@ final class JellyfinLiveTVTests: XCTestCase {
         XCTAssertEqual(locator.resource.path, "Videos/847/stream.ts")
         XCTAssertEqual(locator.playSessionID, "emby-viewer")
         let requests = await http.requests
+        XCTAssertEqual(requests.filter { $0.path == "/LiveTv/Channels" }.count, 1)
         XCTAssertFalse(requests.contains { $0.path == "/LiveStreams/Open" })
         XCTAssertFalse(requests.contains { $0.path.contains("TunerHosts") || $0.path.contains("Configuration") })
         XCTAssertEqual(requests.first { $0.path == "/LiveStreams/Close" }?.query("LiveStreamId"), "emby-own-consumer")

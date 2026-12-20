@@ -1,11 +1,27 @@
 # FeatureMusic
 
-Music browsing (artists / albums / tracks) on **Apple TV, iPhone and iPad**, with
+Music browsing (artists / albums / songs) on **Apple TV, iPhone and iPad**, with
 an app-scoped audio player that is **independent** of the full-screen video `PlayerViewModel`,
 so audio keeps playing as the user navigates the rest of the app.
 The Music tab is integrated into the tvOS shell and, in development/TestFlight
 builds only, the iOS/iPadOS shell. App Store builds do not create the mobile
 music runtime or probe music libraries.
+
+Siri and Shortcuts use `SpokenMusicCatalog` for songs, albums, artists and
+playlists on Mac, Apple TV and music-enabled mobile builds. A saved selection
+is looked up again in its original viewer, account and visible library.
+Play Next and Add to Queue keep the current song and require the same account.
+Playback uses the existing stream resolver, lyrics preferences and play reporting.
+
+`MusicCopy` in CoreModels shares song labels, counts and playback failure text
+with native Mac. Mobile and Mac use `MusicTrack.linkedAlbum` and `linkedArtist`
+for the song menu. Each link keeps the source account and requires a nonblank
+provider ID.
+
+`MusicQueueOrder.step` drives transport and queue previews across platforms.
+Previous restarts after three seconds. Repeat One applies to natural ends, not
+manual skips. The player prerolls only a known, distinct queue occurrence;
+shuffled Repeat All chooses the next pass at the boundary.
 
 The mobile Music landing page puts its large title and the shell's shared circular
 profile button in one scrolling header, unless the native vertical toolbar
@@ -35,9 +51,10 @@ the additional entry is not required to enable it. See
 
 ## Responsibility
 
-- **Browse UI** — `MusicTabView`, `MusicScreens`, `MusicViewModels`,
-  `MusicAggregator`: artist / album / track screens that aggregate
-  across the active accounts via `MediaProvider`.
+- **Browse UI** — `MusicTabView` and `MusicScreens` use the shared
+  `FeatureMusicCore` landing and browse models. The Mac music library uses
+  the same landing loader and Recently Played merge, scoped to its selected
+  server and library.
 - **Audio engine** — `AudioPlaybackController`:
   - owns a single long-lived `AVQueuePlayer` + manually-managed queue so it
     can resolve each track's stream URL on demand and support shuffle /
@@ -96,7 +113,9 @@ the additional entry is not required to enable it. See
   superseded loads cannot publish/cache their fetch results; re-entering the
   page starts a fresh load even if an old cancelled request is still unwinding.
   Account, credential, profile and library-scope changes replace the retained
-  landing model instead of keeping its original provider context. Disk snapshots
+  landing model instead of keeping its original provider context. A successful
+  refresh with no results clears retained rows and the matching disk snapshot.
+  A failed history read is not confirmation that the library is empty. Disk snapshots
   and prewarming use the same identity, including the Plozz profile, server user,
   Plex Home viewer and visible libraries. Older unscoped snapshots are discarded.
 - **Playlist occurrences are distinct.** Preserve authored order and repeated
@@ -123,7 +142,9 @@ the additional entry is not required to enable it. See
 - **Metadata is not playback readiness.** Mobile system artwork loads off the
   transport path. Duration and artwork completions cannot publish across a newer
   selection; cancelled readiness waits exit instead of spinning until timeout.
-- **Queue edits preserve the playing occurrence.** Reordering uses final
+- **Queue edits preserve the playing occurrence.** `CoreModels.MusicQueueOrder`
+  assigns each insertion a distinct identity, even for identical tracks.
+  Reordering uses final
   positions relative to Up Next. Clearing history or upcoming tracks also
   updates the unshuffled order, and invalidates only the prepared next item.
 - **Mobile authorization is live.** Profile, server-user/credential, offline
@@ -257,7 +278,7 @@ uses generated silent audio and navigable track labels without connecting to a m
 - `AudioPlaybackController.swift` — the queue / session / remote-command
   / Now-Playing wiring.
 - `MusicArtworkFallback.swift` — how `MetadataKit` art is plugged in.
-- `MusicViewModels.swift` — screen state coordination.
+- [MusicViewModels.swift](../FeatureMusicCore/MusicViewModels.swift) — screen state coordination.
 
 ## AirPlay 2 / HomePod audio-drop recovery
 

@@ -75,15 +75,11 @@ private struct RatingSourceChoices: View {
     @State private var checking = true
 
     private var providers: [RatingProviderID] {
-        var ids = settings.orderedSources.filter {
-            $0 != .provider && (!$0.isAnimeOnly || category == .anime)
-        }.map { RatingProviderID($0) }
-        ids += sample.names.keys.filter { $0.source == .provider }.sorted { $0.key < $1.key }
-        return ids
+        sample.providers(for: category, settings: settings)
     }
 
     private func found(_ id: RatingProviderID) -> Bool {
-        discovery.online.contains(id.source) || sample.coverage[category]?[id] != nil
+        sample.found(id, category: category, online: discovery.online)
     }
 
     var body: some View {
@@ -194,21 +190,7 @@ private struct RatingSelectionPreview: View {
         if selected.isEmpty {
             Text("No ratings selected").settingsHelperText()
         } else {
-            RatingsBadgeRow(ratings: selected.enumerated().map { index, id in
-                var rating = ExternalRating(source: id.source, value: 8, scale: .outOfTen)
-                switch id.source {
-                case .rottenTomatoes, .rottenTomatoesAudience, .critic, .anilist:
-                    rating = .init(source: id.source, value: 80, scale: .percent)
-                case .metacritic:
-                    rating = .init(source: id.source, value: 80, scale: .outOfHundred)
-                case .letterboxd:
-                    rating = .init(source: id.source, value: 4, scale: .outOfFive)
-                case .provider:
-                    rating.providerDisplay = .init(sourceID: id.key, name: names[id] ?? id.source.displayName, value: "8", order: index)
-                default: break
-                }
-                return rating
-            })
+            RatingsBadgeRow(ratings: RatingAvailability.preview(selected, names: names))
             .accessibilityElement(children: .contain)
             .accessibilityLabel("Preview")
         }

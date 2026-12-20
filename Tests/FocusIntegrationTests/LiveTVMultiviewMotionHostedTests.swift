@@ -715,6 +715,7 @@ final class LiveTVMultiviewMotionHostedTests: XCTestCase {
         let url = try XCTUnwrap(Bundle(for: Self.self).url(
             forResource: "live-continuity", withExtension: "mp4", subdirectory: "Fixtures"))
         for (index, engine) in engines.enumerated() {
+            engine.configureLiveOutput(.init(isAudible: false, sharesAudioSession: true, suppressesDisplayMatching: true))
             await engine.load(request: PlaybackRequest(
                 item: MediaItem(id: "motion-\(index)", title: "Motion", kind: .movie),
                 streamURL: url), startPosition: 0)

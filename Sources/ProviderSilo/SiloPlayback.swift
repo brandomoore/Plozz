@@ -589,16 +589,15 @@ struct SiloPlaybackStart: Encodable {
         client_capabilities = Codecs(codecs_video: video, codecs_video_hardware: hardwareVideo, codecs_audio: audio,
                                      containers: containers, hdr: capabilities.supportsHDR10 || capabilities.supportsHLG,
                                      hdr_details: hdr)
-        #if os(tvOS)
-        let platform = "tvos"
-        let form = "tv"
-        #else
-        let platform = "ios"
-        let form = "mobile"
-        #endif
+        let device = ClientDevice.current
+        let form = switch device {
+        case .mac: "desktop"
+        case .appleTV: "tv"
+        case .iPhone, .iPad, .unknown: "mobile"
+        }
         client_playback_context = Context(
-            form_factor: form, app_version: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0",
-            device: .init(platform: platform), output: .init(hdr_details: hdr),
+            form_factor: form, app_version: AppVersionIdentity.current.marketingVersion,
+            device: .init(platform: device.platform.lowercased()), output: .init(hdr_details: hdr),
             deliveries: [
                 "original_http": Delivery(
                     enabled: streaming.map { !$0.requiresEncoding } ?? !forceTranscode,

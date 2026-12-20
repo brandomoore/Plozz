@@ -1,26 +1,30 @@
 #if canImport(SwiftUI)
 import CoreNetworking
+import CoreModels
+import SharedRendering
 import SwiftUI
 #if canImport(UIKit)
 import UIKit
 #endif
 
-public enum PlozzBrand: String, CaseIterable, Identifiable {
-    case standard = "Default", mascot = "Mascot", classic = "Classic"
-    public var id: Self { self }
-    public var title: LocalizedStringResource {
-        switch self {
-        case .standard: "Default"
-        case .mascot: "Plozzy"
-        case .classic: "Classic"
-        }
-    }
+public typealias PlozzBrand = PlozzLogoChoice
 
+extension PlozzBrand {
     var alternateName: String? { self == .standard ? nil : rawValue }
 }
 
 public extension EnvironmentValues {
     @Entry var plozzBrand: PlozzBrand = .standard
+}
+
+public struct PlozzOnboardingLogo: View {
+    @Environment(\.plozzBrand) private var brand
+
+    public init() {}
+
+    public var body: some View {
+        OnboardingBrandMark(brand: brand, modernAssets: .module)
+    }
 }
 
 #if canImport(UIKit)
@@ -100,7 +104,7 @@ public struct PlozzBrandArtwork: View {
         switch role {
         case .neutral: Image("PlozzLogo")
         case .sad: Image("PlozzLogoSad")
-        case .wordmark: Image("PlozzWordmark")
+        case .wordmark: Image("PlozzWordmark", bundle: .module)
         }
     }
 }

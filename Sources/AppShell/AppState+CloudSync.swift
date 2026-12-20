@@ -365,81 +365,10 @@ extension AppState {
     /// re-capture after applying a remote change is byte-identical (the anti-clobber
     /// invariant). NEVER tokens; NOT the device-local active-profile selection.
     public func captureSyncRecords(fallback: [SyncRecordID: Data]) -> [SyncRecordID: Data] {
-        var out: [SyncRecordID: Data] = [:]
-        let localProfileIDs = Set(profilesModel.profilesForSync.map(\.id))
-
-        // Descriptors: this device's signed-in accounts PLUS the ones it has synced
-        // but isn't signed into (pending). H2: keep the last-synced bytes when the
-        // descriptor's meaningful fields are unchanged, so a per-device reachable-URL
-        // difference doesn't churn/clobber the shared record. Household-removed
-        // (tombstoned) accounts are excluded so their descriptor is deleted from the
-        // zone; a `.removal` record is published for each instead.
-        let removedStore = RemovedAccountsStore()
-        let removedIDs = removedStore.removedIDs
-        for d in Self.mergedAccountDescriptors(signedIn: accountsProviders.accounts)
-        where !removedIDs.contains(d.id) {
-            let name = SyncRecordKey(kind: .descriptor, id: d.id).recordName
-            if let bytes = Self.stableDescriptorBytes(d, fallback: fallback[name]) {
-                out[name] = bytes
-            }
-        }
-        // Removal tombstones: one per household-removed account, so every device signs
-        // it out and stops re-publishing it.
-        for (id, epoch) in removedStore.all {
-            if let data = CanonicalJSON.encode(AccountRemovalDTO(accountID: id, removedAtEpoch: epoch)) {
-                out[SyncRecordKey(kind: .removal, id: id).recordName] = data
-            }
-        }
-        // The surviving profiles, their membership, and per-key settings.
-        let photoSources = ProfilePhotoSourceSyncMap(accounts: accountsProviders.accounts)
-        for p in profilesModel.profilesForSync {
-            if let data = CanonicalJSON.encode(ProfileSyncDTO(profile: p, photoSources: photoSources)) {
-                out[SyncRecordKey(kind: .profile, id: p.id).recordName] = data
-            }
-            let membershipKey = SyncRecordKey(kind: .membership, id: p.id).recordName
-            out[membershipKey] = profilesModel.captureAccountMembership(for: p.id, fallback: fallback[membershipKey])
-            let ns = p.settingsNamespace(isDefault: profilesModel.isDefault(p))
-            for (baseKey, blob) in ProfileSettingsTransfer.capture(namespace: ns) {
-                out[SyncRecordKey(kind: .setting, id: p.id, subkey: baseKey).recordName] = blob
-            }
-        }
-        // C5: back-fill setting/membership from last-synced bytes for not-yet-hydrated
-        // profiles, without resurrecting a locally-deleted profile's children. Shared,
-        // unit-tested logic in SyncCaptureFallback.
-        return SyncCaptureFallback.merge(live: out, fallback: fallback, localProfileIDs: localProfileIDs)
-    }
-
-    /// H2 stability: if the last-synced descriptor bytes decode to a descriptor whose
-    /// meaningful fields equal the freshly-derived one, reuse those bytes verbatim
-    /// (preserving advisory `candidateBaseURLs`/`recordVersion`) so no spurious edit is
-    /// published. Otherwise emit the new canonical bytes.
-    static func stableDescriptorBytes(_ d: SyncedAccountDescriptor, fallback: Data?) -> Data? {
-        if let fallback,
-           let prev = CanonicalJSON.decode(SyncedAccountDescriptor.self, from: fallback) {
-            let cleanPrev = prev.sanitizingURLs()
-            if cleanPrev.semanticallyEqualForSync(to: d) {
-                // Reuse the stable bytes (preserving advisory URLs + the ORIGINAL
-                // publisher's origin), but back-fill origin once if the stored record
-                // predates origin stamping and this device knows it — a one-time
-                // re-publish that then re-stabilizes.
-                var merged = cleanPrev
-                if merged.originDeviceName == nil, d.originDeviceName != nil {
-                    merged.originDeviceName = d.originDeviceName
-                    merged.originDeviceKind = d.originDeviceKind
-                }
-                return CanonicalJSON.encode(merged)
-            }
-            // Meaningful fields changed (e.g. a rename) → publish the new descriptor,
-            // but keep the ORIGINAL publisher's origin rather than overwriting it with
-            // the editing device.
-            var out = d
-            if cleanPrev.originDeviceName != nil {
-                out.originDeviceName = cleanPrev.originDeviceName
-                out.originDeviceKind = cleanPrev.originDeviceKind
-            }
-            return CanonicalJSON.encode(out)
-        }
-        return CanonicalJSON.encode(d)
+        HouseholdSyncRecords(profiles: profilesModel).capture(
+            accounts: accountsProviders.accounts, deviceName: DeviceDisplayName.current(fallback: "Apple TV"),
+            kind: "tv", fallback: fallback
+        )
     }
 
     /// Drop local state DERIVED from a previous iCloud account so it is never
@@ -454,23 +383,6 @@ extension AppState {
         refreshPendingSyncedServers()
     }
 
-    /// The household's FULL server descriptor set: this device's signed-in accounts
-    /// PLUS the descriptors it has synced but isn't signed into (pending). Including
-    /// the pending ones is essential — otherwise a device would omit them from its
-    /// snapshot and DELETE another device's servers for the whole household.
-    static func mergedAccountDescriptors(signedIn accounts: [Account]) -> [SyncedAccountDescriptor] {
-        var byID: [String: SyncedAccountDescriptor] = [:]
-        for d in PendingSyncedServersStore().all { byID[d.id] = d.sanitizingURLs() }
-        // Stamp this Apple TV as the origin of its own signed-in servers so peers can
-        // show "Set up with <this TV>". Preserved across re-publish (origin is excluded
-        // from semanticallyEqualForSync), so it names the ORIGIN device.
-        let originName = DeviceDisplayName.current(fallback: "Apple TV")
-        for a in accounts {
-            byID[a.id] = SyncedAccountDescriptor(account: a).stampingOrigin(name: originName, kind: "tv") // signed-in wins
-        }
-        return byID.values.sorted { $0.id < $1.id }
-    }
-
     // MARK: Apply side (V3 exact apply)
 
     /// Apply the EXACT local changes the ledger dictated (nil value = delete). CONFIG
@@ -479,142 +391,18 @@ extension AppState {
     /// non-secret library configuration. Applying exactly these keeps
     /// capture(apply) == record (no clobber).
     public func applySyncRecords(_ changes: SyncLocalChanges) {
-        var profileUpserts: [String: ProfileSyncDTO] = [:]
-        var profileDeletes: Set<String> = []
-        var membershipSet: [String: [String]] = [:]
-        var membershipClear: Set<String> = []
-        var settingWrites: [(pid: String, key: String, blob: Data)] = []
-        var settingRemoves: [(pid: String, key: String)] = []
-        var descriptorsTouched = false
-        var receivedDescriptors: [SyncedAccountDescriptor] = []
-        var pendingStore = PendingSyncedServersStore()
-        var removalUpserts: [String: Int] = [:]
-        var removalClears: Set<String> = []
-
-        for (name, value) in changes {
-            guard let key = SyncRecordKey.parse(name) else { continue }
-            switch key.kind {
-            case .profile:
-                if let value, let dto = CanonicalJSON.decode(ProfileSyncDTO.self, from: value) {
-                    profileUpserts[key.id] = dto
-                } else if value == nil {
-                    profileDeletes.insert(key.id)
-                }
-            case .membership:
-                if let value, let ids = CanonicalJSON.decode([String].self, from: value) {
-                    membershipSet[key.id] = ids
-                } else if value == nil {
-                    membershipClear.insert(key.id)
-                }
-            case .setting:
-                if let value { settingWrites.append((key.id, key.subkey, value)) }
-                else { settingRemoves.append((key.id, key.subkey)) }
-            case .descriptor:
-                descriptorsTouched = true
-                if let value, let d = CanonicalJSON.decode(SyncedAccountDescriptor.self, from: value) {
-                    pendingStore.upsertSynced(d.sanitizingURLs())
-                    receivedDescriptors.append(d.sanitizingURLs())
-                } else if value == nil {
-                    pendingStore.removeSynced(key.id)
-                }
-            case .removal:
-                if let value, let dto = CanonicalJSON.decode(AccountRemovalDTO.self, from: value) {
-                    removalUpserts[key.id] = dto.removedAtEpoch
-                } else if value == nil {
-                    removalClears.insert(key.id)
-                }
-            }
-        }
-
-        // Household removals: record the tombstone, sign the account out here if this
-        // device holds it, and drop it from the pending list. A cleared removal (the
-        // server was re-added on a peer) lets its descriptor flow again.
-        if !removalUpserts.isEmpty || !removalClears.isEmpty {
-            descriptorsTouched = true   // re-add clears must refresh pending/auto-connect too
-            var removed = RemovedAccountsStore()
-            for (id, epoch) in removalUpserts {
-                removed.markRemoved(id, at: epoch)
-                pendingStore.removeSynced(id)
-                // A queued setup prompt for a now-removed server must not linger — the
-                // user could otherwise accept it and undo the removal.
-                if cloudSyncUI.pendingServerPrompt?.id == id { cloudSyncUI.pendingServerPrompt = nil }
-                if accountsProviders.accounts.contains(where: { $0.id == id }) {
-                    removeAccount(id: id)
-                }
-            }
-            for id in removalClears { removed.clear(id) }
-        }
-
-        accountsProviders.applySyncedMediaShareLibraries(receivedDescriptors)
-
-        // 1. Profiles: cosmetic upserts + authoritative deletions.
-        // Accounts this device KNOWS aren't Plex. Synced ids for servers not
-        // signed in here have an unknown provider, and are deliberately treated
-        // as possibly-Plex — see `noteIdentityQuestions`.
-        let knownNonPlexAccountIDs = Set(
-            accountsProviders.accounts
-                .filter { $0.server.provider != .plex }
-                .map(\.id)
-        )
-        // Which profiles this device had BEFORE applying the upserts, so the
-        // backfill below can tell a genuine first arrival from a cosmetic update
-        // to one we already knew. Backfilling on every upsert would re-record
-        // questions the user has already answered — or declined — and a remote
-        // rename would silently re-gate their imports.
-        let knownProfileIDs = Set(profilesModel.profiles.map(\.id))
-        // Captured BEFORE anything is applied: a synced delete of the ACTIVE
-        // Kids Profile re-points the selection with no user action, and the
-        // parental gate can only tell that happened if it knows where we were.
         let outgoingProfile = profilesModel.activeProfile
-        if !profileUpserts.isEmpty || !profileDeletes.isEmpty {
-            for profileID in profileDeletes {
-                removeMediaAliases(forProfileID: profileID)
-            }
-            profilesModel.applySyncedProfileDTOs(
-                profileUpserts, deletions: profileDeletes,
-                photoSources: ProfilePhotoSourceSyncMap(accounts: accountsProviders.accounts))
-            // A profile can arrive in a LATER batch than its membership, so that
-            // membership was applied with no profile to record the identity
-            // question against — and being already persisted, an identical later
-            // sync shows nothing newly enabled and never asks. Backfill on
-            // arrival; a profile new to this device is exactly one nobody here
-            // has been asked about.
-            for dto in profileUpserts where !knownProfileIDs.contains(dto.key) {
-                profilesModel.noteIdentityQuestionsForArrivedProfile(
-                    dto.key,
-                    knownNonPlexAccountIDs: knownNonPlexAccountIDs
-                )
-            }
-        }
-        // 2. Settings: write/remove exactly the changed keys, under each profile's ns.
-        for w in settingWrites {
-            guard let ns = namespace(forProfileID: w.pid) else { continue }
-            ProfileSettingsTransfer.applyOne(baseKey: w.key, blob: w.blob, namespace: ns)
-        }
-        for r in settingRemoves {
-            guard let ns = namespace(forProfileID: r.pid) else { continue }
-            ProfileSettingsTransfer.removeOne(baseKey: r.key, namespace: ns)
-        }
-        // 3. Membership: store the EXACT synced id set (no filter) so capture==apply;
-        // consumers intersect with signed-in accounts at the point of USE. Apply even
-        // for a not-yet-local profile (cross-batch ordering) — it's keyed by id and
-        // re-read on capture once the profile lands (S5).
-        if !membershipSet.isEmpty || !membershipClear.isEmpty {
-            // Applied through the shared path so a server the SYNC switches on
-            // asks who you are there, exactly as the local toggle does — see
-            // `applySyncedMembership`. Without it a profile set up correctly on
-            // one device inherits the account owner's watchlist on another.
-            for (pid, ids) in membershipSet {
-                profilesModel.applySyncedMembership(
-                    ids,
-                    forProfile: pid,
-                    knownNonPlexAccountIDs: knownNonPlexAccountIDs
-                )
-            }
-            for pid in membershipClear { profilesModel.clearActiveAccountIDs(for: pid) }
-        }
+        let applied = HouseholdSyncRecords(profiles: profilesModel).apply(
+            changes, currentAccounts: { accountsProviders.accounts },
+            removeAccount: { id in
+                if cloudSyncUI.pendingServerPrompt?.id == id { cloudSyncUI.pendingServerPrompt = nil }
+                if accountsProviders.accounts.contains(where: { $0.id == id }) { removeAccount(id: id) }
+            },
+            applyShares: accountsProviders.applySyncedMediaShareLibraries,
+            removeProfile: removeMediaAliases(forProfileID:)
+        )
         // 4. Descriptors → pending "needs sign-in" servers.
-        if descriptorsTouched { refreshPendingSyncedServers() }
+        if applied.descriptorsTouched { refreshPendingSyncedServers() }
 
         rebuildSettingsModels()
         // A remote change can make a DIFFERENT profile active — a peer deleting
@@ -623,19 +411,6 @@ extension AppState {
         // gate so neither ends with an unlocked view of a locked profile.
         profileFlow.enforceLockOnActiveProfile(leaving: outgoingProfile)
         PlozzLog.sync.info("CloudSync: applied \(changes.count) exact change(s)")
-    }
-
-    /// The settings UserDefaults namespace for a profile id, or nil if unknown here.
-    private func namespace(forProfileID pid: String) -> String?? {
-        if let p = profilesModel.profiles.first(where: { $0.id == pid }) {
-            return .some(p.settingsNamespace(isDefault: profilesModel.isDefault(p)))
-        }
-        // Profile not local yet (arrived in an earlier fetch batch than its own
-        // record): apply the setting anyway under its derived namespace so it's present
-        // when the profile lands — otherwise a later capture would omit it and delete
-        // it for the household (S5). The default profile is always seeded locally, so an
-        // absent profile is definitely non-default ⇒ namespace = its id.
-        return .some(pid)
     }
 
     // MARK: Pending synced servers
@@ -975,113 +750,16 @@ extension AppState {
     func captureMediaStateSyncRecords(
         fallback: [SyncRecordID: Data]
     ) async -> [SyncRecordID: Data] {
-        var captured = fallback
-        do {
-            captured = try await mediaAliasLedger.captureAllAliasSyncRecords(
-                profileIDs: profilesModel.profilesForSync.map(\.id),
-                fallback: fallback
-            )
-            for profile in profilesModel.profilesForSync {
-                try universalWatchlist.hydrate(profileID: profile.id)
-                captured.merge(
-                    try universalWatchlist.captureSyncRecords(
-                        profileID: profile.id,
-                        fallback: fallback
-                    ),
-                    uniquingKeysWith: { _, watchlist in watchlist }
-                )
-            }
-        } catch {
-            PlozzLog.sync.error(
-                "Media aliases: capture failed; preserving sync baseline: \(error.localizedDescription)"
-            )
-            captured = fallback
-        }
-        let pending = profilesModel.pendingSyncedDeletionProfileIDs
-        return captured.filter { name, _ in
-            let profileID = MediaStateRecordKey.parse(name)?.profileID
-                ?? WatchlistMediaStateRecordKey.parse(name)?.profileID
-            return profileID.map { !pending.contains($0) } ?? true
-        }
+        await MediaSyncRecords(profiles: profilesModel, aliases: mediaAliasLedger, watchlist: universalWatchlist)
+            .capture(fallback: fallback)
     }
 
     func applyMediaStateSyncRecords(
         _ changes: SyncLocalChanges, localCaptureDigests: [SyncRecordID: Data]? = nil
     ) async {
-        var parsed: [MediaAliasRemoteChange] = []
-        var watchlistChanges:
-            [String: [WatchlistMediaStateRecordKey: Data]] = [:]
-        var invalidNameCount = 0
-        for (recordName, value) in changes {
-            if let key = MediaStateRecordKey.parse(recordName) {
-                parsed.append(MediaAliasRemoteChange(key: key, value: value))
-            } else if let key = WatchlistMediaStateRecordKey.parse(recordName) {
-                if let value {
-                    watchlistChanges[key.profileID, default: [:]][key] = value
-                }
-            } else {
-                invalidNameCount += 1
-            }
-        }
-        if invalidNameCount > 0 {
-            PlozzLog.sync.error(
-                "Media aliases: rejected \(invalidNameCount) invalid record name(s)"
-            )
-        }
-        do {
-            let report = try await mediaAliasLedger.applyRemoteChanges(parsed)
-            if !report.rejectedRecordNames.isEmpty {
-                PlozzLog.sync.error(
-                    "Media aliases: rejected \(report.rejectedRecordNames.count) malformed record(s)"
-                )
-            }
-        } catch {
-            PlozzLog.sync.error("Media aliases: remote apply failed")
-        }
-
-        var appliedWatchlistCount = 0
-        var rejectedWatchlistCount = 0
-        var ignoredDeletedProfileCount = 0
-        var preservedLocalCount = 0
-        for profileID in watchlistChanges.keys.sorted() {
-            guard let records = watchlistChanges[profileID] else { continue }
-            do {
-                let report = try universalWatchlist.applyRemoteSyncRecords(
-                    profileID: profileID,
-                    changes: records,
-                    localCaptureDigests: localCaptureDigests
-                )
-                appliedWatchlistCount += report.appliedCount
-                rejectedWatchlistCount += report.rejectedCount
-                preservedLocalCount += report.preservedLocalCount
-                ignoredDeletedProfileCount +=
-                    report.ignoredDeletedProfileRecordNames.count
-                if report.appliedCount > 0 {
-                    try universalWatchlist.reconcileAliases(
-                        profileID: profileID,
-                        aliasSnapshot:
-                            mediaAliasLedger.snapshotsByProfile[profileID]
-                                ?? .empty
-                    )
-                }
-            } catch {
-                rejectedWatchlistCount += records.count
-            }
-        }
-        if rejectedWatchlistCount > 0 || ignoredDeletedProfileCount > 0 {
-            PlozzLog.sync.error(
-                "Watchlist sync rejected=\(rejectedWatchlistCount) ignoredDeletedProfile=\(ignoredDeletedProfileCount)"
-            )
-        }
-        if appliedWatchlistCount > 0 {
-            // Through the host, so the memoized membership set is dropped with
-            // it: a remote removal that leaves the active count where it was is
-            // otherwise invisible to that memo's revision key.
-            announceUniversalWatchlistDidChange()
-        }
-        if preservedLocalCount > 0 {
-            PlozzLog.sync.info("Watchlist sync preserved \(preservedLocalCount) newer uncaptured local action(s)")
-            scheduleCloudPublish()
-        }
+        await MediaSyncRecords(profiles: profilesModel, aliases: mediaAliasLedger, watchlist: universalWatchlist)
+            .apply(changes, localCaptureDigests: localCaptureDigests,
+                   announceUniversalWatchlistDidChange: { announceUniversalWatchlistDidChange() },
+                   scheduleCloudPublish: { scheduleCloudPublish() })
     }
 }

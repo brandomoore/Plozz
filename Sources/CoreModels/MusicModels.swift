@@ -1,5 +1,14 @@
 import Foundation
 
+package enum MusicCopy {
+    package static let songs: LocalizedStringResource = "Songs"
+    package static let playbackFailed: LocalizedStringResource = "Couldn’t play this song."
+
+    package static func songCount(_ count: Int) -> LocalizedStringResource {
+        "^[\(count) song](inflect: true)"
+    }
+}
+
 // MARK: - Music domain models (additive, non-breaking)
 //
 // These value types model a music library's Artist → Album → Track hierarchy
@@ -52,7 +61,7 @@ public enum MusicSearchHit: Hashable, Identifiable, Sendable {
         }
     }
 
-    public var title: String {
+    public var title: String {  // l10n:content — provider-supplied music title or artist name
         switch self {
         case .artist(let artist): artist.name
         case .album(let album): album.title
@@ -227,6 +236,17 @@ public struct MusicTrack: Codable, Hashable, Identifiable, Sendable {
     public func isSameQueueEntry(as other: MusicTrack) -> Bool {
         id == other.id && sourceAccountID == other.sourceAccountID
             && playlistEntryID == other.playlistEntryID
+    }
+
+    public var linkedAlbum: MusicAlbum? {
+        guard let albumID, !albumID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        return MusicAlbum(id: albumID, title: albumTitle ?? title, artistName: artistName, artistID: artistID,
+                          artworkURL: artworkURL, sourceAccountID: sourceAccountID)
+    }
+
+    public var linkedArtist: MusicArtist? {
+        guard let artistID, !artistID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        return MusicArtist(id: artistID, name: artistName ?? "", sourceAccountID: sourceAccountID)
     }
 
     /// A human-friendly subtitle line, e.g. `Artist · Album`.

@@ -444,6 +444,61 @@ public struct SubtitleStyle: Codable, Equatable, Sendable {
         return style
     }
 
+    /// Commit an edit against the displayed values, not stale custom settings.
+    /// Control avoidance and ASS policy are independent of system matching.
+    package func applyingEdit(_ next: Self, displayed effective: Self) -> Self {
+        guard next != effective else { return self }
+        var policyOnly = effective
+        policyOnly.avoidsPlayerControls = next.avoidsPlayerControls
+        policyOnly.overridesASSStyling = next.overridesASSStyling
+        if next == policyOnly {
+            var saved = self
+            saved.avoidsPlayerControls = next.avoidsPlayerControls
+            saved.overridesASSStyling = next.overridesASSStyling
+            return saved
+        }
+        var next = next
+        if next.fontFamily != effective.fontFamily || next.systemFont != effective.systemFont {
+            next.fontDescriptor = nil
+        }
+        if next.edge.style != effective.edge.style { next.captionEdgeStyleRawValue = nil }
+        if next.usesSourceColors != effective.usesSourceColors {
+            next.captionSourceOverrides?.foregroundColor = next.usesSourceColors
+        } else if next.captionSourceOverrides?.foregroundColor != effective.captionSourceOverrides?.foregroundColor,
+                  let allowsColor = next.captionSourceOverrides?.foregroundColor {
+            next.usesSourceColors = allowsColor
+        }
+        // Mark a new uniform edge so legacy decoding doesn't fold it into the border.
+        if next.edge.style == .uniform, next.captionSourceOverrides == nil {
+            var policy = SubtitleCaptionSourceOverrides()
+            policy.foregroundColor = next.usesSourceColors
+            policy.foregroundOpacity = next.usesSourceColors
+            next.captionSourceOverrides = policy
+        }
+        next.followsSystemStyle = false
+        return next
+    }
+
+    package var outlineColor: Color? {
+        if border.isEnabled { return border.color }
+        return edge.style == .uniform ? edge.color : nil
+    }
+
+    package var outlineWidth: Double {
+        max(0, border.isEnabled ? border.width : 0, edge.style == .uniform ? edge.thickness : 0)
+    }
+
+    package func shadow(scale: Double) -> (offset: CGSize, blur: CGFloat)? {
+        let t = edge.thickness * scale
+        guard t > 0 else { return nil }
+        switch edge.style {
+        case .dropShadow: return (CGSize(width: t * 0.6, height: t * 0.6), t)
+        case .raised: return (CGSize(width: t, height: t), 0)
+        case .depressed: return (CGSize(width: -t, height: -t), 0)
+        case .none, .uniform: return nil
+        }
+    }
+
     /// Draw text cues where the subtitle file places them (ASS `\an`/`\pos`,
     /// SRT `{\an8}`, WebVTT `line`/`position`). Off seats every cue in the
     /// dialogue lane at ``verticalPosition``. Cues without placement always

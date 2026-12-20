@@ -1,5 +1,14 @@
 # CoreUI
 
+`SharedRendering` owns the portable theme palette, gradient mesh, swatches,
+hero scrim and fade curves, landscape detail height, technical format badges,
+onboarding mark, profile lock and avatar copy,
+Home Live TV card layout, Continue Watching presentation
+preferences, media chrome, resume progress capsule, library collage composition
+title and crew facts (`MediaDetailFact`), and the `MediaRailLayout` /
+`DesktopMediaRailLayout` sizing rules. CoreUI keeps the public
+theme names, platform-specific gradient composition and dialog ownership.
+
 `SettingsAdjustmentFocusScope` optionally reports `onEditingEnded(cancelled:)`.
 Arrow release commits an adjustment; focus loss, disappearance, app deactivation
 and recognizer cancellation discard pending input. Swipes default to one step;
@@ -502,6 +511,8 @@ does not advance in inactive scenes, and fires immediately with Reduce Motion.
 The shell may retain the launch presentation for that intro without delaying
 startup work. Longer loading keeps the existing eight-second expression loop.
 
+`SharedRendering` owns the poster loading surface, missing-art placeholder,
+reveal duration, and width-based placeholder counts used by TV, mobile and Mac.
 Loading placeholders share `shimmering()`. Its static gradient band is rasterized
 before the animated translation, avoiding repeated gradient work without
 rasterizing the placeholder content or changing the sweep, masking, or intensity.
@@ -523,6 +534,12 @@ cost from loaded cards and network/provider work.
 Loading jokes wait 11 seconds before appearing by default, then retain their
 5.5-second cadence. `LoadingMessagesView` and the model share the sequencer's
 default delay; individual callers can still supply an explicit grace period.
+
+`SharedRendering` owns the portable Continue Watching artwork geometry,
+reflections, logo contrast, caption formatting, scrim, playback pill and
+download badge. CoreUI keeps UIKit image preparation and the metrics-driven
+`ResumeChipOverlay`; native macOS uses the same rendering primitives in Home,
+the player and Settings previews.
 
 Continue Watching's profile-scoped Playback details choice applies to Artwork + logo,
 Thumbnail, and Poster, on Home and library rows.
@@ -1205,7 +1222,7 @@ Density, Dynamic Type, and the minimum height follow the same shared metric.
   continuous synopsis, including blurred captions. Provider metadata and
   expanded synopsis formatting remain unchanged; protected prose stays absent
   from presentation accessibility and debug output.
-- **QR images** — `QRCodeView` renders on a worker actor, including Core Image
+- **QR images** — `QRCodeView` from `SharedRendering` renders on a worker actor, including Core Image
   initialization. Settings, account authorization and device pairing share it.
   Payload/correction/mask changes replace the request; cancelled work cannot
   publish an old code. Theme tint is applied to a transparent mask without
@@ -1471,9 +1488,10 @@ Density, Dynamic Type, and the minimum height follow the same shared metric.
   with the existing spoiler-safe title inside the slot if captions are hidden. Loaded art remains
   label-free, visible captions are not duplicated, and loading/failure never
   changes card height. Spoiler blur applies to images, not fallback names.
-  The mobile series episode rail and Episode Info use `EpisodeArtworkSource`.
+  Episode cards, Episode Info and Up Next use `EpisodeArtworkSource`.
   Blur obscures an unstarted episode's still; Placeholder Art selects only show
-  artwork or a neutral placeholder, even after the real still was cached.
+  artwork or a neutral placeholder. Both the initial candidates and asynchronous
+  fallback reject resized copies of the episode still, even if already cached.
   In-progress episodes keep their still, but their title and synopsis remain
   protected until watched. Hiding ratings is a separate profile preference.
 - **Content state** — `ContentStateView` renders the `LoadState`
@@ -1498,6 +1516,8 @@ Density, Dynamic Type, and the minimum height follow the same shared metric.
 - **Cast & metadata cards** — `CastRowView` and friends, used by Home /
   detail. Family guidance uses the Common Sense circle/check artwork, with a
   palette-selected light/dark variant shared by the inline age and guidance panel.
+  SharedRendering owns the mark, reader state, pages and review content for
+  TV, mobile and Mac; each platform keeps its native navigation and reading controls.
   The inline mark retains its original 32 points on TV and 24 Dynamic Type-scaled
   points on mobile. TV uses a 1-point optical overlap of the transparent insets,
   keeping the visible mark close to its age; mobile retains its

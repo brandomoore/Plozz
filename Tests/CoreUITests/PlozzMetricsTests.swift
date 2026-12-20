@@ -182,15 +182,23 @@ final class PlozzMetricsTests: XCTestCase {
     func testTVTextSizeReflowsHomeRailsAndScalesHeadingsAtEveryDensity() {
         let sizes: [DynamicTypeSize] = [.large, .xLarge, .xxLarge, .xxxLarge, .accessibility1,
                                         .accessibility2, .accessibility3, .accessibility4, .accessibility5]
+        // tvOS 26 returns fixed UIKit metrics even for explicit accessibility traits.
+        let largest = UITraitCollection(preferredContentSizeCategory: .accessibilityExtraExtraExtraLarge)
+        let scales = UIFontMetrics(forTextStyle: .headline).scaledValue(for: 100, compatibleWith: largest) > 100
+        if #available(tvOS 27, *) { XCTAssertTrue(scales) }
+        func checkGrowth(_ larger: CGFloat, _ smaller: CGFloat, line: UInt = #line) {
+            if scales { XCTAssertGreaterThan(larger, smaller, line: line) }
+            else { XCTAssertEqual(larger, smaller, line: line) }
+        }
         let viewport: CGFloat = 1776
         for density in UIDensity.allCases {
             let steps = sizes.map { PlozzMetrics(density: density, dynamicTypeSize: $0) }
             for (smaller, larger) in zip(steps, steps.dropFirst()) {
-                XCTAssertGreaterThan(larger.sectionHeaderFontSize, smaller.sectionHeaderFontSize)
+                checkGrowth(larger.sectionHeaderFontSize, smaller.sectionHeaderFontSize)
             }
-            XCTAssertGreaterThan(steps.last!.cardStatusCueFontSize, steps[0].cardStatusCueFontSize)
-            XCTAssertGreaterThan(steps.last!.cardStatusCueHorizontalPadding, steps[0].cardStatusCueHorizontalPadding)
-            XCTAssertGreaterThan(steps.last!.cardStatusCueVerticalPadding, steps[0].cardStatusCueVerticalPadding)
+            checkGrowth(steps.last!.cardStatusCueFontSize, steps[0].cardStatusCueFontSize)
+            checkGrowth(steps.last!.cardStatusCueHorizontalPadding, steps[0].cardStatusCueHorizontalPadding)
+            checkGrowth(steps.last!.cardStatusCueVerticalPadding, steps[0].cardStatusCueVerticalPadding)
             for style in CardStyle.allCases {
                 let posters = steps.map { m in
                     let slot = m.portraitRowSlotWidth(viewportWidth: viewport, leadingInset: 0, cardStyle: style)
@@ -207,7 +215,7 @@ final class PlozzMetricsTests: XCTestCase {
                 }
                 for widths in [posters, libraries] {
                     XCTAssertEqual(widths, widths.sorted())
-                    XCTAssertGreaterThan(widths.last!, widths[0])
+                    checkGrowth(widths.last!, widths[0])
                 }
             }
         }
@@ -215,7 +223,7 @@ final class PlozzMetricsTests: XCTestCase {
             FeaturedCardLayout.rail(viewportWidth: viewport, television: true,
                                     textWidthScale: PlozzMetrics(density: .standard, dynamicTypeSize: $0).railTextWidthScale)
         }
-        XCTAssertGreaterThan(featured.last!.size.width, featured[0].size.width)
+        checkGrowth(featured.last!.size.width, featured[0].size.width)
         for (size, gap) in featured {
             let pitch = size.width + gap
             let available = viewport - PlozzTheme.Metrics.screenPadding

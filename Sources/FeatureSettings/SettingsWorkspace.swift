@@ -191,39 +191,6 @@ private struct SettingsSectionFocusPreference: ViewModifier {
     }
 }
 
-struct SettingsSectionLabel: View {
-    let title: Text
-    let icon: String?
-    let assetIcon: String?
-    let value: Text?
-    let subtitle: Text?
-    var subtitleContent: AnyView?
-    var accessorySymbol = "chevron.forward"
-    var isExperimental = false
-
-    var body: some View {
-        SettingsRowLabel(icon: icon, assetIcon: assetIcon, title: title, isExperimental: isExperimental, secondary: {
-            Group {
-                if let subtitleContent {
-                    subtitleContent
-                } else {
-                    subtitle
-                }
-            }
-            .font(SettingsRowMetrics.helperFont)
-            .settingsRowSecondary()
-            .lineLimit(2)
-        }, trailing: {
-            HStack(spacing: 10) {
-                value?.font(.caption).settingsRowSecondary()
-                Image(systemName: accessorySymbol)
-                    .font(.caption.weight(.semibold))
-                    .settingsRowSecondary()
-            }
-        })
-    }
-}
-
 enum SettingsWorkspaceHeaderMetrics {
     static let iconSize: CGFloat = 52
     static let titleFont: Font = .system(size: 36, weight: .bold)

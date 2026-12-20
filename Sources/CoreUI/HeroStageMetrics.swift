@@ -1,6 +1,7 @@
 #if canImport(SwiftUI)
 import CoreGraphics
 import Foundation
+import SharedRendering
 
 /// How tall a portrait Home hero stands on a phone, and how that height splits
 /// between the picture and the mirrored continuation beneath it.
@@ -49,7 +50,7 @@ public enum HeroStageMetrics {
     ///
     /// Enough for a row heading and a hint of the card under it, which is also
     /// the smallest peek that still reads as "there is more below".
-    public static let minimumPeek: CGFloat = 96
+    public static let minimumPeek = DesktopHomeHero.minimumPeek
 
     /// Hero height for a given window.
     ///

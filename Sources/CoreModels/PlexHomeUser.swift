@@ -24,6 +24,11 @@ public struct PlexHomeUser: Identifiable, Hashable, Sendable, Codable {
     /// in Settings so the row shows the Plex avatar, not just text + an icon.
     public let avatarURL: URL?
 
+    package var profileBinding: PlexHomeUserBinding {
+        .init(homeUserID: id, name: name, avatarURL: avatarURL?.absoluteString,
+              requiresPIN: requiresPIN, isManaged: isRestricted, pinRequirementVerified: pinRequirementVerified)
+    }
+
     public init(
         id: String,
         name: String,

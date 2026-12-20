@@ -10,6 +10,7 @@ import SwiftUI
 extension EnvironmentValues {
     @Entry var plozziOSSearchIsFrontmost = true
     @Entry var plozziOSSearchFocusRequest = 0
+    @Entry var plozziOSSpokenSearch: Binding<SiriMediaSession.Search?>?
     @Entry var openSearchPerson: ((SearchPerson) -> Void)?
 }
 
@@ -67,6 +68,7 @@ private struct PlozziOSSearchPage: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.plozziOSSearchIsFrontmost) private var isFrontmost
     @Environment(\.plozziOSSearchFocusRequest) private var focusRequest
+    @Environment(\.plozziOSSpokenSearch) private var spokenSearch
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.openSearchPerson) private var openPerson
     @Environment(\.themePalette) private var palette
@@ -251,6 +253,12 @@ private struct PlozziOSSearchPage: View {
         }
         .onChange(of: focusRequest) {
             if isActive { isSearchFocused = true }
+        }
+        .onChange(of: isActive ? spokenSearch?.wrappedValue?.id : nil, initial: true) { _, id in
+            guard let id, let request = spokenSearch?.wrappedValue, request.id == id else { return }
+            spokenSearch?.wrappedValue = nil
+            guard request.isCurrent(in: appModel) else { return }
+            viewModel.query = request.term
         }
         .onChange(of: SearchPolicy.normalized(viewModel.query)) { _, _ in selection = .topResults }
         .task(id: SearchRequest(query: viewModel.query, revision: revision, historyRevision: viewModel.watchHistoryRevision,

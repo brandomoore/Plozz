@@ -3,7 +3,7 @@ import WidgetKit
 
 extension WidgetFamily {
     var isTallShelf: Bool {
-        if #available(iOS 27.0, *) { return self == .systemExtraLargePortrait }
+        if #available(iOS 27.0, macOS 27.0, *) { return self == .systemExtraLargePortrait }
         return false
     }
 }
@@ -13,7 +13,7 @@ enum WidgetShelf {
 
     static var homeScreenFamilies: [WidgetFamily] {
         var families: [WidgetFamily] = [.systemSmall, .systemMedium, .systemLarge, .systemExtraLarge]
-        if #available(iOS 27.0, *) { families.append(.systemExtraLargePortrait) }
+        if #available(iOS 27.0, macOS 27.0, *) { families.append(.systemExtraLargePortrait) }
         return families
     }
 

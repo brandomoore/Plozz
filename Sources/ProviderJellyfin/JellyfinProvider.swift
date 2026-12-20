@@ -1558,16 +1558,19 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
     }
 
     public func searchIncludingCredits(query: String, limit: Int, excludingLibraries disabled: [String]) async throws -> MediaSearchPage {
-        let titles = try await search(query: query, limit: limit, excludingLibraries: disabled)
         let term = LibrarySearchQuery(query)
-        guard term.canSearchCredits, limit > 0 else { return .init(items: titles) }
         try Task.checkCancellation()
-        var candidates = titles
+        async let titleLookup = search(query: query, limit: limit, excludingLibraries: disabled)
+        guard term.canSearchCredits, limit > 0 else { return try await .init(items: titleLookup) }
+
+        var credits: [MediaItem] = []
         var records: [String: BaseItemDto] = [:]
+        var creditFailure: Error?
         do {
             let parents: [String?] = disabled.isEmpty ? [nil] : try await libraries()
                 .filter { !$0.isServerCollectionDirectory && !disabled.contains($0.id) }.map(\.id)
-            guard !parents.isEmpty else { return .init(items: titles) }
+            guard !parents.isEmpty else { return try await .init(items: titleLookup) }
+            try Task.checkCancellation()
             let people = try await client.matchingPeople(term.text, userID: session.userID, limit: min(limit, 6))
             records = Dictionary(people.filter { $0.Name.map(term.matchesPerson) == true }.map { ($0.Id, $0) },
                                  uniquingKeysWith: { first, _ in first })
@@ -1580,13 +1583,24 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
                     let item = map(item: dto).taggingLibrary(parent)
                     // Person records alone don't prove membership in an enabled library.
                     guard item.people.contains(where: { records[$0.id] != nil && term.matchesPerson($0.name) }) else { continue }
-                    if let index = candidates.firstIndex(where: { $0.id == item.id }) {
-                        candidates[index].people = item.people
-                    } else { candidates.append(item) }
+                    credits.append(item)
                 }
             }
+        } catch let denial as AppError where denial.deniesLibraryAccess {
+            throw denial
         } catch let error as AppError where !error.deniesLibraryAccess && !error.interruptsAccountReads {
             PlozzLog.networking.debug("MediaBrowser person search unavailable; retaining scoped title matches.")
+        } catch {
+            // A concurrent title denial takes precedence over a transient credit failure.
+            creditFailure = error
+        }
+        var candidates = try await titleLookup
+        try Task.checkCancellation()
+        if let creditFailure { throw creditFailure }
+        for item in credits {
+            if let index = candidates.firstIndex(where: { $0.id == item.id }) {
+                candidates[index].people = item.people
+            } else { candidates.append(item) }
         }
         var page = MediaSearchPage(candidates: candidates, query: term, limit: limit)
         for index in page.people.indices {

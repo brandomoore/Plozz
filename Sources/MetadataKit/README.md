@@ -19,6 +19,10 @@ the outdated result. A new TVDB title search uses the corrected episode evidence
 
 ## Responsibility
 
+- `RelatedTitlesLoader` — binds public recommendations to verified native
+  copies in the current library scope. The platform shells share the same
+  cache, lookup budget and cancellation policy; `FeatureHomeCore` re-exports
+  the original type names. See [Related loading](../../docs/feature-home/detail-and-playback.md#related-loading).
 - `ArtworkRouter` — the single front door for resolving external art.
   Classifies a `MediaItem` (anime / movie / tvShow / music), runs an
   ordered, content-type-specific fallback chain of providers, and memoizes
@@ -241,7 +245,7 @@ status; its upcoming endpoint has no
 upper date filter, so Plozz filters each returned page and stops on a page with
 no eligible candidates rather than scanning ahead. No external charts are
 scraped at runtime. Public candidates do not prove local playback access.
-`AppRuntime.DiscoverRuntime` shares Home's live library-identity verification
+`DiscoveryBrowseKit.DiscoverRuntime` shares Home's live library-identity verification
 before the page applies the mutually exclusive Available now / Not in your
 library filters. Hide watched works with either. These profile-specific
 results are never written to the public metadata cache.

@@ -29,13 +29,21 @@ final class ProjectMetadataKeyParityTests: XCTestCase {
             return line.hasPrefix("  ") && !line.hasPrefix("   ") && line.hasSuffix(":")
         }) ?? lines.endIndex
 
+        guard let info = lines[start..<end].firstIndex(of: "    info:"),
+              let properties = lines[info..<end].firstIndex(of: "      properties:") else {
+            XCTFail("No info.properties block for \(target)")
+            return []
+        }
         var keys: Set<String> = []
-        for line in lines[start..<end] {
+        for line in lines[(properties + 1)..<end] {
             let trimmed = line.trimmingCharacters(in: .whitespaces)
+            if trimmed.isEmpty || trimmed.hasPrefix("#") { continue }
+            guard line.hasPrefix("        ") else { break }
+            guard !line.hasPrefix("         ") else { continue }
             guard let colon = trimmed.firstIndex(of: ":") else { continue }
             let name = String(trimmed[trimmed.startIndex..<colon])
             let value = trimmed[trimmed.index(after: colon)...].trimmingCharacters(in: .whitespaces)
-            guard value.hasPrefix("\"$(") , value.hasSuffix(")\"") else { continue }
+            guard value.hasPrefix("\"$("), value.hasSuffix(")\"") else { continue }
             keys.insert(name)
         }
         return keys
@@ -67,14 +75,22 @@ final class ProjectMetadataKeyParityTests: XCTestCase {
         XCTAssertEqual(missingOnTVOS, [], "Info.plist keys present on iOS but missing on tvOS")
     }
 
-    /// The two providers that can answer for a movie must be wired on both
-    /// platforms; without them a film has no poster source at all.
-    func testBothTargetsCarryTheMovieCapableProviderKeys() throws {
+    func testMDBListRegistrationsAreInTheAppPlistsNotJustBuildSettings() throws {
         let yaml = try projectYAML()
-        for target in ["Plozz", "PlozziOS"] {
+        for target in ["Plozz", "PlozziOS", "PlozzMac"] {
+            let keys = try substitutedInfoKeys(in: yaml, target: target)
+            XCTAssertTrue(keys.isSuperset(of: ["MDBListDeviceClientID", "MDBListPKCEClientID"]), target)
+        }
+    }
+
+    /// Movie metadata providers must be wired into every app target.
+    func testAppTargetsCarryTheMovieCapableProviderKeys() throws {
+        let yaml = try projectYAML()
+        for target in ["Plozz", "PlozziOS", "PlozzMac"] {
             let keys = try substitutedInfoKeys(in: yaml, target: target)
             XCTAssertTrue(keys.contains("TVDBAPIKey"), "\(target) is missing TVDBAPIKey")
             XCTAssertTrue(keys.contains("TMDBBearerToken"), "\(target) is missing TMDBBearerToken")
+            XCTAssertTrue(keys.contains("OMDBAPIKey"), "\(target) is missing OMDBAPIKey")
         }
     }
 }

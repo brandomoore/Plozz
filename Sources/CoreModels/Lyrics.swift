@@ -63,6 +63,14 @@ public struct Lyrics: Codable, Hashable, Sendable {
     /// Whether any line carries a timestamp (karaoke-capable).
     public var isSynced: Bool { lines.contains { $0.start != nil } }
 
+    /// Lead the vocal slightly so the next line is readable as it begins.
+    public func activeLineIndex(at elapsed: TimeInterval) -> Int? {
+        lines.lastIndex { line in
+            guard let start = line.start else { return false }
+            return start <= elapsed + 0.3
+        }
+    }
+
     /// Whether there is no meaningful content to show.
     public var isEmpty: Bool { lines.allSatisfy { $0.text.trimmingCharacters(in: .whitespaces).isEmpty } }
 

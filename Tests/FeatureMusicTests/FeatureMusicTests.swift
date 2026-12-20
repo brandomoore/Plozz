@@ -7,6 +7,46 @@ import MediaPlayer
 
 @MainActor
 final class MusicNowPlayingOwnershipTests: XCTestCase {
+    func testVoiceQueueResolvesOnlyVisiblePlaylistsAndRechecksTheViewer() async throws {
+        final class Source: SiriMediaSource {
+            var siriMediaContext: SiriMediaContext?
+        }
+        let music = AudioPlaybackController(nowPlayingPublisher: MusicPublisherSpy())
+        defer { music.stop() }
+        let provider = MusicTestProvider {
+            [MediaLibrary(id: "records", title: "Records", kind: .folder, isMusic: true)]
+        }
+        let account = provider.resolved()
+        let source = Source()
+        let session = SiriMediaSession()
+        session.source = source
+        func context(_ generation: Int, hidden: Set<String> = []) -> SiriMediaContext {
+            .init(profile: Profile(id: "profile", name: "Viewer"), generation: generation,
+                  authorization: "current", accounts: [account], hidden: hidden, controller: music,
+                  resolver: RecordingAuthenticatedResolver(url: URL(string: "https://fixture.invalid")!),
+                  live: HomeLiveTVModel(profileID: "profile"), settings: .default)
+        }
+        source.siriMediaContext = context(1, hidden: ["account:records"])
+        let hidden = try await session.spokenMusic().musicSelections(matching: "Dawn", kind: .playlist)
+        XCTAssertTrue(hidden.isEmpty)
+        source.siriMediaContext = context(1)
+        let stale = try session.spokenMusic()
+        source.siriMediaContext = context(2)
+        do {
+            try await stale.playSpokenMusic("Dawn", kind: .playlist)
+            XCTFail("A stale request must not replace playback")
+        } catch AppError.cancelled {}
+        music.play(tracks: [.init(id: "current", title: "Current", sourceAccountID: "account")],
+                   startIndex: 0, resolveStreamURL: { _ in nil })
+        try await session.spokenMusic().playSpokenMusic("Dawn", kind: .playlist, action: .next)
+        XCTAssertEqual(music.queue.map(\.playlistEntryID), [nil, "list:0", "list:1"])
+        XCTAssertEqual(music.currentTrack?.id, "current")
+        XCTAssertThrowsError(try music.enqueue([.init(id: "foreign", title: "Foreign", sourceAccountID: "other")], next: false))
+        source.siriMediaContext = nil
+        XCTAssertThrowsError(try session.controlPlayback(.clearUpNext))
+        XCTAssertEqual(music.queue.count, 3)
+    }
+
     func testOutgoingEndCannotReplaceASelectionWaitingForItsStream() async throws {
         let publisher = MusicPublisherSpy()
         let controller = AudioPlaybackController(nowPlayingPublisher: publisher)
@@ -90,6 +130,7 @@ final class MusicNowPlayingOwnershipTests: XCTestCase {
         let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 44100, channels: 1))
         let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 441000))
         buffer.frameLength = 441000
+        try XCTUnwrap(buffer.floatChannelData)[0].update(repeating: 0, count: Int(buffer.frameLength))
         let audio = try AVAudioFile(forWriting: file, settings: format.settings)
         try audio.write(from: buffer)
         controller.scrobbleObserver = { track, event, _, _ in
@@ -133,6 +174,7 @@ final class MusicNowPlayingOwnershipTests: XCTestCase {
         let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 44_100, channels: 1))
         let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 441_000))
         buffer.frameLength = 441_000
+        try XCTUnwrap(buffer.floatChannelData)[0].update(repeating: 0, count: Int(buffer.frameLength))
         let audio = try AVAudioFile(forWriting: file, settings: format.settings)
         try audio.write(from: buffer)
 
@@ -179,6 +221,7 @@ final class MusicNowPlayingOwnershipTests: XCTestCase {
         let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 44100, channels: 1))
         let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 44100))
         buffer.frameLength = 44100
+        try XCTUnwrap(buffer.floatChannelData)[0].update(repeating: 0, count: Int(buffer.frameLength))
         let audio = try AVAudioFile(forWriting: file, settings: format.settings)
         try audio.write(from: buffer)
         controller.scrobbleObserver = { _, event, _, _ in
@@ -275,9 +318,11 @@ final class MusicNowPlayingOwnershipTests: XCTestCase {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         let cache = MusicLandingCache(directory: directory)
-        let owner = MusicTestProvider().resolved()
+        // Keep the warm snapshot observable after the request, unlike a confirmed empty response.
+        let owner = MusicTestProvider(landingFailure: .serverUnreachable).resolved()
         let homeViewer = ResolvedAccount(account: owner.account, provider: owner.provider, plexHomeUserID: "child")
-        let serverViewer = ResolvedAccount(account: owner.account, provider: MusicTestProvider(userID: "second"))
+        let serverViewer = ResolvedAccount(account: owner.account,
+                                           provider: MusicTestProvider(userID: "second", landingFailure: .serverUnreachable))
         let renewed = ResolvedAccount(account: owner.account, provider: owner.provider, credentialRevision: .init())
         func context(_ account: ResolvedAccount, _ profile: String, _ libraries: [String]) -> MusicContext {
             MusicContext(accounts: [account], visibleLibraryIDs: ["account": libraries], profileID: profile)
@@ -289,7 +334,7 @@ final class MusicNowPlayingOwnershipTests: XCTestCase {
                       context(owner, "first", ["a"])] {
             let model = MusicLandingViewModel(context: other, cache: cache)
             await model.load(retryDelays: [])
-            XCTAssertFalse(model.hasPlaylists)
+            XCTAssertEqual(model.state, .failed(.serverUnreachable))
         }
         let same = MusicLandingViewModel(context: context(owner, "first", ["b", "a"]), cache: cache)
         await same.load(retryDelays: [])
@@ -469,7 +514,9 @@ final class MusicNowPlayingOwnershipTests: XCTestCase {
         let session: UserSession
         let libraryProbe: @Sendable () async throws -> [MediaLibrary]
         let page: @MainActor @Sendable (PageRequest) async throws -> MusicPage
-        init(userID: String = "user", page: @escaping @MainActor @Sendable (PageRequest) async throws -> MusicPage = { _ in MusicPage() },
+        let landingFailure: AppError?
+        init(userID: String = "user", landingFailure: AppError? = nil,
+             page: @escaping @MainActor @Sendable (PageRequest) async throws -> MusicPage = { _ in MusicPage() },
              libraryProbe: @escaping @Sendable () async throws -> [MediaLibrary] = { [] }) {
             session = UserSession(
                 server: MediaServer(id: "server", name: "Server", baseURL: URL(string: "https://music.example")!, provider: .jellyfin),
@@ -477,16 +524,22 @@ final class MusicNowPlayingOwnershipTests: XCTestCase {
             )
             self.libraryProbe = libraryProbe
             self.page = page
+            self.landingFailure = landingFailure
         }
         func resolved() -> ResolvedAccount {
             ResolvedAccount(account: Account(id: "account", from: session), provider: self)
         }
         func musicLibraries() async throws -> [MediaLibrary] { try await libraryProbe() }
+        func searchMusic(_ term: String, in libraryID: String, kind: MusicItemKind, page: PageRequest) async throws -> MusicPage {
+            guard libraryID == "records", kind == .playlist else { throw AppError.notFound }
+            return MusicPage(playlists: [.init(id: "list", title: "Dawn")], totalCount: 1)
+        }
         func tracks(in containerID: String) async throws -> [CoreModels.MusicTrack] {
             [MusicTrack(id: "song", title: "Song"), MusicTrack(id: "song", title: "Song")]
         }
         func musicItems(in containerID: String, kind: MusicItemKind, page: PageRequest) async throws -> MusicPage {
-            try await self.page(page)
+            if let landingFailure { throw landingFailure }
+            return try await self.page(page)
         }
         func audioPlaybackInfo(for trackID: String, queueContext: [String]?) async throws -> AudioPlaybackRequest { throw AppError.notFound }
         func libraries() async throws -> [MediaLibrary] { [] }

@@ -96,11 +96,7 @@ struct PlozziOSHomeEditRows {
     }
 
     func restoring(_ id: HomeRowID, at index: Int) -> OrderedVisibilityList.Sections<HomeRowID>? {
-        var updated = sections
-        guard let hidden = updated.disabled.firstIndex(of: id) else { return nil }
-        updated.disabled.remove(at: hidden)
-        updated.enabled.insert(id, at: min(index, updated.enabled.count))
-        return updated
+        sections.restoring(id, at: index)
     }
 }
 

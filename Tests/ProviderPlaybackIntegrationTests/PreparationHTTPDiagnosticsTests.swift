@@ -39,8 +39,18 @@ final class PreparationHTTPDiagnosticsTests: XCTestCase {
                 XCTAssertFalse(text.contains(value))
             }
             let requests = await server.requests
-            XCTAssertEqual(requests.filter { $0.target.contains("/PlaybackInfo") }.count, 1)
-            XCTAssertTrue(requests.allSatisfy { $0.method == "GET" && $0.body.isEmpty })
+            let inventory = requests.filter { $0.target.contains("/PlaybackInfo") }
+            XCTAssertEqual(inventory.count, 1)
+            if kind == .emby {
+                let request = try XCTUnwrap(inventory.first)
+                XCTAssertEqual(request.method, "POST")
+                XCTAssertEqual(try JSONDecoder().decode([String: Bool].self, from: request.body),
+                               ["IsPlayback": false, "AutoOpenLiveStream": false])
+            }
+            for request in requests where kind != .emby || !request.target.contains("/PlaybackInfo") {
+                XCTAssertEqual(request.method, "GET")
+                XCTAssertTrue(request.body.isEmpty)
+            }
         }
     }
 
@@ -108,11 +118,16 @@ final class PreparationHTTPDiagnosticsTests: XCTestCase {
     ) async throws -> (any MediaProvider, LoopbackHTTPServer) {
         // Separate fixtures must not inherit the shared coordinator's per-server backoff.
         let serverID = UUID().uuidString
+        let item = #"{"Id":"private-item","Name":"private-title","Type":"Movie"}"#
         let server = try LoopbackHTTPServer { request in
-            switch request.target.split(separator: "?").first {
+            let components = URLComponents(string: request.target)
+            switch components?.path {
             case "/System/Info/Public": return .json(#"{"Id":"\#(serverID)"}"#)
-            case "/Users/private-user/Items/private-item":
-                return .json(#"{"Id":"private-item","Name":"private-title","Type":"Movie"}"#)
+            case "/Users/private-user/Items" where kind == .jellyfin &&
+                components?.queryItems?.contains(URLQueryItem(name: "Ids", value: "private-item")) == true:
+                return .json(#"{"Items":[\#(item)]}"#)
+            case "/Users/private-user/Items/private-item" where kind == .emby:
+                return .json(item)
             case "/Items/private-item/PlaybackInfo": return inventory
             default: return .json("{}", status: 404)
             }

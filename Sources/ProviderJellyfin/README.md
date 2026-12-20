@@ -4,6 +4,10 @@ Shared Jellyfin/Emby implementation of `CoreModels.MediaProvider`. Both use the
 MediaBrowser API lineage and intentionally share one implementation so every
 supported capability remains at parity.
 
+Password sign-in, Quick Connect, the local Emby Connect exchange and playback
+reports use the same MediaBrowser client identity: Plozz, the device family
+(Mac, iPhone, iPad or Apple TV), the app version and the existing install ID.
+
 Home-row sources explicitly request `SortName`, `DateCreated`, `ProductionYear`,
 and `PremiereDate` for local saved sorting. Emby omits release metadata without
 those fields; assuming Jellyfin's default response silently turns release sorting
@@ -416,7 +420,10 @@ retains its album artist.
 Global music search uses a bounded `SearchTerm` on `/Artists` and separate
 `MusicAlbum` and `Audio` item queries per visible `ParentId`. A single user-wide
 playlist query accepts only audio playlists. An empty selection skips all
-requests, including playlists. Jellyfin and Emby share this path.
+requests, including playlists. Global search omits total counts; paged
+lookups still request them. Title and person searches run concurrently,
+but only verified credits in enabled libraries contribute to results.
+Jellyfin and Emby share this path.
 
 Track loading resolves the container type first. Playlists use
 `/Playlists/{id}/Items` directly, without album sorting or item-ID deduplication;

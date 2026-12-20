@@ -2,11 +2,49 @@ import AVFoundation
 import CoreModels
 import EnginePlozzigen
 import FeaturePlayback
+import os
 import UIKit
 import XCTest
 
 @MainActor
 final class PlaybackReadAheadBufferingHostedTests: XCTestCase {
+    func testRemoteMatroskaBoundsOnlyTheResumedOpeningRead() async throws {
+        let file = try XCTUnwrap(Bundle(for: Self.self).url(
+            forResource: "song-performance", withExtension: "mkv", subdirectory: "Fixtures"
+        ))
+        let size = try XCTUnwrap(file.resourceValues(forKeys: [.fileSizeKey]).fileSize)
+        let limit = 4 * 1_024 * 1_024
+        XCTAssertGreaterThan(size, limit)
+        for start in [0.0, 15.0] {
+            let openingRead = OSAllocatedUnfairLock<Range<Int>?>(initialState: nil)
+            let server = try IPTVTestHTTPServer { request in
+                let response = IPTVTestHTTPServer.Response.rangedFile(file, size: size, type: "video/x-matroska", request: request)
+                // A parallel suffix prefetch can precede the first read from byte zero.
+                if request.hasPrefix("GET "), response.status == 200 || response.range?.lowerBound == 0 {
+                    openingRead.withLock { if $0 == nil { $0 = response.range ?? 0..<size } }
+                }
+                return response
+            }
+            addTeardownBlock { await server.stop() }
+            let url = try await server.start().appendingPathComponent("videos/42/stream")
+            let request = PlaybackRequest(
+                item: .init(id: "42", title: "Orbit", kind: .movie), streamURL: url, startPosition: start,
+                sourceMetadata: .init(container: "mkv", video: .init(codec: "h264", bitrate: 16_000_000))
+            )
+            try await withPlayer(preference: .automatic) { engine, _ in
+                await engine.load(request: request, startPosition: start)
+                let deadline = ContinuousClock.now + .seconds(15)
+                while !engine.isPlaybackPositionReady || engine.currentTime < start + 0.5 {
+                    try check(engine)
+                    guard ContinuousClock.now < deadline else { throw FixtureError.startup }
+                    try await Task.sleep(for: .milliseconds(25))
+                }
+                XCTAssertLessThan(engine.currentTime, start + 2)
+                XCTAssertEqual(openingRead.withLock { $0 }, 0..<(start > 0 ? limit : size))
+            }
+        }
+    }
+
     func testLargerReadAheadCarriesPlaybackThroughASourceOutageThatExhaustsAutomatic() async throws {
         let url = try await makeVideo()
         addTeardownBlock { try FileManager.default.removeItem(at: url) }
@@ -32,13 +70,9 @@ final class PlaybackReadAheadBufferingHostedTests: XCTestCase {
         let longestFreeze: Double
     }
 
-    private func exercise(url: URL, size: Int, preference: PlaybackReadAhead) async throws -> Result {
-        let gate = SourceGate()
-        let server = try IPTVTestHTTPServer(beforeBodyChunk: { try await gate.wait() }) { request in
-            .rangedFile(url, size: size, type: "video/mp4", request: request)
-        }
-        addTeardownBlock { await server.stop() }
-        let origin = try await server.start()
+    private func withPlayer<T>(
+        preference: PlaybackReadAhead, _ body: (PlozzigenVideoEngine, UIView) async throws -> T
+    ) async throws -> T {
         let sceneDeadline = ContinuousClock.now + .seconds(10)
         while !UIApplication.shared.connectedScenes.contains(where: { $0.activationState == .foregroundActive }),
               ContinuousClock.now < sceneDeadline {
@@ -62,6 +96,24 @@ final class PlaybackReadAheadBufferingHostedTests: XCTestCase {
             previous?.makeKeyAndVisible()
         }
         engine.configureLiveOutput(.init(isAudible: false, suppressesDisplayMatching: true))
+        return try await body(engine, video)
+    }
+
+    private func exercise(url: URL, size: Int, preference: PlaybackReadAhead) async throws -> Result {
+        let gate = SourceGate()
+        let server = try IPTVTestHTTPServer(beforeBodyChunk: { try await gate.wait() }) { request in
+            .rangedFile(url, size: size, type: "video/mp4", request: request)
+        }
+        addTeardownBlock { await server.stop() }
+        let origin = try await server.start()
+        return try await withPlayer(preference: preference) { engine, video in
+            try await measure(engine: engine, video: video, preference: preference, origin: origin,
+                              server: server, gate: gate, size: size)
+        }
+    }
+
+    private func measure(engine: PlozzigenVideoEngine, video: UIView, preference: PlaybackReadAhead,
+                         origin: URL, server: IPTVTestHTTPServer, gate: SourceGate, size: Int) async throws -> Result {
         let start = ContinuousClock.now
         await engine.load(
             request: PlaybackRequest(
@@ -89,7 +141,17 @@ final class PlaybackReadAheadBufferingHostedTests: XCTestCase {
         case .software:
             let cache = try XCTUnwrap(engine.liveTelemetry?.sessionCache)
             XCTAssertGreaterThan(cache.residentBytes, 0)
+            #if os(tvOS)
+            XCTAssertEqual(cache.storage, .memory)
             XCTAssertEqual(cache.effectiveBudgetBytes, 96 * 1_024 * 1_024)
+            #else
+            XCTAssertEqual(cache.storage, .disk)
+            // Disk budgets are clamped to available space, not the tvOS memory limit.
+            XCTAssertGreaterThan(cache.effectiveBudgetBytes, 0)
+            if preference == .automatic {
+                XCTAssertLessThanOrEqual(cache.effectiveBudgetBytes, 2 << 30)
+            }
+            #endif
             XCTAssertEqual(cache.targetSeconds, preference == .automatic ? 40 : 300)
         default:
             XCTFail("This fixture must exercise an engine-owned buffer.")

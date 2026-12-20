@@ -5,6 +5,7 @@ import FeatureAuthCore
 import FeatureLiveTVCore
 import XCTest
 @testable import AppRuntime
+@testable import CloudSyncRuntime
 @testable import FeatureSyncCloud
 @testable import TestSupportPerformance
 

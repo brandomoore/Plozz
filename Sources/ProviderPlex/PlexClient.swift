@@ -1312,14 +1312,16 @@ public struct PlexClient: Sendable {
         type: Int,
         start: Int,
         size: Int,
-        sort: CoreModels.SortDescriptor
+        sort: CoreModels.SortDescriptor,
+        title: String? = nil
     ) async throws -> PlexMediaContainer {
-        let query = [
+        var query = [
             URLQueryItem(name: "type", value: String(type)),
             URLQueryItem(name: "X-Plex-Container-Start", value: String(start)),
             URLQueryItem(name: "X-Plex-Container-Size", value: String(size)),
             URLQueryItem(name: "sort", value: try Self.sortQuery(for: sort))
         ]
+        if let title { query.append(URLQueryItem(name: "title", value: title)) }
         let endpoint = Endpoint(path: "/library/sections/\(sectionID)/all", queryItems: query, headers: headers)
         return try await decode(PlexMediaContainerResponse.self, endpoint).MediaContainer
     }

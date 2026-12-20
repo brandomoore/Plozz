@@ -75,13 +75,18 @@ final class PlexLiveTVTests: XCTestCase {
             "/media/providers": [.init(json: providers)],
             "/\(epg)/lineups/dvr/channels": [.init(json: channels)]
         ])
-        let result = try await provider(http).liveTVAvailability()
+        let source: any ServerLiveTVProviding = provider(http)
+        let discovery = try await source.discoverLiveTV(forceRefresh: true)
+        let result = discovery.availability
+        let lineup = try await discovery.lineup(from: source)
+        XCTAssertEqual(lineup.map(\.number), ["7.1", "9"])
         XCTAssertEqual(result.status, .available)
         XCTAssertEqual(result.channelCount, 2)
         XCTAssertTrue(result.hasChannels)
         XCTAssertTrue(result.supportsGuide)
         XCTAssertTrue(result.supportsPlayback)
         let requests = await http.requests
+        XCTAssertEqual(requests.filter { $0.path.hasSuffix("/lineups/dvr/channels") }.count, 1)
         XCTAssertFalse(requests.contains { $0.path == "/livetv/dvrs" },
                        "A Home user's readable channels must not depend on administrative DVR inspection")
         XCTAssertTrue(requests.allSatisfy { $0.headers["X-Plex-Token"] == "fixture-home-token" })

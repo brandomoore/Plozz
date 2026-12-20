@@ -35,7 +35,7 @@ public struct SearchPerson: Identifiable, Equatable, Sendable {
         works = Set(credits.compactMap(MediaSearchPage.creditWorkID))
     }
 
-    static func candidates(in page: MediaSearchPage, accountID: String?) -> [Self] {
+    package static func candidates(in page: MediaSearchPage, accountID: String?) -> [Self] {
         guard !page.people.isEmpty else { return [] }
         if accountID == nil {
             let titles = Dictionary(page.items.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
@@ -55,7 +55,7 @@ public struct SearchPerson: Identifiable, Equatable, Sendable {
         }
     }
 
-    static func matches(_ candidates: [Self], query: LibrarySearchQuery, limit: Int) -> [Self] {
+    package static func matches(_ candidates: [Self], query: LibrarySearchQuery, limit: Int) -> [Self] {
         guard query.canSearchCredits else { return [] }
         let hits = candidates.filter { !$0.person.id.isEmpty && query.matchesPerson($0.person.name) }
         // Resolve native/global aliases before asking whether credits corroborate two sources.
@@ -278,7 +278,7 @@ public struct SearchSection: Identifiable, Equatable, Sendable {
         sections.first { $0.kind == (scope ?? .topResults) }?.items ?? []
     }
 
-    static func rankedSections(library: [MediaItem], discovery: [MediaItem],
+    package static func rankedSections(library: [MediaItem], discovery: [MediaItem],
                                query: LibrarySearchQuery, limit: Int, totalLimit: Int? = nil,
                                people: [SearchPerson] = [], music: [MusicSearchHit] = [],
                                knownForIDs: Set<String> = []) -> [SearchSection] {
@@ -332,16 +332,28 @@ public struct SearchSection: Identifiable, Equatable, Sendable {
         var seen = Set<String>()
         let term = MusicIdentity.normalize(query.text)
         let phrase = " " + term + " "
-        func rank(_ name: String) -> Int {
+        func rank(_ name: String, artist: String? = nil) -> Int {
             guard !term.isEmpty else { return 4 }
             let title = MusicIdentity.normalize(name)
             if title == term { return 0 }
+            if let artist, !title.isEmpty, term.count > title.count,
+               term.hasPrefix(title + " ") || term.hasSuffix(" " + title) {
+                let performer = MusicIdentity.normalize(artist)
+                if term == title + " " + performer || term == performer + " " + title { return 0 }
+            }
             if title.hasPrefix(term) { return 1 }
             if (" " + title + " ").contains(phrase) { return 2 }
             return title.contains(term) ? 3 : 4
         }
+        func musicRank(_ hit: MusicSearchHit) -> Int {
+            switch hit {
+            case .album(let album): rank(album.title, artist: album.artistName)
+            case .track(let track): rank(track.title, artist: track.artistName)
+            case .artist, .playlist: rank(hit.title)
+            }
+        }
         let matches = music.filter { seen.insert($0.id).inserted }
-            .map { (hit: $0, rank: rank($0.title)) }
+            .map { (hit: $0, rank: musicRank($0)) }
             .sorted { $0.rank < $1.rank }
         let ranked = matches.map(\.hit)
         // Ties stay with video, including original titles and explicit year matches.

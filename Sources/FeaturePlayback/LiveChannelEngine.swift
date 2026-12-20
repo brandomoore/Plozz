@@ -81,16 +81,7 @@ public struct LiveChannelEngineSnapshot: Equatable, Sendable {
     }
 }
 
-public enum LiveChannelRewindPolicy {
-    public static let maximumLocalSeconds: TimeInterval = 30 * 60
-
-    static func usesLocalRewind(
-        for input: LiveChannelInput, expanded: Bool, multiview: Bool, preference: Bool
-    ) -> Bool {
-        guard case .stream = input else { return false }
-        return expanded && !multiview && preference
-    }
-}
+public typealias LiveChannelRewindPolicy = CoreModels.LiveChannelRewindPolicy
 
 /// Process-wide audio and display ownership for independently retained live players.
 public struct LiveChannelOutputPolicy: Equatable, Sendable {

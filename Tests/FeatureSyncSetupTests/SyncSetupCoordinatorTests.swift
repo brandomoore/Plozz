@@ -31,6 +31,56 @@ final class SyncSetupCoordinatorTests: XCTestCase {
         XCTAssertTrue(snap.profileMemberships.isEmpty)
     }
 
+    @MainActor
+    func testSetupMembershipsPreserveOmissionsAndApplyOnlyTransferredAccountsAndProfiles() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = ProfileStore(defaults: defaults)
+        let model = ProfilesModel(store: store)
+        let omitted = model.add(name: "Omitted", activeAccountIDs: ["local"])
+        let empty = model.add(name: "Empty", activeAccountIDs: ["local"])
+        let restricted = model.add(name: "Kids", activeAccountIDs: ["local"], isKidsProfile: true)
+        let unrelated = model.add(name: "Local", activeAccountIDs: [])
+        let newcomer = Profile(name: "New")
+        let snapshot = SyncSetupCoordinator().exportSnapshot(
+            accounts: [account("a"), account("b"), account("c")],
+            profiles: [omitted, empty, restricted, newcomer],
+            profileMemberships: [empty.id: [], restricted.id: ["c", "local", "a"], unrelated.id: ["b"]]
+        )
+        model.importProfiles(snapshot.profiles.map(\.profile))
+        model.applySetupMemberships(from: snapshot, receiverWasConfigured: false)
+        XCTAssertEqual(try store.readActiveAccountIDs(forProfile: omitted.id), ["local"])
+        XCTAssertEqual(try store.readActiveAccountIDs(forProfile: empty.id), [])
+        XCTAssertEqual(try store.readActiveAccountIDs(forProfile: restricted.id), ["c", "a"])
+        XCTAssertEqual(try store.readActiveAccountIDs(forProfile: unrelated.id), [])
+        XCTAssertNil(try store.readActiveAccountIDs(forProfile: newcomer.id))
+        XCTAssertEqual(model.activeAccountIDs(for: newcomer.id, fallback: ["a", "b", "c"]), [])
+    }
+
+    @MainActor
+    func testSetupProtectsConfiguredDefaultAndSingleServerTransfersNeverEditMemberships() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = ProfileStore(defaults: defaults)
+        let model = ProfilesModel(store: store)
+        let owner = model.activeProfile
+        let guest = model.add(name: "Guest", activeAccountIDs: [])
+        model.setActiveAccountIDs(["local"], for: owner.id)
+        let snapshot = SyncSetupCoordinator().exportSnapshot(
+            accounts: [account("a")], profiles: [owner, guest],
+            profileMemberships: [owner.id: ["a"], guest.id: ["a"]]
+        )
+        model.applySetupMemberships(from: snapshot, receiverWasConfigured: false, restrictToAccountID: "a")
+        XCTAssertEqual(try store.readActiveAccountIDs(forProfile: owner.id), ["local"])
+        XCTAssertEqual(try store.readActiveAccountIDs(forProfile: guest.id), [])
+        model.markFirstRunProfileSetupComplete()
+        model.applySetupMemberships(from: snapshot, receiverWasConfigured: model.firstRunProfileSetupComplete)
+        XCTAssertEqual(try store.readActiveAccountIDs(forProfile: owner.id), ["local"])
+        XCTAssertEqual(try store.readActiveAccountIDs(forProfile: guest.id), ["a"])
+    }
+
     func testApplyOutcomeClassifiesFailures() {
         typealias O = SyncSetupService.ApplyOutcome
         // Nothing credentialed expected → not a failure (config-only transfer).

@@ -71,7 +71,7 @@ final class ExtendedArtworkBitmapTests: XCTestCase {
     }
 
     func testPreviewFiguresKeepThePosterProportionsInAnyFrame() {
-        let silhouette = ContinueWatchingArtworkSwatch.PreviewPortraitSilhouette()
+        let silhouette = ContinueWatchingPreview<EmptyView>.PreviewPortraitSilhouette()
         for frame in [
             CGRect(x: 0, y: 0, width: 78, height: 84),
             CGRect(x: 0, y: 0, width: 180, height: 80),

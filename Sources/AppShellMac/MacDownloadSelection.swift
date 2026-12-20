@@ -1,0 +1,315 @@
+#if os(macOS)
+import CoreModels
+import DownloadRuntime
+import EnginePlozzigenMac
+import MediaDownloads
+import MetadataKit
+import PlaybackSelectionKit
+import ProviderSilo
+import SwiftUI
+
+extension MacDownloads {
+    func detailRecord(for item: MediaItem, version: MediaVersion?) -> DownloadedMediaRecord? {
+        let version = version ?? item.selectedVersion
+        guard !records.isEmpty, eligible(item, version: version) else { return nil }
+        let sourceID = version?.sourceItemID ?? item.id
+        let candidates = records.filter { $0.snapshot.kind == item.kind && $0.snapshot.sourceItemID == sourceID }
+        let versionID = version?.id ?? item.selectedVersionID
+        let exact = candidates.filter { $0.versionID == versionID }
+        if !exact.isEmpty { return exact.count == 1 ? exact.first : nil }
+        // A qualified version ID can differ from the provider ID saved with an older copy.
+        // Never choose between multiple saved files by registry iteration order.
+        if let mediaID = version?.playbackMediaSourceID ?? versionID {
+            let matches = candidates.filter { $0.managedHTTPSource?.mediaSourceID == mediaID }
+            return matches.count == 1 ? matches.first : nil
+        }
+        return candidates.count == 1 ? candidates.first : nil
+    }
+
+    func eligible(_ item: MediaItem, version: MediaVersion?) -> Bool {
+        canSave && [.movie, .episode].contains(item.kind) && !item.id.isEmpty &&
+            item.locallyValidatedPlayableSource && !item.opensExternalSource && !item.isMetadataOnlyEpisode &&
+            !item.isExtra && !item.isTrailer && !item.isYouTubeTrailer &&
+            (item.sourceAccountID == nil || item.sourceAccountID == account.id) &&
+            (version?.sourceAccountID == nil || version?.sourceAccountID == account.id) &&
+            version?.isExternalSource != true
+    }
+
+    func save(_ item: MediaItem, version: MediaVersion?) async {
+        await save([(item, version)], quality: account.server.provider == .mediaShare ? .original : settings.policy.quality)
+    }
+
+    func save(_ choices: [(MediaItem, MediaVersion?)], quality: DownloadQuality,
+              batch: DownloadBatchKind? = nil, title: String? = nil) async { // l10n:content — provider title for the batch
+        do {
+            guard let library = owner, canSave, !choices.isEmpty else { throw AppError.accessRestricted }
+            let activation = generation
+            let policy = settings.policy
+            let batchID = batch.map { _ in UUID().uuidString }
+            var requests: [DownloadRequest] = []
+            let existing = await registry.all()
+            for (candidate, version) in choices {
+                try Task.checkCancellation()
+                guard activation == generation, eligible(candidate, version: version) else { throw AppError.accessRestricted }
+                var item = candidate.taggingSource(account.id)
+                item.id = version?.sourceItemID ?? item.id
+                item.selectedVersionID = version?.playbackMediaSourceID ?? item.selectedVersionID
+                guard !item.id.isEmpty, let identity = DownloadMediaIdentity.requestIdentity(for: item, existingRecords: existing)
+                else { throw AppError.invalidResponse }
+                let languages = library.viewer.trackMemory(accountID: account.id).preferredAudioLanguages(
+                    for: item, policy: library.viewer.audioPolicy.resolvedPolicy(settings: library.playback.settings),
+                    originalLanguage: ContentClassifier.originalAudioLanguage(for: item))
+                var request = try await DownloadRequestBuilder.make(
+                    item: item, provider: library.provider, kind: library.provider.kind, identity: identity,
+                    snapshot: .init(item: item, sourceUserID: account.userID),
+                    versionID: version?.id ?? item.selectedVersionID, mediaSourceID: item.selectedVersionID,
+                    label: version?.displayLabel, groupID: item.seasonID, batchID: batchID,
+                    batchKind: batch, batchTitle: title, batchExpectedCount: batchID == nil ? nil : choices.count,
+                    quality: quality, policy: policy, languages: languages,
+                    release: { await MacPlaybackRequest.video($0).release(on: library.provider) }
+                ) {
+                    guard self.canSave else { throw AppError.accessRestricted }
+                    if requests.isEmpty {
+                        let qualities = try await self.qualities(for: item)
+                        guard qualities.contains(quality) else { throw MediaDownloadError.unsupportedSource }
+                    }
+                }
+                if quality == .original {
+                    request.expectedBytes = request.expectedBytes ?? version?.sizeBytes
+                    if request.fileExtension?.isEmpty != false { request.fileExtension = version?.container }
+                }
+                if let ext = request.fileExtension, ext.contains("/") || ext.contains("\\") { throw AppError.invalidResponse }
+                requests.append(request)
+            }
+            try Task.checkCancellation()
+            guard owner === library, canSave, policy == settings.policy, activation == generation else { throw AppError.accessRestricted }
+            _ = try await queue.enqueueGroup(requests)
+            guard owner === library, !Task.isCancelled else { return }
+            await reload()
+        } catch is CancellationError {
+            return
+        } catch {
+            guard !Task.isCancelled else { return }
+            if case ProviderDownloadError.nativeServer(let message) = error { failure = message }
+            else if quality != .original {
+                failure = "Couldn’t prepare this quality. Try Original or turn off Limit Download Speed."
+            } else { failure = "Couldn’t start the download." }
+        }
+    }
+
+    func qualities(for item: MediaItem) async throws -> [DownloadQuality] {
+        guard let library = owner, eligible(item, version: nil) else { throw AppError.accessRestricted }
+        let options = settings.qualities
+        if let silo = library.provider as? SiloProvider {
+            let presets = try await silo.downloadCapability().quality_presets
+            return options.filter { quality in
+                guard let preset = try? SiloOfflineDownload.preset(quality) else { return false }
+                return presets.contains(preset.name)
+            }
+        }
+        guard library.provider.kind != .mediaShare,
+              library.provider.kind != .jellyfin || settings.policy.maximumBytesPerSecond == nil else { return [.original] }
+        let probe = try await library.provider.playbackInfo(for: item.id, mediaSourceID: item.selectedVersionID, forceTranscode: true)
+        await MacPlaybackRequest.video(probe).release(on: library.provider)
+        try Task.checkCancellation()
+        guard owner === library, canSave else { throw AppError.accessRestricted }
+        if library.provider.kind == .emby, probe.audioTracks.isEmpty, settings.policy.maximumBytesPerSecond != nil { return [.original] }
+        return probe.isTranscoding || probe.deliveryMode == .transcode ? options : [.original]
+    }
+
+    func selection(for item: MediaItem, version: MediaVersion?) async throws -> EpisodeDownloadSelection {
+        guard let owner, canSave, item.sourceAccountID == nil || item.sourceAccountID == account.id else {
+            throw AppError.accessRestricted
+        }
+        let provider = owner.provider
+        let seed = item.taggingSource(account.id)
+        var items: [MediaItem] = []
+        let batch = provider as? any DownloadVersionBatchProviding
+        if seed.kind == .season || seed.kind == .series {
+            let children = try await provider.children(of: seed.id)
+            let content = MacSeriesEpisodes.children(children, of: seed, season: seed.kind == .season ? seed : nil)
+            items = content.filter { $0.kind == .episode }
+            for season in content where season.kind == .season {
+                try Task.checkCancellation()
+                guard canSave else { throw AppError.accessRestricted }
+                let rows = try await provider.episodes(inSeason: season.id, ofSeries: seed.id)
+                items += MacSeriesEpisodes.children(rows, of: seed, season: season)
+            }
+            items = items.filter { eligible($0, version: nil) }
+            if let batch {
+                items = try await EpisodeDownloadSelection.resolvingBulkVersions(for: items) { ids in
+                    guard self.canSave else { throw AppError.accessRestricted }
+                    return try await batch.downloadVersionItems(ids: ids)
+                }
+            }
+        } else {
+            guard eligible(seed, version: version) else { throw AppError.accessRestricted }
+            let full: MediaItem
+            if let batch { full = try await batch.downloadVersionItem(id: seed.id) }
+            else { full = try await owner.playbackInventory(for: seed) }
+            guard full.id == seed.id, full.kind == seed.kind, eligible(full, version: nil) else { throw AppError.notFound }
+            var resolved = PlayerVersionSelection.item(opened: seed, resolved: full, authoritativeVersions: true)
+            if let version {
+                guard let match = PlayerVersionSelection.versions(for: resolved).first(where: {
+                    $0.id == version.id || ($0.playbackMediaSourceID == version.playbackMediaSourceID &&
+                        ($0.sourceItemID ?? seed.id) == (version.sourceItemID ?? seed.id))
+                }) else { throw AppError.notFound }
+                resolved.selectedVersionID = match.id
+            }
+            items = [resolved]
+        }
+        try Task.checkCancellation()
+        guard self.owner === owner, canSave, !items.isEmpty else { throw AppError.notFound }
+        return EpisodeDownloadSelection(items: items, preferences: owner.viewer.versionPreferences, capabilities: .detected())
+    }
+}
+
+struct MacDownloadAction: View {
+    let downloads: MacDownloads
+    let item: MediaItem
+    let version: MediaVersion?
+    @State private var preparing = false
+    @State private var choices: EpisodeDownloadSelection?
+    @State private var qualities: [DownloadQuality] = []
+    @State private var quality: DownloadQuality = .original
+    @State private var showing = false
+    @State private var removal: [DownloadedMediaRecord] = []
+    @Environment(MacSession.self) private var session
+
+    private var batch: DownloadBatchKind? { item.kind == .series ? .show : item.kind == .season ? .season : nil }
+
+    var body: some View {
+        let existing = downloads.detailRecord(for: item, version: version)
+        Group {
+            if let existing {
+                Menu {
+                    switch existing.status {
+                    case .completed:
+                        Button("Play Download") { Task { await downloads.play(existing, session: session) } }
+                    case .failed, .paused:
+                        Button("Resume") { Task { await downloads.resume(existing) } }
+                    default:
+                        Button("Pause") { Task { await downloads.pause(existing) } }
+                    }
+                    Button("Download Options") { preparing = true }
+                    if existing.status == .completed {
+                        Divider()
+                        let action = MediaItemAction.removeDownload
+                        Button(role: .destructive) { removal = [existing] } label: {
+                            Label { Text(action.title) } icon: { Image(systemName: action.systemImage) }
+                        }
+                    }
+                } label: {
+                    Label("Download Options", systemImage: existing.status == .completed ? "checkmark.circle.fill" : "arrow.down.circle")
+                }.menuIndicator(.hidden)
+            } else {
+                Button("Download", systemImage: "arrow.down.circle") { preparing = true }
+            }
+        }
+            .labelStyle(.iconOnly).modifier(MacHeroButton(existing == nil ? .icon : .menu))
+            .modifier(MacDownloadRemovalConfirmation(downloads: downloads, removal: $removal))
+            .help("Download").disabled(preparing)
+            .overlay { if preparing { ProgressView().controlSize(.small) } }
+            .task(id: preparing) {
+                guard preparing else { return }
+                defer { preparing = false }
+                do {
+                    let selection = try await downloads.selection(for: item, version: version)
+                    guard let first = selection.selectedOptions.first else { throw AppError.notFound }
+                    do { qualities = try await downloads.qualities(for: first.item) }
+                    catch let error as AppError where !error.isTransportFailure && !error.deniesLibraryAccess &&
+                        downloads.account.server.provider != .silo {
+                        qualities = [.original]
+                    }
+                    try Task.checkCancellation()
+                    guard downloads.canSave, !qualities.isEmpty else { throw AppError.notFound }
+                    let preferred = downloads.settings.policy.quality
+                    quality = qualities.contains(preferred) ? preferred : qualities[0]
+                    choices = selection
+                    if selection.requiresConfirmation(alwaysAsk: existing != nil || downloads.settings.preferences.asksBeforeDownloading,
+                                                      isBulk: batch != nil) || quality != preferred {
+                        showing = true
+                    } else { await enqueue(selection) }
+                } catch {
+                    if !Task.isCancelled && downloads.available { downloads.failure = "Couldn’t load download options." }
+                }
+            }
+            .sheet(isPresented: $showing) {
+                if let choices {
+                    MacDownloadPicker(selection: choices, qualities: qualities, quality: $quality) { selected in
+                        showing = false
+                        Task { await enqueue(selected) }
+                    }
+                }
+            }
+    }
+
+    private func enqueue(_ selection: EpisodeDownloadSelection) async {
+        let activation = downloads.generation
+        let requested = quality
+        await downloads.settings.updateNotifications(for: session.library?.downloadSources ?? [], requestPermission: true)
+        guard activation == downloads.generation, downloads.canSave, !Task.isCancelled else { return }
+        await downloads.save(selection.selectedOptions.map { ($0.item, $0.version) },
+                             quality: requested, batch: batch, title: batch == nil ? nil : item.title)
+    }
+}
+
+private struct MacDownloadPicker: View {
+    @State var selection: EpisodeDownloadSelection
+    let qualities: [DownloadQuality]
+    @Binding var quality: DownloadQuality
+    let submit: (EpisodeDownloadSelection) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @Environment(MacSession.self) private var session
+
+    private var selectedBytes: Int64? {
+        var total: Int64 = 0
+        for option in selection.selectedOptions {
+            let size = quality == .original ? option.version.sizeBytes :
+                DownloadRequestBuilder.estimatedRenditionBytes(runtime: option.item.runtime, quality: quality)
+            guard let size, size > 0, size <= Int64.max - total else { return nil }
+            total += size
+        }
+        return total > 0 ? total : nil
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack {
+                Text("Download").font(.title2.bold())
+                Spacer()
+                if let bytes = selectedBytes {
+                    Text("Estimated: \(bytes, format: .byteCount(style: .file))").foregroundStyle(.secondary)
+                }
+            }
+            Picker("Quality", selection: $quality) {
+                ForEach(qualities, id: \.self) { Text($0.menuTitle).tag($0) }
+            }.disabled(qualities.count == 1)
+            Text(quality == .original ? "Keeps embedded tracks and saves available text subtitles." :
+                    "Converted files may include fewer audio or subtitle tracks.")
+                .foregroundStyle(.secondary).font(.callout)
+            List(selection.episodes) { episode in
+                Text(verbatim: [episode.item.seasonEpisodeLabel, session.spoilers.title(for: episode.item)]
+                    .compactMap { $0 }.joined(separator: " · ")).font(.headline)
+                ForEach(episode.options) { option in
+                    Toggle(isOn: Binding(get: { selection.selectedIDs.contains(option.id) },
+                                         set: { selection.setSelected($0, optionID: option.id) })) {
+                        if let label = option.version.displayLabel { Text(verbatim: label) }
+                        else { Text(DownloadQuality.original.menuTitle) }
+                    }
+                }
+            }
+            HStack {
+                if selection.episodes.count > 1 {
+                    Button("Select All") { for episode in selection.episodes { selection.setSelected(true, episode: episode) } }
+                    Button("Deselect All") { for episode in selection.episodes { selection.setSelected(false, episode: episode) } }
+                }
+                Spacer()
+                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Download") { submit(selection) }.keyboardShortcut(.defaultAction)
+                    .disabled(selection.selectedIDs.isEmpty || session.switchingProfile)
+            }
+        }.padding(24).frame(width: 520, height: selection.episodes.count > 1 ? 520 : 320)
+    }
+}
+#endif

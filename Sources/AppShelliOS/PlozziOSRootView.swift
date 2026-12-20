@@ -3,6 +3,7 @@ import AppRuntime
 import CoreModels
 import CoreUI
 import CrashReporting
+import DownloadRuntime
 import FeatureAuth
 import FeatureHomeCore
 import FeatureLiveTV
@@ -52,6 +53,24 @@ extension PlozziOSAppModel {
 @MainActor
 enum PlozziOSProcessComposition {
     static let appModel = LazyViewState<PlozziOSAppModel>()
+}
+
+extension PlozziOSAppModel: SiriMediaSource {
+    var siriMediaContext: SiriMediaContext? {
+        guard allowsHomeContentAccess, !isChangingOfflineMode,
+              plexHomeUsers.plexReauthentication == nil, plexHomeUsers.pendingPlexUserSelection == nil,
+              !syncSetup.needsOnboardingChoice, initialSetupRestoration.phase == .hidden else { return nil }
+        let online = !isOfflineMode
+        let accounts = accountsProviders.homeAccounts
+        guard !online || Set(accounts.map(\.account.id)) == Set(accountsProviders.activeAccountIDs(forProfile: profiles.activeProfileID))
+        else { return nil }
+        let activeMusic = online && music?.authorizationID == PlozziOSMusicRuntime.authorizationID(appModel: self)
+        return .init(profile: profiles.activeProfile, generation: profiles.selectionGeneration,
+                     authorization: accountsProviders.liveTVAuthorizationID, accounts: online ? accounts : [],
+                     hidden: settings.homeVisibility.visibility.disabledKeys, controller: activeMusic ? music?.player.controller : nil,
+                     resolver: authenticatedHTTPResolver, live: HomeLiveTVRuntime.model(profileID: profiles.activeProfileID),
+                     settings: settings.playback.settings, online: online)
+    }
 }
 
 extension PlozziOSAppModel: SiriVideoCatalogSource {
@@ -254,7 +273,10 @@ public struct PlozziOSRootView: View {
         .onChange(of: mediaLinks.hasPending || presentedMediaLink != nil ? mediaLinkContext : nil) { _, context in
             if context != nil { updateMediaLinkPresentation() }
         }
-        .onAppear { SiriVideoCatalog.shared.source = appModel }
+        .onAppear {
+            SiriVideoCatalog.shared.source = appModel
+            SiriMediaSession.shared.source = appModel
+        }
         .receiveVideoActions(profile: appModel.profiles.activeProfileID,
                              ready: mediaLinkContext.scope != nil && mediaLinkContext.ready && !appModel.isOfflineMode) { link in
             mediaLinks.receive(link, context: mediaLinkContext)
@@ -1405,6 +1427,8 @@ struct PlozziOSTabShell: View {
     @State private var retainsExplicitWatchlistEntry = false
     @State private var retainsExplicitDownloadEntry = false
     @State private var downloadNavigationID: UUID?
+    @State private var searchNavigationID: UUID?
+    @State private var spokenSearch: SiriMediaSession.Search?
     @State private var hasChosenNavigationDestination = false
     @State private var scrollToTopRequest = 0
     @State private var searchFocusRequest = 0
@@ -1714,7 +1738,7 @@ struct PlozziOSTabShell: View {
                     .environment(\.plozziOSOverflowNavigation, overflowNavigation)
                     .plozzOpaqueNavigationChrome()
             }
-            .id(destination == .downloads ? downloadNavigationID : nil)
+            .id(destination == .downloads ? downloadNavigationID : destination == .search ? searchNavigationID : nil)
         }
     }
 
@@ -1834,6 +1858,7 @@ struct PlozziOSTabShell: View {
                 keepsNavigationBar: keepsNavigationBar
             )
             .environment(\.plozziOSSearchIsFrontmost, searchIsFrontmost)
+            .environment(\.plozziOSSpokenSearch, $spokenSearch)
             .environment(\.plozziOSSearchFocusRequest, searchFocusRequest)
             .plozziOSItemNavigation(appModel: appModel)
             .toolbarBackground(.hidden, for: .navigationBar)
@@ -2099,6 +2124,16 @@ struct PlozziOSTabShell: View {
         .onChange(of: appModel.music?.player.navigation.requestGeneration) { _, _ in
             guard appModel.music?.authorizationID != nil else { return }
             openDestination(.music)
+        }
+        .onChange(of: SiriMediaSession.shared.search?.id, initial: true) { _, id in
+            guard let id, let request = SiriMediaSession.shared.takeSearch(id, from: appModel),
+                  tabDestinations.contains(.search), !showingProfileSwitcher, !appModel.isOfflineMode else { return }
+            showingSettings = false
+            appModel.music?.player.isPresented = false
+            _ = HomeViewPlaybackHandoff.request()
+            searchNavigationID = request.id
+            spokenSearch = request
+            openDestination(.search)
         }
         .homeLiveTVScope(
             profileID: appModel.profiles.activeProfileID,

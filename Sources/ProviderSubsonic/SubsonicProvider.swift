@@ -144,6 +144,34 @@ public final class SubsonicProvider: MediaProvider, MusicSearchProvider, Capabil
         return page
     }
 
+    public func searchMusic(_ term: String, in libraryID: String, kind: MusicItemKind, page: PageRequest) async throws -> MusicPage {
+        guard libraryID == "music", !term.isEmpty else { throw AppError.accessRestricted }
+        guard page.startIndex >= 0, page.startIndex < Int.max - 501, page.limit > 0 else { throw AppError.invalidResponse }
+        if kind == .playlist {
+            return try await musicItems(in: "", kind: kind, page: page, libraryIDs: [libraryID])
+        }
+        guard kind != .genre else { throw AppError.notFound }
+        let limit = min(page.limit, 500)
+        let field = kind == .track ? "song" : kind.rawValue
+        let result = try await client.request("search3", [
+            .init(name: "query", value: term),
+            .init(name: "artistCount", value: kind == .artist ? String(limit) : "0"),
+            .init(name: "albumCount", value: kind == .album ? String(limit) : "0"),
+            .init(name: "songCount", value: kind == .track ? String(limit) : "0"),
+            .init(name: "\(field)Offset", value: String(page.startIndex))
+        ])
+        guard let result = result.searchResult3 else { throw AppError.invalidResponse }
+        var hits = MusicPage(startIndex: page.startIndex)
+        switch kind {
+        case .artist: hits.artists = (result.artist ?? []).map(mapArtist)
+        case .album: hits.albums = (result.album ?? []).map(mapAlbum)
+        case .track: hits.tracks = (result.song ?? []).map(mapTrack)
+        default: throw AppError.invalidResponse
+        }
+        hits.totalCount = hits.endIndex + (hits.count == limit ? 1 : 0)
+        return hits
+    }
+
     public func musicItems(
         in containerID: String, kind: MusicItemKind, page: PageRequest, libraryIDs: [String]?
     ) async throws -> MusicPage {
@@ -202,6 +230,27 @@ public final class SubsonicProvider: MediaProvider, MusicSearchProvider, Capabil
             let all = genres.genre ?? []
             return MusicPage(genres: slice(all, page).map { MusicGenre(id: $0.value, name: $0.value) },
                              startIndex: page.startIndex, totalCount: all.count)
+        }
+    }
+
+    public func recentlyPlayed(limit: Int) async throws -> [MusicAlbum] {
+        try await recentlyPlayed(limit: limit, libraryIDs: nil)
+    }
+
+    public func recentlyPlayed(limit: Int, libraryIDs: [String]?) async throws -> [MusicAlbum] {
+        guard limit > 0, libraryIDs?.contains("music") != false else { return [] }
+        let count = min(limit, 500)
+        let response = try await client.request("getAlbumList2", [
+            .init(name: "type", value: "recent"), .init(name: "size", value: String(count))
+        ])
+        guard let list = response.albumList2 else { throw AppError.invalidResponse }
+        return (list.album ?? []).prefix(count).map { album in
+            var result = mapAlbum(album)
+            if let played = album.played {
+                result.lastPlayedAt = (try? Date(played, strategy: .iso8601))
+                    ?? (try? Date(played, strategy: .iso8601.time(includingFractionalSeconds: true)))
+            }
+            return result
         }
     }
 
