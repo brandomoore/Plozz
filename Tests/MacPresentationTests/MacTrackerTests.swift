@@ -748,6 +748,66 @@ final class MacTrackerTests: XCTestCase {
         } catch is CancellationError {}
     }
 
+    func testMountedHomeRefreshesAnOverdueMDBListOnceWhenItBecomesVisible() async throws {
+        let server = try LoopbackHTTPServer { _ in .json(#"{"Items":[],"TotalRecordCount":0}"#) }
+        addTeardownBlock { await server.stop() }
+        let fixture = try Fixture(serverURL: await server.start())
+        defer { fixture.defaults.removePersistentDomain(forName: fixture.suite) }
+        let path = "/lists/24/items"
+        fixture.lists.stubSequence(pathSuffix: path, jsons: [
+            "[]", #"[{"mediatype":"movie","title":"Orbit","id":24}]"#
+        ])
+        let session = try await fixture.connectedListsSession()
+        defer { fixture.close(session) }
+        let library = try XCTUnwrap(session.library)
+        library.loaded = true
+        library.hero.settings.isEnabled = false
+        library.viewer.cards.captions.setOverride(.show, for: .home)
+        var draft = MacCustomRowDraft(library: library, section: nil)
+        draft.section.sources = [.init(mdbList: .init(id: 24, title: "Weekend"))]
+        try draft.save()
+        let choices = MacHome.choices(for: library)
+        let row = draft.section.rowID
+        library.home.applyRows(.init(enabled: [row], disabled: choices.map(\.id).filter { $0 != row }), choices: choices)
+        let revision = library.revision
+        let first = library.feeds.mdbListRevision
+        library.feeds.noteMDBListLoad(now: .distantPast)
+
+        func home(_ phase: ScenePhase) -> some View {
+            NavigationStack {
+                MacHome(library: library, openDetails: { _ in }, openLibrary: { _ in })
+            }
+            .environment(session).macAppearance(session.appearance)
+            .environment(\.locale, Locale(identifier: "en_US"))
+            .environment(\.scenePhase, phase)
+        }
+        let host = NSHostingView(rootView: home(.inactive))
+        host.sizingOptions = []
+        let window = offscreenWindow(size: .init(width: 960, height: 540))
+        window.contentView = host
+        window.orderBack(nil)
+        defer { window.close() }
+        try await rendered("No titles in this row", in: host)
+        XCTAssertEqual(library.feeds.mdbListRevision, first)
+        // Expire the page without posting the manual refresh notification.
+        let client = try XCTUnwrap(library.activeMDBList?.client)
+        try await client.refreshLists()
+        host.rootView = home(.active)
+        try await rendered("Orbit", in: host)
+        let refreshed = library.feeds.mdbListRevision
+        XCTAssertNotEqual(refreshed, first)
+        let next = try XCTUnwrap(library.feeds.nextMDBListRefresh)
+        XCTAssertGreaterThan(next, Date())
+        host.rootView = home(.inactive)
+        try await rendered("Orbit", in: host)
+        host.rootView = home(.active)
+        try await rendered("Orbit", in: host)
+        XCTAssertEqual(library.feeds.nextMDBListRefresh, next)
+        XCTAssertEqual(library.feeds.mdbListRevision, refreshed)
+        XCTAssertEqual(library.revision, revision)
+        XCTAssertEqual(fixture.lists.sentPaths.filter { $0 == path }.count, 2)
+    }
+
     func testMDBListDeadlineOnlyRetiresListRowsAndDoesNotSlideOnWarmLoads() async throws {
         let fixture = try Fixture()
         defer { fixture.defaults.removePersistentDomain(forName: fixture.suite) }
