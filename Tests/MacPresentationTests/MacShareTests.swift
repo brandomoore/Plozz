@@ -12,6 +12,39 @@ import XCTest
 
 @MainActor
 final class MacShareTests: XCTestCase {
+    func testIndexedSharePublishesWhileRemoteSearchIsDebouncing() async throws {
+        let fixture = try await posterFixture()
+        let library = fixture.owner
+        defer { library.deactivate() }
+        let remote = try LoopbackHTTPServer { _ in .json(#"{"Items":[],"TotalRecordCount":0}"#) }
+        addTeardownBlock { await remote.stop() }
+        let server = MediaServer(id: "remote", name: "Cinema", baseURL: try await remote.start(), provider: .jellyfin)
+        let store = try XCTUnwrap(fixture.session.store)
+        let account = try store.registerAuthenticatedSession(.init(
+            server: server, userID: "viewer", userName: "Viewer", deviceID: "test", accessToken: "fixture"
+        )).account
+        library.include([account][...], store: store, profileID: library.profileID, localState: nil)
+        XCTAssertEqual(library.customRowAccounts.count, 2)
+
+        let search = MacSearchState()
+        search.query = "Orbit"
+        let request = search.request(in: library)
+        let pending = Task { await search.load(request, in: library, networkDebounceMilliseconds: 60_000) }
+        defer { pending.cancel() }
+        try await waitFor { !search.results(for: request, in: library).items.isEmpty }
+        let partial = search.results(for: request, in: library)
+        XCTAssertTrue(partial.loading)
+        XCTAssertEqual(partial.items.map(\.id), [fixture.item.id])
+        XCTAssertEqual(partial.items.first?.sourceAccountID, library.account.id)
+
+        search.query = "Orbit Beyond"
+        pending.cancel()
+        await pending.value
+        XCTAssertTrue(search.results(for: request, in: library).items.isEmpty)
+        let requests = await remote.requests
+        XCTAssertTrue(requests.isEmpty)
+    }
+
     func testWebDAVPosterPaintsWithoutAURLAndBeatsACachedRemotePoster() async throws {
         let fixture = try await posterFixture()
         let owner = fixture.owner
@@ -283,7 +316,7 @@ final class MacShareTests: XCTestCase {
         let deadline = ContinuousClock.now + .seconds(12)
         while !predicate() {
             guard ContinuousClock.now < deadline else {
-                XCTFail("Share playback did not reach the expected state", file: file, line: line)
+                XCTFail("Share fixture did not reach the expected state", file: file, line: line)
                 throw CancellationError()
             }
             try await Task.sleep(for: .milliseconds(10))

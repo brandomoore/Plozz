@@ -469,39 +469,43 @@ struct MacPlayerResumeCard: View {
         let spoilers = viewer.spoilers.settings
         let title = item.posterCaptionText(spoilerSettings: spoilers)
         let value = item.posterCaptionSubtitle(continueWatchingSpoilers: spoilers, locale: locale)
-        MacPlayerResumeSlot(viewport: viewport, aspect: style.macCardAspect) {
-            Button(action: play) {
-                MacResumeCardFace(item: item, style: style, details: viewer.home.continueWatchingPlaybackDetails,
-                                  showsCaption: captions, reservesSubtitle: true, area: .playback)
-            }
-            .buttonStyle(MacVideoButtonStyle(.artwork, artworkAspect: style.macCardAspect))
-            .pointerStyle(.link)
-            .accessibilityLabel(title)
-            .accessibilityValue(Text(verbatim: value ?? ""))
-            .accessibilityHint(item.resumeProgressFraction == nil ? Text("Play") : Text("Resume"))
-            .help(value.map { title + Text(verbatim: " · \($0)") } ?? title)
+        Button(action: play) {
+            MacResumeCardFace(item: item, style: style, details: viewer.home.continueWatchingPlaybackDetails,
+                              showsCaption: captions, reservesSubtitle: true, area: .playback, playerViewport: viewport)
         }
+        .buttonStyle(MacVideoButtonStyle(.artwork))
+        .pointerStyle(.link)
+        .accessibilityLabel(title)
+        .accessibilityValue(Text(verbatim: value ?? ""))
+        .accessibilityHint(item.resumeProgressFraction == nil ? Text("Play") : Text("Resume"))
+        .help(value.map { title + Text(verbatim: " · \($0)") } ?? title)
     }
 }
 
-private struct MacPlayerResumeSlot: Layout {
+struct MacPlayerResumeSlot: Layout {
     let viewport: CGFloat
     let aspect: CGFloat
+    let spacing: CGFloat
+
+    // Fit the quarter-card peek horizontally, never by shrinking the drawer's content height.
+    private func artworkHeight(_ subviews: Subviews) -> CGFloat {
+        let caption = subviews.count > 1 ? subviews[1].sizeThatFits(.unspecified).height + spacing : 0
+        return max(1, MacPlayerDrawerLayout.shelfHeight - caption)
+    }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        guard let card = subviews.first else { return .zero }
-        // Start with full-height artwork to measure the actual caption lines and spacing.
-        let height = MacPlayerDrawerLayout.shelfHeight
-        let full = card.sizeThatFits(.init(width: height * aspect, height: nil))
-        let captions = max(0, full.height - height)
-        let maximum = max(1, (height - captions) * aspect)
-        let width = DesktopMediaRailLayout.width(in: viewport, maximum: maximum,
+        let width = DesktopMediaRailLayout.width(in: viewport, maximum: artworkHeight(subviews) * aspect,
                                                   leadingInset: 0, spacing: MacPlayerShelf.spacing)
-        return CGSize(width: width, height: card.sizeThatFits(.init(width: width, height: nil)).height)
+        return CGSize(width: width, height: MacPlayerDrawerLayout.shelfHeight)
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        subviews.first?.place(at: bounds.origin, anchor: .topLeading, proposal: .init(width: bounds.width, height: nil))
+        subviews[0].place(at: bounds.origin, anchor: .topLeading,
+                          proposal: .init(width: bounds.width, height: artworkHeight(subviews)))
+        if subviews.count > 1 {
+            subviews[1].place(at: CGPoint(x: bounds.minX, y: bounds.maxY), anchor: .bottomLeading,
+                              proposal: .init(width: bounds.width, height: nil))
+        }
     }
 }
 

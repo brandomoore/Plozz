@@ -2,6 +2,7 @@
 import AppKit
 import CoreModels
 import CoreNetworking
+import DiscoveryBrowseKit
 import EnginePlozzigenMac
 import FeatureLiveTVCore
 import FeatureSearchCore
@@ -354,6 +355,9 @@ struct MacBrowser: View {
                 .navigationDestination(for: MacHomeBrowseRoute.self) { route in
                     MacHomeBrowseDestination(library: library, route: route)
                         .background { MacPageBackground() }
+                }
+                .navigationDestination(for: MacRailRoute.self) { route in
+                    route.destination(in: library)
                 }
             }
             .environment(\.macBrowserPath, path)
@@ -956,6 +960,41 @@ private struct MacLiveChannelRow: View {
     }
 }
 
+struct MacHomeActions: View {
+    let library: MacLibrary
+    let session: MacSession
+    @Binding var customizing: Bool
+    let upcoming: Binding<NavigationPath>?
+
+    private var available: Bool {
+        library.active && session.library === library && session.unlockRequest == nil && !session.switchingProfile
+            && !session.offlineMode && session.player?.isMusic != false && session.musicPanel == nil
+            && (!session.busy || session.preparingMusic)
+    }
+
+    var body: some View {
+        if available {
+            if session.canManageProfiles {
+                Button("Customize Home…") {
+                    guard available, session.canManageProfiles else { return }
+                    customizing = true
+                }
+            }
+            if let upcoming {
+                Button("Upcoming") {
+                    guard available else { return }
+                    upcoming.wrappedValue.append(MacRailRoute(.upcoming))
+                }
+            }
+            Button("Refresh") {
+                guard available else { return }
+                library.upcoming.refreshRevision += 1
+                library.revision = UUID()
+            }.keyboardShortcut("r")
+        }
+    }
+}
+
 struct MacHome: View {
     let library: MacLibrary
     var obscured = false
@@ -988,6 +1027,9 @@ struct MacHome: View {
         let choices = Self.choices(for: library, issues: issues)
         let visibility = library.home.visibility
         let rows = visibility.presentedRowOrder(visibility.rowSections(choices: choices).enabled)
+        let actions = !obscured && !customizing
+            ? MacHomeActions(library: library, session: session, customizing: $customizing,
+                             upcoming: rows.contains(where: \.isUpcoming) ? path : nil) : nil
         let requests = library.shelfRequests(discovering: customizing)
         let settings = library.hero.effectiveSettings
         let showsSaved = rows.contains(.global(.watchlist))
@@ -997,7 +1039,10 @@ struct MacHome: View {
         let presentations = Dictionary(library.homePresentations(saved: saved ?? [], issues: issues).map { ($0.id, $0) },
                                        uniquingKeysWith: { first, _ in first })
         let heroRequest = MacHeroSourceRequest(library)
-        let refreshHero = settings.isActive && !obscured && !customizing && session.player == nil && phase == .active
+        let visible = !obscured && !customizing && phase == .active
+        let refreshHero = settings.isActive && visible && session.player == nil
+        let listDeadline = visible && session.player?.isMusic != false && session.musicPanel == nil
+            && session.unlockRequest == nil && !session.switchingProfile ? library.feeds.nextMDBListRefresh : nil
         let external = heroRequest.flatMap { request in
             curated?.request.hasSameAccessAndContent(as: request) == true ? curated?.result : nil
         }
@@ -1024,7 +1069,7 @@ struct MacHome: View {
                     } else if let presentation = presentations[row], case .releases(let releases) = presentation.source {
                         MacCardRail(title: Text("Upcoming"), customTitle: name,
                                     preferredWidth: appearance.style?.macWidth ?? FeaturedArtwork.releaseDesktopWidth,
-                                    browse: .upcoming(MacUpcomingPage(library: library))) { width in
+                                    browse: .page(.upcoming)) { width in
                             ForEach(releases) { release in
                                 MacUpcomingLink(release: release, library: library, appearance: appearance).frame(width: width)
                             }
@@ -1145,6 +1190,13 @@ struct MacHome: View {
         .task(id: refreshHero) {
             if refreshHero { await library.feeds.heroRefresh.runWhileVisible() }
         }
+        .task(id: listDeadline) {
+            guard let listDeadline else { return }
+            do { try await Task.sleep(for: .seconds(max(0, listDeadline.timeIntervalSinceNow))) }
+            catch { return }
+            guard !Task.isCancelled, session.library === library, library.activeMDBList != nil else { return }
+            library.feeds.refreshMDBListsIfDue(at: listDeadline)
+        }
         .task(id: library.feeds.heroRefresh.revision) {
             if settings.isActive, settings.watchlistDiscoveryEnabled, settings.isEnabled(.watchlist) {
                 await library.feeds.prepareExposureHistory(in: library)
@@ -1157,22 +1209,8 @@ struct MacHome: View {
             MacHomeRows(home: library.home, choices: choices, library: library, loading: library.shelves.loading,
                         failed: !library.shelves.failures.isEmpty)
         }
-        .toolbar {
-            if rows.contains(where: \.isUpcoming) {
-                NavigationLink(destination: MacUpcomingPage(library: library)) {
-                    Label("Upcoming", systemImage: "calendar")
-                }.help("Upcoming")
-            }
-            if session.canManageProfiles {
-                Button("Customize Home", systemImage: "slider.horizontal.3") { customizing = true }
-                    .help("Customize Home")
-            }
-            Button("Refresh", systemImage: "arrow.clockwise") {
-                library.upcoming.refreshRevision += 1
-                library.revision = UUID()
-            }
-            .keyboardShortcut("r")
-        }
+        .contextMenu { actions }
+        .focusedSceneValue(\.macHomeActions, actions)
     }
 
     private func browseAction(for row: HomePresentationRow, title: Text) -> MacRailDestination? {
@@ -2433,21 +2471,42 @@ struct MacRailArrow: View {
     }
 }
 
+// View-based pushes survive a sidebar switch outside the owning NavigationPath.
+// Each See All visit keeps its own results and authorization scope in that path.
+final class MacRailRoute: Hashable {
+    enum Page {
+        case custom(String)
+        case related(LibraryMatchScope, [MediaItem])
+        case discovery(MacDiscovery.Audience, DiscoverBrowseModel, DiscoverFeed)
+        case upcoming
+    }
+
+    let page: Page
+    init(_ page: Page) { self.page = page }
+    static func == (lhs: MacRailRoute, rhs: MacRailRoute) -> Bool { lhs === rhs }
+    func hash(into hasher: inout Hasher) { hasher.combine(ObjectIdentifier(self)) }
+
+    @MainActor @ViewBuilder
+    func destination(in library: MacLibrary) -> some View {
+        switch page {
+        case .custom(let id): MacCustomRowDestination(library: library, id: id)
+        case .related(let scope, let items): MacRelatedGrid(root: library, scope: scope, items: items)
+        case .discovery(let scope, let model, let feed):
+            MacDiscoverGrid(library: library, scope: scope, model: model, feed: feed)
+        case .upcoming: MacUpcomingPage(library: library)
+        }
+    }
+}
+
 enum MacRailDestination {
     case home(@MainActor () -> Void)
-    case custom(MacCustomRowDestination)
-    case related(MacRelatedGrid)
-    case discovery(MacDiscoverGrid)
-    case upcoming(MacUpcomingPage)
+    case page(MacRailRoute.Page)
 
     @MainActor @ViewBuilder
     func link<Label: View>(@ViewBuilder label: () -> Label) -> some View {
         switch self {
         case .home(let open): Button(action: open, label: label)
-        case .custom(let destination): NavigationLink(destination: destination, label: label)
-        case .related(let destination): NavigationLink(destination: destination, label: label)
-        case .discovery(let destination): NavigationLink(destination: destination, label: label)
-        case .upcoming(let destination): NavigationLink(destination: destination, label: label)
+        case .page(let page): NavigationLink(value: MacRailRoute(page), label: label)
         }
     }
 }

@@ -192,7 +192,7 @@ Simulators give continuous video and full logs, and cost nothing on the device.
 **Build the presentation host** (UI harness):
 
 ```bash
-PLOZZ_SIM_ID="$UDID" tools/xcbuild.sh ios -scheme PlozziOSPresentationHost
+PLOZZ_SIM_ID="$UDID" tools/xcbuild.sh ios -scheme PlozziOSProbeTests
 ```
 
 Use the [incremental build wrapper](../.github/CONTRIBUTING.md#building--running)

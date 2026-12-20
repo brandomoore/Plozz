@@ -4,23 +4,35 @@ import XCTest
 final class ProfileSettingsCategoryTests: XCTestCase {
     func testProfileCategoriesHaveOneCrossPlatformOrder() {
         var expected: [ProfileSettingsCategory] = [.playback, .subtitles, .trailersAndMusic, .liveTV]
-        #if os(iOS)
-        expected += [.downloads, .appearance, .editHome, .navigation, .detail, .ratingsAndSpoilers, .libraries]
+        #if os(iOS) || os(macOS)
+        expected += [.downloads, .appearance, .editHome, .navigation, .detail, .ratingsAndSpoilers]
         #else
-        expected += [.libraries, .appearance]
+        expected.append(.appearance)
         #if os(tvOS)
         expected.append(.customizeHome)
         #endif
         expected.append(.screensNavigation)
         #endif
-        expected += [.trackers, .seerr, .language]
+        expected += [.language, .libraries, .trackers, .seerr]
+        let grouped = ProfileSettingsCategory.Section.allCases.flatMap {
+            $0.categories(isKids: false, showsParentalControls: false)
+        }
+        XCTAssertEqual(grouped, expected)
         XCTAssertEqual(ProfileSettingsCategory.allCases, expected)
         XCTAssertEqual(Set(ProfileSettingsCategory.allCases.map(\.id)).count, expected.count)
     }
 
+    func testKidsKeepLanguageButOnlySeeUnrestrictedConnections() {
+        let personal = ProfileSettingsCategory.Section.personalization
+        XCTAssertEqual(personal.categories(isKids: true, showsParentalControls: true).last, .language)
+        let connections = ProfileSettingsCategory.Section.connections
+        XCTAssertEqual(connections.categories(isKids: true, showsParentalControls: true), [.trackers])
+        XCTAssertEqual(connections.categories(isKids: true, showsParentalControls: false), [.libraries, .trackers])
+    }
+
     func testSummariesDescribeTheirGroupsRatherThanAnUnrelatedScope() {
         XCTAssertNotNil(ProfileSettingsCategory.appearance.summary)
-        #if os(iOS)
+        #if os(iOS) || os(macOS)
         XCTAssertNotNil(ProfileSettingsCategory.navigation.summary)
         XCTAssertNotNil(ProfileSettingsCategory.libraries.summary)
         #else

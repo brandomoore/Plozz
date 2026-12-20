@@ -8,11 +8,23 @@ import MetadataKit
 import SharedRendering
 import SwiftUI
 
+extension MacViewer {
+    // MusicLyricsPreference controls online lookups for every profile on this Mac.
+    private var lyricsPanelKey: String {
+        SettingsKey.scoped("com.plozz.mac.musicLyricsPanel", namespace: namespace)
+    }
+
+    var opensMusicWithLyrics: Bool {
+        get { defaults.bool(forKey: lyricsPanelKey) }
+        set { defaults.set(newValue, forKey: lyricsPanelKey) }
+    }
+}
+
 extension MacSession {
     func toggleMusicFullscreen() {
         guard player?.isMusic == true, let window = playbackWindow, window.attachedSheet == nil else { return }
         let opening = musicPanel == nil
-        if opening { musicPanel = .artwork }
+        if opening { showNowPlaying() }
         if !opening || !window.styleMask.contains(.fullScreen) { window.toggleFullScreen(nil) }
     }
 }
@@ -89,8 +101,8 @@ private struct MacFullMusicPlayer: View, Animatable {
         let motion = MusicPlayerMorph(progress)
         let origin = dock.cover
         let paused = session.player?.musicPaused == true || session.musicFinished
-        let style = MacMusicStyle(session.musicPlayer?.appearance ?? .default,
-                                  palette: palette, gradientEnabled: gradientEnabled)
+        let style = (session.musicPlayer?.appearance ?? .default)
+            .resolved(palette: palette, gradientEnabled: gradientEnabled)
         GeometryReader { geometry in
             let bounds = geometry.frame(in: .global)
             let dockBar = dock.bar.isEmpty ? bounds : dock.bar
@@ -190,7 +202,7 @@ private struct MacFullMusicPlayer: View, Animatable {
             .padding(.vertical, 10)
             .frame(width: geometry.size.width, height: geometry.size.height)
             .background {
-                MacMusicBackdrop(style: style, track: track)
+                MacMusicBackdrop(style: style, track: track, settled: opening && motion.progress == 1)
                     .id(session.library?.source(track.sourceAccountID)?.artwork.id)
                     .opacity(motion.solidBackground)
                     .background { Rectangle().fill(.regularMaterial) }
@@ -202,7 +214,8 @@ private struct MacFullMusicPlayer: View, Animatable {
                     .offset(x: surface.minX, y: surface.minY)
             }
         }
-        .environment(\.colorScheme, style.scheme)
+        .environment(\.colorScheme, style == .light ? .light : .dark)
+        .environment(\.themePalette, style == .light ? .light : style == .pureBlack ? .pureBlack : .dark)
         .tint(.primary)
         .onAppear { fullscreen = session.playbackWindow?.styleMask.contains(.fullScreen) == true }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didEnterFullScreenNotification)
@@ -225,36 +238,38 @@ private struct MacFullMusicPlayer: View, Animatable {
     }
 }
 
-struct MacMusicBackdrop: View {
-    let style: MacMusicStyle
-    let track: MusicTrack?
+private struct MacMusicBackdrop: View {
+    let style: MusicPlayerAppearance
+    let track: MusicTrack
+    let settled: Bool
     @Environment(\.macReduceTransparency) private var opaque
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var phase
+    @State private var lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
+    private static let palettes = MacWordmarkSamples<[Color]> { ArtworkColorExtractor.palette(from: $0) }
 
     var body: some View {
-        style.background
-            .overlay {
-                if style.appearance == .artwork, !opaque {
-                    if let track {
-                        // Match the cover's cache key so both share one transfer and decoded image.
-                        MacArtwork(url: track.artworkURL, maxPixels: 560, retainWhileLoading: true) { image in
-                            if let image {
-                                image.resizable().scaledToFill().blur(radius: 72, opaque: true)
-                                    .overlay(.black.opacity(0.58))
-                            } else {
-                                fallback
-                            }
-                        }
-                    } else {
-                        fallback
-                    }
-                }
+        if style == .artwork {
+            // Use the same decoded bitmap as the cover, including during a track change.
+            MacArtwork(candidates: track.artworkURL.map { [.remote($0)] } ?? [],
+                       maxPixels: 560, retainWhileLoading: true) { image, _, _ in
+                let sample = Self.palettes.sample(for: image)
+                LiquidArtworkBackground(
+                    palette: sample?.value ?? MusicBackdropPalette.fallbackColors(seed: track.albumID ?? track.id),
+                    animate: settled && phase == .active && !lowPower && !opaque,
+                    paletteCrossfade: reduceMotion ? 0 : 0.22
+                )
+                // Keep white lyrics readable even when the cover is almost entirely white.
+                .overlay(.black.opacity(0.38))
+                .task(id: sample.map(ObjectIdentifier.init)) { await sample?.resolve() }
             }
-            .clipped().accessibilityHidden(true)
-    }
-
-    private var fallback: some View {
-        LinearGradient(colors: MusicBackdropPalette.fallbackColors(seed: track?.albumID ?? track?.id ?? "preview"),
-                       startPoint: .topLeading, endPoint: .bottomTrailing)
+            .onReceive(NotificationCenter.default.publisher(for: .NSProcessInfoPowerStateDidChange)) { _ in
+                lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
+            }
+            .accessibilityHidden(true)
+        } else {
+            style.neutralBackground
+        }
     }
 }
 
@@ -321,7 +336,9 @@ private struct MacLyricsPanel: View {
             }
         }
         .onChange(of: allowsOnlineLyrics) { _, _ in retry += 1 }
-        .task(id: retry) {
+        .task(id: session.musicPanel == .lyrics ? retry : nil) {
+            // The closing animation can reverse before this view unmounts.
+            guard session.musicPanel == .lyrics else { return }
             state = .loading
             guard let owner = session.library?.source(track.sourceAccountID),
                   let provider = owner.provider as? any MusicProvider else { state = .failed; return }

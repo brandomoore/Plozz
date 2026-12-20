@@ -508,6 +508,28 @@ final class SearchViewModelTests: XCTestCase {
         }
     }
 
+    func testProgressPublishesTheLocalLibraryWhileDiscoveryIsPending() async {
+        let local = SearchStubProvider(results: [.init(id: "film", title: "Orbit", kind: .movie)], searchesOnDevice: true)
+        let gate = AsyncStream<Void>.makeStream()
+        let model = makeVM(providers: [local], seerSearch: { _ in
+            for await _ in gate.stream {}
+            return [discoveryItem(1, "Orbit Beyond", .movie)]
+        })
+        model.query = "Orbit"
+        let published = expectation(description: "Indexed title did not wait for discovery")
+        let task = Task {
+            await model.search(knownTitles: []) { sections in
+                XCTAssertEqual(sections.first?.items.map(\.id), ["film"])
+                published.fulfill()
+            }
+        }
+        await fulfillment(of: [published], timeout: 3)
+        XCTAssertEqual(model.state, .loading)
+        gate.continuation.finish()
+        await task.value
+        XCTAssertEqual(model.state.value?.first?.items.map(\.id), ["film", "seer:1"])
+    }
+
     func testLocalStudioSearchSkipsNetworkDebounce() async {
         let provider = StudioSearchStub(results: [], searchesOnDevice: true)
         provider.onPage = { _, library, start in

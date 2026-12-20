@@ -19,6 +19,7 @@ struct MacCustomRowRequest: Hashable {
     let hidesWatched: Bool
     let mergesNextUp: Bool
     let listRevision: UInt64?
+    let listRefresh: UUID?
     let allowsDiscovery: Bool
 
     @MainActor
@@ -33,7 +34,8 @@ struct MacCustomRowRequest: Hashable {
         disabled = library.home.visibility.disabledKeys
         sources = section.sources
         let readsList = section.sources.contains(where: \.isMDBList)
-        listRevision = readsList ? library.activeMDBList?.validatedConnectionRevision : nil
+        listRevision = readsList ? library.activeMDBList?.connectionRevision : nil
+        listRefresh = readsList ? library.feeds.mdbListRevision : nil
         allowsDiscovery = readsList && library.allowsMDBListDiscovery
         query = section.query
         hidesWatched = library.home.visibility.hideWatchedRecentlyAdded
@@ -58,13 +60,15 @@ extension MacLibrary {
     }
 
     fileprivate func makeMDBListHome() -> MDBListHomeContext? {
-        guard let service = activeMDBList, let connection = service.connectionID, let client = service.client else { return nil }
+        guard let service = activeMDBList else { return nil }
+        let connection = service.connectionID
         let revision = service.connectionRevision
+        let refresh = feeds.mdbListRevision
         let discovery = allowsMDBListDiscovery
-        return MDBListHomeRuntime.make(reader: client, identitySources: homeIdentitySources,
+        return MDBListHomeRuntime.make(reader: service.homeReader, identitySources: homeIdentitySources,
             isCurrent: { [weak self, weak service] in
                 guard let self, let service else { return false }
-                return activeMDBList === service && service.connectionRevision == revision
+                return activeMDBList === service && feeds.mdbListRevision == refresh && service.connectionRevision == revision
                     && service.connectionID == connection && allowsMDBListDiscovery == discovery
             }, allowsDiscovery: { [weak self] in self?.allowsMDBListDiscovery == true })
     }
@@ -80,7 +84,8 @@ extension MacLibrary {
     func supportsCustomRowSource(_ source: HomeContentSource, accounts: [ResolvedAccount]) -> Bool {
         guard active, source.isAvailable(accounts: accounts, visibility: home.visibility) else { return false }
         switch source.feed {
-        case .mdbList: return activeMDBList?.validatedConnectionRevision != nil
+        case .mdbList: return activeMDBList?.connectionID != nil
+        case .publicMDBList: return activeMDBList != nil
         case .home(.continueWatching), .home(.recentlyAdded), .home(.upcoming), .home(.comingSoon): return true
         case .home(.watchlist): return universal != nil || accounts.contains { $0.provider is any WatchlistProviding }
         case .server(let section):
@@ -105,7 +110,7 @@ extension MacLibrary {
         case .recommendation(let id, let kind):
             let row = LibraryHomeRowKind(rawValue: id) ?? .hubs
             return kind == entry.library.kind && LibraryHomeRowKind.available(for: entry).contains(row)
-        case .home, .server, .mdbList: return false
+        case .home, .server, .mdbList, .publicMDBList: return false
         }
     }
 

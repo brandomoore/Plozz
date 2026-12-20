@@ -1,4 +1,5 @@
 import CoreModels
+import EngineTransport
 import XCTest
 @testable import EnginePlozzigen
 
@@ -97,25 +98,91 @@ final class PlozzigenReadAheadTests: XCTestCase {
 
     private var item: MediaItem { MediaItem(id: "movie", title: "Fixture", kind: .movie) }
 
-    func testProgressiveSegmentsOnlyApplyToOriginalRemoteHEVCMatroska() {
-        var movie = PlaybackRequest(item: item, streamURL: remoteURL, sourceMetadata: .init(
-            container: "mkv", video: .init(codec: "hevc")
-        ))
-        let use = PlozzigenVideoEngine.usesProgressiveSegments
+    func testRemoteMatroskaKeepsProgressiveHEVCAndExplicitBufferDurations() {
         let resolved = URL(string: "https://example.invalid/videos/42/stream")!
-        XCTAssertTrue(use(movie, resolved), "Use source metadata, not a file extension on the provider URL.")
-        XCTAssertFalse(use(movie, URL(fileURLWithPath: "/movie.mkv")))
+        for (codec, progressive) in [("h264", false), ("avc1", false), ("HEVC", true), ("hvc1", true)] {
+            let movie = PlaybackRequest(item: item, streamURL: resolved, sourceMetadata: .init(
+                container: "Matroska", video: .init(codec: codec, bitrate: 18_000_000)
+            ))
+            for buffer in PlaybackReadAhead.allCases {
+                var options = PlozzigenVideoEngine.onDemandLoadOptions(readAhead: buffer)
+                let count = options.forwardBufferSegments
+                options.applyRemoteMatroskaStartup(for: movie, url: resolved)
+                XCTAssertEqual(options.progressiveSegmentDelivery, progressive)
+                XCTAssertTrue(options.boundsResumedHeadFetch)
+                XCTAssertEqual(options.forwardBufferSegments, count)
+                XCTAssertEqual(options.vodSegmentDuration, buffer == .automatic ? 1 : nil)
+            }
+        }
+    }
+
+    func testRemoteMatroskaDoesNotTuneLocalOrServerRenditions() {
+        var movie = PlaybackRequest(item: item, streamURL: remoteURL, sourceMetadata: .init(
+            container: "mkv", video: .init(codec: "hevc", bitrate: 35_000_000)
+        ))
+        let resolved = URL(string: "https://example.invalid/videos/42/stream")!
+        func checkUntuned(_ url: URL, line: UInt = #line) {
+            var options = PlozzigenVideoEngine.onDemandLoadOptions()
+            options.applyRemoteMatroskaStartup(for: movie, url: url)
+            XCTAssertFalse(options.progressiveSegmentDelivery, line: line)
+            XCTAssertFalse(options.boundsResumedHeadFetch, line: line)
+            XCTAssertNil(options.vodSegmentDuration, line: line)
+        }
+        checkUntuned(URL(fileURLWithPath: "/movie.mkv"))
         movie.deliveryMode = .remux
-        XCTAssertFalse(use(movie, resolved), "The original MKV facts need not describe the server's rendition.")
+        checkUntuned(resolved)
         movie.deliveryMode = .plozzigen
-        XCTAssertTrue(use(movie, resolved))
         movie.isManifestStream = true
-        XCTAssertFalse(use(movie, resolved))
+        checkUntuned(resolved)
         movie.isManifestStream = false
+        movie.isTranscoding = true
+        checkUntuned(resolved)
+        movie.isTranscoding = false
+        movie.suppressOrdinaryWatchReporting = true
+        checkUntuned(resolved)
+        movie.suppressOrdinaryWatchReporting = false
+        movie.externalAudioURL = remoteURL
+        checkUntuned(resolved)
+        movie.externalAudioURL = nil
         movie.sourceMetadata?.video?.codec = "av1"
-        XCTAssertFalse(use(movie, resolved))
+        checkUntuned(resolved)
         movie.sourceMetadata = .init(container: "mp4", video: .init(codec: "hevc"))
-        XCTAssertFalse(use(movie, resolved))
+        checkUntuned(resolved)
+    }
+
+    func testRemoteHEVCKeepsProgressiveDeliveryBelowTheShortCutThreshold() {
+        for bitrate: Int? in [nil, 15_999_999, 16_000_000] {
+            let request = PlaybackRequest(item: item, streamURL: remoteURL, deliveryMode: .plozzigen,
+                sourceMetadata: .init(container: "mkv", video: .init(codec: "hevc", bitrate: bitrate)))
+            var options = PlozzigenVideoEngine.onDemandLoadOptions()
+            options.applyRemoteMatroskaStartup(for: request, url: remoteURL)
+            XCTAssertTrue(options.progressiveSegmentDelivery)
+            XCTAssertEqual(options.vodSegmentDuration, bitrate == 16_000_000 ? 1 : nil)
+        }
+    }
+
+    func testLiveSequentialAndPreviewLoadsKeepOrdinaryRangeAndSegmentSizes() {
+        var movie = PlaybackRequest(item: item, streamURL: remoteURL, sourceMetadata: .init(
+            container: "mkv", video: .init(codec: "h264", bitrate: 35_000_000)
+        ))
+        func checkUntuned(live: Bool = false, sequential: Bool = false, line: UInt = #line) {
+            var options = PlozzigenVideoEngine.onDemandLoadOptions()
+            options.isLive = live
+            options.sequentialOrigin = sequential
+            options.applyRemoteMatroskaStartup(for: movie, url: remoteURL)
+            XCTAssertFalse(options.boundsResumedHeadFetch, line: line)
+            XCTAssertNil(options.vodSegmentDuration, line: line)
+        }
+        checkUntuned(live: true)
+        checkUntuned(sequential: true)
+        movie.sourceProvider = .iptv
+        checkUntuned()
+        movie.sourceProvider = .plex
+        movie.discPlaylistOverride = 1
+        checkUntuned()
+        movie.discPlaylistOverride = nil
+        movie.item.isTrailer = true
+        checkUntuned()
     }
 
     func testVODHLSLeavesCarriageClassificationToAether() throws {

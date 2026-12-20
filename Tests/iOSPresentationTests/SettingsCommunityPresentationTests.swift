@@ -1,6 +1,6 @@
 #if os(iOS)
 import CoreImage
-import CoreModels
+@testable import CoreModels
 import CoreUI
 import FeatureAuth
 import FeatureSettings
@@ -19,6 +19,21 @@ private struct SettingsLanguageScopeProbe: View {
             .onChange(of: locale, initial: true) { _, value in
                 update(value.language.languageCode?.identifier)
             }
+    }
+}
+
+private struct ProfileLanguageHost: View {
+    let app: PlozziOSAppModel
+    let update: (String?) -> Void
+
+    var body: some View {
+        VStack {
+            AppLanguageScope(model: app.appLanguage) {
+                SettingsLanguageScopeProbe(update: update)
+            }
+            // Deliberately outside the scope: Settings can be hosted separately.
+            List { PlozziOSSettingsLanguagePicker(appLanguage: app.appLanguage) }
+        }
     }
 }
 
@@ -92,6 +107,28 @@ final class SettingsCommunityPresentationTests: XCTestCase {
         }
     }
 
+    func testSharedLanguageMigrationPreservesExistingChoicesAndSkipsNewProfiles() throws {
+        let suite = "LanguageMigration-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let profiles = ProfilesModel(store: ProfileStore(defaults: defaults))
+        let viewer = profiles.add(name: "Viewer", isAwaitingSetup: false)
+        let child = profiles.add(name: "Kids", isAwaitingSetup: false, isKidsProfile: true)
+        let original = AppLanguageSettingsStore(defaults: defaults)
+        let viewerStore = AppLanguageSettingsStore(defaults: defaults, namespace: viewer.id)
+        let childStore = AppLanguageSettingsStore(defaults: defaults, namespace: child.id)
+        original.save(.explicit("es"))
+        viewerStore.save(.system)
+        AppLanguageSettingsStore.migrateSharedLanguage(for: profiles, defaults: defaults)
+        XCTAssertEqual(viewerStore.load(), .system)
+        XCTAssertEqual(childStore.load(), .explicit("es"))
+        original.save(.explicit("de"))
+        let new = profiles.add(name: "New", isAwaitingSetup: false)
+        AppLanguageSettingsStore.migrateSharedLanguage(for: profiles, defaults: defaults)
+        XCTAssertEqual(childStore.load(), .explicit("es"))
+        XCTAssertEqual(AppLanguageSettingsStore(defaults: defaults, namespace: new.id).load(), .system)
+    }
+
     func testLanguagePickerUsesAppOwnedModelWithoutAnInheritedEnvironment() async throws {
         let suite = "SettingsLanguage-\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -99,7 +136,10 @@ final class SettingsCommunityPresentationTests: XCTestCase {
         let store = AppLanguageSettingsStore(defaults: defaults)
         store.save(.explicit("en"))
         let language = AppLanguageSettingsModel(store: store)
-        let app = PlozziOSAppModel(appLanguage: language)
+        let app = PlozziOSAppModel(
+            accountStore: AccountStore(secureStore: InMemorySecureStore()),
+            profileStore: ProfileStore(defaults: defaults), appLanguage: language
+        )
         XCTAssertTrue(app.appLanguage === language)
 
         let deadline = ContinuousClock.now + .seconds(5)
@@ -114,14 +154,8 @@ final class SettingsCommunityPresentationTests: XCTestCase {
         window.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
         var observedLanguage: String?
         window.rootViewController = UIHostingController(rootView:
-            VStack {
-                AppLanguageScope(model: app.appLanguage) {
-                    SettingsLanguageScopeProbe { observedLanguage = $0 }
-                }
-                // Deliberately outside the scope: Settings can be hosted separately.
-                List { PlozziOSSettingsLanguagePicker(appLanguage: app.appLanguage) }
-            }
-            .environment(\.locale, Locale(identifier: "en_US"))
+            ProfileLanguageHost(app: app) { observedLanguage = $0 }
+                .environment(\.locale, Locale(identifier: "en_US"))
         )
         window.makeKeyAndVisible()
         defer {
@@ -141,6 +175,28 @@ final class SettingsCommunityPresentationTests: XCTestCase {
         try await waitForHostedLayout(window)
         XCTAssertEqual(observedLanguage, "en")
         XCTAssertEqual(store.load(), .system)
+
+        let viewer = app.profiles.add(name: "Viewer", isAwaitingSetup: false)
+        let child = app.profiles.add(name: "Child", isAwaitingSetup: false, isKidsProfile: true)
+        defer {
+            for profile in [viewer, child] {
+                UserDefaults.standard.removeObject(forKey: SettingsKey.scoped("com.plozz.appLanguage", namespace: profile.id))
+            }
+        }
+        for (profile, code) in [(viewer, "es"), (child, "de")] {
+            app.profiles.select(profile.id)
+            app.refreshActiveProfileSettings()
+            XCTAssertEqual(app.appLanguage.language, .system)
+            app.appLanguage.language = .explicit(code)
+            try await waitForHostedLayout(window)
+            XCTAssertEqual(observedLanguage, code)
+            XCTAssertEqual(AppLanguageSettingsStore(namespace: profile.id).load(), .explicit(code))
+        }
+        app.profiles.select(viewer.id)
+        app.refreshActiveProfileSettings()
+        try await waitForHostedLayout(window)
+        XCTAssertEqual(observedLanguage, "es")
+        XCTAssertEqual(app.appLanguage.language, .explicit("es"))
     }
 
     func testCategoryTitlesAlignAcrossProfileGroups() throws {
@@ -197,7 +253,7 @@ final class SettingsCommunityPresentationTests: XCTestCase {
             XCTAssertEqual(try iconInk(.seerr), globe, accuracy: globe * 0.25,
                            "The filled Seerr mark should carry similar visual weight to the Language globe.")
             let titles = try ["Playback", "Subtitles", "Trailers", "Live TV", "Downloads", "Appearance",
-                              "Edit", "App", "Movie", "Ratings", "Sources", "Trackers", "Seerr", "Language"]
+                              "Edit", "App", "Movie", "Ratings", "Language", "Sources", "Trackers", "Seerr"]
                 .enumerated().map { index, title in
                 // Recognize each row at native resolution rather than downsampling the tall category list.
                 let rowTop = index * 180

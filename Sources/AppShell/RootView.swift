@@ -92,10 +92,10 @@ extension AppState {
     }
 
     func makeMDBListHome() -> MDBListHomeContext? {
-        guard let service = activeMDBListService, let client = service.client else { return nil }
+        guard let service = activeMDBListService else { return nil }
         let modelKey = currentHomeModelKey
         return MDBListHomeRuntime.make(
-            reader: client, identitySources: identityIndex.identitySourcesProvider,
+            reader: service.homeReader, identitySources: identityIndex.identitySourcesProvider,
             isCurrent: { [weak self] in self?.currentHomeModelKey == modelKey },
             allowsDiscovery: { [weak self] in
                 guard let self, currentHomeModelKey == modelKey else { return false }
@@ -848,10 +848,7 @@ public struct RootView: View {
                         redownload: { appState.redownloadCloudSync() },
                         reset: { appState.resetCloudSync() }
                     )
-                    // Per-profile language wraps only the profile-scoped subtree.
-                    // The root AppLanguageScope stays the device-level default,
-                    // because onboarding and the profile picker are shown BEFORE
-                    // there is a profile whose language we could honour.
+                    // Onboarding and profile selection use the device language.
                     AppLanguageScope(model: appState.profileSettings.appLanguageModel) {
                     MainTabView(
                         accounts: accounts,

@@ -151,8 +151,7 @@ struct MacDiscoverRail: View {
         if !items.isEmpty || (row.error == nil && row.nextPage != nil) {
             let catalog = library.searchDiscovery?.seer
             MacCardRail(title: Text(row.feed.title), customTitle: nil,
-                        browse: items.isEmpty ? nil : .discovery(MacDiscoverGrid(
-                            library: library, scope: scope, model: model, feed: row.feed)),
+                        browse: items.isEmpty ? nil : .page(.discovery(scope, model, row.feed)),
                         loadingCard: row.isLoading || items.isEmpty ? .init(captionView: .search, showsSubtitle: true) : nil,
                         loadMore: loadMore) { width in
                 ForEach(items, id: \.stablePresentationID) { item in

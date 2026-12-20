@@ -350,16 +350,16 @@ final class MacTrackerTests: XCTestCase {
         }
         host.layoutSubtreeIfNeeded()
         let list = try XCTUnwrap(sidebar(in: host))
-        let sidebarPages: [MacPlaybackSettings.Page] = [
-            .playback, .subtitles, .trailersAndMusic, .libraries, .downloads, .appearance,
-            .screensNavigation, .trackers, .language, .profiles, .sync, .metadata, .support
-        ]
-        XCTAssertEqual(list.numberOfRows, sidebarPages.count)
-        XCTAssertEqual(list.selectedRow, sidebarPages.firstIndex(of: .appearance))
-        let trackerRow = try XCTUnwrap(sidebarPages.firstIndex(of: .trackers))
+        let groups = MacPlaybackSettings(session: session).sidebarGroups
+        XCTAssertEqual(groups.map(\.title.key), ["Watching", "Personalization", "Connections", "Manage Plozz", "About"])
+        let sidebarRows = groups.flatMap { [MacPlaybackSettings.Page?.none] + $0.pages.map(Optional.some) }
+        XCTAssertEqual(list.numberOfRows, sidebarRows.count)
+        XCTAssertEqual(list.selectedRow, sidebarRows.firstIndex(of: .appearance))
+        let trackerRow = try XCTUnwrap(sidebarRows.firstIndex(of: .trackers))
         list.selectRowIndexes(IndexSet(integer: trackerRow), byExtendingSelection: false)
         try await press("Simkl", in: host, capture: "Settings-Trackers")
         XCTAssertEqual(list.selectedRow, trackerRow)
+        XCTAssertTrue(list.visibleRect.intersects(list.rect(ofRow: trackerRow)))
         try navigate("[", code: 33)
         await Task.yield()
         try navigate("]", code: 30)
@@ -404,6 +404,12 @@ final class MacTrackerTests: XCTestCase {
         try await press("Connect MDBList", in: host)
         try await verifyApprovalCode(in: host, expected: "https://mdblist.com/oauth/device/?user_code=TEST-CODE",
                                      name: "MDBList device approval")
+        window.contentView = NSView()
+        await Task.yield()
+        window.contentView = host
+        try await verifyApprovalCode(in: host, expected: "https://mdblist.com/oauth/device/?user_code=TEST-CODE",
+                                     name: "Reopened MDBList approval")
+        XCTAssertEqual(fixture.lists.sentPaths.filter { $0.hasSuffix("/oauth/device-authorization/") }.count, 1)
         session.addProfile(named: "Second")
         XCTAssertFalse(runtime.services.mdbList.permitsTracking())
         XCTAssertEqual(runtime.services.mdbList.phase, .disconnected)
@@ -680,6 +686,191 @@ final class MacTrackerTests: XCTestCase {
         XCTAssertTrue(fixture.lists.sentMethods.allSatisfy { $0 == .get })
     }
 
+    func testSignedOutMDBListPickerSavesAPublicRowAndRetiresItOnProfileSwitch() async throws {
+        let fixture = try Fixture()
+        defer { fixture.defaults.removePersistentDomain(forName: fixture.suite) }
+        fixture.enablesLists = true
+        let path = "/lists/viewer/weekend-films"
+        fixture.lists.stub(pathSuffix: path + "/json", json: #"[{"mediatype":"movie","title":"Orbit","id":24}]"#)
+        let session = try fixture.session()
+        defer { fixture.close(session) }
+        let root = try XCTUnwrap(session.library)
+        let service = try XCTUnwrap(root.activeMDBList)
+        let picked = expectation(description: "Public link selected")
+        var selected = [HomeContentSource]()
+        let host = NSHostingView(rootView: MacCustomRowSources(library: root, sources: Binding(
+            get: { selected }, set: { selected = $0; picked.fulfill() }
+        )).environment(session).environment(\.locale, Locale(identifier: "en_US")))
+        let window = offscreenWindow(size: .init(width: 600, height: 720))
+        window.contentView = host
+        window.orderBack(nil)
+        defer { window.close() }
+        try await press("MDBList", in: host)
+        _ = try await renderedPoint("Use link", in: host)
+        func inputs(_ view: NSView) -> [NSTextField] {
+            if let field = view as? NSTextField, field.isEditable { return [field] }
+            return view.subviews.flatMap(inputs)
+        }
+        let fields = inputs(host)
+        XCTAssertEqual(fields.count, 1, "No account filter or public search when disconnected")
+        let field = try XCTUnwrap(fields.first)
+        XCTAssertTrue(window.makeFirstResponder(field))
+        let editor = try XCTUnwrap(field.currentEditor() as? NSTextView)
+        editor.insertText("https://mdblist.com" + path, replacementRange: editor.selectedRange())
+        try await press("Use link", in: host)
+        await fulfillment(of: [picked], timeout: 4)
+        let source = try XCTUnwrap(selected.first)
+        XCTAssertEqual(source.title, "Weekend Films")
+        let publicPath = try XCTUnwrap(MDBListPublicPath(rawValue: "viewer/weekend-films"))
+        XCTAssertEqual(source.mdbList?.id, .publicLink(publicPath, listID: nil))
+        let http = StubHTTPClient()
+        http.stub(pathSuffix: "/Users/viewer/Items", json: #"{"Items":[],"TotalRecordCount":0}"#)
+        let library = try MacLibrary(account: root.account, store: fixture.store, http: http, viewer: root.viewer)
+        defer { library.deactivate() }
+        var draft = MacCustomRowDraft(library: library, section: nil)
+        draft.section.sources = [.init(mdbList: .init(id: 24, title: "Private"))]
+        XCTAssertFalse(draft.canSave)
+        draft.section.sources = selected
+        try draft.save()
+        let pager = try library.customRowPager(for: draft.section)
+        let page = try await pager.loadNext(limit: 6)
+        XCTAssertEqual(page.items.map(\.title), ["Orbit"])
+        XCTAssertFalse(try XCTUnwrap(page.items.first).locallyValidatedPlayableSource)
+        XCTAssertEqual(fixture.lists.sentPaths, [path + "/json"])
+        XCTAssertNil(fixture.lists.sentHeaders.first?["Authorization"])
+        XCTAssertNil(service.connectionID)
+        XCTAssertFalse(service.isTrackingEnabled || service.isWatchlistEnabled)
+        session.addProfile(named: "Other")
+        XCTAssertNil(library.activeMDBList)
+        do {
+            _ = try await pager.loadNext(limit: 6)
+            XCTFail("A public feed must not publish into the next viewer")
+        } catch is CancellationError {}
+    }
+
+    func testMountedHomeRefreshesAnOverdueMDBListOnceWhenItBecomesVisible() async throws {
+        let server = try LoopbackHTTPServer { _ in .json(#"{"Items":[],"TotalRecordCount":0}"#) }
+        addTeardownBlock { await server.stop() }
+        let fixture = try Fixture(serverURL: await server.start())
+        defer { fixture.defaults.removePersistentDomain(forName: fixture.suite) }
+        let path = "/lists/24/items"
+        fixture.lists.stubSequence(pathSuffix: path, jsons: [
+            "[]", #"[{"mediatype":"movie","title":"Orbit","id":24}]"#
+        ])
+        let session = try await fixture.connectedListsSession()
+        defer { fixture.close(session) }
+        let library = try XCTUnwrap(session.library)
+        library.loaded = true
+        library.hero.settings.isEnabled = false
+        library.viewer.cards.captions.setOverride(.show, for: .home)
+        var draft = MacCustomRowDraft(library: library, section: nil)
+        draft.section.sources = [.init(mdbList: .init(id: 24, title: "Weekend"))]
+        try draft.save()
+        let choices = MacHome.choices(for: library)
+        let row = draft.section.rowID
+        library.home.applyRows(.init(enabled: [row], disabled: choices.map(\.id).filter { $0 != row }), choices: choices)
+        let revision = library.revision
+        let first = library.feeds.mdbListRevision
+        library.feeds.noteMDBListLoad(now: .distantPast)
+
+        func home(_ phase: ScenePhase) -> some View {
+            NavigationStack {
+                MacHome(library: library, openDetails: { _ in }, openLibrary: { _ in })
+            }
+            .environment(session).macAppearance(session.appearance)
+            .environment(\.locale, Locale(identifier: "en_US"))
+            .environment(\.scenePhase, phase)
+        }
+        let host = NSHostingView(rootView: home(.inactive))
+        host.sizingOptions = []
+        let window = offscreenWindow(size: .init(width: 960, height: 540))
+        window.contentView = host
+        window.orderBack(nil)
+        defer { window.close() }
+        try await rendered("No titles in this row", in: host)
+        XCTAssertEqual(library.feeds.mdbListRevision, first)
+        // Expire the page without posting the manual refresh notification.
+        let client = try XCTUnwrap(library.activeMDBList?.client)
+        try await client.refreshLists()
+        host.rootView = home(.active)
+        try await rendered("Orbit", in: host)
+        let refreshed = library.feeds.mdbListRevision
+        XCTAssertNotEqual(refreshed, first)
+        let next = try XCTUnwrap(library.feeds.nextMDBListRefresh)
+        XCTAssertGreaterThan(next, Date())
+        host.rootView = home(.inactive)
+        try await rendered("Orbit", in: host)
+        host.rootView = home(.active)
+        try await rendered("Orbit", in: host)
+        XCTAssertEqual(library.feeds.nextMDBListRefresh, next)
+        XCTAssertEqual(library.feeds.mdbListRevision, refreshed)
+        XCTAssertEqual(library.revision, revision)
+        XCTAssertEqual(fixture.lists.sentPaths.filter { $0 == path }.count, 2)
+    }
+
+    func testMDBListDeadlineOnlyRetiresListRowsAndDoesNotSlideOnWarmLoads() async throws {
+        let fixture = try Fixture()
+        defer { fixture.defaults.removePersistentDomain(forName: fixture.suite) }
+        let session = try await fixture.connectedListsSession()
+        defer { fixture.close(session) }
+        let library = try XCTUnwrap(session.library)
+        let list = CollectionSection(sources: [.init(mdbList: .init(id: 24, title: "Weekend"))])
+        let recent = CollectionSection(sources: [.init(home: .recentlyAdded)])
+        let listKey = MacCustomRowRequest(library: library, section: list)
+        let recentKey = MacCustomRowRequest(library: library, section: recent)
+        let pager = try library.customRowPager(for: list)
+        let start = Date(timeIntervalSince1970: 100)
+        let deadline = start.addingTimeInterval(43_200)
+        library.feeds.noteMDBListLoad(now: start)
+        library.feeds.noteMDBListLoad(now: deadline.addingTimeInterval(-1))
+        library.feeds.refreshMDBListsIfDue(at: deadline, now: deadline.addingTimeInterval(-1))
+        XCTAssertEqual(library.feeds.nextMDBListRefresh, deadline)
+        XCTAssertEqual(MacCustomRowRequest(library: library, section: list), listKey)
+        library.feeds.refreshMDBListsIfDue(at: deadline, now: deadline)
+        let refreshed = MacCustomRowRequest(library: library, section: list)
+        XCTAssertNotEqual(refreshed, listKey)
+        XCTAssertEqual(MacCustomRowRequest(library: library, section: recent), recentKey)
+        library.feeds.refreshMDBListsIfDue(at: deadline, now: deadline)
+        XCTAssertEqual(MacCustomRowRequest(library: library, section: list), refreshed)
+        do {
+            _ = try await pager.loadNext(limit: 6)
+            XCTFail("The pre-refresh traversal must not publish late results")
+        } catch is CancellationError {}
+    }
+
+    func testDisconnectKeepsOnlyThePublicMDBListSourceAndRetiresTheAuthenticatedPage() async throws {
+        let fixture = try Fixture()
+        defer { fixture.defaults.removePersistentDomain(forName: fixture.suite) }
+        fixture.lists.stub(pathSuffix: "/lists/24/items", json: #"[{"mediatype":"movie","title":"Account","id":1}]"#)
+        fixture.lists.stub(pathSuffix: "/lists/viewer/films/json", json: #"[{"mediatype":"movie","title":"Public","id":2}]"#)
+        let session = try await fixture.connectedListsSession()
+        defer { fixture.close(session) }
+        let owner = try XCTUnwrap(session.library)
+        let http = StubHTTPClient()
+        http.stub(pathSuffix: "/Users/viewer/Items", json: #"{"Items":[],"TotalRecordCount":0}"#)
+        let library = try MacLibrary(account: owner.account, store: fixture.store, http: http, viewer: owner.viewer)
+        defer { library.deactivate() }
+        let path = try XCTUnwrap(MDBListPublicPath(rawValue: "viewer/films"))
+        let link = HomeContentSource(mdbList: .init(id: .publicLink(path, listID: 24), title: "Films"))
+        let section = CollectionSection(sources: [link])
+        let before = MacCustomRowRequest(library: library, section: section)
+        let pager = try library.customRowPager(for: section)
+        let connected = try await pager.loadNext(limit: 6)
+        XCTAssertEqual(connected.items.map(\.title), ["Account"])
+        try fixture.listTokens.clear()
+        await session.trackers?.services.refresh(.mdbList)
+        XCTAssertNotEqual(before, MacCustomRowRequest(library: library, section: section))
+        do {
+            _ = try await pager.loadNext(limit: 6)
+            XCTFail("The account page survived disconnect")
+        } catch is CancellationError {}
+        let disconnected = try await library.customRowPage(for: section, limit: 6)
+        XCTAssertEqual(disconnected.items.map(\.title), ["Public"])
+        XCTAssertNil(fixture.lists.sentHeaders.last?["Authorization"])
+        let accountOnly = HomeContentSource(mdbList: .init(id: 24, title: "Films"))
+        XCTAssertEqual(library.customRowSources(for: .init(sources: [link, accountOnly])), [link])
+    }
+
     func testMountedMDBListSourcePickerAndRefreshUseTheConnectedAccountWithoutWatchlistSync() async throws {
         let fixture = try Fixture()
         defer { fixture.defaults.removePersistentDomain(forName: fixture.suite) }
@@ -706,7 +897,7 @@ final class MacTrackerTests: XCTestCase {
         defer { window.close() }
         try await press("MDBList", in: picker)
         try await press("Weekend", in: picker)
-        XCTAssertEqual(selected.compactMap(\.mdbList).map(\.id), [24])
+        XCTAssertEqual(selected.compactMap(\.mdbList).map(\.id), [.list(24)])
         XCTAssertTrue(try XCTUnwrap(selected.first).includesUnavailableTitles)
         let original = try await client.listItems(id: 24, offset: 0, limit: 6)
         XCTAssertEqual(original.items.map(\.title), ["Orbit"])

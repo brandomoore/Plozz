@@ -23,7 +23,7 @@ struct MDBListDeviceCode: Decodable, Sendable {
 }
 
 enum MDBListAuthorizationError: Error {
-    case pending, slowDown, denied, invalidClient
+    case pending, slowDown, denied, invalidClient, insufficientScope
 }
 
 struct MDBListAuthService: TrackerTokenRefreshing {
@@ -62,9 +62,9 @@ struct MDBListAuthService: TrackerTokenRefreshing {
                 continue
             } catch MDBListAuthorizationError.slowDown {
                 delay += 5
-            } catch AppError.serverUnreachable {
-                // Returning from the browser can interrupt an in-flight poll.
-                // Keep the issued code and back off, never extend its deadline.
+            } catch AppError.serverUnreachable, AppError.cancelled {
+                // A suspended browser handoff can cancel just the HTTP request.
+                // Explicit cancellation and profile retirement cancel the owning task.
                 try Task.checkCancellation()
                 delay = max(delay, min(30, delay * 2))
             } catch AppError.rateLimited(let retryAfter) {
@@ -122,8 +122,11 @@ struct MDBListAuthService: TrackerTokenRefreshing {
         let reply = try decoder.decode(TokenResponse.self, from: data)
         guard !reply.accessToken.isEmpty, !reply.refreshToken.isEmpty,
               reply.accessToken.rangeOfCharacter(from: .whitespacesAndNewlines) == nil,
-              reply.expiresIn.isFinite, reply.expiresIn > 0, reply.tokenType.lowercased() == "bearer",
-              reply.scope?.split(separator: " ").contains("write") != false else { throw AppError.invalidResponse }
+              reply.expiresIn.isFinite, reply.expiresIn > 0, reply.tokenType.lowercased() == "bearer"
+        else { throw AppError.invalidResponse }
+        if let scope = reply.scope, !scope.split(separator: " ").contains("write") {
+            throw MDBListAuthorizationError.insufficientScope
+        }
         return TrackerTokens(
             accessToken: reply.accessToken, refreshToken: reply.refreshToken,
             expiresAt: now().addingTimeInterval(reply.expiresIn), clientID: clientID

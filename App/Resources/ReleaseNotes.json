@@ -2,6 +2,78 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "id": "release/079.3",
+      "version": "2026.12.19",
+      "marketingVersion": "2026.12.16",
+      "build": "79.3",
+      "releasedAt": "2026-12-19",
+      "sections": [
+        {
+          "category": "New",
+          "items": [
+            "Paste a public MDBList link to add a Home row without signing in to MDBList. Not available in child profiles.",
+            {"text": "Each profile can now choose its own app language in Settings → Personalization.", "platforms": ["iOS"]}
+          ]
+        },
+        {
+          "category": "Updated",
+          "items": [
+            "Home checks for MDBList updates every 12 hours. Sign-in stays active when you leave Settings.",
+            "Improved startup and resume for high-bitrate MKV streams.",
+            {"text": "Settings now groups Watching, Personalization and Connections. Language is under Personalization.", "platforms": ["tvOS"]},
+            {"text": "Edit a pinned library from its profile menu. Edit is now in the Profiles toolbar.", "platforms": ["iOS"]},
+            {"text": "On iPhone Duo, the profile icon stays in place across tabs and Requests appears below Downloads.", "platforms": ["iOS"]}
+          ]
+        },
+        {
+          "category": "Fixed",
+          "items": [
+            {"text": "MDBList sign-in could fail after approval. You can now approve with a code in your browser.", "platforms": ["iOS"]},
+            {"text": "Tapping the profile icon twice could open Edit Home by mistake, and the icon could overlap the editing controls.", "platforms": ["iOS"]},
+            {"text": "Volume Boost could ignore taps when the audio track or format changed while the menu was open.", "platforms": ["iOS"]}
+          ]
+        }
+      ]
+    },
+    {
+      "id": "release/079.2",
+      "version": "2026.12.19",
+      "marketingVersion": "2026.12.16",
+      "build": "79.2",
+      "releasedAt": "2026-12-19",
+      "sections": [
+        {
+          "category": "New",
+          "items": [
+            {"text": "Try experimental HDMI audio passthrough for compatible receivers, including options for TrueHD and DTS-HD. Off by default. Loud static or silence is possible. Test at low volume.", "platforms": ["tvOS"]},
+            "Connect MDBList to track playback, compare watch history, rate titles and optionally sync your Watchlist. Not available in child profiles.",
+            "Add MDBList lists to Home, shuffle rows daily, pin favorites in place and rotate sources within a row.",
+            "Choose rating sources separately for movies, TV shows and anime on Home and detail pages.",
+            {"text": "Edit Home in place with row previews, drag to reorder and undo removal.", "platforms": ["iOS"]}
+          ]
+        },
+        {
+          "category": "Updated",
+          "items": [
+            {"text": "Customize Home makes it easier to find and add rows. Playback Diagnostics now shows passthrough status and source audio quality.", "platforms": ["tvOS"]},
+            {"text": "Settings groups related controls and separates app navigation from individual library settings.", "platforms": ["iOS"]},
+            "Movie previews now use your server by default unless you’ve already chosen a setting.",
+            "Search prioritizes playable library matches. Videos start with controls hidden.",
+            {"text": "Improved Live TV guide loading. Press Up during a trailer to show controls.", "platforms": ["tvOS"]}
+          ]
+        },
+        {
+          "category": "Fixed",
+          "items": [
+            "Continue Watching could lose tracker results when a title lookup failed.",
+            "Volume Boost could be unavailable on some soundtracks or after resuming playback.",
+            {"text": "Recent searches could show duplicates after a requested title reached your library.", "platforms": ["iOS"]},
+            {"text": "The layout could shift when opening or closing the player on iPhone.", "platforms": ["iOS"]}
+          ]
+        }
+      ]
+    },
+    {
       "id": "release/079.1",
       "version": "2026.12.17",
       "marketingVersion": "2026.12.16",

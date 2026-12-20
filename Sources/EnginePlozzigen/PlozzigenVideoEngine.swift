@@ -131,12 +131,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
     }
     public var streamingOutputVideoCodec: DirectPlayVideoCodec? {
         guard engine.isSessionReady else { return nil }
-        switch engine.sourceVideoCodecName?.lowercased() {
-        case "h264", "avc", "avc1": return .h264
-        case "hevc", "h265", "hvc1", "hev1": return .hevc
-        case "av1", "av01": return .av1
-        default: return nil
-        }
+        return DecoderTracks.videoCodec(engine.sourceVideoCodecName)
     }
     public var streamingOutputDynamicRange: SourceDynamicRange? {
         guard streamingOutputVideoCodec != nil else { return nil }
@@ -300,10 +295,12 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
 
     nonisolated static func sessionCacheTelemetry(_ status: SessionCacheStatus) -> EngineSessionCache? {
         guard status.capability == .active, status.cleanupReason == nil else { return nil }
+        // Automatic leaves the budget unset and scales the segment count, not the time target.
+        let targetSeconds = status.requestedBudgetBytes == nil ? 40 : Double(status.forwardWindowSegments) * 4
         return EngineSessionCache(
             residentBytes: Int64(status.currentResidentBytes),
             effectiveBudgetBytes: Int64(status.effectiveBudgetBytes),
-            targetSeconds: Double(status.forwardWindowSegments) * 4
+            targetSeconds: targetSeconds
         )
     }
 
@@ -990,8 +987,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
                     }
                     guard outputLoadGeneration == outputGeneration, !Task.isCancelled else { return }
                 }
-                // A long opening GOP can take longer to seal than the startup watchdog allows.
-                options.progressiveSegmentDelivery = Self.usesProgressiveSegments(for: request, url: url)
+                options.applyRemoteMatroskaStartup(for: request, url: url)
                 let boundedProbe = PlozzigenRemoteProbePolicy.apply(to: &options, request: request, url: url)
                 if boundedProbe {
                     HandoffDiagnostics.emit("aether PROBE_POLICY kind=bounded-remote-av1")
@@ -1409,16 +1405,6 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
     nonisolated static func supportsFELConversion(for request: PlaybackRequest) -> Bool {
         !request.suppressOrdinaryWatchReporting && request.externalAudioURL == nil
             && request.discPlayback != .openMenu
-    }
-
-    nonisolated static func usesProgressiveSegments(for request: PlaybackRequest, url: URL) -> Bool {
-        guard ["http", "https"].contains(url.scheme?.lowercased() ?? ""),
-              request.deliveryMode == .directPlay || request.deliveryMode == .plozzigen,
-              !request.isManifestStream, !request.isTranscoding, !request.suppressOrdinaryWatchReporting,
-              request.discPlayback == .playVideo, request.externalAudioURL == nil,
-              let metadata = request.localRemuxSource?.sourceMetadata ?? request.sourceMetadata,
-              ["matroska", "mkv"].contains(metadata.container?.lowercased() ?? "") else { return false }
-        return ["hevc", "h265", "hvc1", "hev1"].contains(metadata.video?.codec?.lowercased() ?? "")
     }
 
     func onDemandLoadOptions(

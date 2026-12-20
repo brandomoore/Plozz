@@ -34,8 +34,11 @@ where **Release Notes** keeps the Mac, iPhone & iPad and Apple TV history.
 The server chooser starts with a default profile created silently.
 Use **Add Profile** to choose which accounts to share. New selections start
 empty. **Manage Profiles** controls server and library access, Kids profiles,
-the household PIN and adding Plex Home viewers. Connect a server and choose
-libraries, or choose **Not Now** to use local files, then select an appearance
+the household PIN and adding Plex Home viewers. **Save** (Command-S) applies
+the draft even when edited rows are out of view. Escape or choosing a different
+profile discards unsaved changes.
+
+Connect a server and choose libraries, or choose **Not Now** to use local files, then select an appearance
 and optionally set a profile PIN. Local files and all connected servers share
 the current profile's playback and subtitle preferences.
 Back keeps the connected source. When available, Close returns to profile selection. Reopening
@@ -103,11 +106,11 @@ Play and Resume sized to their labels. The year, runtime, ratings and
 available format badges share a line below the synopsis and wrap in narrow windows.
 Hover over a format for its full name.
 
-**Settings > Screens & Navigation > Movie & show details** adjusts logo and text size,
+**Settings > Movie & show details** adjusts logo and text size,
 age guidance and rating sources for movies, shows and anime. The featured area has its own
-controls under **Screens & Navigation > Home**. Server-ordered scores keep their order.
+controls under **Settings > Edit Home**. Server-ordered scores keep their order.
 Card labels in Related and Known for can be set separately.
-**Screens & Navigation > All screens > Show content ratings** controls classifications
+**Settings > Ratings & spoilers > Show content ratings** controls classifications
 such as PG-13 on Home, featured cards and Details for the current profile.
 It doesn't change review scores, age guidance or parental controls.
 Scroll past the cast to read the full synopsis, review scores, title and
@@ -130,9 +133,11 @@ series pages use public catalog IDs for TMDB (when configured) and AniList
 library matches appear. Mac uses the shared bounded search fallback, not
 a background library index. Disabling a library removes its matches.
 
-Sidebar and Settings selections crossfade the content pane. Details and Back
-use the native navigation stack. Reduce Motion switches pages immediately
-and holds the artwork in place during a pull instead of zooming it.
+Sidebar and Settings selections crossfade the content pane. Each sidebar
+destination keeps its own navigation history. You can leave an album or a
+See All grid and return to it without pressing Back first. Reduce Motion
+switches pages immediately and holds the artwork in place during a pull
+instead of zooming it.
 
 On Jellyfin and Emby, **Check Versions** requests the file inventory when
 the detail page has no alternate versions. Browsing alone does not start
@@ -267,6 +272,7 @@ iCloud Sync transfers supported sign-ins through encrypted CloudKit records.
 Pausing tracking keeps the connection. Last.fm reports music,
 not video, and does not supply Continue Watching.
 
+Closing Settings does not cancel a pending MDBList approval.
 MDBList list browsing and refresh work independently of playback tracking and
 Watchlist sync. Enabling Watchlist sync requires confirmation. With tracking
 enabled and server history available, compare history or preview an export
@@ -417,7 +423,7 @@ At launch the Mac can restore library tiles and Recently Added from a
 credential-free snapshot for the same profile, authorized accounts and
 library selection. Continue Watching always starts from live history.
 Use the heading chevron on longer rows to browse, sort or filter the row.
-Settings > Screens & Navigation > Home controls featured titles separately from the rows below.
+Settings > Edit Home controls featured titles separately from the rows below.
 Choose specific libraries for Random, or select one or more collections.
 Watchlist rotation can favor less recently shown titles. Discovery sources and
 provider labels are available outside Kids profiles. A catalog title needs
@@ -435,13 +441,15 @@ The **Upcoming** row shows the next matching release per title. Default cards
 put the title or logo, release cue and calendar day on the artwork. Featured
 cards use a release line instead of ordinary metadata. Posters and Landscape
 follow Home's card label preferences. Select the row's
-heading chevron or the calendar in the Home toolbar to browse dates, filter
+heading chevron or **View > Upcoming** on Home to browse dates, filter
 the agenda, or restore hidden titles. Edit the row to choose movies, series
 premieres, season premieres or other episodes. Adding Upcoming alone creates
 an independent row with its own categories, name and layout. Existing custom
 rows using Upcoming or Coming Soon retain their media cards and saved filters.
 
-Open **Customize Home** from the Home toolbar or Screens & Navigation > Home. Under
+On Home, use the **View** menu or right-click the background to open
+**Customize Home**, browse **Upcoming** when enabled, or **Refresh** (Command-R).
+**Customize Home** is also in Settings > Edit Home. Under
 **Preset**, choose **Match server** to follow supported server rows or
 **Combined rows** for shared rows across libraries. Confirm to replace the
 current arrangement. New profiles start with Match server. Multiple servers
@@ -465,10 +473,12 @@ Turning off **Include Next Up** in
 Home settings makes separate Next Up rows available for supported series
 libraries. Hiding watched titles in Recently Added keeps in-progress rewatches.
 
-Choose **Customize Home > Add row** from Home or Screens & Navigation > Home. Select
+Choose **Customize Home > Add row** from Home or Settings > Edit Home. Select
 **Choose Sources** to combine supported video libraries, collections,
 playlists, server recommendations, Continue Watching, Watchlist, Upcoming,
-Recently Added and connected MDBList lists. Where discovery is allowed, choose
+Recently Added and MDBList lists. Paste a public MDBList link without connecting
+an account. Connect for My Lists, Liked Lists and public search where permitted.
+Home refreshes list rows every 12 hours while visible. Where discovery is allowed, choose
 **All titles** or **In my libraries** for MDBList. A catalog match alone never
 grants playback. Combine multiple sources or rotate them daily.
 Reorder sources to change how their titles interleave. You can also sort the
@@ -481,7 +491,7 @@ In a default-order row, **Load more** continues the available sources while
 A sorted or filtered row waits for every source before showing results.
 Changing the sort or filters in See All doesn't edit the saved row.
 
-Screens & Navigation > Home and the Continue Watching row editor use the shared
+Settings > Edit Home and the Continue Watching row editor use the shared
 iPad and TV artwork for Artwork + logo, Thumbnail and Poster. Settings changes apply
 immediately; the row editor keeps changes local until Save. Detailed cards
 show compact playback information. Progress only removes the playback text.
@@ -492,7 +502,7 @@ unwatched titles, or neither. Series and seasons can show an attached or
 floating unwatched count instead. Hiding watch marks leaves counts and progress
 independent. Display Size changes card widths, spacing and grid columns for
 this profile on this Mac. Browse rows fit whole cards at every size.
-Screens & Navigation > Libraries edits Browse and supported Playlist labels.
+Settings > Libraries edits Browse and supported Playlist labels.
 Settings > Sources lists connected accounts and their included libraries.
 **Rename source** changes the name for the current profile, even before
 libraries load. It doesn't rename the server, change access or override a
@@ -505,7 +515,7 @@ Right-click for playback, details and supported show, Watchlist, watched
 state and removal actions. Actions target the card's own server account;
 Jellyfin asks before clearing a saved position. Recommendation rows do not
 offer history removal just because they use landscape artwork.
-In Screens & Navigation > All screens, spoiler protection hides episode titles and summaries
+In Settings > Ratings & spoilers, spoiler protection hides episode titles and summaries
 until completion, including in Downloads and the player. Blur mode uses a
 separately cached, softened bitmap. Placeholder mode uses series artwork
 without requesting the episode still. In-progress episodes keep their thumbnails.
@@ -538,7 +548,7 @@ Search shows **Discover** before typing for eligible online profiles. Browse
 Trending, Popular and Upcoming movies and shows, filter by library availability
 or hide watched titles. Discover loads more titles as you approach the end
 of a row or grid. If a request fails, choose **Try again**.
-**Settings > Screens & Navigation > Show Discover in Search**
+**Settings > App navigation > Show Discover in Search**
 turns off both these feeds and Seerr search, leaving library search and Recently
 Added. `DiscoveryBrowseKit` shares paging, filtering, public metadata fallback
 and live library matching with iPhone, iPad and Apple TV. Only verified copies
@@ -563,10 +573,11 @@ moves it to the top. **Clear** removes the profile's recent selections and
 returns keyboard focus to Search. Search keeps the query,
 results and open detail when changing sidebar destinations, and rechecks access
 when a library is hidden. A studio name finds credited movies in enabled
-libraries, even if the name isn't in the title. Search ranks each completed
-server's results with the same rules as iPhone, iPad and Apple TV while slower
-servers finish. For missing spaces and typos, Mac uses visible Recently Added
-and Continue Watching titles as hints, not a full library scan. The system
+libraries, even if the name isn't in the title. Indexed share results can
+appear immediately while remote searches wait for a pause in typing.
+Mac ranks each completed source with the same rules as iPhone, iPad and
+Apple TV while slower sources finish. For missing spaces and typos, Mac uses
+visible Recently Added and Continue Watching titles as hints, not a full library scan. The system
 dictionary can also suggest a spelling. Only server-confirmed matches appear.
 Filter mixed results by media type or **Cast & Crew**
 without repeating the search. Select a portrait in Search or on a detail page to see
@@ -582,7 +593,12 @@ server refresh from the context menu of a supported library title or episode.
 The Watchlist remembers its sort order and media filter
 for each profile. Renaming the Watchlist row in Customize Home also changes
 the sidebar label and page heading. Clear the row name to restore Watchlist.
-Settings keeps available pages in the left sidebar. Control-Tab and
+Settings shows the active profile below search. Use its menu to switch profiles.
+Watching, Personalization and Connections follow the shared category order.
+Manage Plozz groups Profiles, iCloud Sync and Metadata Providers. Only available
+pages appear. Playback follows the same section order as iPad and Apple TV:
+resume options are separate from seeking, and audio includes song identification
+and the device's lossless audio preference. Control-Tab and
 Control-Shift-Tab cycle through them. Back and Forward (Command-[ and
 Command-]) revisit pages and tracker accounts. Press Command-F to focus
 sidebar search. Use the arrow keys and Return to reveal a control without
@@ -623,6 +639,7 @@ Episode and resume choices go through the owning account and the usual
 version picker. Settings > Playback controls which tabs are shown.
 The drawer keeps the same height and margins across tabs. The Info image
 fills the content height, with playback actions aligned to its bottom edge.
+Continue Watching fills that same height with artwork and any enabled labels.
 Only the hovered, pressed or selected label is highlighted. A menu replaces
 the tabs when their labels don't fit.
 With no other tabs, Info is a heading. Only the shelf contents crossfade.
@@ -682,7 +699,11 @@ Repeat One replays the same song when it ends but still allows manual skips.
 Repeat All starts a fresh pass at the end, reshuffling if Shuffle is on.
 With Repeat off, the final song stays ready to replay with the edited queue.
 Selecting the current song opens Now Playing without restarting it.
-Choose its appearance in **Screens & Navigation > Music player**.
+Choose **Playback options > Appearance** in either player, or go to
+**Settings > Music player**. Match App Theme uses album
+colors when Gradient Backgrounds is on and the app's solid background otherwise.
+Artwork, Black, Dark and Light override that choice for Now Playing only.
+The dock keeps the app theme. Each profile remembers its own choice.
 Click the speaker for volume or
 **AirPlay** beside it to choose an output in the macOS route picker. For songs
 that use the software decoder, select the Mac's output in Control Center > Sound.
@@ -696,7 +717,9 @@ Use the bottom-right buttons to show Queue or Lyrics. Switching between them
 crossfades the panel without moving the artwork or playback controls. Select
 the same button again to center the artwork. Press Space to play or pause and F to toggle
 full screen. Pausing shrinks the cover without moving the controls.
-The top-left X returns to browsing without stopping music.
+The top-left X returns to browsing without stopping music. If Lyrics was
+open, expanding the dock restores it. Closing Lyrics or choosing Queue
+turns that off for the current profile.
 The cover travels between the dock and Now Playing using the iPad player's
 spring and fades. Previous and Next use the same arrow animation as iPad.
 Reduce Motion skips these animations.
@@ -804,8 +827,12 @@ of each rail style and checks the hero fade, pointer pause and automatic paging.
 XCTest image attachments for layout and contrast. The tests decode the
 fixture QR and measure the combined action bounds. Never use genuine pairing
 data, server addresses or account details in these attachments.
-Home and Detail use composited fixture captures because AppKit's cached
-bitmaps can omit Liquid Glass and its backdrop. For additional player
+The Home and Detail hero geometry checks use Reduce Transparency and wait
+for the rendered Play button at 760×480, 1240×800 and 2300×900 in both
+appearances. Play and Resume contrast and menu hit targets are checked in
+key panels using composited captures. AppKit's cached bitmaps can omit
+Liquid Glass, and forcing SwiftUI's active appearance does not activate
+the window's glass. For additional player
 captures set `PLOZZ_CAPTURE_PLAYER_GLASS=1` in the `MacPlayerChromeTests`
 host. Only the test process's own synthetic fixture windows are captured.
 `MacHomeBrowseTests/testCompositedMultiviewDisplaysEveryPictureThroughLayoutChangesAndExit`
@@ -957,6 +984,14 @@ selected account, play through the expected demuxer and advance after seeking.
 Subsonic plays a track instead. This is sequential playback in one viewer, not
 simultaneous live tuners or a quality-switch test.
 
+Run `MacPlaybackTests/testLiveJellyfinAndEmbyAdvanceTogetherAndStopIndependently`
+separately with the broker's single-server routes. It mounts two muted, offscreen
+Mac sessions on distinct servers and checks advancing decoded pictures in three
+common intervals. It closes the MP4 player, checks two more intervals on the MKV
+player, then repeats with the servers swapped. Both fixtures need native video
+output. This checks concurrent on-demand playback, not live TV tuners or a
+multi-window feature in the app.
+
 Use the same one-run broker. Jellyfin, Emby and Plex use their `combined/`
 routes. For `smb`, `nfs`, `webdav`, `ftp`, `ftps` and `sftp`, return the
 [scoped share configuration](../../docs/provider-playback-tests.md#private-broker-contract)
@@ -965,6 +1000,16 @@ up to twelve folders without indexing them. `subsonic` requires a base URL and
 test login. `silo` requires a base URL, device ID, username, profile name and
 fresh test token pair; the broker must revoke its session after the run.
 Never reuse a household session. Missing fixtures are not passing coverage.
+
+For a read-only combined search, run `MacPlaybackTests/testLiveCombinedIndexedShareSearch`
+with `PLOZZ_MAC_INDEXED_SEARCH=1` and the one-run broker. Supply `webdav`
+rooted at a single approved movie folder (at most 12 directories, 30 entries
+per directory) and `combined/` routes for Jellyfin, Emby and Plex that contain
+the same movie. This authorizes searching those test servers by the indexed
+title. The test checks the local result before remote completion, cancels,
+then repeats and verifies each server's copy by ID. It runs without a window
+or playback. Disable log mirroring and keep only the `MAC_LIVE scoped`
+timings and verdicts; never export the query, title, paths or account details.
 
 ### Separate music and scrolling workloads
 

@@ -104,7 +104,7 @@ extension MacSession {
             case .clearUpNext: editQueue(.clearUpNext, for: current)
             case .lyrics: musicPanel = .lyrics
             case .queue: musicPanel = .queue
-            case .nowPlaying: musicPanel = .artwork
+            case .nowPlaying: showNowPlaying()
             case .minimize: musicPanel = nil
             default: throw AppError.invalidResponse
             }

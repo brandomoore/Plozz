@@ -1,5 +1,6 @@
 #if os(macOS)
 import CoreModels
+import EnginePlozzigenMac
 import MediaDownloads
 import SharedRendering
 import SwiftUI
@@ -85,24 +86,41 @@ struct MacResumeCardFace: View {
     var reservesSubtitle = false
     var hidePlayback = false
     var area: ArtworkArea = .continueWatching
+    var playerViewport: CGFloat?
     @Environment(MacSession.self) private var session
     @Environment(\.locale) private var locale
 
     var body: some View {
+        let spacing: CGFloat = 7
+        if let playerViewport {
+            MacPlayerResumeSlot(viewport: playerViewport, aspect: style.macCardAspect, spacing: spacing) {
+                artwork.anchorPreference(key: MacPlayerArtworkBounds.self, value: .bounds) { $0 }
+                caption
+            }
+            .contentShape(.rect)
+        } else {
+            VStack(alignment: .leading, spacing: spacing) {
+                artwork.aspectRatio(style.macCardAspect, contentMode: .fit)
+                    .fixedSize(horizontal: false, vertical: true)
+                caption
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .contentShape(.rect)
+        }
+    }
+
+    private var artwork: some View {
         let spoilers = session.spoilers
         let source = MacResumeSource(item: item, style: style, spoilers: spoilers,
                                      settings: session.viewer?.cards.artwork ?? .default, area: area)
         let series = item.kind == .episode ? item.parentTitle.flatMap { $0.isEmpty ? nil : $0 } : nil
         let title = series ?? spoilers.title(for: item)
         let hidden = style == .thumbnail && spoilers.shouldHideThumbnail(for: item)
-        VStack(alignment: .leading, spacing: 7) {
-            Rectangle().fill(.quaternary)
-                .aspectRatio(style.macCardAspect, contentMode: .fit)
-                .fixedSize(horizontal: false, vertical: true)
-                .overlay {
-                    MacPreferredArtwork(item: item, area: area, placements: placements,
-                                        local: source.artwork) { candidates in
-                      MacArtwork(candidates: candidates, blurred: source.blurred) { image, reference, unavailable in
+        return Rectangle().fill(.quaternary)
+            .overlay {
+                MacPreferredArtwork(item: item, area: area, placements: placements,
+                                    local: source.artwork) { candidates in
+                    MacArtwork(candidates: candidates, blurred: source.blurred) { image, reference, unavailable in
                         let carriesTitle = !unavailable && reference.map { item.titleBearingArtwork.contains($0) } == true
                         MacArtwork(candidates: carriesTitle ? [] : source.logos) { logo, _, missing in
                             MacResumeArtwork(style: style, details: details, item: item, showsCaption: showsCaption,
@@ -110,27 +128,28 @@ struct MacResumeCardFace: View {
                                              carriesTitle: carriesTitle, hidePlayback: hidePlayback || hidden,
                                              missingArtwork: unavailable, download: download)
                         }
-                      }
                     }
-                    .id(source)
-                    .transition(.identity)
                 }
-                .clipShape(CardGeometry.card)
-                .accessibilityHidden(true)
-            if showsCaption {
-                let subtitle = item.posterCaptionSubtitle(showsRuntime: details == .progressOnly,
-                                                          continueWatchingSpoilers: spoilers, locale: locale)
-                VStack(alignment: .leading, spacing: 3) {
-                    item.posterCaptionText(spoilerSettings: spoilers).font(.headline).lineLimit(1, reservesSpace: true)
-                    if reservesSubtitle || subtitle != nil {
-                        Text(verbatim: subtitle ?? " ").lineLimit(1, reservesSpace: true)
-                            .foregroundStyle(.secondary).accessibilityHidden(subtitle == nil)
-                    }
+                .id(source)
+                .transition(.identity)
+            }
+            .clipShape(CardGeometry.card)
+            .accessibilityHidden(true)
+    }
+
+    @ViewBuilder private var caption: some View {
+        if showsCaption {
+            let spoilers = session.spoilers
+            let subtitle = item.posterCaptionSubtitle(showsRuntime: details == .progressOnly,
+                                                      continueWatchingSpoilers: spoilers, locale: locale)
+            VStack(alignment: .leading, spacing: 3) {
+                item.posterCaptionText(spoilerSettings: spoilers).font(.headline).lineLimit(1, reservesSpace: true)
+                if reservesSubtitle || subtitle != nil {
+                    Text(verbatim: subtitle ?? " ").lineLimit(1, reservesSpace: true)
+                        .foregroundStyle(.secondary).accessibilityHidden(subtitle == nil)
                 }
             }
         }
-        .fixedSize(horizontal: false, vertical: true)
-        .contentShape(.rect)
     }
 
     private var placements: [ArtworkPlacement] {

@@ -251,7 +251,7 @@ struct MacCustomRowSources: View {
                         }
                     }
                 }
-                if !collectionsOnly, library.activeMDBList?.validatedConnectionRevision != nil {
+                if !collectionsOnly, library.activeMDBList != nil {
                     Button { choosingList = true } label: {
                         Label { Text(verbatim: "MDBList") } icon: { Image(systemName: "chevron.forward") }
                     }

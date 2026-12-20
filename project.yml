@@ -236,6 +236,7 @@ targets:
       - path: Tests/FeatureWatchlistCoreTests/WatchlistReconcilerTests.swift
       - path: Tests/AuthPresentationSupport/MobileServerOnboardingFixture.swift
       - path: Tests/AuthPresentationSupport/OnboardingPreviewHTTP.swift
+      - path: Tests/AuthPresentationSupport/ServerClientIdentityTests.swift
       - path: Tests/PerformancePresentationSupport/PlaybackComparisonTests.swift
       - path: Tests/PerformancePresentationSupport/LivePlaybackConfiguration.swift
       - path: Tests/PerformancePresentationSupport/MusicLandingComparisonTests.swift
@@ -255,6 +256,8 @@ targets:
       - path: Tests/SubtitlePresentationSupport/Fixtures/glow-software.mkv
         buildPhase: resources
       - path: Tests/SubtitlePresentationSupport/Fixtures/caption-changes.mkv
+        buildPhase: resources
+      - path: Tests/SubtitlePresentationSupport/Fixtures/song-performance.mkv
         buildPhase: resources
       - path: Tests/SubtitlePresentationSupport/Fixtures/embedded.mp4
         buildPhase: resources

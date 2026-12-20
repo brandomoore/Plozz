@@ -104,7 +104,7 @@ final class MacSearchState {
         return results
     }
 
-    func load(_ request: Request, in library: MacLibrary) async {
+    func load(_ request: Request, in library: MacLibrary, networkDebounceMilliseconds: Int = 120) async {
         let isCurrent: @MainActor @Sendable () -> Bool = { [weak self, weak library] in
             guard let self, let library else { return false }
             return !Task.isCancelled && library.active && request == self.request(in: library)
@@ -118,8 +118,6 @@ final class MacSearchState {
             return
         }
         snapshot = (request, Results(sections: previous.sections))
-        do { try await Task.sleep(for: .milliseconds(120)) } catch { return }
-        guard isCurrent() else { return }
         let accounts = library.customRowAccounts
         let eligible = ([library] + library.additional).filter { $0.provider.kind != .subsonic }
         let search: (@Sendable (String) async throws -> MediaSearchPage)?
@@ -142,7 +140,7 @@ final class MacSearchState {
         }
         let index = library.trackers?.identityIndex
         let model = SearchViewModel(
-            accounts: accounts, limit: 100, debounceMilliseconds: 0,
+            accounts: accounts, limit: 100, debounceMilliseconds: networkDebounceMilliseconds,
             identitySources: index?.identitySourcesProvider ?? { @Sendable _ in [] },
             titleIndex: index?.identitySnapshotStore,
             disabledLibraryKeys: { library.home.visibility.disabledKeys },

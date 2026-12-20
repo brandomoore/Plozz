@@ -3,6 +3,7 @@ import CoreModels
 import CoreUI
 import FeatureProfiles
 import SwiftUI
+import UIKit
 
 extension EnvironmentValues {
     @Entry var hasVisibleSettingsNavigationEntry = false
@@ -23,17 +24,20 @@ struct PlozziOSSettingsToolbarItem<LeadingActions: View>: ToolbarContent {
     let horizontalPlacement: ToolbarItemPlacement
     let leadingActions: LeadingActions
     let onEditHome: (() -> Void)?
+    let onEditLibrary: (() -> Void)?
     let action: () -> Void
 
     init(
         horizontalPlacement: ToolbarItemPlacement = .topBarTrailing,
         @ViewBuilder leadingActions: () -> LeadingActions = { EmptyView() },
         onEditHome: (() -> Void)? = nil,
+        onEditLibrary: (() -> Void)? = nil,
         action: @escaping () -> Void
     ) {
         self.horizontalPlacement = horizontalPlacement
         self.leadingActions = leadingActions()
         self.onEditHome = onEditHome
+        self.onEditLibrary = onEditLibrary
         self.action = action
     }
 
@@ -65,6 +69,7 @@ struct PlozziOSSettingsToolbarItem<LeadingActions: View>: ToolbarContent {
                 PlozziOSSettingsAvatarButton(
                     diameter: usesVerticalToolbar ? 48 : PlozziOSPageHeaderLayout.actionDiameter,
                     onEditHome: onEditHome,
+                    onEditLibrary: onEditLibrary,
                     action: action
                 )
             }
@@ -93,7 +98,14 @@ struct PlozziOSSettingsAvatarButton: View {
     @Environment(\.themePalette) private var palette
     var diameter: CGFloat = PlozziOSPageHeaderLayout.actionDiameter
     var onEditHome: (() -> Void)?
+    var onEditLibrary: (() -> Void)?
     let action: () -> Void
+
+    private var menu: ProfileMenu? {
+        if let onEditHome { return ProfileMenu(page: .home, edit: onEditHome, settings: action) }
+        if let onEditLibrary { return ProfileMenu(page: .library, edit: onEditLibrary, settings: action) }
+        return nil
+    }
 
     var body: some View {
         let profile = appModel.profiles.activeProfile
@@ -108,22 +120,104 @@ struct PlozziOSSettingsAvatarButton: View {
             )
         }
         Group {
-            if let onEditHome {
-                Menu {
-                    Button("Edit Home", systemImage: "pencil", action: onEditHome)
-                        .accessibilityIdentifier("home-profile-edit")
-                    Button("Settings", systemImage: "gearshape", action: action)
-                        .accessibilityIdentifier("home-profile-settings")
-                } label: { avatar }
-                .menuIndicator(.hidden)
-                .tint(palette.primaryText)
-                .accessibilityIdentifier("home-profile-menu")
+            if let menu {
+                avatar.plozziOSPageAction(diameter: diameter)
+                    .accessibilityHidden(true)
+                    .overlay {
+                        menu
+                            .accessibilityIdentifier("\(menu.page.rawValue)-profile-menu")
+                            .accessibilityLabel(Text("Settings for \(profile.name)"))
+                    }
+                    .tint(palette.primaryText)
             } else {
                 Button(action: action) { avatar }
+                    .plozziOSPageAction(diameter: diameter)
             }
         }
-        .plozziOSPageAction(diameter: diameter)
         .accessibilityLabel(Text("Settings for \(profile.name)"))
+    }
+}
+
+private struct ProfileMenu: UIViewRepresentable {
+    enum Page: String {
+        case home, library
+
+        var editTitle: LocalizedStringResource {
+            switch self {
+            case .home: "Edit Home"
+            case .library: "Edit library"
+            }
+        }
+    }
+
+    let page: Page
+    let edit: () -> Void
+    let settings: () -> Void
+
+    func makeUIView(context: Context) -> Control {
+        let control = Control(type: .custom)
+        control.showsMenuAsPrimaryAction = true
+        return control
+    }
+
+    func updateUIView(_ control: Control, context: Context) {
+        let previousPage = control.actions?.page
+        control.actions = self
+        let locale = context.environment.locale
+        guard previousPage != page || control.locale != locale else { return }
+        control.locale = locale
+        func localized(_ resource: LocalizedStringResource) -> String {
+            var resource = resource
+            resource.locale = locale
+            return String(localized: resource) // l10n:content - UIKit menu titles rebuild when the environment locale changes.
+        }
+        let edit = UIAction(title: localized(page.editTitle),
+                            image: UIImage(systemName: "pencil")) { [weak control] _ in
+            control?.readyActions?.edit()
+        }
+        edit.accessibilityIdentifier = "\(page.rawValue)-profile-edit"
+        let settings = UIAction(title: localized("Settings"),
+                                image: UIImage(systemName: "gearshape")) { [weak control] _ in
+            control?.readyActions?.settings()
+        }
+        settings.accessibilityIdentifier = "\(page.rawValue)-profile-settings"
+        control.menu = UIMenu(children: [edit, settings])
+    }
+
+    static func dismantleUIView(_ control: Control, coordinator: ()) {
+        control.actions = nil
+        control.contextMenuInteraction?.dismissMenu()
+    }
+
+    final class Control: UIButton {
+        var locale: Locale?
+        var actions: ProfileMenu?
+
+        private var opening: UIContextMenuConfiguration?
+        private var ready = false
+        var readyActions: ProfileMenu? { ready ? actions : nil }
+
+        // UIKit can put the first action under the avatar before it is visible.
+        override func contextMenuInteraction(
+            _ interaction: UIContextMenuInteraction, willDisplayMenuFor configuration: UIContextMenuConfiguration,
+            animator: (any UIContextMenuInteractionAnimating)?
+        ) {
+            super.contextMenuInteraction(interaction, willDisplayMenuFor: configuration, animator: animator)
+            opening = configuration
+            ready = animator == nil
+            animator?.addCompletion { [weak self] in
+                guard let self, opening === configuration else { return }
+                ready = true
+            }
+        }
+
+        override func contextMenuInteraction(
+            _ interaction: UIContextMenuInteraction, willEndFor configuration: UIContextMenuConfiguration,
+            animator: (any UIContextMenuInteractionAnimating)?
+        ) {
+            opening = nil
+            super.contextMenuInteraction(interaction, willEndFor: configuration, animator: animator)
+        }
     }
 }
 

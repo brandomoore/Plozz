@@ -1,5 +1,4 @@
 #if canImport(SwiftUI)
-import CoreUI
 import SwiftUI
 
 public struct LinkCodeExpiryCountdown: View {

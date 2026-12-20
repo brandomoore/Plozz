@@ -305,9 +305,12 @@ are destination-local and do not change the Home row's settings or order.
 
 ### MDBList rows
 
-Pinned lists store the numeric list ID, display name and per-row availability
-choice in the profile's Home settings, not a pasted URL or credential. The
-editor, Home and See all share the same 20-entry cursor pages. Paging advances
+Public links work without connecting an MDBList account. Home saves the validated
+owner and slug for a public feed, the numeric ID for an account list, or both
+for a single public link resolved while connected. The profile's Home settings
+also store the display name and availability choice, never a pasted URL or
+credential. The editor, Home and See all share 20-entry pages, sliced from a
+public feed or loaded by cursor from the API. Paging advances
 by raw list position, not by the number of visible cards. The first occurrence
 of a movie or show wins across duplicate IDs; a movie and a show can share a
 TMDb number. The ordinary Home preview bounds the number of entries inspected.
@@ -325,8 +328,12 @@ library record of the right kind with a matching external ID and no conflicting
 IDs earns playback. Music-only libraries and live channels are not movie/show
 matches. An index hint alone cannot turn a discovery card into a playable item.
 
-The connected client caches catalog pages in memory for up to 24 hours, not
-playback rights. Refresh happens on use, not on a guaranteed background schedule.
+Home caches list contents, not playback rights, for up to 12 hours. It
+rechecks visible list rows automatically while Home is open or on return,
+not on a guaranteed background schedule. Source order follows MDBList;
+shuffling Home rows does not shuffle titles. There is no MDBList row cap.
+Home loads one network-backed custom row at a time, so more rows can mean
+a longer wait for later previews.
 Edit lists on mdblist.com. **Trackers → MDBList → Refresh lists** expires the
 cached pages and requests a Home reload. Editing or removing a Home row never
 changes the list on MDBList.

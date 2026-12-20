@@ -6,7 +6,7 @@ import SwiftUI
 /// another so the screen feels alive without ever distracting from the artwork,
 /// track info, or lyrics layered on top.
 ///
-/// On tvOS 18+ this is a `MeshGradient` whose interior control points wander on
+/// On supported systems this is a `MeshGradient` whose interior control points wander on
 /// slow, out-of-phase sine waves — the corners stay pinned so the gradient
 /// always fills the screen while the middle of the mesh churns, producing the
 /// fluid, paint-in-water look. On older systems it falls back to a few large,

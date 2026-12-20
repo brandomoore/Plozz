@@ -242,10 +242,10 @@ final class DownloadsInteractionTests: XCTestCase {
         let open = app.buttons["Open series"]
         XCTAssertTrue(open.waitForExistence(timeout: 5))
         open.tap()
-        let requests = app.navigationBars.buttons["detail-season-requests"]
+        let requests = app.buttons["detail-season-requests"]
         XCTAssertTrue(requests.waitForExistence(timeout: 10))
         XCTAssertEqual(requests.value as? String, "Request Seasons")
-        XCTAssertFalse(app.navigationBars.buttons["Downloads"].frame.intersects(requests.frame))
+        XCTAssertFalse(app.buttons["Downloads"].frame.intersects(requests.frame))
         XCTAssertTrue(app.buttons["detail-hero-play"].exists)
         requests.tap()
         let missingSeason = app.collectionViews.buttons.matching(NSPredicate(
@@ -328,6 +328,41 @@ final class DownloadsInteractionTests: XCTestCase {
         add(shot)
         first.tap()
         XCTAssertTrue(rows.matching(NSPredicate(format: "label BEGINSWITH 'Download Opening Day'")).firstMatch.waitForExistence(timeout: 5))
+    }
+
+    func testLateSeasonRequestsKeepDownloadsInPlace() {
+        app.terminate()
+        app.launchArguments += ["--season-actions", "--virtual-seasons", "--step-season-lookups"]
+        app.launch()
+        let seasons = app.buttons["Show seasons"]
+        XCTAssertTrue(seasons.waitForExistence(timeout: 10))
+        seasons.tap()
+        let episodes = app.buttons["Show episodes"]
+        XCTAssertTrue(episodes.waitForExistence(timeout: 10))
+        let axis = episodes.value as? String
+        let downloads = app.buttons["Downloads"]
+        let requests = app.buttons["detail-season-requests"]
+        XCTAssertTrue(downloads.isHittable)
+        XCTAssertFalse(requests.exists)
+        let initial = downloads.frame
+        episodes.tap()
+        XCTAssertTrue(requests.wait(for: \.isHittable, toEqual: true, timeout: 12), app.debugDescription)
+        XCTAssertTrue(downloads.isHittable)
+        let final = downloads.frame
+        let request = requests.frame
+        XCTAssertEqual(final.midY, initial.midY, accuracy: 1)
+        XCTAssertFalse(final.intersects(request))
+        if axis == "vertical" {
+            XCTAssertEqual(final.midX, initial.midX, accuracy: 1)
+            XCTAssertEqual(request.midX, final.midX, accuracy: 1)
+            XCTAssertGreaterThan(request.midY, final.midY)
+        } else {
+            XCTAssertEqual(axis, "horizontal")
+            // Native horizontal glass adds a two-point inset when a second item joins.
+            XCTAssertEqual(final.midX, initial.midX, accuracy: 2)
+            XCTAssertEqual(request.midY, final.midY, accuracy: 1)
+            XCTAssertLessThan(request.midX, final.midX)
+        }
     }
 
     func testPartialServerSeasonHidesRequestsAfterVerifyingEpisodeCoverage() {

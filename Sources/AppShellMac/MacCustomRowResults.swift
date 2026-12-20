@@ -82,7 +82,7 @@ struct MacCustomRowResults: View {
                 MacCardRail(title: title, customTitle: nil, preferredWidth: section.cardStyle.macWidth,
                             browse: more || items.count > DesktopMediaRailLayout.browseThreshold
                                 || section.sources.contains(where: { $0.expandsForSavedQuery(in: library.customRowAccounts) })
-                                ? .custom(MacCustomRowDestination(library: library, id: section.id)) : nil) { width in
+                                ? .page(.custom(section.id)) : nil) { width in
                     ForEach(items, id: \.stablePresentationID) { item in
                         MacPoster(item: item, appearance: appearance).frame(width: width)
                     }
@@ -99,6 +99,9 @@ struct MacCustomRowResults: View {
                 let result = try await traversal.loadNext(limit: expanded ? PageRequest.defaultLimit : 20,
                                                           retry: request == .retry)
                 guard !Task.isCancelled, library.active else { return }
+                if !expanded, section.sources.contains(where: \.isMDBList) {
+                    library.feeds.noteMDBListLoad()
+                }
                 items = result.items
                 more = result.hasMore
                 partial = result.partial

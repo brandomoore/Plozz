@@ -1,3 +1,4 @@
+import CoreModels
 import Foundation
 
 /// Stable identity Plozz presents to a Jellyfin server.
@@ -12,18 +13,14 @@ public struct JellyfinDeviceProfile: Sendable, Hashable {
     public var version: String
 
     public static var defaultDevice: String { // l10n:content — protocol device name sent to the server
-        #if os(macOS)
-        "Mac"
-        #else
-        "Apple TV"
-        #endif
+        ClientDevice.current.rawValue
     }
 
     public init(
         client: String = "Plozz",
         device: String = JellyfinDeviceProfile.defaultDevice,
         deviceID: String,
-        version: String = "1.0"
+        version: String = AppVersionIdentity.current.marketingVersion
     ) {
         self.client = client
         self.device = device

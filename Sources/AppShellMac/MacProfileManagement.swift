@@ -110,20 +110,16 @@ struct MacProfileManagement: View {
                 Spacer()
                 Button("Close") { dismiss() }.keyboardShortcut(.cancelAction)
             }
-            if let household, session.viewer === household.viewer, !session.switchingProfile {
-                let profiles = household.profiles
-                Form {
-                    if let profile = profiles.first(where: { $0.id == (selected ?? session.profileID) }) {
-                        if profiles.count > 1 {
-                            Picker("Profile", selection: Binding(get: { profile.id }, set: { selected = $0 })) {
-                                ForEach(profiles) { Text(verbatim: $0.name).tag($0.id) }
-                            }
-                        }
-                        if let edit = try? household.edit(profile) {
-                            MacProfileAccess(session: session, edit: edit, accounts: household.accounts) { dismiss() }
-                                .id(profile.id)
+            if let household, session.viewer === household.viewer, !session.switchingProfile,
+               let profile = household.profiles.first(where: { $0.id == (selected ?? session.profileID) }),
+               let edit = try? household.edit(profile) {
+                MacProfileDraft(session: session, edit: edit, accounts: household.accounts) {
+                    if household.profiles.count > 1 {
+                        Picker("Profile", selection: Binding(get: { profile.id }, set: { selected = $0 })) {
+                            ForEach(household.profiles) { Text(verbatim: $0.name).tag($0.id) }
                         }
                     }
+                } householdActions: {
                     if household.managesHousehold, session.activeProfile?.isKids == false {
                         Section {
                             if !household.hasParentalPIN {
@@ -132,7 +128,8 @@ struct MacProfileManagement: View {
                                 Button { pin = .change } label: { Text(KidsProfileCopy.parentalPINChange) }
                                 Button { pin = .remove } label: { Text(KidsProfileCopy.parentalPINRemove) }
                             }
-                        } footer: { Text(KidsProfileCopy.parentalPINExplanation) }
+                            MacProfileExplanation(text: KidsProfileCopy.parentalPINExplanation)
+                        }
                     }
                     let sources = household.accounts.filter { $0.server.provider == .plex }
                     if household.managesHousehold, !sources.isEmpty {
@@ -145,9 +142,9 @@ struct MacProfileManagement: View {
                         }
                     }
                 }
-                .formStyle(.grouped)
-                .toggleStyle(MacSettingsSwitchStyle())
                 .disabled(session.player != nil || session.busy)
+                // Scope the draft and PIN proof above the list, not to its reusable rows.
+                .id(profile.id)
                 .id(ObjectIdentifier(household))
             }
             if failed { Text("Couldn’t open your accounts.") }
@@ -179,44 +176,52 @@ struct MacProfileManagement: View {
     }
 }
 
-private struct MacProfileAccess: View {
+// AppKit list footers have a fixed height, even when the explanation wraps.
+private struct MacProfileExplanation: View {
+    let text: LocalizedStringResource
+
+    var body: some View {
+        Text(text)
+            .font(.subheadline).foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+            .listRowSeparator(.hidden, edges: .top)
+            .padding(.bottom, 4)
+    }
+}
+
+private struct MacProfileUnlock: View {
     let session: MacSession
-    let edit: MacHousehold.Edit
-    let accounts: [Account]
-    let done: () -> Void
-    @State private var unlocked: MacHousehold.Edit?
+    @Binding var edit: MacHousehold.Edit
     @State private var pin = ""
     @State private var submitting = false
     @State private var failed = false
 
     var body: some View {
-        if edit.needsPIN && unlocked == nil {
-            Section {
-                SecureField("Profile PIN", text: $pin)
-                    .disabled(submitting)
-                Button { submitting = true } label: { Text(ProfileLockCopy.unlockToEdit) }
-                    .disabled(submitting || !ProfileLock.isValidPIN(pin))
-                    .task(id: submitting) {
-                        guard submitting else { return }
-                        defer { submitting = false; pin = "" }
-                        do {
-                            unlocked = try await edit.unlocked(in: session, pin: pin)
-                            failed = false
-                        } catch { if !Task.isCancelled { failed = true } }
-                    }
-                if failed { Text("Couldn’t unlock this profile.") }
-            }
-        } else {
-            MacProfileDraft(session: session, edit: unlocked ?? edit, accounts: accounts, done: done)
+        Section {
+            SecureField("Profile PIN", text: $pin)
+                .disabled(submitting)
+            Button { submitting = true } label: { Text(ProfileLockCopy.unlockToEdit) }
+                .disabled(submitting || !ProfileLock.isValidPIN(pin))
+                .task(id: submitting) {
+                    guard submitting else { return }
+                    defer { submitting = false; pin = "" }
+                    do {
+                        edit = try await edit.unlocked(in: session, pin: pin)
+                        failed = false
+                    } catch { if !Task.isCancelled { failed = true } }
+                }
+            if failed { Text("Couldn’t unlock this profile.") }
         }
     }
 }
 
-private struct MacProfileDraft: View {
+private struct MacProfileDraft<ProfilePicker: View, HouseholdActions: View>: View {
     let session: MacSession
-    let edit: MacHousehold.Edit
     let accounts: [Account]
-    let done: () -> Void
+    let profilePicker: ProfilePicker
+    let householdActions: HouseholdActions
+    @Environment(\.dismiss) private var dismiss
+    @State private var edit: MacHousehold.Edit
     @State private var name: String
     @State private var avatar: MacAvatarChoice?
     @State private var selected: Set<String>
@@ -226,29 +231,70 @@ private struct MacProfileDraft: View {
     @State private var failure: LocalizedStringResource?
     @State private var confirmDelete = false
 
-    init(session: MacSession, edit: MacHousehold.Edit, accounts: [Account], done: @escaping () -> Void) {
+    init(session: MacSession, edit: MacHousehold.Edit, accounts: [Account],
+         @ViewBuilder profilePicker: () -> ProfilePicker, @ViewBuilder householdActions: () -> HouseholdActions) {
         self.session = session
-        self.edit = edit
         self.accounts = accounts
-        self.done = done
+        self.profilePicker = profilePicker()
+        self.householdActions = householdActions()
+        _edit = State(initialValue: edit)
         _name = State(initialValue: edit.profile.name)
         _selected = State(initialValue: Set(edit.membership ?? []))
         _kids = State(initialValue: edit.profile.isKids)
     }
 
     var body: some View {
+        List {
+            profilePicker
+            if edit.needsPIN {
+                MacProfileUnlock(session: session, edit: $edit)
+            } else {
+                draft
+            }
+            householdActions
+        }
+        .listStyle(.inset)
+        .environment(\.defaultMinListRowHeight, 37)
+        .lineLimit(nil)
+        .textFieldStyle(.roundedBorder)
+        .toggleStyle(MacSettingsSwitchStyle())
+        .task(id: edit.canEditAccess) {
+            if edit.canEditAccess { access = session.libraryAccess(for: edit.profile) }
+        }
+        // A shortcut on a lazy list row only exists while that row is mounted.
+        if !edit.needsPIN {
+            HStack {
+                if let failure { Text(failure) }
+                Spacer()
+                Button("Save", action: save)
+                    .keyboardShortcut("s")
+                    .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
+                              (name == edit.profile.name && avatar == nil && selected == Set(edit.membership ?? []) &&
+                               kids == edit.profile.isKids && libraryChanges.isEmpty))
+            }
+        }
+    }
+
+    private func save() {
+        do {
+            let changes = libraryChanges.filter { key, _ in selected.contains { key.hasPrefix("\($0):") } }
+            try edit.save(in: session, name: name, avatar: avatar, selected: selected, kids: kids,
+                          libraryChanges: changes)
+            dismiss()
+        } catch { failure = "Couldn’t save this profile." }
+    }
+
+    @ViewBuilder private var draft: some View {
         Section {
-            TextField("Name", text: $name)
-                .task {
-                    if edit.canEditAccess { access = session.libraryAccess(for: edit.profile) }
-                }
+            LabeledContent("Name") { TextField("Name", text: $name).labelsHidden() }
             MacManagedAvatar(profile: edit.profile, choice: $avatar)
         }
         if edit.canEditAccess {
             Section {
                 Toggle(isOn: $kids) { Text(KidsProfileCopy.title) }
                     .disabled(!kids && !edit.hasOtherManager)
-            } footer: { Text(KidsProfileCopy.explanation) }
+                MacProfileExplanation(text: KidsProfileCopy.explanation)
+            }
             if !accounts.isEmpty {
                 Section("Servers") {
                     ForEach(accounts.filter { selected.contains($0.id) && edit.isMapped($0) }) { account in
@@ -263,24 +309,12 @@ private struct MacProfileDraft: View {
                 MacProfileLibraries(session: session, edit: edit, selected: selected, changes: $libraryChanges, access: access)
             }
         }
-        Section {
-            if let failure { Text(failure) }
-            Button("Save") {
-                do {
-                    let changes = libraryChanges.filter { key, _ in selected.contains { key.hasPrefix("\($0):") } }
-                    try edit.save(in: session, name: name, avatar: avatar, selected: selected, kids: kids,
-                                  libraryChanges: changes)
-                    done()
-                } catch { failure = "Couldn’t save this profile." }
-            }
-            .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
-                      (name == edit.profile.name && avatar == nil && selected == Set(edit.membership ?? []) &&
-                       kids == edit.profile.isKids && libraryChanges.isEmpty))
-            if edit.canDelete {
+        if edit.canDelete {
+            Section {
                 Button("Delete Profile", role: .destructive) { confirmDelete = true }
                     .alert("Delete this profile?", isPresented: $confirmDelete) {
                         Button("Delete Profile", role: .destructive) {
-                            do { try edit.delete(in: session); done() }
+                            do { try edit.delete(in: session); dismiss() }
                             catch { failure = "Couldn’t delete this profile." }
                         }
                         Button("Cancel", role: .cancel) {}

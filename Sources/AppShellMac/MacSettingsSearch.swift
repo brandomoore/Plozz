@@ -61,12 +61,12 @@ struct MacSettingsCatalog {
             nativeEntries += MacMetadataSettings.searchEntries
         }
         if viewer.discovery?.authorized == true {
-            add(.screensNavigation, ["discover-in-search"])
+            add(.navigation, ["discover-in-search"])
             add(.seerr, ["mac-seerr"])
             nativeEntries.append(.init("mac-seerr", page: .seerr, title: "Seerr",
                                        keywords: "requests account connections quality server"))
         }
-        if let sources = library?.downloadSources, !sources.isEmpty {
+        if !profile.isKids, let sources = library?.downloadSources, !sources.isEmpty {
             add(.downloads, ["downloads-confirm", "downloads-cellular", "downloads-low-data", "downloads-speed",
                              "downloads-notify-one", "downloads-notify-batch", "downloads-notify-failure"])
             if OfflineMode.shared.isAvailable { add(.downloads, ["offline-mode"]) }
@@ -104,9 +104,9 @@ struct MacSettingsCatalog {
         }
         add(.appearance, ["theme", "plozz-logo", "gradient-backgrounds", "progress-bars", "card-labels"])
         add(.detail, ["detail-ratings", "detail-logo-size", "detail-text-size", "detail-age"])
-        add(.allScreens, ["content-ratings", "hide-ratings", "spoilers"])
+        add(.ratingsAndSpoilers, ["content-ratings", "hide-ratings", "spoilers"])
         if viewer.detailPage.settings.showsHeaderRatings { addRatings(.detail, prefix: "detail", section: .detail) }
-        if viewer.spoilers.settings.isEnabled { add(.allScreens, ["spoiler-treatment"]) }
+        if viewer.spoilers.settings.isEnabled { add(.ratingsAndSpoilers, ["spoiler-treatment"]) }
         add(.appearance, Self.captions.map { "card-label-view-\($0.rawValue)" })
         add(.playback, ["skip-backward", "skip-forward", "auto-hide-controls", "audio-language", "read-ahead",
                         "video-upscaling", "lossless-audio", "seek-without-pausing", PlayerOptionalTab.chapters.macSearchID])
@@ -164,29 +164,29 @@ struct MacSettingsCatalog {
                 if canManage { add(.liveTV, ["live-buffer"] + MacLiveGuideControls.searchIDs(for: library)) }
                 add(.subtitles, ["live-subtitle-style"])
             }
-            add(.home, ["home-row-arrangement", "home-labels", "home-hide-watched-recently-added",
+            add(.editHome, ["home-row-arrangement", "home-labels", "home-hide-watched-recently-added",
                         "continue-artwork-layout", "continue-playback-details",
                         "continue-labels", "continue-action", "hero-enabled"])
             if library.home.isGlobalRowEnabled(.continueWatching),
                library.homeLibraries.contains(where: { LibraryHomeRowKind.available(for: $0).contains(.nextUp) }) {
-                add(.home, ["continue-next-up"])
+                add(.editHome, ["continue-next-up"])
             }
             if library.hero.settings.isEnabled {
-                add(.home, ["hero-items", "hero-hide-watched", "hero-ratings", "hero-auto-advance", "hero-logo-size", "hero-text-size"])
+                add(.editHome, ["hero-items", "hero-hide-watched", "hero-ratings", "hero-auto-advance", "hero-logo-size", "hero-text-size"])
                 if library.hero.settings.showsRatings {
-                    add(.home, ["hero-age"])
-                    addRatings(.home, prefix: "hero", section: .heroRatings)
+                    add(.editHome, ["hero-age"])
+                    addRatings(.editHome, prefix: "hero", section: .heroRatings)
                 }
-                if library.hero.settings.autoAdvance { add(.home, ["hero-advance-seconds"]) }
-                add(.home, library.macFeaturedSources.map { "hero-source-\($0.rawValue)" })
+                if library.hero.settings.autoAdvance { add(.editHome, ["hero-advance-seconds"]) }
+                add(.editHome, library.macFeaturedSources.map { "hero-source-\($0.rawValue)" })
                 let settings = library.hero.effectiveSettings
                 if settings.isEnabled(.featured) {
-                    add(.home, ["hero-provider-labels"] + HeroDiscoverySource.allCases.map { "hero-discovery-\($0.rawValue)" })
+                    add(.editHome, ["hero-provider-labels"] + HeroDiscoverySource.allCases.map { "hero-discovery-\($0.rawValue)" })
                 }
-                if settings.isEnabled(.collection) { add(.home, ["hero-choose-collections"]) }
-                if settings.isEnabled(.watchlist), library.hasWatchlist { add(.home, ["hero-watchlist-rotation"]) }
+                if settings.isEnabled(.collection) { add(.editHome, ["hero-choose-collections"]) }
+                if settings.isEnabled(.watchlist), library.hasWatchlist { add(.editHome, ["hero-watchlist-rotation"]) }
                 if library.hero.settings.isEnabled(.randomFromLibrary), !library.heroLibraries.isEmpty {
-                    add(.home, ["hero-all-libraries"])
+                    add(.editHome, ["hero-all-libraries"])
                 }
             }
             if canManage {
@@ -210,14 +210,15 @@ struct MacSettingsCatalog {
         ]
         pages = routes
         entries = (SettingsSearchCatalog.entries + nativeEntries).compactMap { entry in
-            guard let route = routes[entry.id], canManage || (route != .home && route != .libraries),
+            guard let route = routes[entry.id], canManage || (route != .editHome && route != .libraries),
                   entry.platform == nil || route == .trackers || route == .downloads || entry.page == .artwork ||
                       entry.id == "circadian-schedule-mobile" || entry.id.hasPrefix("quality-"),
                   !(profile.isKids && entry.requiresAdultProfile),
                   !entry.page.requiresParentalAuthorization || (!profile.isKids && !session.needsUnlock) else { return nil }
             guard let title = titles[entry.id] else { return entry }
             let queries = entry.id == "home-row-arrangement"
-                ? [HomeRowCustomization.Defaults.matchServer.title, HomeRowCustomization.Defaults.combined.title, "Preset"]
+                ? [Page.editHome.title, HomeRowCustomization.Defaults.matchServer.title,
+                   HomeRowCustomization.Defaults.combined.title, "Preset"]
                 : entry.preferredQueries
             return SettingsSearchEntry(entry.id, page: entry.page, title: title, keywords: entry.keywords,
                                        minimumOSVersion: entry.minimumOSVersion, requiresAdultProfile: entry.requiresAdultProfile,
@@ -229,7 +230,7 @@ struct MacSettingsCatalog {
     func location(for entry: SettingsSearchEntry) -> Text {
         guard let page = pages[entry.id] else { return Text(verbatim: "") }
         if let account = entry.page.trackerAccount { return Text(page.title) + Text(verbatim: " › \(account.name)") }
-        let base = page == page.section ? Text(page.title) : Text(page.section.title) + Text(verbatim: " › ") + Text(page.title)
+        let base = Text(page.title)
         let section: LocalizedStringResource?
         switch entry.page {
         case .allScreens: section = nil
@@ -262,10 +263,10 @@ struct MacSettingsCatalog {
 struct MacSettingsNavigation<Destination: View>: View {
     typealias Page = MacPlaybackSettings.Page
     let session: MacSession
-    let pages: [Page]
+    let groups: [MacPlaybackSettings.SidebarGroup]
     let canSearch: Bool
     let initialPage: Page
-    @ViewBuilder let destination: (Page, SettingsSearchEntry?, Binding<SettingsSearchPage?>, Binding<Page?>) -> Destination
+    @ViewBuilder let destination: (Page, SettingsSearchEntry?, Binding<SettingsSearchPage?>) -> Destination
     @Environment(\.locale) private var locale
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private struct Location: Hashable {
@@ -280,7 +281,7 @@ struct MacSettingsNavigation<Destination: View>: View {
     @State private var opened: String?
     @State private var focusRequest = 0
 
-    private var sidebar: [Page] { pages.filter { $0.section == $0 } }
+    private var pages: [Page] { groups.flatMap(\.pages) }
     private var trackers: [SettingsSearchPage] { session.trackers?.services.pages ?? [] }
 
     private func available(_ location: Location) -> Bool {
@@ -303,13 +304,17 @@ struct MacSettingsNavigation<Destination: View>: View {
 
     var body: some View {
         let catalog = searching ? MacSettingsCatalog(session: session) : nil
-        let target = catalog?.entries.first { $0.id == opened }
+        let entries = catalog.map { catalog in
+            let availablePages = Set(pages)
+            return catalog.entries.filter { catalog.pages[$0.id].map(availablePages.contains) == true }
+        }
+        let target = entries?.first { $0.id == opened }
         let visible = target.flatMap { entry in
             catalog?.pages[entry.id].map { Location(page: $0, tracker: entry.page.trackerAccount == nil ? nil : entry.page) }
         } ?? (searching ? nil : current)
-        let results = catalog.map { SettingsSearchIndex(entries: $0.entries, locale: locale).results(for: query) } ?? []
+        let results = entries.map { SettingsSearchIndex(entries: $0, locale: locale).results(for: query) } ?? []
         let active = results.first { $0.id == selected } ?? results.first
-        let selection = Binding<Page?>(get: { visible?.page.section }, set: { next in
+        let selection = Binding<Page?>(get: { visible?.page }, set: { next in
             if let next { visit(Location(page: next)) }
         })
         let tracker = Binding<SettingsSearchPage?>(get: { visible?.tracker }, set: { next in
@@ -326,7 +331,15 @@ struct MacSettingsNavigation<Destination: View>: View {
                     .frame(height: 28)
                     .padding(.horizontal, 12).padding(.top, 12).padding(.bottom, 8)
                 }
-                MacSettingsSidebar(pages: sidebar, selection: selection)
+                if canSearch, let profile = session.activeProfile {
+                    MacSettingsIdentity(session: session, profile: profile)
+                }
+                ScrollViewReader { proxy in
+                    MacSettingsSidebar(groups: groups, selection: selection)
+                        .onChange(of: visible?.page, initial: true) { _, page in
+                            if let page { proxy.scrollTo(page) }
+                        }
+                }
             }
             .frame(width: 200)
             .background(.bar, ignoresSafeAreaEdges: .all)
@@ -339,7 +352,7 @@ struct MacSettingsNavigation<Destination: View>: View {
                 ZStack {
                     if let visible {
                         ScrollViewReader { proxy in
-                            destination(visible.page, target, tracker, selection)
+                            destination(visible.page, target, tracker)
                                 .environment(\.macSettingsTarget, target?.anchorID)
                                 .onAppear {
                                     if let target { proxy.scrollTo(target.anchorID, anchor: .center) }
@@ -366,9 +379,9 @@ struct MacSettingsNavigation<Destination: View>: View {
         }
         .onKeyPress(.tab, phases: .down) { press in
             guard press.modifiers == .control || press.modifiers == [.control, .shift],
-                  let index = sidebar.firstIndex(of: (visible?.page ?? current.page).section) else { return .ignored }
+                  let index = pages.firstIndex(of: visible?.page ?? current.page) else { return .ignored }
             let step = press.modifiers.contains(.shift) ? -1 : 1
-            selection.wrappedValue = sidebar[(index + step + sidebar.count) % sidebar.count]
+            selection.wrappedValue = pages[(index + step + pages.count) % pages.count]
             return .handled
         }
     }
@@ -437,28 +450,73 @@ struct MacSettingsNavigation<Destination: View>: View {
     }
 }
 
+private struct MacSettingsIdentity: View {
+    let session: MacSession
+    let profile: Profile
+
+    var body: some View {
+        let identity = HStack(spacing: 8) {
+            MacProfileAvatar(profile: profile, size: 28)
+            Text(verbatim: profile.name).font(.headline).lineLimit(1)
+            Spacer(minLength: 0)
+        }
+        .contentShape(.rect)
+        Group {
+            if session.selectableProfiles.count > 1 {
+                Menu {
+                    MacProfilePicker().pickerStyle(.inline).labelsHidden()
+                } label: {
+                    HStack {
+                        identity
+                        Image(systemName: "chevron.up.chevron.down").font(.caption).accessibilityHidden(true)
+                    }
+                    .contentShape(.rect)
+                }
+                .menuStyle(.button)
+                .buttonStyle(.plain)
+                .menuIndicator(.hidden)
+                .disabled(session.player != nil || session.busy || session.switchingProfile)
+            } else {
+                identity
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 6)
+        .help(Text(verbatim: profile.name))
+    }
+}
+
 private struct MacSettingsSidebar: View {
-    let pages: [MacPlaybackSettings.Page]
+    let groups: [MacPlaybackSettings.SidebarGroup]
     @Binding var selection: MacPlaybackSettings.Page?
     @Environment(\.themePalette) private var palette
 
     var body: some View {
-        List(pages, id: \.self, selection: $selection) { page in
-            HStack(spacing: 8) {
-                Image(systemName: page.icon)
-                    .symbolRenderingMode(.monochrome)
-                    .foregroundStyle(palette.primaryText)
-                    .frame(width: 21, height: 21)
-                    .accessibilityHidden(true)
-                Text(page.title)
+        List(selection: $selection) {
+            ForEach(groups) { group in
+                Section {
+                    ForEach(group.pages, id: \.self) { page in
+                        HStack(spacing: 8) {
+                            Image(systemName: page.icon)
+                                .symbolRenderingMode(.monochrome)
+                                .foregroundStyle(palette.primaryText)
+                                .frame(width: 21, height: 21)
+                                .accessibilityHidden(true)
+                            Text(page.title).fixedSize(horizontal: false, vertical: true)
+                        }
+                        .padding(.vertical, 2)
+                        .listRowSeparator(.hidden)
+                        .accessibilityIdentifier("settings-category-\(page.rawValue)")
+                        .tag(page)
+                    }
+                } header: {
+                    Text(group.title).accessibilityAddTraits(.isHeader)
+                }
             }
-            .padding(.vertical, 4)
-            .listRowSeparator(.hidden)
-            .tag(page)
         }
         .listStyle(.inset)
         .tint(.gray)
-        .environment(\.defaultMinListRowHeight, 34)
+        .environment(\.defaultMinListRowHeight, 30)
         .accessibilityLabel("Settings")
         .accessibilityIdentifier("settings-sidebar")
     }

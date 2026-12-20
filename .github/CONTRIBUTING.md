@@ -211,6 +211,9 @@ or source paths change. Debug app and hosted test builds reuse
 SwiftPM checkout. iPhone and iPad simulators share the iOS build. Each test
 run gets its own `.build/xcresults` directory. Xcode still checks inputs and
 rebuilds changed code; the wrapper never installs a previous binary.
+If a stale shared repository cache lacks a locked revision, retry with
+`PLOZZ_PACKAGE_CACHE_PATH="$PWD/.build/package-cache"` rather than deleting
+shared data or changing the pin.
 
 Builds using the same folder wait automatically. Independent worktrees can
 build in parallel. Within a worktree, regenerating or moving `Plozz.xcodeproj`

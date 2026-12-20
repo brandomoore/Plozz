@@ -3,6 +3,15 @@ import CoreModels
 import Foundation
 
 package enum DecoderTracks {
+    package static func videoCodec(_ name: String?) -> DirectPlayVideoCodec? {
+        switch name?.lowercased() {
+        case "h264", "avc", "avc1": return .h264
+        case "hevc", "h265", "hvc1", "hev1": return .hevc
+        case "av1", "av01": return .av1
+        default: return nil
+        }
+    }
+
     package static func audio(_ tracks: [TrackInfo], route: VideoRoute) -> [MediaTrack] {
         // Bypass tracks are diagnostic only; the decoder cannot switch them.
         guard route != .remoteBypass else { return [] }

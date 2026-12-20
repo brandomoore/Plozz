@@ -154,9 +154,17 @@ struct MacNavigationSettings: View {
     }
 
     var body: some View {
-        if Self.canEdit(session), let library = session.library {
-            MacNavigationEditor(session: session, library: library, plan: MacNavigationPlan(library: library))
-                .id(ObjectIdentifier(library.viewer.navigation))
+        Form {
+            if let viewer = session.viewer, viewer.discovery?.authorized == true {
+                @Bindable var navigation = viewer.navigation
+                Toggle("Show Discover in Search", isOn: $navigation.showsDiscoverInSearch)
+                    .toggleStyle(MacSettingsSwitchStyle())
+                    .macSetting("discover-in-search")
+            }
+            if Self.canEdit(session), let library = session.library {
+                MacNavigationEditor(session: session, library: library, plan: MacNavigationPlan(library: library))
+                    .id(ObjectIdentifier(library.viewer.navigation))
+            }
         }
     }
 }
@@ -170,7 +178,7 @@ private struct MacNavigationEditor: View {
     @State private var resetting = false
 
     var body: some View {
-        Form {
+        Group {
             MacSettingsSection(title: "Show in Sidebar", systemImage: "sidebar.left") {
                 ForEach(plan.visible) { item in
                     row(item, enabled: true)

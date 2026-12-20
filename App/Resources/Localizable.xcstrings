@@ -338054,6 +338054,7 @@
       }
     },
     "Connect MDBList in Settings and reopen the list picker." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -383724,6 +383725,238 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "無法開啟字幕。"
+          }
+        }
+      }
+    },
+    "Couldn’t open the browser. Enter the code at mdblist.com/oauth/device/." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "تعذّر فتح المتصفح. أدخل الرمز على mdblist.com/oauth/device/."
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Браузърът не можа да се отвори. Въведете кода на mdblist.com/oauth/device/."
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ব্রাউজার খোলা যায়নি। mdblist.com/oauth/device/ ঠিকানায় কোডটি লিখুন।"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "No s’ha pogut obrir el navegador. Introdueix el codi a mdblist.com/oauth/device/."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Prohlížeč se nepodařilo otevřít. Zadejte kód na mdblist.com/oauth/device/."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Browseren kunne ikke åbnes. Indtast koden på mdblist.com/oauth/device/."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Der Browser konnte nicht geöffnet werden. Gib den Code unter mdblist.com/oauth/device/ ein."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Δεν ήταν δυνατό να ανοίξει το πρόγραμμα περιήγησης. Εισαγάγετε τον κωδικό στο mdblist.com/oauth/device/."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "No se pudo abrir el navegador. Introduce el código en mdblist.com/oauth/device/."
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "مرورگر باز نشد. کد را در mdblist.com/oauth/device/ وارد کنید."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Selainta ei voitu avata. Syötä koodi osoitteessa mdblist.com/oauth/device/."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Impossible d’ouvrir le navigateur. Saisissez le code sur mdblist.com/oauth/device/."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "לא ניתן לפתוח את הדפדפן. יש להזין את הקוד בכתובת mdblist.com/oauth/device/"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ब्राउज़र नहीं खुल सका। कोड यहाँ डालें: mdblist.com/oauth/device/"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nije bilo moguće otvoriti preglednik. Unesite kôd na adresi mdblist.com/oauth/device/"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nem sikerült megnyitni a böngészőt. Itt add meg a kódot: mdblist.com/oauth/device/"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Peramban tidak dapat dibuka. Masukkan kode di mdblist.com/oauth/device/"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Impossibile aprire il browser. Inserisci il codice su mdblist.com/oauth/device/"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ブラウザを開けませんでした。mdblist.com/oauth/device/ でコードを入力してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "브라우저를 열 수 없습니다. 다음 주소에서 코드를 입력하세요: mdblist.com/oauth/device/"
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Pelayar tidak dapat dibuka. Masukkan kod di mdblist.com/oauth/device/"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Kunne ikke åpne nettleseren. Skriv inn koden på mdblist.com/oauth/device/"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Kon de browser niet openen. Voer de code in op mdblist.com/oauth/device/"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nie udało się otworzyć przeglądarki. Wpisz kod na stronie mdblist.com/oauth/device/"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Não foi possível abrir o navegador. Digite o código em mdblist.com/oauth/device/."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Browserul nu a putut fi deschis. Introdu codul la mdblist.com/oauth/device/."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Не удалось открыть браузер. Введите код на странице mdblist.com/oauth/device/."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Prehliadač sa nepodarilo otvoriť. Zadajte kód na stránke mdblist.com/oauth/device/."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Brskalnika ni bilo mogoče odpreti. Vnesite kodo na mdblist.com/oauth/device/."
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Pregledač nije mogao da se otvori. Unesite kod na mdblist.com/oauth/device/."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Det gick inte att öppna webbläsaren. Ange koden på mdblist.com/oauth/device/."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "เปิดเบราว์เซอร์ไม่ได้ ป้อนรหัสที่ mdblist.com/oauth/device/"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tarayıcı açılamadı. Kodu mdblist.com/oauth/device/ adresinde girin."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Не вдалося відкрити браузер. Введіть код на сторінці mdblist.com/oauth/device/."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "براؤزر نہیں کھل سکا۔ mdblist.com/oauth/device/ پر کوڈ درج کریں۔"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Không mở được trình duyệt. Nhập mã tại mdblist.com/oauth/device/."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "无法打开浏览器。请在 mdblist.com/oauth/device/ 输入代码。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "無法開啟瀏覽器。請在 mdblist.com/oauth/device/ 輸入代碼。"
           }
         }
       }
@@ -452218,6 +452451,7 @@
     },
     "Done Editing" : {
       "comment" : "Button that leaves profile edit mode and returns to switching between profiles.",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -492994,6 +493228,7 @@
       }
     },
     "Enter this code on MDBList:" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -669575,6 +669810,238 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "MDBList 未確認這項變更。請重新整理後再試一次。"
+          }
+        }
+      }
+    },
+    "MDBList didn’t grant write access. Reconnect to allow tracking and sync." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "لم يمنح MDBList إذن الكتابة. أعد ربط الحساب لتفعيل تتبّع المشاهدة والمزامنة."
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "MDBList не предостави достъп за запис. Свържете акаунта отново за проследяване на гледаното и синхронизиране."
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "MDBList লেখার অনুমতি দেয়নি। কী দেখেছেন তার হিসাব রাখতে ও সিঙ্ক করতে অ্যাকাউন্টটি আবার সংযুক্ত করুন।"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "MDBList no ha concedit permís d’escriptura. Torna a connectar el compte per activar el seguiment del que mires i la sincronització."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "MDBList neudělil oprávnění k zápisu. Znovu připojte účet a povolte tak evidenci zhlédnutí a synchronizaci."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "MDBList gav ikke skriveadgang. Tilknyt kontoen igen for at registrere, hvad du ser, og synkronisere."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "MDBList hat keinen Schreibzugriff gewährt. Verbinde dein Konto erneut, um den Wiedergabeverlauf zu erfassen und die Synchronisierung zu aktivieren."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Το MDBList δεν έδωσε δικαίωμα εγγραφής. Συνδέστε ξανά τον λογαριασμό σας για να καταγράφονται όσα βλέπετε και να ενεργοποιηθεί ο συγχρονισμός."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "MDBList no concedió permiso de escritura. Vuelve a conectar tu cuenta para activar el seguimiento de lo que ves y la sincronización."
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "MDBList مجوز نوشتن نداد. برای فعال‌سازی ثبت سابقهٔ تماشا و همگام‌سازی، دوباره متصل شوید."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "MDBList ei myöntänyt kirjoitusoikeutta. Ota katselun seuranta ja synkronointi käyttöön yhdistämällä tili uudelleen."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "MDBList n’a pas accordé l’accès en écriture. Reconnectez votre compte pour activer le suivi de vos visionnages et la synchronisation."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "לא התקבלה הרשאת כתיבה מ־MDBList. כדי לעקוב אחר הצפייה ולסנכרן נתונים, יש להתחבר מחדש."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "MDBList ने लिखने की अनुमति नहीं दी। देखी गई सामग्री का रिकॉर्ड रखने और डेटा सिंक करने के लिए फिर से कनेक्ट करें।"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "MDBList nije odobrio pristup za pisanje. Ponovno se povežite za praćenje gledanja i sinkronizaciju."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Az MDBList nem adott írási jogosultságot. Csatlakozz újra a megtekintések követéséhez és a szinkronizáláshoz."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "MDBList tidak memberikan izin tulis. Hubungkan kembali untuk melacak tontonan dan menyinkronkan data."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "MDBList non ha concesso l’accesso in scrittura. Ricollega l’account per tenere traccia di ciò che guardi e sincronizzare i dati."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "MDBList から書き込み権限が付与されませんでした。視聴記録と同期を有効にするには、再接続してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "MDBList에서 쓰기 권한을 부여하지 않았습니다. 시청 기록과 동기화 기능을 사용하려면 다시 연결하세요."
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "MDBList tidak memberikan kebenaran menulis. Sambung semula untuk merekod tontonan dan menyegerakkan data."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "MDBList ga ikke skrivetilgang. Koble til på nytt for å registrere det du ser og synkronisere."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "MDBList heeft geen schrijfrechten verleend. Maak opnieuw verbinding om bij te houden wat je kijkt en te synchroniseren."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "MDBList nie przyznał uprawnień do zapisu. Połącz się ponownie, aby śledzić oglądane treści i synchronizować dane."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "O MDBList não concedeu permissão de escrita. Reconecte a conta para registrar e sincronizar o que você assiste."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "MDBList nu a acordat permisiunea de scriere. Reconectează contul pentru a înregistra și sincroniza ce urmărești."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "MDBList не предоставил доступ на запись. Подключите аккаунт заново, чтобы отслеживать и синхронизировать просмотры."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "MDBList neudelil povolenie na zápis. Znova pripojte účet, aby sa história sledovania zaznamenávala a synchronizovala."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "MDBList ni odobril dostopa za pisanje. Znova povežite račun, da omogočite beleženje in sinhronizacijo ogledov."
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "MDBList nije odobrio pristup za pisanje. Ponovo povežite nalog da biste beležili i sinhronizovali ono što gledate."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "MDBList gav inte skrivbehörighet. Anslut igen för att registrera och synkronisera det du har tittat på."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "MDBList ไม่ได้ให้สิทธิ์เขียนข้อมูล เชื่อมต่ออีกครั้งเพื่อบันทึกประวัติการรับชมและซิงค์ข้อมูล"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "MDBList yazma izni vermedi. İzlediklerinizi takip etmek ve eşitlemek için yeniden bağlanın."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "MDBList не надав дозволу на запис. Підключіться знову, щоб відстежувати й синхронізувати перегляди."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "MDBList نے لکھنے کی اجازت نہیں دی۔ دیکھے گئے مواد کا ریکارڈ رکھنے اور اسے سنک کرنے کے لیے دوبارہ منسلک ہوں۔"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "MDBList không cấp quyền ghi. Kết nối lại để theo dõi nội dung đã xem và đồng bộ hóa."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "MDBList 未授予写入权限。请重新连接以启用观看记录和同步。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "MDBList 未授予寫入權限。請重新連線以啟用觀看紀錄與同步。"
           }
         }
       }

@@ -37,10 +37,7 @@ final class MacPlayerShelvesTests: XCTestCase {
                 for viewport in [CGFloat(258), 427, 674] {
                     let size = try measure(episode, viewport: viewport)
                     XCTAssertEqual(try measure(movie, viewport: viewport), size)
-                    XCTAssertLessThanOrEqual(size.height, 155)
-                    let captionHeight = size.height - size.width / style.macCardAspect
-                    if captions { XCTAssertGreaterThan(captionHeight, 30) }
-                    else { XCTAssertEqual(captionHeight, 0, accuracy: 1) }
+                    XCTAssertEqual(size.height, 155, accuracy: 0.5, "\(style), captions: \(captions), width: \(viewport)")
                     let whole = ((viewport - size.width / 4) / (size.width + 10)).rounded()
                     XCTAssertGreaterThanOrEqual(whole, 1)
                     XCTAssertEqual(size.width, (viewport - whole * 10) / (whole + 0.25), accuracy: 0.5)
