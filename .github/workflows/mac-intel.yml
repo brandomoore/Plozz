@@ -84,6 +84,37 @@ jobs:
                 .frames[:40][] | .symbol // "<unsymbolicated>"' "$report"
             done
           fi
+      - name: Diagnose the WindowServer transition without Plozz
+        if: failure() && matrix.runner == 'macos-26-intel'
+        run: |
+          xcrun swift - <<'SWIFT'
+          import AppKit
+          let app = NSApplication.shared
+          app.setActivationPolicy(.regular)
+          let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 960, height: 540),
+                                styleMask: [.titled, .resizable, .closable], backing: .buffered, defer: false)
+          window.collectionBehavior = .fullScreenPrimary
+          let center = NotificationCenter.default
+          let entered = center.addObserver(forName: NSWindow.didEnterFullScreenNotification, object: window, queue: .main) { _ in
+              print("AppKit control: entered fullscreen")
+              DispatchQueue.main.async { window.toggleFullScreen(nil) }
+          }
+          let exited = center.addObserver(forName: NSWindow.didExitFullScreenNotification, object: window, queue: .main) { _ in
+              print("AppKit control: exited fullscreen")
+              exit(0)
+          }
+          DispatchQueue.main.async {
+              app.activate()
+              window.center()
+              window.makeKeyAndOrderFront(nil)
+              DispatchQueue.main.async { window.toggleFullScreen(nil) }
+          }
+          DispatchQueue.main.asyncAfter(deadline: .now() + 8) {
+              print("AppKit control: transition timed out, frame=\(window.frame), active=\(app.isActive)")
+              exit(1)
+          }
+          app.run()
+          SWIFT
       - uses: actions/upload-artifact@v7
         if: always()
         with:

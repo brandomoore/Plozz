@@ -13,6 +13,11 @@ extension XCTestCase {
     }
 
     func toggleFixtureFullscreen(_ window: NSWindow, entering: Bool) async throws {
+        let originalAnimation = window.animationBehavior
+        if ProcessInfo.processInfo.environment["PLOZZ_INTEL_UI_RUNNER"] == "1" {
+            window.animationBehavior = .none
+        }
+        defer { window.animationBehavior = originalAnimation }
         let name = entering ? NSWindow.didEnterFullScreenNotification : NSWindow.didExitFullScreenNotification
         var finished = false
         let observer = NotificationCenter.default.publisher(for: name, object: window)

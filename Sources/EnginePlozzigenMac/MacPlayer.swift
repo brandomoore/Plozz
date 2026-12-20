@@ -2045,6 +2045,7 @@ struct MacPlayerMenuButton<Content: View>: View {
 
     var body: some View {
         Menu(content: content) { Image(systemName: symbol) }
+            .labelStyle(.titleAndIcon)
             .menuStyle(.button)
             .menuIndicator(.hidden)
             .buttonStyle(MacVideoButtonStyle())

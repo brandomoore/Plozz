@@ -1247,32 +1247,40 @@ final class MacSetupPresentationTests: XCTestCase {
         session.choosingServer = true
         try session.connect(UserSession(server: source, userID: "u", userName: "Viewer", deviceID: "test", accessToken: "fixture"))
         defer { session.cancelPreparation(); session.closePlayer(); session.library?.deactivate() }
-        // Popover margins vary by macOS version. Anchor row checks to the scroll viewport.
+        // The queue is 390 points wide. AppKit adds different popover margins on each OS.
         func queueViewport(_ panel: NSWindow) throws -> CGRect {
-            let scroll = try XCTUnwrap(firstView(NSScrollView.self, in: XCTUnwrap(panel.contentView)))
-            return scroll.convert(scroll.bounds, to: nil)
+            let bounds = try XCTUnwrap(panel.contentView).bounds
+            let inset = (bounds.width - 390) / 2
+            let queue = bounds.insetBy(dx: inset, dy: inset)
+            return queue.divided(atDistance: 49, from: .maxYEdge).remainder
         }
         func waitForQueueFocus(_ panel: NSWindow, near y: Int, capture: String? = nil) async throws {
             let content = try XCTUnwrap(panel.contentView)
-            let viewport = try queueViewport(panel)
-            try await waitFor("No focused queue row at \(y)") {
+            let deadline = ContinuousClock.now + .seconds(10)
+            while true {
                 content.layoutSubtreeIfNeeded()
                 panel.displayIfNeeded()
-                guard let image = content.bitmapImageRepForCachingDisplay(in: content.bounds) else { return false }
+                let viewport = try queueViewport(panel)
+                let image = try XCTUnwrap(content.bitmapImageRepForCachingDisplay(in: content.bounds))
                 content.cacheDisplay(in: content.bounds, to: image)
                 let scale = CGFloat(image.pixelsWide) / content.bounds.width
                 let row = Int((content.bounds.height - viewport.maxY + CGFloat(y)) * scale)
                 let left = viewport.minX
-                guard let background = image.colorAt(x: Int((left + 7) * scale), y: row)?.usingColorSpace(.sRGB) else { return false }
-                return (Int((left + 9) * scale)...Int((left + 13) * scale)).contains { x in
+                let background = try XCTUnwrap(image.colorAt(x: Int((left + 7) * scale), y: row)?.usingColorSpace(.sRGB))
+                let focused = (Int((left + 9) * scale)...Int((left + 13) * scale)).contains { x in
                     guard let color = image.colorAt(x: x, y: row)?.usingColorSpace(.sRGB) else { return false }
                     return abs(color.brightnessComponent - background.brightnessComponent) > 0.35
                 }
-            }
-            if let capture {
-                let image = try XCTUnwrap(content.bitmapImageRepForCachingDisplay(in: content.bounds))
-                content.cacheDisplay(in: content.bounds, to: image)
-                try attach(image, name: capture)
+                if focused {
+                    if let capture { try attach(image, name: capture) }
+                    return
+                }
+                guard ContinuousClock.now < deadline else {
+                    try attach(image, name: "Missing-queue-focus-\(y)")
+                    XCTFail("No focused queue row at \(y) in \(viewport)")
+                    throw AppError.invalidResponse
+                }
+                try await Task.sleep(for: .milliseconds(20))
             }
         }
         func control(in window: NSWindow, offset: CGFloat) -> CGPoint {
@@ -2039,8 +2047,10 @@ final class MacSetupPresentationTests: XCTestCase {
         try await waitFor("Minimizing lyrics didn't restore the dock") {
             session.musicPanel == nil && window.toolbar?.isVisible == true
         }
-        try click(window, at: CGPoint(x: bar.minX + 16, y: bar.minY + 20))
-        try await waitFor("Expanding the dock didn't restore lyrics") { session.musicPanel == .lyrics }
+        try queueClick(window, at: CGPoint(x: bar.minX + 16, y: bar.minY + 20))
+        try await waitFor("Expanding the dock didn't restore lyrics") {
+            session.musicPanel == .lyrics && window.toolbar?.isVisible != true
+        }
         try await captureLyrics("NowPlaying-RestoredLyrics", activeY: 306)
         XCTAssertFalse(session.allowsLyricsFallback)
         XCTAssertNotEqual(window.toolbar?.isVisible, true)
