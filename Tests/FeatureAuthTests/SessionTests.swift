@@ -699,6 +699,35 @@ final class AccountStoreTests: XCTestCase {
         }
     }
 
+    func testPlexRelinkPersistsBothGrantsAndRotatesWhenOnlyTheCloudLoginChanges() throws {
+        let secrets = InMemorySecureStore()
+        let store = AccountStore(secureStore: secrets)
+        let server = MediaServer(id: "shared", name: "Shared", baseURL: URL(string: "https://plex.invalid")!, provider: .plex)
+        let account = Account(id: "legacy", server: server, userID: "friend", userName: "Friend", deviceID: "device")
+        try store.add(account, token: "server-only")
+        XCTAssertEqual(store.plexAccountToken(for: account.id), "server-only")
+
+        var session = account.session(token: "server-only")
+        session.plexAccountToken = "cloud-first"
+        try store.replaceAuthenticatedSession(session, expected: account)
+        let restored = AccountStore(secureStore: secrets)
+        let saved = try XCTUnwrap(restored.loadAccounts().first)
+        XCTAssertEqual(saved.id, account.id)
+        XCTAssertNotEqual(saved.credentialRevision, account.credentialRevision)
+        XCTAssertEqual(restored.token(for: account.id), "server-only")
+        XCTAssertEqual(restored.plexAccountToken(for: account.id), "cloud-first")
+        XCTAssertFalse(String(decoding: try JSONEncoder().encode(session), as: UTF8.self).contains("cloud-first"))
+        XCTAssertEqual(try store.registerAuthenticatedSession(session).account.credentialRevision, saved.credentialRevision)
+
+        session.plexAccountToken = "cloud-next"
+        let renewed = try store.registerAuthenticatedSession(session).account
+        XCTAssertNotEqual(renewed.credentialRevision, saved.credentialRevision)
+        XCTAssertEqual(restored.plexAccountToken(for: account.id), "cloud-next")
+        XCTAssertEqual(restored.token(for: account.id), "server-only")
+        try store.remove(id: account.id)
+        XCTAssertNil(restored.plexAccountToken(for: account.id))
+    }
+
     func testRepeatedAuthenticationKeepsRevisionAndAllowsOtherUsersOnTheSameServer() throws {
         let store = AccountStore(secureStore: InMemorySecureStore())
         let server = MediaServer(

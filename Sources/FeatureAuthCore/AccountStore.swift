@@ -12,6 +12,7 @@ public protocol AccountPersisting: Sendable {
     func legacySourceSelection() throws -> (active: [String], playlists: Set<String>)
     func setActiveAccountIDs(_ ids: [String])
     func token(for accountID: String) -> String?
+    func plexAccountToken(for accountID: String) -> String?
     func requiresEmbyConnectExchange(for account: Account) -> Bool
     func embyConnectGrant(for expected: Account) throws -> EmbyConnectGrant?
     @discardableResult
@@ -47,6 +48,7 @@ public struct AccountRegistration: Sendable {
 }
 
 public extension AccountPersisting {
+    func plexAccountToken(for accountID: String) -> String? { token(for: accountID) }
     func requiresEmbyConnectExchange(for account: Account) -> Bool { false }
     func embyConnectGrant(for expected: Account) throws -> EmbyConnectGrant? { nil }
     func legacySourceSelection() throws -> (active: [String], playlists: Set<String>) {
@@ -106,6 +108,7 @@ public final class AccountStore: AccountPersisting, RotatingCredentialStoring, @
     private struct CachedToken {
         let value: String?
         let isConfirmed: Bool
+        var plexAccountToken: String?
         var hasEmbyGrant = false
     }
     private var cachedVisibleAccounts: [Account]?
@@ -240,12 +243,20 @@ public final class AccountStore: AccountPersisting, RotatingCredentialStoring, @
         persistActiveLocked(ids.filter { known.contains($0) })
     }
 
-    public func token(for accountID: String) -> String? {  // l10n:content — returns a credential; prose literals are diagnostic logs
+    public func token(for accountID: String) -> String? {
+        cachedToken(for: accountID)?.value
+    }
+
+    public func plexAccountToken(for accountID: String) -> String? {
+        cachedToken(for: accountID)?.plexAccountToken
+    }
+
+    private func cachedToken(for accountID: String) -> CachedToken? {
         lock.lock()
         defer { lock.unlock() }
         synchronizeCredentialCacheGenerationLocked()
         if let cached = cachedTokens[accountID] {
-            return cached.value
+            return cached
         }
         do {
             let accounts = try cachedVisibleAccounts
@@ -259,7 +270,7 @@ public final class AccountStore: AccountPersisting, RotatingCredentialStoring, @
             }
             let token = try readTokenLocked(for: account)
             cachedTokens[accountID] = token
-            return token.value
+            return token
         } catch {
             cachedTokens[accountID] = CachedToken(
                 value: nil,
@@ -284,6 +295,17 @@ public final class AccountStore: AccountPersisting, RotatingCredentialStoring, @
     private func readTokenLocked(for account: Account) throws -> CachedToken {
         guard account.server.provider == .mediaShare else {
             let raw = try secureStore.readString(for: tokenKey(account.id))
+            if account.server.provider == .plex, let raw {
+                // Older sign-ins and some owned servers use one token for both APIs.
+                guard raw.hasPrefix(PlexCredential.prefix) else {
+                    return CachedToken(value: raw, isConfirmed: true, plexAccountToken: raw)
+                }
+                let bytes = Data(raw.dropFirst(PlexCredential.prefix.count).utf8)
+                let credential = try JSONDecoder().decode(PlexCredential.self, from: bytes)
+                guard credential.serverID == account.server.id, credential.userID == account.userID,
+                      !credential.serverToken.isEmpty, !credential.accountToken.isEmpty else { throw AppError.conflict }
+                return CachedToken(value: credential.serverToken, isConfirmed: true, plexAccountToken: credential.accountToken)
+            }
             let credential = try Self.embyCredential(raw, for: account)
             return CachedToken(value: credential?.token ?? raw, isConfirmed: true, hasEmbyGrant: credential != nil)
         }
@@ -303,6 +325,11 @@ public final class AccountStore: AccountPersisting, RotatingCredentialStoring, @
         return CachedToken(value: value, isConfirmed: true)
     }
 
+    private struct PlexCredential: Codable {
+        let serverID, userID, serverToken, accountToken: String
+        static let prefix = "plozz-plex-v1:"
+    }
+
     private struct EmbyCredential: Codable {
         let token: String
         let grant: EmbyConnectGrant
@@ -319,6 +346,16 @@ public final class AccountStore: AccountPersisting, RotatingCredentialStoring, @
     }
 
     private func storedCredential(_ session: UserSession) throws -> String {
+        if let accountToken = session.plexAccountToken {
+            guard session.server.provider == .plex, session.embyConnectGrant == nil,
+                  !accountToken.isEmpty, !session.accessToken.isEmpty else { throw AppError.conflict }
+            guard accountToken != session.accessToken else { return session.accessToken }
+            let credential = PlexCredential(serverID: session.server.id, userID: session.userID,
+                                            serverToken: session.accessToken, accountToken: accountToken)
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = .sortedKeys
+            return PlexCredential.prefix + String(decoding: try encoder.encode(credential), as: UTF8.self)
+        }
         guard let grant = session.embyConnectGrant else { return session.accessToken }
         guard session.server.provider == .emby, grant.serverID == session.server.id, grant.localUserID == session.userID,
               grant.addresses.first == session.server.originalConnectionURL,

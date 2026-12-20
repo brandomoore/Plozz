@@ -121,7 +121,7 @@ public struct PlexAuthService: Sendable {
     /// Builds a `UserSession` for the chosen server, resolving the account user.
     public func makeSession(for candidate: PlexServerCandidate, authToken: String) async throws -> UserSession {
         let user = try await client.user(authToken: authToken)
-        return UserSession(
+        var session = UserSession(
             server: MediaServer(
                 id: candidate.id,
                 name: candidate.name,
@@ -135,5 +135,7 @@ public struct PlexAuthService: Sendable {
             deviceID: deviceID,
             accessToken: candidate.accessToken
         )
+        session.plexAccountToken = authToken
+        return session
     }
 }
