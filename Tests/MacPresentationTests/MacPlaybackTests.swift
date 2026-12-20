@@ -763,10 +763,7 @@ final class MacPlaybackTests: XCTestCase {
         defer { downloads.retire(); session.closePlayer(); library.deactivate() }
         await downloads.save(MediaItem(id: "fixture", title: "Fixture", kind: .movie), version: nil)
         XCTAssertNil(downloads.failure)
-        let deadline = ContinuousClock.now + .seconds(12)
-        while await downloads.registry.all().first?.status.isActive == true && ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(25))
-        }
+        await downloads.queue.drainForTesting()
         let interrupted = await downloads.registry.all().first
         let record = try XCTUnwrap(interrupted)
         XCTAssertEqual(record.status, .failed)
@@ -775,10 +772,7 @@ final class MacPlaybackTests: XCTestCase {
         await endpoint.reconnect()
         let events = await downloads.registry.events()
         await downloads.queue.resume(identityKey: record.identityKey)
-        let retryDeadline = ContinuousClock.now + .seconds(12)
-        while await downloads.registry.all().first?.status.isActive == true && ContinuousClock.now < retryDeadline {
-            try await Task.sleep(for: .milliseconds(25))
-        }
+        await downloads.queue.drainForTesting()
         let saved = await downloads.registry.all().first
         let completed = try XCTUnwrap(saved)
         XCTAssertEqual(completed.status, .completed)
@@ -2281,6 +2275,7 @@ final class MacPlaybackTests: XCTestCase {
         window.isReleasedWhenClosed = false
         window.setContentSize(.init(width: 960, height: 540))
         window.collectionBehavior = .fullScreenPrimary
+        window.tabbingMode = .disallowed
         window.center()
         window.makeKeyAndOrderFront(nil)
         defer {
@@ -2288,8 +2283,10 @@ final class MacPlaybackTests: XCTestCase {
             window.close()
         }
         try await eventually("No displayed frame") {
-            player.window === window && window.isKeyWindow && player.engine.hasFirstFrameReadyForDisplay && player.state == .playing
+            player.window === window && player.engine.hasFirstFrameReadyForDisplay && player.state == .playing
         }
+        window.makeKey()
+        try await eventually("Playback window did not become key") { window.isKeyWindow }
         print("MAC_METRIC first-frame \(start.duration(to: .now))")
         XCTAssertEqual(player.engine.volume, 0)
         try await eventually("Playback clock did not advance") { player.engine.currentTime > 0.3 }
@@ -2338,19 +2335,13 @@ final class MacPlaybackTests: XCTestCase {
         }
         try key("f", code: 3, in: window, repeatKey: true)
         XCTAssertFalse(window.styleMask.contains(.fullScreen))
-        let entered = expectation(forNotification: NSWindow.didEnterFullScreenNotification, object: window)
-        try key("f", code: 3, in: window)
-        await fulfillment(of: [entered], timeout: 6)
-        XCTAssertTrue(window.styleMask.contains(.fullScreen))
+        try await toggleFixtureFullscreen(window, entering: true)
         player.panel = .title
         try key("\u{1b}", code: 53, in: window)
         XCTAssertNil(player.panel)
         XCTAssertTrue(window.styleMask.contains(.fullScreen))
         XCTAssertTrue(session.player === player)
-        let exited = expectation(forNotification: NSWindow.didExitFullScreenNotification, object: window)
-        try key("f", code: 3, in: window)
-        await fulfillment(of: [exited], timeout: 6)
-        XCTAssertFalse(window.styleMask.contains(.fullScreen))
+        try await toggleFixtureFullscreen(window, entering: false)
         for kind in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
             let button = try XCTUnwrap(window.standardWindowButton(kind))
             XCTAssertFalse(button.isHiddenOrHasHiddenAncestor)
@@ -2479,7 +2470,7 @@ final class MacPlaybackTests: XCTestCase {
         }
         let label = sidecar == nil ? "PGS" : "Hebrew"
         var previous = player.engine.currentTime
-        func sample(at seconds: Double) async throws -> (left: Int, right: Int) {
+        func sample(at seconds: Double) async throws -> NSBitmapImageRep {
             try await eventually("\(label) did not advance to \(seconds)") { player.engine.currentTime >= seconds }
             let time = player.engine.currentTime
             XCTAssertGreaterThan(time, previous)
@@ -2487,8 +2478,18 @@ final class MacPlaybackTests: XCTestCase {
             previous = time
             XCTAssertEqual(player.state, .playing)
             XCTAssertEqual(player.engine.volume, 0)
-            let frame = try renderedShelf(host)
-            try captureControl(frame, name: "\(label) at \(Int(seconds))s")
+            return try renderedShelf(host)
+        }
+        // A full pixel scan and PNG encoding can outlast a cue on a busy VM.
+        // Collect every frame against the advancing clock before inspecting any.
+        let firstFrame = try await sample(at: 3)
+        let replacementFrame = try await sample(at: 5)
+        let gapFrame = try await sample(at: 7)
+        let returnedFrame = try await sample(at: 9)
+        player.selectSubtitleOff(secondary: false)
+        let offFrame = try await sample(at: 10)
+        func inspect(_ frame: NSBitmapImageRep, at seconds: Int) throws -> (left: Int, right: Int) {
+            try captureControl(frame, name: "\(label) at \(seconds)s")
             var left = 0, right = 0
             for row in 0..<sampleHeight {
                 let y = row * frame.pixelsHigh / sampleHeight
@@ -2502,12 +2503,11 @@ final class MacPlaybackTests: XCTestCase {
             }
             return (left, right)
         }
-        let first = try await sample(at: 3)
-        let replacement = try await sample(at: 5)
-        let gap = try await sample(at: 7)
-        let returned = try await sample(at: 9)
-        player.selectSubtitleOff(secondary: false)
-        let off = try await sample(at: 10)
+        let first = try inspect(firstFrame, at: 3)
+        let replacement = try inspect(replacementFrame, at: 5)
+        let gap = try inspect(gapFrame, at: 7)
+        let returned = try inspect(returnedFrame, at: 9)
+        let off = try inspect(offFrame, at: 10)
         for (wide, narrow) in [(first.left, first.right), (replacement.right, replacement.left), (returned.left, returned.right)] {
             if sidecar == nil {
                 // The yellow 128x36 PGS block occupies 2% of the 640x360 picture.

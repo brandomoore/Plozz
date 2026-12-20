@@ -558,7 +558,9 @@ final class MacSetupPresentationTests: XCTestCase {
         RunLoop.main.perform(inModes: [.eventTracking]) {
             MainActor.assumeIsolated { continueDrag() }
         }
-        window.sendEvent(press)
+        // A runner without key-window ownership consumes a dispatched first
+        // click for activation. Deliver it to the hit-tested native slider.
+        slider.mouseDown(with: press)
         XCTAssertFalse(player.scrubbing)
         let dragged = try XCTUnwrap(player.pendingPosition, "Slider \(slider.bounds), knob \(knob), \(start) to \(end), value \(slider.doubleValue)")
         XCTAssertEqual(dragged, slider.maxValue / 2, accuracy: 0.5)
@@ -1228,10 +1230,9 @@ final class MacSetupPresentationTests: XCTestCase {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let media = try silentWave()
-        let cover = try XCTUnwrap(ImageRenderer(content: LinearGradient(colors: [.indigo, .orange],
+        let cover = try fixtureTIFF(LinearGradient(colors: [.indigo, .orange],
             startPoint: .topLeading, endPoint: .bottomTrailing).frame(width: 120, height: 120)
             .overlay { Image(systemName: "sun.horizon.fill").font(.largeTitle).foregroundStyle(.white) })
-            .nsImage?.tiffRepresentation)
         let server = try LoopbackHTTPServer { request in
             let path = request.target.prefix { $0 != "?" }
             if path == "/cover" { return .init(headers: ["Content-Type": "image/tiff"], body: cover) }
@@ -1557,7 +1558,7 @@ final class MacSetupPresentationTests: XCTestCase {
             }
             XCTAssertGreaterThan(try XCTUnwrap(pixels.max()) - XCTUnwrap(pixels.min()), 0.35, "Invisible clear action")
         }
-        try click(panel, at: .init(x: bounds.width - 42, y: bounds.height - 274))
+        try queueClick(panel, at: .init(x: bounds.width - 42, y: bounds.height - 274))
         try await waitFor("Move Down didn't move the first upcoming song") {
             session.queue == [current, repeated, current, later, repeated]
         }
@@ -1568,7 +1569,7 @@ final class MacSetupPresentationTests: XCTestCase {
         }
         let originalIDs = session.queueOccurrences
         let currentID = originalIDs[1]
-        try click(panel, at: .init(x: bounds.width - 110, y: bounds.height - 36))
+        try queueClick(panel, at: .init(x: bounds.width - 110, y: bounds.height - 36))
         try await waitFor("Shuffle did not activate") { session.queueShuffled }
         XCTAssertEqual(session.queueOccurrences.first, currentID)
         try await waitForQueueFocus(panel, near: 115)
@@ -1576,7 +1577,7 @@ final class MacSetupPresentationTests: XCTestCase {
         let insertedID = session.queueOccurrences[1]
         session.editQueue(.move(insertedID, by: 1), for: active)
         XCTAssertEqual(session.queueOccurrences[2], insertedID)
-        try click(panel, at: .init(x: bounds.width - 110, y: bounds.height - 36))
+        try queueClick(panel, at: .init(x: bounds.width - 110, y: bounds.height - 36))
         try await waitFor("Shuffle did not restore the queue") { !session.queueShuffled }
         var restored = originalIDs
         restored.insert(insertedID, at: 2)
@@ -1586,11 +1587,11 @@ final class MacSetupPresentationTests: XCTestCase {
         XCTAssertEqual(active.state, .paused)
         XCTAssertEqual(active.engine.currentTime, time, accuracy: 0.05)
         try await waitForQueueFocus(panel, near: 198, capture: "Queue-Restored-760")
-        try click(panel, at: .init(x: bounds.width - 75, y: bounds.height - 88))
+        try queueClick(panel, at: .init(x: bounds.width - 75, y: bounds.height - 88))
         try await waitFor("Clear History did not keep Up Next") { session.queueOccurrences == Array(restored.dropFirst()) }
         XCTAssertEqual(session.queueIndex, 0)
         try await waitForQueueFocus(panel, near: 115, capture: "Queue-UpNext-760")
-        try click(panel, at: .init(x: bounds.width - 75, y: panel.contentLayoutRect.height - 160))
+        try queueClick(panel, at: .init(x: bounds.width - 75, y: panel.contentLayoutRect.height - 160))
         try await waitFor("Clear Up Next did not keep the current occurrence") { session.queueOccurrences == [currentID] }
         XCTAssertEqual(active.engine.volume, 0)
         XCTAssertEqual(active.state, .paused)
@@ -1740,21 +1741,20 @@ final class MacSetupPresentationTests: XCTestCase {
         defer { defaults.removePersistentDomain(forName: suite) }
         defaults.set(false, forKey: MusicLyricsPreference.storageKey)
         let wave = try silentWave()
-        let art = try XCTUnwrap(ImageRenderer(content:
+        let art = try fixtureTIFF(
             LinearGradient(colors: [.indigo, .purple, .orange], startPoint: .topLeading, endPoint: .bottomTrailing)
                 .frame(width: 600, height: 600)
                 .overlay { Image(systemName: "sun.horizon.fill").resizable().scaledToFit().frame(width: 280).foregroundStyle(.white) }
-        ).nsImage?.tiffRepresentation)
-        let secondArt = try XCTUnwrap(ImageRenderer(content:
+        )
+        let secondArt = try fixtureTIFF(
             LinearGradient(colors: [.indigo, .purple, .blue], startPoint: .topLeading, endPoint: .bottomTrailing)
                 .frame(width: 600, height: 600)
                 .overlay { Image(systemName: "moon.stars.fill").resizable().scaledToFit().frame(width: 260).foregroundStyle(.white) }
-        ).nsImage?.tiffRepresentation)
+        )
         let metadata = AsyncStream<Void>.makeStream()
         let artwork = AsyncStream<Void>.makeStream()
         defer { metadata.continuation.finish(); artwork.continuation.finish() }
-        let replacement = try XCTUnwrap(ImageRenderer(content: Color.green.frame(width: 128, height: 128))
-            .nsImage?.tiffRepresentation)
+        let replacement = try fixtureTIFF(Color.green.frame(width: 128, height: 128))
         let server = try LoopbackHTTPServer { request in
             let path = request.target.prefix { $0 != "?" }
             if path == "/art" { return .init(headers: ["Content-Type": "image/tiff"], body: art) }
@@ -2044,21 +2044,16 @@ final class MacSetupPresentationTests: XCTestCase {
         XCTAssertEqual(session.queue, tracks)
         try click(window, at: CGPoint(x: host.bounds.midX + 60, y: host.bounds.height - 365))
         try await waitFor("Clicking a synced line didn't seek to its timestamp") {
-            player.pendingPosition == nil && abs(player.engine.currentTime - 8) < 0.5
+            player.pendingPosition == nil && !player.engine.isSeeking && player.state == .paused &&
+                abs(player.engine.currentTime - 8) < 0.5
         }
-        player.toggle()
+        try player.setPlaying(true)
         try await waitFor("Playback did not resume from the selected lyric") {
             player.state == .playing && player.engine.currentTime > 8.25
         }
-        let entered = expectation(forNotification: NSWindow.didEnterFullScreenNotification, object: window)
-        try key("f", code: 3)
-        await fulfillment(of: [entered], timeout: 6)
-        XCTAssertTrue(window.styleMask.contains(.fullScreen))
+        try await toggleFixtureFullscreen(window, entering: true)
         try attach(await compositedFixture(window), name: "NowPlaying-Fullscreen")
-        let exited = expectation(forNotification: NSWindow.didExitFullScreenNotification, object: window)
-        try key("f", code: 3)
-        await fulfillment(of: [exited], timeout: 6)
-        XCTAssertFalse(window.styleMask.contains(.fullScreen))
+        try await toggleFixtureFullscreen(window, entering: false)
         XCTAssertTrue(session.player === player)
         XCTAssertTrue(firstView(NSSlider.self, in: host) === mini)
         // The mesh moves individual colors. Compare the unobstructed margin across both covers.
@@ -2869,7 +2864,7 @@ final class MacSetupPresentationTests: XCTestCase {
             let image = LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing)
                 .overlay { Image(systemName: symbol).font(.system(size: 56)).foregroundStyle(.white.opacity(0.75)) }
                 .frame(width: 480, height: 360)
-            return try XCTUnwrap(ImageRenderer(content: image).nsImage?.tiffRepresentation)
+            return try fixtureTIFF(image)
         }
         let libraryArt = try art([.mint, .teal], "film")
         let poster = try art([.orange, .red], "sun.max.fill")
@@ -3239,9 +3234,9 @@ final class MacSetupPresentationTests: XCTestCase {
         let media = try fixture("iptv", "ts")
         let initialization = try fixture("iptv-init", "mp4")
         let segment = try fixture("iptv-segment-0", "m4s")
-        let logo = try XCTUnwrap(ImageRenderer(content: Rectangle().fill(.green.gradient).overlay {
+        let logo = try fixtureTIFF(Rectangle().fill(.green.gradient).overlay {
             Image(systemName: "mountain.2.fill").font(.largeTitle).foregroundStyle(.white)
-        }.frame(width: 160, height: 80)).nsImage?.tiffRepresentation)
+        }.frame(width: 160, height: 80))
         let now = Date()
         let guide = """
         {"Items":[{"Id":"a","ChannelId":"123","Name":"At the shoreline",
@@ -3514,11 +3509,11 @@ final class MacSetupPresentationTests: XCTestCase {
             if owner === family {
                 XCTAssertTrue(model.recentChannelIDs.isEmpty)
                 let star = CGPoint(x: host.bounds.width - 59, y: table.convert(channel, to: nil).midY)
-                try click(window, at: star)
+                try queueClick(window, at: star)
                 try await waitFor("Star did not remove the favorite") { !model.favoriteIDs.contains(station.id) }
                 XCTAssertNil(session.player)
                 XCTAssertFalse(session.busy)
-                try click(window, at: star)
+                try queueClick(window, at: star)
                 try await waitFor("Star did not restore the favorite") { model.favoriteIDs.contains(station.id) }
                 try await selectFilter("Favorites", rows: 2)
                 try await waitFor("Favorites lost the selected station's guide") {
@@ -3559,7 +3554,7 @@ final class MacSetupPresentationTests: XCTestCase {
                 sidebar.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false)
                 try await waitFor("Returning to Home did not dismiss the guide") { channelTable(in: host) == nil }
                 host.layoutSubtreeIfNeeded()
-                try click(window, at: host.convert(.init(x: 320, y: host.isFlipped ? 115 : host.bounds.height - 115), to: nil))
+                try queueClick(window, at: host.convert(.init(x: 320, y: host.isFlipped ? 115 : host.bounds.height - 115), to: nil))
             } else if name == "Coastline" {
                 XCTAssertTrue(window.makeFirstResponder(table))
                 table.selectRowIndexes(IndexSet(integer: 1), byExtendingSelection: false)
@@ -3572,7 +3567,7 @@ final class MacSetupPresentationTests: XCTestCase {
                     characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36))
                 window.sendEvent(enter)
             } else {
-                try click(window, at: table.convert(CGPoint(x: channel.midX, y: channel.midY), to: nil))
+                try queueClick(window, at: table.convert(CGPoint(x: channel.midX, y: channel.midY), to: nil))
             }
             try await waitFor("Activating a live channel did not open the player") { session.player != nil || session.failure != nil }
             let player = try XCTUnwrap(session.player)

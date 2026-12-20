@@ -75,8 +75,14 @@ jobs:
         if: failure()
         run: |
           if [[ -d "$RUNNER_TEMP/suite/Functional.xcresult" ]]; then
-            xcrun xcresulttool export attachments --only-failures \
+            xcrun xcresulttool export attachments \
               --path "$RUNNER_TEMP/suite/Functional.xcresult" --output-path "$RUNNER_TEMP/captures"
+            # Report only the failing thread's symbols, not the machine's crash reports.
+            for report in "$RUNNER_TEMP"/captures/*.ips; do
+              [[ -f "$report" ]] || continue
+              jq -r 'select(.procName == "PlozzMac") | .threads[] | select(.triggered) |
+                .frames[:40][] | .symbol // "<unsymbolicated>"' "$report"
+            done
           fi
       - uses: actions/upload-artifact@v7
         if: always()

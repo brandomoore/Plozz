@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import XCTest
 
 @MainActor
@@ -8,6 +9,33 @@ extension XCTestCase {
         if ProcessInfo.processInfo.environment["PLOZZ_INTEL_UI_RUNNER"] == "1", !NSApp.isActive {
             NSApp.activate()
         }
+    }
+
+    func toggleFixtureFullscreen(_ window: NSWindow, entering: Bool) async throws {
+        let name = entering ? NSWindow.didEnterFullScreenNotification : NSWindow.didExitFullScreenNotification
+        let finished = expectation(forNotification: name, object: window)
+        // Start the Space transition in AppKit's event loop, outside the test's key dispatch.
+        for type in [NSEvent.EventType.keyDown, .keyUp] {
+            let key = try XCTUnwrap(NSEvent.keyEvent(with: type, location: .zero, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+                characters: "f", charactersIgnoringModifiers: "f", isARepeat: false, keyCode: 3))
+            NSApp.postEvent(key, atStart: false)
+        }
+        await fulfillment(of: [finished], timeout: 6)
+        XCTAssertEqual(window.styleMask.contains(.fullScreen), entering)
+    }
+
+    /// Draw into an AppKit bitmap rather than asking ImageRenderer for a Metal-backed texture.
+    func fixtureBitmap(_ content: some View) throws -> NSBitmapImageRep {
+        let host = NSHostingView(rootView: content)
+        let panel = offscreenWindow(size: host.fittingSize)
+        panel.contentView = host
+        defer { panel.close() }
+        return try renderedShelf(host)
+    }
+
+    func fixtureTIFF(_ content: some View) throws -> Data {
+        try XCTUnwrap(fixtureBitmap(content).tiffRepresentation)
     }
 
     /// Keep the window ordered so SwiftUI runs its normal appearance and layout

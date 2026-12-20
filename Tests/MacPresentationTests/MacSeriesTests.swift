@@ -101,7 +101,7 @@ final class MacSeriesTests: XCTestCase {
             let image = LinearGradient(colors: colors, startPoint: .leading, endPoint: .trailing)
                 .overlay { Image(systemName: symbol).font(.largeTitle).foregroundStyle(.white.opacity(0.8)) }
                 .frame(width: 480, height: 270)
-            return try XCTUnwrap(ImageRenderer(content: image).nsImage?.tiffRepresentation)
+            return try fixtureTIFF(image)
         }
         let showArt = try cover([.blue, .indigo], symbol: "water.waves")
         let summer = try cover([.orange, .red], symbol: "sun.max.fill")
