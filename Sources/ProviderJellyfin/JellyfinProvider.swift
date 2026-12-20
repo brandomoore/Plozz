@@ -1015,7 +1015,7 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
                 deliveryMode: .serverTranscode,
                 formatHint: MediaFormatHint(container: "ts"),
                 purpose: .themeMusic,
-                resource: try client.audioStreamResource(itemID: song.Id),
+                resource: try client.audioStreamResource(itemID: song.Id, profile: .theme),
                 playSessionID: playSessionID
             )
             return ThemeMusic(

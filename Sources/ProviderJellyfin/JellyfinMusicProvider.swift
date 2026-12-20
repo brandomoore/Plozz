@@ -394,7 +394,7 @@ extension JellyfinProvider: MusicProvider {
 
     public func audioPlaybackInfo(for trackID: String, queueContext: [String]?) async throws -> AudioPlaybackRequest {
         let playSessionID = UUID().uuidString
-        let resource = try client.audioStreamResource(itemID: trackID)
+        let resource = try client.audioStreamResource(itemID: trackID, profile: .standalone)
         // Best-effort metadata for the request's own track (the queue itself is
         // supplied by the caller, which already holds the loaded track list).
         let track: MusicTrack
@@ -476,11 +476,13 @@ extension JellyfinProvider: MusicProvider {
     /// don't need a `PlaybackInfo` round-trip.
     private static func playbackQuality(from dto: BaseItemDto, maxBitrate: Int) -> PlaybackQuality? {
         let source = dto.MediaSources?.first
-        let container = source?.Container?.lowercased()
-        let audio = (source?.MediaStreams ?? dto.MediaStreams)?.first { $0.`Type` == "Audio" }
+        let container = MediaFormatHint(container: source?.Container ?? dto.Container).container
+        let audio = source?.MediaStreams?.first { $0.`Type` == "Audio" }
+            ?? dto.MediaStreams?.first { $0.`Type` == "Audio" }
         guard container != nil || audio != nil else { return nil }
 
-        let isDirectPlay = JellyfinMusicDirectPlayProfile.supports(container: container, codec: audio?.Codec)
+        let codec = NativeMusicFormat.codec(audio?.Codec, container: container)
+        let isDirectPlay = JellyfinMusicDirectPlayProfile.standalone.supports(container: container, codec: codec)
             && (source?.Bitrate ?? audio?.BitRate ?? 0) <= maxBitrate
 
         if !isDirectPlay {
@@ -489,11 +491,11 @@ extension JellyfinProvider: MusicProvider {
 
         return PlaybackQuality(
             isDirectPlay: true,
-            codec: audio?.Codec?.lowercased(),
+            codec: codec,
             container: container,
             bitrate: audio?.BitRate ?? source?.Bitrate,
             sampleRate: audio?.SampleRate,
-            bitDepth: audio?.BitDepth,
+            bitDepth: codec == "eac3" ? nil : audio?.BitDepth,
             channels: audio?.Channels
         )
     }
@@ -574,21 +576,34 @@ extension JellyfinProvider: CapabilityReporting {
 
 /// Universal audio uses comma-separated container profiles with pipe-separated codecs.
 enum JellyfinMusicDirectPlayProfile {
-    private static let profiles: [(container: String, codecs: [String])] = [
+    case theme, standalone
+
+    private typealias Profile = (container: String, codecs: [String])
+    private static let common: [Profile] = [
         ("mp3", ["mp3"]),
         ("aac", ["aac"]),
-        ("m4a", ["aac", "alac"]),
-        ("m4b", ["aac", "alac"]),
-        ("flac", ["flac"]),
-        ("alac", ["alac"]),
+        ("flac", ["flac"]), ("alac", ["alac"]),
         ("wav", ["pcm_s16le", "pcm_s24le", "pcm_s32le", "pcm_f32le", "pcm_f64le", "pcm_u8"])
     ]
 
-    static var universalContainers: String {
+    private var profiles: [Profile] {
+        switch self {
+        case .theme:
+            Self.common + [("m4a", ["aac", "alac"]), ("m4b", ["aac", "alac"])]
+        case .standalone:
+            Self.common + NativeMusicFormat.mp4Containers.map {
+                ($0, ["aac", "alac", "flac"] + NativeMusicFormat.enhancedAC3Codecs)
+            } + NativeMusicFormat.enhancedAC3Containers.map {
+                ($0, NativeMusicFormat.enhancedAC3Codecs)
+            }
+        }
+    }
+
+    var universalContainers: String {
         profiles.map { ([$0.container] + $0.codecs).joined(separator: "|") }.joined(separator: ",")
     }
 
-    static func supports(container: String?, codec: String?) -> Bool {
+    func supports(container: String?, codec: String?) -> Bool {
         guard let container, let codec else { return false }
         let containers = container.lowercased().split(separator: ",")
             .map { $0.trimmingCharacters(in: .whitespaces) }

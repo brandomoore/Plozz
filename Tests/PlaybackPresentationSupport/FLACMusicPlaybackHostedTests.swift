@@ -15,7 +15,7 @@ final class FLACMusicPlaybackHostedTests: XCTestCase {
     }
 
     func testLocalFLACStartsWithRealPlaybackProgress() async throws {
-        for name in ["music-flac-16-44100", "music-flac-24-96000"] {
+        for name in ["music-flac-16-44100", "music-flac-24-96000", "music-flac-51-24-96000"] {
             let url = try fixture(name)
             let audio = try AVAudioFile(forReading: url)
             let buffer = try XCTUnwrap(AVAudioPCMBuffer(
@@ -23,7 +23,11 @@ final class FLACMusicPlaybackHostedTests: XCTestCase {
             ))
             try audio.read(into: buffer)
             let samples = try XCTUnwrap(buffer.floatChannelData)
-            XCTAssertGreaterThan((0..<Int(buffer.frameLength)).map { abs(samples[0][$0]) }.max() ?? 0, 0.01)
+            let channels: UInt32 = name.contains("-51-") ? 6 : 2
+            XCTAssertEqual(buffer.format.channelCount, channels)
+            for channel in 0..<Int(buffer.format.channelCount) {
+                XCTAssertGreaterThan((0..<Int(buffer.frameLength)).map { abs(samples[channel][$0]) }.max() ?? 0, 0.01)
+            }
 
             let publisher = SilentPublisher()
             let controller = AudioPlaybackController(nowPlayingPublisher: publisher)
@@ -35,10 +39,85 @@ final class FLACMusicPlaybackHostedTests: XCTestCase {
             try await waitUntil("Local FLAC must advance: \(name)") {
                 self.hasStarted(publisher, trackID: name)
             }
-            try await assertFLAC(publisher, sampleRate: audio.fileFormat.sampleRate)
+            try await assertFLAC(publisher, sampleRate: audio.fileFormat.sampleRate, channels: channels)
             try await waitUntil("Local FLAC duration must load") { controller.duration > 0 }
             XCTAssertEqual(controller.duration, 8, accuracy: 0.1)
+            try await waitUntil("The player must identify the delivered FLAC without server hints") {
+                controller.currentQuality?.isLossless == true && controller.currentQuality?.channels == Int(channels)
+            }
         }
+    }
+
+    func testMultichannelFLACToSpatialMusicAndServerFallback() async throws {
+        let source = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "live-boost-joc", withExtension: "mp4"))
+        let asset = AVURLAsset(url: source)
+        let audioTracks = try await asset.loadTracks(withMediaType: .audio)
+        let composition = AVMutableComposition()
+        let audio = try XCTUnwrap(composition.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid))
+        try audio.insertTimeRange(CMTimeRange(start: .zero, duration: CMTime(seconds: 8, preferredTimescale: 48_000)),
+                                  of: XCTUnwrap(audioTracks.first), at: .zero)
+        let exporter = try XCTUnwrap(AVAssetExportSession(asset: composition, presetName: AVAssetExportPresetPassthrough))
+        let spatial = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).mp4")
+        defer { try? FileManager.default.removeItem(at: spatial) }
+        try await exporter.export(to: spatial, as: .mp4)
+
+        let flac = try fixture("music-flac-51-24-96000")
+        let aac = try XCTUnwrap(Bundle(for: Self.self).url(
+            forResource: "song-performance", withExtension: "m4a", subdirectory: "Fixtures"
+        ))
+        let files = try [flac, spatial, aac].map { ($0, try XCTUnwrap($0.resourceValues(forKeys: [.fileSizeKey]).fileSize)) }
+        let server = try IPTVTestHTTPServer { request in
+            let index = request.contains("/spatial/") ? 1 : request.contains("/fallback/") ? 2 : 0
+            let (file, size) = files[index]
+            return .rangedFile(file, size: size, type: index == 0 ? "audio/flac" : "audio/mp4", request: request)
+        }
+        let base = try await server.start()
+        addTeardownBlock { await server.stop() }
+        let publisher = SilentPublisher()
+        let controller = AudioPlaybackController(nowPlayingPublisher: publisher)
+        defer { controller.stop() }
+        let tracks = ["surround", "spatial", "fallback"].map { MusicTrack(id: $0, title: $0) }
+        controller.play(tracks: tracks, startIndex: 0, resolveStreamURL: { track in
+            .init(url: base.appendingPathComponent("Audio/\(track.id)/universal"),
+                  quality: track.id == "spatial"
+                    ? .init(isDirectPlay: false, transcodeCodec: "aac")
+                    : .init(isDirectPlay: true, codec: "flac", channels: 2))
+        })
+        try await waitUntil("Multichannel FLAC must play") {
+            self.hasStarted(publisher, trackID: "surround") && controller.currentQuality?.channels == 6
+        }
+        try await assertFLAC(publisher, sampleRate: 96_000, channels: 6)
+        XCTAssertTrue(AVAudioSession.sharedInstance().supportsMultichannelContent)
+        let player = try XCTUnwrap(publisher.player)
+        XCTAssertTrue(player.isMuted)
+        controller.next()
+        try await waitUntil("The next item must retain its E-AC-3 carrier") {
+            self.hasStarted(publisher, trackID: "spatial") && controller.currentQuality?.codec == "eac3"
+        }
+        let item = try XCTUnwrap(player.currentItem)
+        XCTAssertTrue(item.allowedAudioSpatializationFormats.contains(.multichannel))
+        let video = try await item.asset.loadTracks(withMediaType: .video)
+        XCTAssertTrue(video.isEmpty)
+        let tracksOnItem = try await item.asset.loadTracks(withMediaType: .audio)
+        let track = try XCTUnwrap(tracksOnItem.first)
+        let descriptions = try await track.load(.formatDescriptions)
+        let description = try XCTUnwrap(descriptions.first)
+        XCTAssertEqual(CMFormatDescriptionGetMediaSubType(description), kAudioFormatEnhancedAC3)
+        XCTAssertEqual(description.audioStreamBasicDescription?.mChannelsPerFrame, 6)
+        XCTAssertTrue(description.audioFormatList.contains { $0.mChannelLayoutTag == kAudioChannelLayoutTag_Atmos_7_1_4 },
+                      "E-AC-3 alone does not demonstrate retained object metadata")
+        XCTAssertEqual(controller.currentQuality?.sampleRate, 48_000)
+        XCTAssertEqual(controller.currentQuality?.isDirectPlay, true)
+        XCTAssertNil(controller.currentQuality?.transcodeCodec)
+        XCTAssertEqual(controller.currentQuality?.isLossless, false)
+        await controller.seek(to: 6.5)
+        try await waitUntil("Seek must land on the spatial item") { player.currentItem === item && player.currentTime().seconds > 6 }
+        try await waitUntil("A server AAC fallback must not retain a predicted lossless badge") {
+            self.hasStarted(publisher, trackID: "fallback") && controller.currentQuality?.transcodeCodec == "aac"
+        }
+        XCTAssertEqual(controller.currentQuality?.isLossless, false)
+        XCTAssertEqual(controller.currentQuality?.channels, 1)
+        XCTAssertTrue(publisher.player === player)
     }
 
     func testHTTPFLACPlaysSeeksPausesAndAdvances() async throws {
@@ -176,7 +255,7 @@ final class FLACMusicPlaybackHostedTests: XCTestCase {
         ))
     }
 
-    private func assertFLAC(_ publisher: SilentPublisher, sampleRate: Double) async throws {
+    private func assertFLAC(_ publisher: SilentPublisher, sampleRate: Double, channels: UInt32 = 2) async throws {
         let player = try XCTUnwrap(publisher.player)
         let item = try XCTUnwrap(player.currentItem)
         XCTAssertEqual(item.status, .readyToPlay)
@@ -188,7 +267,7 @@ final class FLACMusicPlaybackHostedTests: XCTestCase {
         XCTAssertEqual(CMFormatDescriptionGetMediaSubType(description), kAudioFormatFLAC)
         let format = try XCTUnwrap(CMAudioFormatDescriptionGetStreamBasicDescription(description))
         XCTAssertEqual(format.pointee.mSampleRate, sampleRate)
-        XCTAssertEqual(format.pointee.mChannelsPerFrame, 2)
+        XCTAssertEqual(format.pointee.mChannelsPerFrame, channels)
     }
 
     private func hasStarted(_ publisher: SilentPublisher, trackID: String) -> Bool {

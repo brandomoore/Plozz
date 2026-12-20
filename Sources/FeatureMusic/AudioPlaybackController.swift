@@ -799,6 +799,7 @@ public final class AudioPlaybackController {
         // Relinquish the system Play/Pause button so the video player can
         // receive it again once music is no longer playing.
         disableRemoteCommands()
+        sessionConfigured = false
     }
 
     // MARK: Shuffle
@@ -1193,7 +1194,7 @@ public final class AudioPlaybackController {
         updateNowPlayingInfo()
         #endif
         loadArtwork(for: track)
-        await refreshDuration()
+        await refreshPlayingAsset()
         guard !Task.isCancelled, generation == trackTransitionGeneration else { return }
         #if canImport(MediaPlayer)
         updateNowPlayingInfo()
@@ -1469,7 +1470,7 @@ public final class AudioPlaybackController {
         }
     }
 
-    private func refreshDuration() async {
+    private func refreshPlayingAsset() async {
         guard let item = player.currentItem else { return }
         let generation = trackTransitionGeneration
         let deadline = Date().addingTimeInterval(5)
@@ -1481,6 +1482,37 @@ public final class AudioPlaybackController {
         let seconds = item.duration.seconds
         if seconds.isFinite, seconds > 0 {
             duration = seconds
+        }
+        // Universal Audio can negotiate a different format than predicted. Inspect
+        // the playing item, not a second request or the output route's channel count.
+        guard item.status == .readyToPlay else { return }
+        do {
+            let enabled = item.tracks.filter(\.isEnabled).compactMap(\.assetTrack).filter { $0.mediaType == .audio }
+            let tracks = enabled.isEmpty ? try await item.asset.loadTracks(withMediaType: .audio) : enabled
+            guard tracks.count == 1, let track = tracks.first,
+                  let format = try await track.load(.formatDescriptions).first?.audioStreamBasicDescription,
+                  !Task.isCancelled, generation == trackTransitionGeneration, player.currentItem === item else { return }
+            // The music providers only request AAC or MP3 when transcoding.
+            var quality = currentQuality.flatMap { $0.isDirectPlay ? $0 : nil } ?? PlaybackQuality(isDirectPlay: true)
+            switch format.mFormatID {
+            case kAudioFormatFLAC:
+                quality.codec = "flac"
+            case kAudioFormatEnhancedAC3:
+                quality.codec = "eac3"
+                quality.bitDepth = nil
+            case kAudioFormatMPEG4AAC, kAudioFormatMPEG4AAC_HE, kAudioFormatMPEG4AAC_HE_V2, kAudioFormatMPEGLayer3:
+                guard quality.codec == "flac" || quality.codec == "eac3" else { return }
+                quality = PlaybackQuality(isDirectPlay: false,
+                                          transcodeCodec: format.mFormatID == kAudioFormatMPEGLayer3 ? "mp3" : "aac")
+            default: return
+            }
+            if let rate = Int(exactly: format.mSampleRate), rate > 0 { quality.sampleRate = rate }
+            if format.mChannelsPerFrame > 0 { quality.channels = Int(format.mChannelsPerFrame) }
+            currentQuality = quality
+        } catch is CancellationError {
+            return
+        } catch {
+            PlozzLog.playback.debug("Music stream format unavailable; retaining provider metadata")
         }
     }
 
@@ -1705,7 +1737,6 @@ public final class AudioPlaybackController {
 
     private func configureSessionIfNeeded() {
         guard !sessionConfigured else { return }
-        sessionConfigured = true
         #if canImport(AVFoundation) && !os(macOS)
         do {
             let session = AVAudioSession.sharedInstance()
@@ -1719,9 +1750,17 @@ public final class AudioPlaybackController {
                 // Fall back to plain `.playback` if the policy variant is rejected.
                 try session.setCategory(.playback, mode: .default)
             }
+            // Advertise the source capability, not a forced speaker count or sample
+            // rate. AVPlayer manages multichannel spatialization and route changes.
+            do {
+                try session.setSupportsMultichannelContent(true)
+            } catch {
+                PlozzLog.playback.debug("Music multichannel capability unavailable; using system routing")
+            }
             try session.setActive(true)
+            sessionConfigured = true
         } catch {
-            // Non-fatal: audio still plays in the foreground without the session.
+            PlozzLog.playback.error("Music audio session activation failed")
         }
         #endif
     }
@@ -1784,6 +1823,7 @@ public final class AudioPlaybackController {
                     // playback so the HomePod (and any output) comes back.
                     if name == AVAudioSession.mediaServicesWereResetNotification {
                         self.sessionConfigured = false
+                        guard self.nowPlaying.isActive else { return }
                         self.configureSessionIfNeeded()
                         self.attemptPlaybackRecovery()
                     }

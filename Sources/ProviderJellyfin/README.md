@@ -421,8 +421,11 @@ page fails the load rather than returning a playable partial playlist.
 The native audio player's universal request restricts **both container and
 codec** (`container|codec|codec,...`), independently of the video engine's broader
 capabilities. `JellyfinMusicDirectPlayProfile` owns the request and local quality
-prediction; unsupported pairs such as DTS-in-WAV request the AAC/HLS fallback.
-Quality remains a prediction of negotiation, not a measurement of server output.
+prediction. MP4-family audio can carry FLAC or E-AC-3, including JOC; native
+FLAC and elementary E-AC-3 are also advertised without a stereo cap. The
+music bitrate ceiling still applies. Unsupported pairs such as DTS-in-WAV
+request the AAC/HLS fallback. The player can refine the prediction from the
+delivered track, not the physical output.
 
 `JellyfinMusicProviderTests` covers performer relationships, playlist order,
 duplicates, pagination/failure, and matching request/quality profiles for Jellyfin

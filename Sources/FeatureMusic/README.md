@@ -264,23 +264,41 @@ retry, and the self-heal watchdog — are documented in
 [`docs/airplay-audio-recovery.md`](../../docs/airplay-audio-recovery.md). Read it
 before touching the transition/seek/recovery paths in `AudioPlaybackController`.
 
-## FLAC playback
+## FLAC and spatial music
 
-Plex and Jellyfin/Emby advertise native FLAC music playback. The shared
-`AudioPlaybackController` plays the original stream through `AVQueuePlayer`;
-server bandwidth limits can still require transcoding. Source format does not
-guarantee bit-perfect output: the audio session, output route, and receiver
-determine the output format.
+Plex, Jellyfin/Emby and Navidrome/Subsonic can deliver original stereo,
+high-resolution and multichannel FLAC, and native E-AC-3 (including JOC) in
+MP4/M4A or elementary EC3/EAC3 files. The server must index them as songs.
+Plex uses the authenticated part; Jellyfin/Emby negotiate Universal Audio with
+the existing bitrate limit; Subsonic requests the original with `format=raw`.
+Unsupported carriers such as TrueHD or Matroska use the existing server
+fallback where available. AAC/MP3 conversions do not carry JOC. Silo, shares
+and IPTV do not implement `MusicProvider`.
 
-`FLACMusicPlaybackHostedTests` runs in the tvOS hosted presentation suite. Synthetic
-stereo 16-bit/44.1 kHz and 24-bit/96 kHz fixtures cover local decoding, real HTTP
-byte-range playback (including extensionless universal-audio URLs), pause/resume,
-seek, manual queue changes, and natural end-of-track advancement. Assertions
-inspect the actual player clock and audio format, not just optimistic UI state.
-The test publisher mutes speaker output while retaining the real player/session.
-Provider tests separately verify authenticated original-file selection and
-native quality metadata. These checks do not establish physical-device or
-AirPlay output fidelity.
+`AudioPlaybackController` declares multichannel content on the long-form
+playback session. The same `AVQueuePlayer` handles preroll, seeking, background
+playback and AirPlay recovery. It leaves layout, resampling, spatial rendering
+and head tracking to the system and the listener's settings. A stereo route is
+not a reason to request a lossy server conversion. The quality display describes
+delivery, not bit-perfect output: provider predictions are refined from the
+playing track when available. E-AC-3 alone does not identify object audio.
+
+Protocol references: [Amperfy's original vs. MP3 requests](https://github.com/BLeeEZ/amperfy/blob/dd74c681e812caa73802b6092f4b786b1bb38b3c/AmperfyKit/Api/Subsonic/SubsonicServerApi.swift#L357-L380),
+[Jellyfin Web's native audio profiles](https://github.com/jellyfin/jellyfin-web/blob/23b757caa784e28d195e3bed3e48c40e6075ee72/src/scripts/browserDeviceProfile.js#L812-L860)
+and [Media3's distinction between EC-3 and JOC](https://github.com/androidx/media/blob/8c6678b657ede1e7883fc164ef73ed483c7796c3/libraries/extractor/src/main/java/androidx/media3/extractor/Ac3Util.java#L253-L258).
+No decoder code is imported. See Apple's [multichannel session declaration](https://developer.apple.com/documentation/avfaudio/avaudiosession/setsupportsmultichannelcontent(_:))
+and [player item spatialization](https://developer.apple.com/documentation/avfoundation/avplayeritem/allowedaudiospatializationformats).
+
+`FLACMusicPlaybackHostedTests` runs in `PlozzFocusTests` and
+`PlozziOSPresentationTests`. It mutes the player before starting, reads decoded
+PCM from each FLAC channel and checks real clock progress, HTTP byte ranges,
+pause/resume, seeking, manual changes and natural advancement. A passthrough
+export of only the existing `live-boost-joc` fixture's audio track exercises
+extensionless HTTP playback and checks the player's spatial format list before
+advancing to an AAC fallback. These checks do not establish physical-device
+or AirPlay output fidelity. For a hardware check, play an album with stereo
+and 5.1 FLAC followed by a known JOC song, skip and seek, then change from
+speakers to AirPlay and back. Check route output independently of the badge.
 
 The shared `Tests/SubtitlePresentationSupport/Fixtures/music-flac-*.flac` tones
 contain no music or third-party recordings. Regenerate them with:
@@ -288,4 +306,5 @@ contain no music or third-party recordings. Regenerate them with:
 ```sh
 ffmpeg -f lavfi -i 'sine=frequency=440:sample_rate=44100:duration=8' -ac 2 -c:a flac -sample_fmt s16 -map_metadata -1 Tests/SubtitlePresentationSupport/Fixtures/music-flac-16-44100.flac
 ffmpeg -f lavfi -i 'sine=frequency=660:sample_rate=96000:duration=8' -ac 2 -c:a flac -sample_fmt s32 -bits_per_raw_sample 24 -map_metadata -1 Tests/SubtitlePresentationSupport/Fixtures/music-flac-24-96000.flac
+ffmpeg -f lavfi -i 'aevalsrc=0.03125*sin(2*PI*100*t)|0.03125*sin(2*PI*120*t)|0.03125*sin(2*PI*125*t)|0.03125*sin(2*PI*50*t)|0.03125*sin(2*PI*150*t)|0.03125*sin(2*PI*160*t):s=96000:d=8:c=5.1' -af 'volume=enable=gt(t\,0.1):volume=0' -c:a flac -sample_fmt s32 -bits_per_raw_sample 24 -map_metadata -1 Tests/SubtitlePresentationSupport/Fixtures/music-flac-51-24-96000.flac
 ```

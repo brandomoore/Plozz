@@ -2717,7 +2717,7 @@ final class PlexProviderMappingTests: XCTestCase {
     }
 
     func testFLACMusicUsesOriginalAuthenticatedFileAtItsNativeSampleRate() async throws {
-        for sampleRate in [44_100, 96_000] {
+        for (sampleRate, bitDepth, channels) in [(44_100, 16, 2), (96_000, 24, 2), (96_000, 24, 6)] {
             let stub = StubHTTPClient()
             stub.stub(pathSuffix: "/library/metadata/flac", json: """
             {"MediaContainer":{"Metadata":[
@@ -2725,7 +2725,7 @@ final class PlexProviderMappingTests: XCTestCase {
                "Media":[{"id":7,"container":"flac","audioCodec":"flac",
                  "Part":[{"id":8,"key":"/library/parts/8/music.flac","container":"flac",
                    "Stream":[{"id":9,"streamType":2,"codec":"flac",
-                     "samplingRate":\(sampleRate),"channels":2,"bitrate":1200}]}]}]}
+                     "samplingRate":\(sampleRate),"bitDepth":\(bitDepth),"channels":\(channels),"bitrate":1200}]}]}]}
             ]}}
             """)
             let provider = PlexProvider(session: makeSession(), accountID: "account", http: stub)
@@ -2742,10 +2742,41 @@ final class PlexProviderMappingTests: XCTestCase {
             XCTAssertEqual(request.quality?.isDirectPlay, true)
             XCTAssertEqual(request.quality?.codec, "flac")
             XCTAssertEqual(request.quality?.sampleRate, sampleRate)
-            XCTAssertEqual(request.quality?.channels, 2)
+            XCTAssertEqual(request.quality?.bitDepth, bitDepth)
+            XCTAssertEqual(request.quality?.channels, channels)
             XCTAssertFalse(locator.resource.queryItems.contains {
                 $0.name.localizedCaseInsensitiveContains("token")
             })
+        }
+    }
+
+    func testMusicPreservesEnhancedAC3OnlyInNativeCarriers() async throws {
+        for (container, codec, direct) in [
+            ("m4a", "eac3", true), ("mp4", "ec-3", true), ("ec3", "ec3", true), ("eac3", "eac3", true),
+            ("mka", "eac3", false), ("wav", "eac3", false), ("m4a", "truehd", false)
+        ] {
+            let stub = StubHTTPClient()
+            stub.stub(pathSuffix: "/library/metadata/music", json: """
+            {"MediaContainer":{"Metadata":[{"ratingKey":"music","type":"track","title":"Track",
+             "Media":[{"id":7,"audioCodec":"\(codec)","Part":[{"id":8,"key":"/library/parts/8/file.\(container)",
+              "Stream":[{"id":9,"streamType":2,"codec":"\(codec)","profile":"Atmos","channels":6,"samplingRate":48000}]}]}]}]}}
+            """)
+            let provider = PlexProvider(session: makeSession(), accountID: "account", http: stub)
+            let request = try await provider.audioPlaybackInfo(for: "music", queueContext: nil)
+            guard case .authenticatedHTTP(let locator) = request.playbackSource else {
+                return XCTFail("Expected authenticated music source")
+            }
+            XCTAssertEqual(locator.deliveryMode, direct ? .directFile : .serverTranscode)
+            XCTAssertEqual(locator.formatHint.container, direct ? container : "mp3")
+            XCTAssertEqual(request.quality?.isLossless, false)
+            if direct {
+                XCTAssertEqual(locator.resource.path, "library/parts/8/file.\(container)")
+                XCTAssertEqual(request.quality?.codec, "eac3")
+                XCTAssertEqual(request.quality?.channels, 6)
+            } else {
+                XCTAssertEqual(request.quality?.transcodeCodec, "mp3")
+                XCTAssertNil(request.quality?.channels)
+            }
         }
     }
 

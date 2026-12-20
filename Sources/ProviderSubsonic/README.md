@@ -18,9 +18,11 @@ Plex, Jellyfin and Emby retain their ordinary sign-in and automatic music discov
   nonstandard empty-search behavior. Repeated album pages fail explicitly.
   Playlist order and duplicate song occurrences are preserved.
 - Playback uses the existing player and account/revision-scoped HTTP resolver.
-  Known native audio containers request `format=raw`; others request MP3
-  transcoding. Actual compatibility and transcoding availability remain
-  server-dependent.
+  Known native containers including FLAC, MP4 audio and elementary EC3/EAC3
+  request `format=raw`; others request MP3 transcoding. When the original
+  suffix is absent, recognized source MIME types can identify those carriers.
+  `transcodedSuffix` does not describe the original. Actual compatibility and
+  transcoding availability remain server-dependent.
 - Favorites use `star`/`unstar`. Now-playing and qualified listening submissions
   use `scrobble`; seeking ahead alone does not count as listening.
 - Persisted artwork and playback references contain no credentials.

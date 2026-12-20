@@ -138,6 +138,7 @@ struct SubsonicNode: Decodable, Sendable {
     var discNumber: Int?
     var genre: String?
     var suffix: String?
+    var contentType: String?
     var bitRate: Int?
     var samplingRate: Int?
     var bitDepth: Int?
@@ -152,7 +153,7 @@ struct SubsonicNode: Decodable, Sendable {
     enum CodingKeys: String, CodingKey {
         case id, name, title, artist, artistId, album, albumId, coverArt, albumCount, songCount
         case duration, year, track, discNumber, genre, suffix, bitRate, samplingRate, bitDepth
-        case channelCount, starred, played, song, entry
+        case channelCount, contentType, starred, played, song, entry
     }
 
     init(from decoder: Decoder) throws {
@@ -174,6 +175,7 @@ struct SubsonicNode: Decodable, Sendable {
         discNumber = try c.decodeIfPresent(Int.self, forKey: .discNumber)
         genre = try c.decodeIfPresent(String.self, forKey: .genre)
         suffix = try c.decodeIfPresent(String.self, forKey: .suffix)
+        contentType = try c.decodeIfPresent(String.self, forKey: .contentType)
         bitRate = try c.decodeIfPresent(Int.self, forKey: .bitRate)
         samplingRate = try c.decodeIfPresent(Int.self, forKey: .samplingRate)
         bitDepth = try c.decodeIfPresent(Int.self, forKey: .bitDepth)

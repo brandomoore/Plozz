@@ -195,13 +195,24 @@ public struct MusicPage: Equatable, Sendable {
     public var hasMore: Bool { endIndex < totalCount }
 }
 
-/// A snapshot of the audio fidelity an active stream is delivering, so the UI
-/// can tell the user whether they're hearing the original file (best quality)
-/// or a transcoded, lossy version.
-///
-/// The provider fills this in when it resolves a stream URL: it already knows
-/// the source codec/container and whether it asked the server to transcode, so
-/// the decision is deterministic and doesn't require a server round-trip.
+/// Native standalone music carriers, independent of the video engine and output route.
+package enum NativeMusicFormat {
+    package static let enhancedAC3Codecs = ["eac3", "ec3", "ec-3", "e-ac-3"]
+    package static let enhancedAC3Containers = ["eac3", "ec3"]
+    package static let mp4Containers = ["m4a", "m4b", "mp4"]
+
+    package static func codec(_ value: String?, container: String?) -> String? {
+        if let token = value?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(), !token.isEmpty {
+            return enhancedAC3Codecs.contains(token) ? "eac3" : token
+        }
+        guard let container else { return nil }
+        if enhancedAC3Containers.contains(container) { return "eac3" }
+        return container == "flac" ? "flac" : nil
+    }
+}
+
+/// Provider prediction of the delivered stream, refined from the playing asset
+/// when available. Neither source nor delivery format measures physical output.
 public struct PlaybackQuality: Hashable, Sendable {
     /// `true` when the server streams the original file untouched (highest
     /// quality available); `false` when it's transcoding to a lossy target.

@@ -511,6 +511,14 @@ samples are validated before completion; playback uses the normal language
 preference against local tracks. Legacy single-audio requests remain compatible.
 See [MediaDownloads](../MediaDownloads/README.md#download-quality-and-tracks).
 
+## Standalone music
+
+Music uses the original authenticated part for FLAC and native E-AC-3
+carriers (MP4 family or elementary EC3/EAC3). The audio stream's codec,
+channels, sample rate and FLAC bit depth describe the source, not receiver
+output. Unsupported combinations retain the progressive MP3 fallback.
+See [music playback](../FeatureMusic/README.md#flac-and-spatial-music).
+
 ## Playback session reporting
 
 Each VOD playback request owns a unique `playSessionID`, even for repeated plays

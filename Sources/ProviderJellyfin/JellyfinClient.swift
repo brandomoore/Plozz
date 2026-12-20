@@ -2088,7 +2088,7 @@ public struct JellyfinClient: Sendable {
 
     /// Builds credential-free `/Audio/{id}/universal` instructions. Authentication
     /// and the per-play session are attached only when playback begins.
-    func audioStreamResource(itemID: String) throws -> AuthenticatedHTTPResource {
+    func audioStreamResource(itemID: String, profile: JellyfinMusicDirectPlayProfile) throws -> AuthenticatedHTTPResource {
         var pathComponents = URLComponents()
         pathComponents.path = "/Audio/\(itemID)/universal"
         let query = try [
@@ -2103,7 +2103,7 @@ public struct JellyfinClient: Sendable {
             // Bare containers would allow unsupported codecs (such as DTS in WAV).
             AuthenticatedHTTPQueryItem(
                 name: "Container",
-                value: JellyfinMusicDirectPlayProfile.universalContainers
+                value: profile.universalContainers
             ),
             AuthenticatedHTTPQueryItem(name: "TranscodingContainer", value: "ts"),
             AuthenticatedHTTPQueryItem(name: "TranscodingProtocol", value: "hls"),

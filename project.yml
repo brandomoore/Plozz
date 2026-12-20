@@ -696,6 +696,9 @@ targets:
       - path: Tests/FocusIntegrationTests/PublicMetaDBCatalogHostedTests.swift
       - path: Tests/AppShellTests/WatchlistCloudApplyTests.swift
       - path: Tests/FocusIntegrationTests/ContentRefreshSurfaceHostedTests.swift
+      - path: Tests/PlaybackPresentationSupport/FLACMusicPlaybackHostedTests.swift
+      - path: Tests/EnginePlozzigenTests/Fixtures/live-boost-joc.mp4
+        buildPhase: resources
       - path: Tests/PlaybackPresentationSupport/PlayerSongLayoutPreviewTests.swift
       - path: Tests/PlaybackPresentationSupport/PlayerContinueWatchingPresentationTests.swift
       - path: Tests/CoreModelsTests/ContinueWatchingInPlayerSettingsTests.swift
@@ -885,6 +888,8 @@ targets:
     platform: tvOS
     sources:
       - path: Tests/PlaybackPresentationSupport/FLACMusicPlaybackHostedTests.swift
+      - path: Tests/EnginePlozzigenTests/Fixtures/live-boost-joc.mp4
+        buildPhase: resources
       - path: Tests/FocusIntegrationTests
       - path: Tests/DiscoverPresentationSupport/SearchStudioFixture.swift
       - path: Tests/EnginePlozzigenTests/HLSSampleDecryptionTests.swift

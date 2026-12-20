@@ -216,6 +216,36 @@ final class SubsonicProviderTests: XCTestCase {
         } catch { XCTAssertEqual(error as? AppError, .unauthorized) }
     }
 
+    func testNativeMusicUsesOriginalMetadataNotTheServersTranscodedSuffix() async throws {
+        for (metadata, codec) in [
+            (#""suffix":"FLAC""#, "flac"), (#""contentType":"audio/x-flac""#, "flac"),
+            (#""suffix":"ec3""#, "eac3"), (#""suffix":"eac3""#, "eac3"),
+            (#""contentType":"audio/eac3""#, "eac3"), (#""suffix":"m4a""#, "m4a"),
+            (#""suffix":"mka","contentType":"audio/eac3""#, nil), (#""suffix":"truehd""#, nil)
+        ] {
+            let provider = try makeProvider(StubHTTP { _ in
+                """
+                {"subsonic-response":{"status":"ok","song":{"id":"song","title":"Song",\(metadata),
+                 "transcodedSuffix":"mp3","bitDepth":24,"samplingRate":96000,"channelCount":6}}}
+                """
+            })
+            let request = try await provider.audioPlaybackInfo(for: "song", queueContext: nil)
+            guard case .authenticatedHTTP(let locator) = request.playbackSource else {
+                return XCTFail("Expected authenticated audio")
+            }
+            XCTAssertEqual(locator.resource.queryItems.first { $0.name == "format" }?.value, codec == nil ? "mp3" : "raw")
+            XCTAssertEqual(request.quality?.channels, codec == nil ? nil : 6)
+            XCTAssertEqual(request.quality?.isLossless, codec == "flac")
+            if let codec {
+                XCTAssertEqual(request.quality?.codec, codec)
+                XCTAssertEqual(request.quality?.sampleRate, 96_000)
+                if codec == "flac" { XCTAssertEqual(request.quality?.bitDepth, 24) }
+            } else {
+                XCTAssertEqual(request.quality?.transcodeCodec, "mp3")
+            }
+        }
+    }
+
     func testArtworkReferenceContainsNoCredentials() throws {
         let reference = AuthenticatedArtworkReference(
             accountID: "account", credentialRevision: .init(), resourceID: "cover/a?b", size: 600

@@ -216,8 +216,20 @@ public final class SubsonicProvider: MediaProvider, MusicProvider, CapabilityRep
 
     public func audioPlaybackInfo(for trackID: String, queueContext: [String]?) async throws -> AudioPlaybackRequest {
         let song = try await songNode(trackID)
-        let direct = ["mp3", "aac", "m4a", "flac", "alac", "wav", "aiff", "aif", "mp4"]
-            .contains(song.suffix?.lowercased() ?? "")
+        let hint = MediaFormatHint(container: song.suffix, mimeType: song.contentType)
+        let mimeContainer: String? = switch hint.mimeType?.split(separator: ";").first {
+        case "audio/flac", "audio/x-flac": "flac"
+        case "audio/eac3", "audio/ec3": "eac3"
+        case "audio/mp4", "audio/x-m4a": "m4a"
+        default: nil
+        }
+        let container = hint.container ?? mimeContainer
+        let codec = NativeMusicFormat.codec(nil, container: container) ?? container
+        let direct = container.map {
+            ["mp3", "aac", "flac", "alac", "wav", "aiff", "aif"].contains($0)
+                || NativeMusicFormat.mp4Containers.contains($0)
+                || NativeMusicFormat.enhancedAC3Containers.contains($0)
+        } ?? false
         let resource = try AuthenticatedHTTPResource(pathBase: .configuredBaseURL, path: "rest/stream.view", queryItems: [
             .init(name: "id", value: trackID),
             .init(name: "format", value: direct ? "raw" : "mp3")
@@ -225,19 +237,19 @@ public final class SubsonicProvider: MediaProvider, MusicProvider, CapabilityRep
         let locator = try AuthenticatedHTTPPlaybackLocator(
             provider: .subsonic, accountID: context.accountID, credentialRevision: context.credentialRevision,
             itemID: trackID, deliveryMode: direct ? .directFile : .serverTranscode,
-            formatHint: MediaFormatHint(container: direct ? song.suffix : "mp3"),
+            formatHint: MediaFormatHint(container: direct ? container : "mp3"),
             purpose: .audioStream, resource: resource
         )
         return AudioPlaybackRequest(
             track: mapTrack(song), playbackSource: .authenticatedHTTP(locator),
             isTranscoding: !direct,
-            quality: PlaybackQuality(isDirectPlay: direct, codec: song.suffix, container: song.suffix,
+            quality: PlaybackQuality(isDirectPlay: direct, codec: codec, container: container,
                                      bitrate: direct ? song.bitRate.flatMap {
                                          (0...Int.max / 1000).contains($0) ? $0 * 1000 : nil
                                      } : nil,
                                      sampleRate: direct ? song.samplingRate : nil,
-                                     bitDepth: direct ? song.bitDepth : nil,
-                                     channels: song.channelCount, transcodeCodec: direct ? nil : "mp3")
+                                     bitDepth: direct && codec != "eac3" ? song.bitDepth : nil,
+                                     channels: direct ? song.channelCount : nil, transcodeCodec: direct ? nil : "mp3")
         )
     }
 

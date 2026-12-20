@@ -40,6 +40,9 @@ final class JellyfinThemeMusicTests: XCTestCase {
         XCTAssertEqual(locator.purpose, .themeMusic)
         XCTAssertEqual(locator.deliveryMode, .serverTranscode)
         XCTAssertEqual(locator.resource.path, "Audio/song1/universal")
+        let containers = try XCTUnwrap(locator.resource.queryItems.first { $0.name == "Container" }?.value)
+        XCTAssertTrue(containers.split(separator: ",").contains("m4a|aac|alac"))
+        XCTAssertFalse(containers.contains("eac3"))
         XCTAssertNotNil(locator.playSessionID)
         XCTAssertFalse(
             locator.resource.queryItems.contains {

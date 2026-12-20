@@ -188,6 +188,9 @@ final class JellyfinMusicProviderTests: XCTestCase {
             ("mp3", "mp3", true), ("aac", "aac", true),
             ("m4a", "alac", true), ("m4b", "aac", true),
             ("flac", "flac", true), ("wav", "pcm_s24le", true),
+            ("m4a", "eac3", true), ("mp4", "ec-3", true),
+            ("mp4", "flac", true), ("ec3", "ec3", true), ("eac3", "eac3", true),
+            ("m4a", "truehd", false), ("mka", "eac3", false), ("wav", "eac3", false),
             ("wav", "dts", false), ("m4a", "dts", false),
             ("ogg", "vorbis", false), ("m4a", "unknown", false),
             ("mov,mp4,m4a,3gp,3g2,mj2", "aac", true)
@@ -224,12 +227,12 @@ final class JellyfinMusicProviderTests: XCTestCase {
 
     func testFLACMusicPreservesNativeQualityForJellyfinAndEmby() async throws {
         for kind in [ProviderKind.jellyfin, .emby] {
-            for (sampleRate, bitDepth) in [(44_100, 16), (96_000, 24)] {
+            for (sampleRate, bitDepth, channels) in [(44_100, 16, 2), (96_000, 24, 2), (96_000, 24, 6)] {
                 let stub = StubHTTPClient()
                 stub.stub(pathSuffix: "/Users/u1/Items/flac", json: """
                 {"Id":"flac","Type":"Audio","MediaSources":[{"Id":"source","Container":"flac",
                  "MediaStreams":[{"Index":0,"Type":"Audio","Codec":"flac","BitRate":1200000,
-                   "SampleRate":\(sampleRate),"BitDepth":\(bitDepth),"Channels":2}]}]}
+                   "SampleRate":\(sampleRate),"BitDepth":\(bitDepth),"Channels":\(channels)}]}]}
                 """)
                 let provider = JellyfinProvider(session: makeSession(provider: kind), http: stub)
                 let request = try await provider.audioPlaybackInfo(for: "flac", queueContext: nil)
@@ -245,10 +248,41 @@ final class JellyfinMusicProviderTests: XCTestCase {
                 XCTAssertEqual(request.quality?.codec, "flac")
                 XCTAssertEqual(request.quality?.sampleRate, sampleRate)
                 XCTAssertEqual(request.quality?.bitDepth, bitDepth)
-                XCTAssertEqual(request.quality?.channels, 2)
+                XCTAssertEqual(request.quality?.channels, channels)
                 XCTAssertFalse(locator.resource.queryItems.contains {
                     $0.name.localizedCaseInsensitiveContains("token")
                 })
+            }
+        }
+    }
+
+    func testMusicUsesItemLevelFactsAndKeepsBitrateLimitForMultichannelOriginals() async throws {
+        for kind in [ProviderKind.jellyfin, .emby] {
+            for (container, codec) in [("flac", "flac"), ("m4a", "eac3")] {
+                let stub = StubHTTPClient()
+                stub.stub(pathSuffix: "/Users/u1/Items/music", json: """
+                {"Id":"music","Type":"Audio","Container":"\(container)","MediaStreams":[
+                  {"Index":0,"Type":"Audio","Codec":"\(codec)","Channels":6,"SampleRate":48000}]}
+                """)
+                let provider = JellyfinProvider(session: makeSession(provider: kind), http: stub)
+                let original = try await provider.audioPlaybackInfo(for: "music", queueContext: nil)
+                XCTAssertTrue(original.quality?.isDirectPlay == true)
+                XCTAssertEqual(original.quality?.codec, codec)
+                XCTAssertEqual(original.quality?.channels, 6)
+                guard case .authenticatedHTTP(let locator) = original.playbackSource else {
+                    return XCTFail("Expected authenticated audio")
+                }
+                let query = locator.resource.queryItems
+                XCTAssertFalse(query.contains { $0.name == "MaxAudioChannels" })
+                let limit = try XCTUnwrap(query.first { $0.name == "MaxStreamingBitrate" }?.value.flatMap(Int.init))
+                stub.stub(pathSuffix: "/Users/u1/Items/limited", json: """
+                {"Id":"limited","Type":"Audio","MediaSources":[{"Id":"source","Container":"\(container)",
+                  "Bitrate":\(limit + 1),"MediaStreams":[{"Index":0,"Type":"Audio","Codec":"\(codec)","Channels":6}]}]}
+                """)
+                let limited = try await provider.audioPlaybackInfo(for: "limited", queueContext: nil)
+                XCTAssertTrue(limited.isTranscoding)
+                XCTAssertEqual(limited.quality?.transcodeCodec, "aac")
+                XCTAssertNil(limited.quality?.channels)
             }
         }
     }

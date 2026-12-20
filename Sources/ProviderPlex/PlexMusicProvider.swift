@@ -265,7 +265,7 @@ extension PlexProvider: MusicProvider {
             playSessionID: resolved.isTranscoding ? sessionID : nil,
             formatHint: resolved.isTranscoding
                 ? "mp3"
-                : (media.container ?? part.container)
+                : quality.container
         )
         return AudioPlaybackRequest(
             track: track,
@@ -325,17 +325,18 @@ extension PlexProvider: MusicProvider {
             return PlaybackQuality(isDirectPlay: false, bitrate: 320_000, transcodeCodec: "mp3")
         }
         let audio = part.Stream?.first { $0.streamType == 2 }
-        let codec = (audio?.codec ?? media.audioCodec)?.lowercased()
-        let container = (media.container ?? part.container)?.lowercased()
-        // Plex reports per-stream bitrate in kbps.
-        let bitrate = audio?.bitrate.map { $0 * 1000 }
+        let container = PlexClient.musicContainer(media: media, part: part)
+        let codec = NativeMusicFormat.codec(audio?.codec ?? media.audioCodec, container: container)
+        let bitrate = (audio?.bitrate ?? media.bitrate).flatMap {
+            (1...Int.max / 1000).contains($0) ? $0 * 1000 : nil
+        }
         return PlaybackQuality(
             isDirectPlay: true,
             codec: codec,
             container: container,
             bitrate: bitrate,
             sampleRate: audio?.samplingRate,
-            bitDepth: nil,
+            bitDepth: codec == "flac" ? audio?.bitDepth : nil,
             channels: audio?.channels ?? media.audioChannels
         )
     }
