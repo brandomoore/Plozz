@@ -25,7 +25,7 @@ final class MacMediaPolishTests: XCTestCase {
             (.paused, true, ["Remove"])
         ]
         for (status, offline, actions) in cases {
-            let window = heroActionPanel(size: size)
+            let window = backgroundFixturePanel(size: size)
             defer { window.close() }
             var record = DownloadedMediaRecord(
                 identity: .sameItemID("episode"), sourceKind: .managedHTTP, status: status,
@@ -56,7 +56,7 @@ final class MacMediaPolishTests: XCTestCase {
             }.environment(session).environment(\.locale, Locale(identifier: "en_US")))
             host.sizingOptions = []
             window.contentView = host
-            window.makeKeyAndOrderFront(nil)
+            window.orderBack(nil)
             let title = try await renderedPoint("The Crossing", in: host)
             let artwork = CGPoint(x: 40, y: title.y - 22)
             let inspect: @MainActor (NSMenu) -> Void = { menu in
@@ -66,7 +66,7 @@ final class MacMediaPolishTests: XCTestCase {
                 with: .rightMouseDown, location: artwork, modifierFlags: [],
                 timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
                 context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
-            let more = CGPoint(x: size.width - 18, y: artwork.y)
+            let more = CGPoint(x: size.width - 22, y: artwork.y)
             try await choose("Remove", inspect: inspect) { try click(window, at: more) }
             try await choose(actions[0], inspect: inspect) { window.sendEvent(event) }
             XCTAssertEqual(invoked, ["Remove", actions[0]])

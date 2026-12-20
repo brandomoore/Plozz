@@ -117,6 +117,7 @@ struct MacDownloadsView: View {
     let downloads: MacDownloads
     var notificationID: UUID?
     @State private var selection: MacDownloadPage?
+    @State private var showingPage = false
     @Environment(MacSession.self) private var session
     @Environment(\.themePalette) private var palette
     @Environment(\.macBrowserPath) private var path
@@ -132,7 +133,8 @@ struct MacDownloadsView: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
                 let empty = sources.allSatisfy { !$0.available || $0.records.isEmpty }
-                if empty || sources.count > 1 { MacDownloadsHeading(sources: sources) }
+                let heading = MacDownloadsHeading(sources: sources, showingPage: $showingPage)
+                if empty || sources.count > 1 { heading }
                 if empty {
                     ContentUnavailableView("No Downloads", systemImage: "arrow.down.circle",
                                            description: Text("Downloaded movies and episodes appear here."))
@@ -141,7 +143,8 @@ struct MacDownloadsView: View {
                 } else {
                     ForEach(sources, id: \.account.id) { source in
                         if source.available, !source.records.isEmpty {
-                            MacDownloadSection(downloads: source, multiple: sources.count > 1) { destination in
+                            MacDownloadSection(downloads: source, multiple: sources.count > 1,
+                                               heading: sources.count == 1 ? heading : nil) { destination in
                                 open(MacDownloadPage(source, destination: destination))
                             }
                         }
@@ -153,6 +156,7 @@ struct MacDownloadsView: View {
             .frame(maxWidth: .infinity)
         }
         .tint(palette.accent)
+        .modifier(MacDetailEntrance(initiallyVisible: true, covered: showingPage))
         .task(id: sources.map(ObjectIdentifier.init)) {
             await withTaskGroup(of: Void.self) { group in
                 for source in sources { group.addTask { await source.refreshArtwork() } }
@@ -178,6 +182,8 @@ struct MacDownloadsView: View {
            session.viewer === owner.viewer, session.profileID == owner.profileID, !session.switchingProfile, !session.needsUnlock,
            page.notification == nil || page.notification?.source(in: session) === source {
             MacDownloadDestination(downloads: source, multiple: sources.count > 1, destination: page.destination)
+                .onAppear { showingPage = true }
+                .onDisappear { showingPage = false }
         } else {
             ContentUnavailableView("Download unavailable", systemImage: "arrow.down.circle")
         }
@@ -211,6 +217,7 @@ private struct MacDownloadDestination: View {
                         if !Task.isCancelled { proxy.scrollTo(seasonID, anchor: .top) }
                     }
                 }
+                .modifier(MacDetailEntrance(covered: item != nil))
             }
         }
         .background { MacPageBackground() }
@@ -228,11 +235,13 @@ private struct MacDownloadDestination: View {
             if !session.offlineMode {
                 MacSourceDetail(root: root, owner: owner, item: item)
                     .environment(\.macDownloadOrigin, record.status == .completed ? MacDownloadOrigin(downloads: downloads, record: record) : nil)
+                    .modifier(MacDetailEntrance())
                     .background { MacPageBackground() }
             } else if record.status == .completed {
                 MacOfflineDetail(item: item, playDownload: { restart in
                     Task { await downloads.play(record, session: session, restart: restart) }
                 })
+                .modifier(MacDetailEntrance())
                 .background { MacPageBackground() }
             } else {
                 ContentUnavailableView("Download unavailable", systemImage: "arrow.down.circle")
@@ -253,6 +262,7 @@ private struct MacDownloadDestination: View {
 
 private struct MacDownloadsHeading: View {
     let sources: [MacDownloads]
+    @Binding var showingPage: Bool
     @Environment(MacSession.self) private var session
 
     var body: some View {
@@ -280,8 +290,11 @@ private struct MacDownloadsHeading: View {
                             .scrollContentBackground(.hidden)
                             .frame(maxWidth: DownloadLayout.maximumWidth)
                             .frame(maxWidth: .infinity)
+                            .modifier(MacDetailEntrance())
                             .background { MacPageBackground(settings: true) }
                             .navigationTitle("Download Settings")
+                            .onAppear { showingPage = true }
+                            .onDisappear { showingPage = false }
                     }
                 } label: {
                     Label("Download Settings", systemImage: "gearshape")
@@ -332,6 +345,7 @@ private extension DownloadedMediaRecord {
 private struct MacDownloadSection: View {
     let downloads: MacDownloads
     let multiple: Bool
+    var heading: MacDownloadsHeading?
     var destination: DownloadNotificationDestination = .library
     let open: (DownloadNotificationDestination) -> Void
     @Environment(MacSession.self) private var session
@@ -373,9 +387,7 @@ private struct MacDownloadSection: View {
             if multiple {
                 sourceHeading
                 Spacer()
-            } else {
-                MacDownloadsHeading(sources: [downloads])
-            }
+            } else { heading }
             editButton
             if !editing {
                 Menu {
@@ -398,6 +410,8 @@ private struct MacDownloadSection: View {
             MacDownloadSummary(activity: activity, limit: downloads.settings.policy.maximumBytesPerSecond) {
                 toggleTransfers(records, running: activity.isRunning)
             }
+            .padding(.top, 6)
+            .padding(.bottom, 4)
         }
         ForEach(DownloadLibrary.make(from: records).entries) { entry in
             switch entry {
@@ -543,7 +557,8 @@ private struct MacDownloadSection: View {
 
 private enum DownloadLayout {
     static let maximumWidth: CGFloat = 900
-    static let pageInset: CGFloat = 28
+    static let pageInset: CGFloat = 20
+    static let artworkRadius: CGFloat = 8
     static let sectionInset: CGFloat = 20
     static let rowSpacing: CGFloat = 12
     static let statusSpacing: CGFloat = 6
@@ -565,6 +580,8 @@ private struct MacDownloadSummary: View {
     let toggle: () -> Void
     @Environment(\.themePalette) private var palette
     @Environment(\.locale) private var locale
+    @Environment(\.gradientBackgroundsEnabled) private var gradient
+    @Environment(\.macReduceTransparency) private var opaque
 
     var body: some View {
         VStack(alignment: .leading, spacing: DownloadLayout.rowSpacing) {
@@ -578,7 +595,7 @@ private struct MacDownloadSummary: View {
                 .labelStyle(.titleAndIcon)
                 .downloadCapsule()
             }
-            Divider()
+            Rectangle().fill(palette.separator).frame(height: 1)
             HStack(alignment: .firstTextBaseline) {
                 Group {
                     if !activity.isRunning { Text("Paused") }
@@ -603,7 +620,15 @@ private struct MacDownloadSummary: View {
             }
         }
         .padding(16)
-        .background(palette.cardSurface, in: CardGeometry.card)
+        .background {
+            let style = gradient ? (opaque ? palette.opaqueGradientSurface : palette.gradientSurface) : palette.raised
+            let shape = RoundedRectangle(cornerRadius: CardGeometry.groupRadius, style: .continuous)
+            shape.fill(style.fill)
+                .overlay {
+                    if let border = style.border { shape.strokeBorder(border, lineWidth: style.borderWidth) }
+                }
+                .shadow(color: style.shadow?.color ?? .clear, radius: style.shadow?.radius ?? 0, y: style.shadow?.y ?? 0)
+        }
     }
 }
 
@@ -614,7 +639,7 @@ private struct MacDownloadCompactRow<Actions: View, Content: View>: View {
     @Environment(\.themePalette) private var palette
 
     var body: some View {
-        HStack(spacing: DownloadLayout.rowSpacing) {
+        HStack(spacing: 0) {
             content()
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(.rect)
@@ -622,7 +647,7 @@ private struct MacDownloadCompactRow<Actions: View, Content: View>: View {
             Menu { actions() } label: {
                 Image(systemName: "ellipsis").font(.headline.weight(.semibold))
                     .foregroundStyle(palette.secondaryText)
-                    .frame(width: 36, height: 36)
+                    .frame(width: 44, height: 44)
                     .contentShape(.rect)
             }
             .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
@@ -644,14 +669,14 @@ private struct MacDownloadArtwork: View {
             .overlay {
                 if let file, file.isFileURL {
                     MacPosterArtwork(candidates: [.remote(file)], maxPixels: 240, blurred: blurred,
-                                     cornerRadius: CardGeometry.contentRadius, glyphSize: 20)
+                                     cornerRadius: DownloadLayout.artworkRadius, glyphSize: 20)
                 } else {
-                    palette.fillSubtle.overlay {
+                    Color.secondary.opacity(0.12).overlay {
                         Image(systemName: isMovie ? "film" : "tv").font(.title2).foregroundStyle(palette.secondaryText)
                     }
                 }
             }
-            .clipShape(CardGeometry.content)
+            .clipShape(.rect(cornerRadius: DownloadLayout.artworkRadius))
             .accessibilityHidden(true)
     }
 }

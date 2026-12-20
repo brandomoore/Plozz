@@ -377,7 +377,7 @@ final class MacDownloadNotificationTests: XCTestCase {
         window.orderBack(nil)
         _ = try await renderedPoint("No Downloads", in: host, capture: "Downloads-Empty")
         let title = try await renderedPoint("Downloads", in: host)
-        try queueClick(window, at: .init(x: host.bounds.maxX - 42, y: title.y))
+        try queueClick(window, at: .init(x: host.bounds.maxX - 34, y: title.y))
         _ = try await renderedPoint("Ask Each Time", in: host, capture: "Download-Settings")
         try back(window)
         _ = try await renderedPoint("No Downloads", in: host)
@@ -533,7 +533,7 @@ final class MacDownloadNotificationTests: XCTestCase {
                                       storageOverride: storage, observer: StaticDownloadNetworkObserver(.unsatisfied),
                                       notificationClient: DownloadNotificationClientStub())
         defer { source.retire() }
-        func pin(_ item: DownloadedMediaRecord, title: String, color: Color, symbol: String,
+        func pin(_ item: DownloadedMediaRecord, title: String, hue: Double,
                  status: DownloadStatus, episode: Int? = nil) async throws {
             var item = item
             item.status = status
@@ -546,50 +546,59 @@ final class MacDownloadNotificationTests: XCTestCase {
             if episode == nil { item.snapshot.title = title }
             let folder = try storage.pinnedFolderURL(forKey: item.identityKey)
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            let cover = Rectangle().fill(color.gradient)
-                .overlay { Image(systemName: symbol).font(.largeTitle).foregroundStyle(.white) }
-                .frame(width: 224, height: 126)
+            let cover = HomePreviewArtwork().frame(width: 320, height: 180).hueRotation(.degrees(hue))
             let data = try XCTUnwrap(ImageRenderer(content: cover).nsImage?.tiffRepresentation)
             try data.write(to: folder.appending(path: "cover.tiff"))
             if episode == nil || item.snapshot.isPlayed == true { item.snapshot.artworkFileName = "cover.tiff" }
             else { item.snapshot.posterArtworkFileName = "cover.tiff" }
             try await source.registry.beginDownload(item)
         }
-        try await pin(record(source, id: "orchard", batch: "orchard"), title: "The Orchard", color: .green,
-                      symbol: "tree.fill", status: .completed, episode: 1)
-        try await pin(record(source, id: "sky"), title: "Night Sky", color: .indigo, symbol: "moon.stars.fill", status: .paused)
-        try await pin(record(source, id: "sea"), title: "Across the Sea", color: .teal, symbol: "sailboat.fill", status: .completed)
+        try await pin(record(source, id: "orchard", batch: "orchard"), title: "The Orchard", hue: -94,
+                      status: .completed, episode: 1)
+        try await pin(record(source, id: "sky"), title: "Night Sky", hue: 47, status: .paused)
+        try await pin(record(source, id: "sea"), title: "Across the Sea", hue: -47, status: .completed)
         var first = record(source, id: "first", batch: "show")
         first.snapshot.isPlayed = true
         first.snapshot.title = "Into the Mist"
         first.versionLabel = "1080p"
-        try await pin(first, title: "The Crossing", color: .blue,
-                      symbol: "cloud.fog.fill", status: .completed, episode: 1)
+        try await pin(first, title: "The Crossing", hue: 0, status: .completed, episode: 1)
         var last = record(source, id: "last", batch: "show", season: 2)
         last.snapshot.artworkFileName = "still.tiff"
         last.versionLabel = "Hidden finale"
-        try await pin(last, title: "The Crossing", color: .orange,
-                      symbol: "mountain.2.fill", status: .downloading, episode: 2)
+        try await pin(last, title: "The Crossing", hue: 180, status: .downloading, episode: 2)
         // The first episode names a missing file. The second has a spoiler still and a safe orange poster.
         let firstCover = try storage.pinnedFolderURL(forKey: first.identityKey).appending(path: "cover.tiff")
         let hiddenStill = try storage.pinnedFolderURL(forKey: last.identityKey).appending(path: "still.tiff")
         try FileManager.default.moveItem(at: firstCover, to: hiddenStill)
         await source.reload()
         let window = backgroundFixturePanel(size: .init(width: 540, height: 580))
+        window.titlebarAppearsTransparent = true
+        window.styleMask.insert(.fullSizeContentView)
         defer { window.close() }
+        owner.viewer.appearance.theme = .dark
+        owner.viewer.appearance.gradientEnabled = true
         @Bindable var navigation = DownloadNavigation()
         let path = $navigation.path
         let host = NSHostingView(rootView: NavigationStack(path: path) { MacDownloadsView(downloads: source) }
             .environment(\.macBrowserPath, path)
             .background { MacPageBackground() }
-            .environment(session).environment(\.colorScheme, .dark).environment(\.themePalette, .dark)
-            .environment(\._accessibilityReduceMotion, true).transaction { $0.disablesAnimations = true })
+            .environment(session).macAppearance(owner.viewer.appearance)
+            .environment(\._accessibilityReduceMotion, false))
         host.sizingOptions = []
         window.contentView = host
         window.orderBack(nil)
-        _ = try await renderedPoint("Active downloads: 2", in: host)
+        let active = try await renderedPoint("Active downloads: 2", in: host)
         _ = try await renderedPoint("No speed limit", in: host)
         _ = try await renderedPoint("75%", in: host)
+        let surface = try renderedShelf(host)
+        func brightness(_ x: CGFloat) throws -> CGFloat {
+            let scale = window.backingScaleFactor
+            return try XCTUnwrap(surface.colorAt(x: Int(x * scale), y: Int((host.bounds.height - active.y) * scale))?
+                .usingColorSpace(.sRGB)).brightnessComponent
+        }
+        let lift = try brightness(30) - brightness(12)
+        XCTAssertGreaterThan(lift, 0.015, "The summary should lighten the dark page, not cover it with a dark panel")
+        XCTAssertLessThan(lift, 0.09)
         let deadline = ContinuousClock.now + .seconds(4)
         var showsCover = false
         repeat {
@@ -597,7 +606,7 @@ final class MacDownloadNotificationTests: XCTestCase {
             let scale = image.pixelsWide / Int(host.bounds.width)
             for y in stride(from: 165, to: 300, by: 4) {
                 let color = try XCTUnwrap(image.colorAt(x: 75 * scale, y: y * scale)?.usingColorSpace(.sRGB))
-                if color.redComponent - color.blueComponent > 0.5 {
+                if color.redComponent - color.blueComponent > 0.12 {
                     showsCover = true
                     try captureControl(await compositedFixture(window), name: "Mac-Downloads-Compact")
                     break
@@ -629,13 +638,35 @@ final class MacDownloadNotificationTests: XCTestCase {
         try await choose("Remove Show", inspect: { menu in
             XCTAssertNotNil(menu.item(withTitle: "Pause Show"))
         }) {
-            try queueClick(window, at: CGPoint(x: host.bounds.midX + 432, y: show.y - 22))
+            try queueClick(window, at: CGPoint(x: host.bounds.midX + 428, y: show.y - 22))
         }
         try await waitForSheet(window, open: true)
         try XCTUnwrap(window.attachedSheet).cancelOperation(nil)
         try await waitForSheet(window, open: false)
         XCTAssertTrue(navigation.path.isEmpty)
+        // Both headings start at the same inset. A cut never moves their leading edge.
+        func checkTransition() async throws {
+            let deadline = ContinuousClock.now + .seconds(3)
+            var moved = false
+            while ContinuousClock.now < deadline {
+                let frame = try renderedShelf(host)
+                let scale = window.backingScaleFactor
+                let left = Int((host.bounds.midX - 450) * scale)
+                let edge = try (left..<(left + Int(32 * scale))).first { x in
+                    try stride(from: Int(40 * scale), to: Int(98 * scale), by: 2).contains { y in
+                        try XCTUnwrap(frame.colorAt(x: x, y: y)?.usingColorSpace(.sRGB)).brightnessComponent > 0.5
+                    }
+                }
+                if let edge {
+                    if edge > left + Int(5 * scale) { moved = true }
+                    else if moved { return }
+                }
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            XCTFail("The Downloads page did not animate into its final position")
+        }
         try queueClick(window, at: show)
+        try await checkTransition()
         _ = try await renderedPoint("Season 1", in: host)
         _ = try await renderedPoint("Season 2", in: host)
         let firstEpisode = try await renderedPoint("Into the Mist", in: host)
@@ -655,7 +686,7 @@ final class MacDownloadNotificationTests: XCTestCase {
             }
             let blue = try cover(at: firstEpisode)
             let orange = try cover(at: secondEpisode)
-            if blue.blueComponent - blue.redComponent > 0.5, orange.redComponent - orange.blueComponent > 0.5 {
+            if blue.blueComponent - blue.redComponent > 0.12, orange.redComponent - orange.blueComponent > 0.12 {
                 try captureControl(await compositedFixture(window), name: "Mac-Downloads-Episodes")
                 break
             }
@@ -689,6 +720,7 @@ final class MacDownloadNotificationTests: XCTestCase {
         try queueClick(window, at: await renderedPoint("Done", in: host))
         _ = try await renderedPoint("Edit", in: host)
         try back(window)
+        try await checkTransition()
         _ = try await renderedPoint("Across the Sea", in: host)
         XCTAssertTrue(navigation.path.isEmpty)
         try queueClick(window, at: await renderedPoint("Pause All", in: host))
@@ -700,6 +732,9 @@ final class MacDownloadNotificationTests: XCTestCase {
         await source.reload()
         _ = try await renderedPoint("Resume All", in: host)
         XCTAssertEqual(source.records.count(where: { $0.status == .paused }), 2)
+        owner.viewer.appearance.theme = .light
+        _ = try await renderedPoint("Resume All", in: host)
+        try captureControl(await compositedFixture(window), name: "Mac-Downloads-Light")
         try queueClick(window, at: await renderedPoint("Edit", in: host))
         try queueClick(window, at: await renderedPoint("Select All", in: host))
         _ = try await renderedPoint("Selected: 5", in: host)

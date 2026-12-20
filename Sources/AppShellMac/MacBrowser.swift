@@ -3450,18 +3450,26 @@ private struct MacWatchlist: View {
     }
 }
 
-/// macOS doesn't offer the mobile artwork zoom. Animate the destination once,
+/// macOS doesn't offer the mobile artwork zoom. Animate the destination
 /// outside the source picker and any asynchronously replaced detail content.
 struct MacDetailEntrance: ViewModifier {
+    private let covered: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var entered = false
+    @State private var entered: Bool
+
+    init(initiallyVisible: Bool = false, covered: Bool = false) {
+        self.covered = covered
+        _entered = State(initialValue: initiallyVisible)
+    }
 
     func body(content: Content) -> some View {
         let settled = reduceMotion || entered
         content
             .scaleEffect(settled ? 1 : 0.97, anchor: .top)
             .opacity(settled ? 1 : 0.65)
-            .onAppear {
+            // NavigationStack keeps the previous page mounted on macOS.
+            .onChange(of: covered, initial: true) { _, covered in
+                if covered { entered = false; return }
                 guard !entered else { return }
                 withAnimation(reduceMotion ? nil : .easeOut(duration: 0.22)) { entered = true }
             }

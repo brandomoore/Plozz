@@ -797,11 +797,13 @@ headings. **Edit** on that page selects files across seasons of that show.
 Click a movie or episode to open its details. **Play** uses the selected
 saved copy when complete, including in Offline Mode. The **…** menu and
 right-click offer playback and transfer actions without opening the title.
-Back returns to the previous page.
+Back returns to the previous page. Opening a page and going back use the
+same short zoom and fade as title pages, skipped with Reduce Motion.
 
 The gear opens **Download Settings**, even when the library is empty.
-The transfer summary shows the speed limit, measured speed and estimated
-time remaining when known. Use **Pause All** or **Resume All** there.
+The transfer summary uses the iPad group surface over the page background.
+It shows the speed limit, measured speed and estimated time remaining when
+known. Use **Pause All** or **Resume All** there.
 The page’s **More actions** menu contains **Cancel Active** and **Remove All**. The download
 picker groups episodes by season and initially selects one version per
 episode. Use the checkbox to include or skip an episode, or open its row
