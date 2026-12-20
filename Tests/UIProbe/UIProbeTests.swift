@@ -23,10 +23,9 @@ final class UIProbeTests: XCTestCase {
         let start = ProcessInfo.processInfo.systemUptime
         continueAfterFailure = false
         #if os(macOS)
-        guard fixture == "settings" else { throw ProbeError("Unsupported fixture: \(fixture)") }
-        let app = try OffscreenProbe(test: self)
+        let app = try OffscreenProbe(test: self, fixture: fixture)
         defer { app.close() }
-        let ready = "gradient-backgrounds"
+        let ready = fixture == "cards" ? "watch-indicator-watched" : "gradient-backgrounds"
         _ = try await app.execute("wait \(ready)")
         #else
         let app = XCUIApplication()
@@ -39,7 +38,16 @@ final class UIProbeTests: XCTestCase {
         case "rails":
             app.launchArguments = ["--focus-navigation-fixture"]
             ready = "Navigation fixture ready"
+        case "appearance", "cards":
+            app.launchArguments = ["--probe-\(fixture)-fixture"]
+            ready = fixture == "cards" ? "card-labels-recommended" : "Black"
         #elseif os(iOS)
+        case "appearance":
+            app.launchArguments = ["--appearance-interaction-fixture"]
+            ready = "appearance-cards"
+        case "cards":
+            app.launchArguments = ["--appearance-interaction-fixture", "--probe-cards-fixture"]
+            ready = "card-label-customization"
         case "settings":
             app.launchArguments = ["--settings-interaction-fixture"]
             ready = "settings-category-appearance"

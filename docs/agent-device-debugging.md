@@ -34,7 +34,7 @@ Use `tools/ui-probe.py` for several interactions with **one running fixture**.
 It builds once through `tools/xcbuild.sh`, not once per action. It does not
 attach to an installed Plozz app.
 Use an explicitly owned, booted simulator UUID (never `booted` or a physical
-device), or the unhosted Mac test. Mac renders the native theme controls in
+device), or the unhosted Mac test. Mac renders native settings controls in
 an invisible, nonactivating panel. `press` invokes the control's accessibility
 action in process. It never moves the pointer, types into the desktop, launches
 the Mac app or captures the screen. This does not test real pointer hit testing,
@@ -45,26 +45,31 @@ hover, keyboard focus or composited glass.
 tools/ui-probe.py start --regen --sim-id "$TV" tv \
   'focus handoff-page-home' left 'focus Home' 'down until Settings' \
   select 'focus handoff-page-settings' jpeg
-tools/ui-probe.py start --sim-id "$PHONE" iphone 'tap settings-category-appearance' 'wait Cards' shot
-tools/ui-probe.py start --sim-id "$PAD" ipad 'tap settings-category-appearance' 'wait Cards' shot
-tools/ui-probe.py start mac 'read gradient-backgrounds' 'press gradient-backgrounds' 'read gradient-backgrounds' shot
+tools/ui-probe.py start --sim-id "$PHONE" iphone 'tap settings-category-appearance' 'wait appearance-cards' jpeg
+tools/ui-probe.py start --sim-id "$PAD" ipad 'tap settings-category-appearance' 'wait appearance-cards' 'toggle Gradient Backgrounds'
+tools/ui-probe.py start mac 'toggle gradient-backgrounds' 'tile gradient-backgrounds'
 ```
 
 Supply `--fixture NAME` before the platform to switch scenarios:
 
 | Platform | Fixtures (default first) | Input and focus |
 | --- | --- | --- |
-| `tv` | `navigation`, `rails`, `detail` | `left`, `right`, `up`, `down`, `select`, `menu`, `focus`, `focus NAME` |
-| `iphone`, `ipad` | `settings`, `navigation`, `detail` | `tap NAME`, `swipe up/down/left/right` |
-| `mac` | `settings` (theme controls) | `press NAME` |
+| `tv` | `navigation`, `rails`, `detail`, `appearance`, `cards` | `left`, `right`, `up`, `down`, `select`, `menu`, `focus`, `focus NAME` |
+| `iphone`, `ipad`, `duo` | `settings`, `navigation`, `detail`, `appearance`, `cards` | `tap NAME`, `toggle NAME`, `read NAME`, `wait NAME`, `tile NAME`, `jpeg` |
+| `mac` | `settings` (theme controls), `appearance`, `cards` | `press NAME`, `toggle NAME`, `read NAME`, `wait NAME`, `tile NAME`, `jpeg`, `tree`, `shot` |
 
-### Fast TV commands
+See [feature review](screenshots.md#feature-review) for a comparison across
+these targets. Use `duo`, not `iphone`, for the iPhone Duo simulator.
 
-TV focus and navigation use a direct simulator connection by default. This
+### Fast commands
+
+TV and mobile probes use a direct simulator connection by default. This
 requires Xcode's private SimulatorKit/CoreSimulator interfaces and Homebrew
 `jpeg-turbo` 3 (`PLOZZ_JPEG_PREFIX` overrides `/opt/homebrew/opt/jpeg-turbo`).
 The adapter is compiled for the Mac **only**; no private APIs are linked into
-the app or FocusHost. Use the `client` executable printed after preparation:
+the app or fixture hosts. The Mac probe uses an unhosted XCTest with the
+same fast client and needs no simulator or `jpeg-turbo`. Use the `client`
+executable printed after preparation:
 
 ```bash
 tools/ui-probe.py start --sim-id "$TV" --fixture rails tv
@@ -75,6 +80,28 @@ tools/ui-probe.py start --sim-id "$TV" --fixture rails tv
 "$TV_CLIENT" jpeg tile
 "$TV_CLIENT" quit
 ```
+
+Keep the client process alive with `--stream` for scripted scenarios. Write
+one command per line, and read one JSON reply for each. This avoids spawning
+a new process per step, particularly when several builds are running. EOF
+disconnects the client; `quit` finishes the owner. For example:
+
+```bash
+tools/ui-probe.py start --sim-id "$PHONE" iphone
+# In a second shell, use the printed client path:
+printf '%s\n' attach 'tap settings-category-appearance' 'wait appearance-cards' \
+  'toggle Gradient Backgrounds' 'read Gradient Backgrounds' \
+  'tile Gradient Backgrounds' jpeg quit | "$PHONE_CLIENT" --stream
+```
+
+On iPhone and iPad, `tap NAME` sends a digitizer contact at the control's
+live accessibility activation point. `wait NAME` after a push checks that
+the target exists, UIKit navigation has settled, and the target still exists.
+`toggle NAME` on mobile or Mac verifies a binary switch changed and returns
+both values. Use a unique accessibility identifier or an exact label.
+`jpeg` captures the simulator framebuffer or offscreen Mac view; `tile NAME`
+captures the named control clipped to the view. Neither waits for cosmetic
+animations. Direct mobile input and cropping require full-screen portrait.
 
 The first command attaches automatically. A direction returns previous and
 current focus; `DIRECTION until NAME` stops on the matching identifier or
@@ -88,22 +115,38 @@ The launcher temporarily enables application accessibility on the **owned
 simulator** if necessary and restores the original settings on exit. It
 never changes Mac accessibility settings.
 
-Direct mode uses simulator keyboard HID (arrows, Return, Escape), not a
+Direct TV mode uses simulator keyboard HID (arrows, Return, Escape), not a
 physical remote. Use `--xctest` for `XCUIRemote` semantics or if the selected
 Xcode cannot expose the required interfaces. Keep the existing hosted
 regressions for held buttons and focus bounce.
-TV batches containing `tree`, `read`, `wait` or `shot` select XCTest **before**
-launch. Do not mix those with direct-only guards or JPEG commands. Without
+TV batches containing `tree`, `read`, `wait` or `shot`, and mobile batches
+containing `tree`, `swipe` or `shot`, select XCTest **before** launch.
+Use `--xctest` for those commands in interactive sessions, for rotated or
+windowed mobile fixtures, or for the original Mac transport. Do not mix
+simulator XCTest commands with direct-only guards or JPEG commands. Without
 `jpeg-turbo`, ordinary commands use XCTest with a diagnostic. Failures after
 launch never trigger a replay on another backend.
 
-On an owned 4K simulator, `python3 tools/tests/benchmark_tv_probe.py --sim-id "$TV"`
-checks the seven latency budgets using five fresh sessions. It measures from
-client process creation through receipt of the reply, including JPEG writes.
-Preparation (build, install, simulator discovery, launch and first active
-fixture focus) is reported separately. Attach opens HID, accessibility and
-display on that existing device connection and reads initial focus. The
-Python `send` command also works but includes Python startup overhead.
+### Measuring warm sessions
+
+```bash
+python3 tools/tests/benchmark_ui_probe.py tv --sim-id "$TV"       # 4K
+python3 tools/tests/benchmark_ui_probe.py iphone --sim-id "$PHONE" --stream
+python3 tools/tests/benchmark_ui_probe.py ipad --sim-id "$PAD" --stream
+python3 tools/tests/benchmark_ui_probe.py mac --stream
+```
+
+Each run measures five fresh sessions, five iterations per session. Default
+timings include a new client process per command. With `--stream`, client
+startup is charged to attach, and each subsequent command includes the full
+pipe round trip and any JPEG write. Simulator attach opens HID, accessibility
+and display on an existing device connection and verifies the initial scene.
+Mac attach connects to the prepared offscreen test and reads a live control.
+Preparation (build, install and fixture launch, or offscreen test setup) is
+reported separately. The benchmark checks actual control state changes and
+image dimensions; a failed assertion is not a timing sample. These are
+harness timings, not app frame times. Python `send` works too but pays
+Python startup overhead.
 
 ### XCTest sessions
 

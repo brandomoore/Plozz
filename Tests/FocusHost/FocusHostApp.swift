@@ -76,29 +76,7 @@ struct FocusHostApp: App {
 
     init() {
         firstFrame = SignInFirstFrameRun.requested()
-        #if targetEnvironment(simulator)
-        if let token = ProcessInfo.processInfo.environment["PLOZZ_TV_PROBE_READY"].flatMap(UUID.init(uuidString:)) {
-            Task { @MainActor in
-                // The system can assign focus before the launch transition makes the scene active.
-                let deadline = ContinuousClock.now + .seconds(20)
-                while !Task.isCancelled && ContinuousClock.now < deadline {
-                    let window = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-                        .first(where: { $0.activationState == .foregroundActive })?.keyWindow
-                    guard let window, UIFocusSystem.focusSystem(for: window)?.focusedItem != nil else {
-                        do { try await Task.sleep(for: .milliseconds(10)) } catch { return }
-                        continue
-                    }
-                    let file = URL.cachesDirectory.appendingPathComponent(token.uuidString)
-                    do {
-                        try String(ProcessInfo.processInfo.processIdentifier).write(to: file, atomically: true, encoding: .utf8)
-                    } catch {
-                        preconditionFailure("Could not signal TV probe readiness: \(error)")
-                    }
-                    return
-                }
-            }
-        }
-        #endif
+        signalProbeReadiness()
         if let delay = ProcessInfo.processInfo.environment["PLOZZ_TEST_CONTROLS_DELAY"].flatMap(Double.init) {
             UserDefaults.standard.register(defaults: [PlaybackControlsDelay.storageKey: delay])
         }
@@ -180,6 +158,10 @@ struct FocusHostApp: App {
                 DeepLinkResumeFixture()
             } else if ProcessInfo.processInfo.arguments.contains("--server-address-fixture") {
                 ServerAddressNavigationFixture()
+            } else if ProcessInfo.processInfo.arguments.contains("--probe-appearance-fixture") {
+                ProbeAppearanceFixture(page: .theme)
+            } else if ProcessInfo.processInfo.arguments.contains("--probe-cards-fixture") {
+                ProbeAppearanceFixture(page: .cards)
             } else if ProcessInfo.processInfo.arguments.contains("--read-ahead-settings-fixture") {
                 PlaybackReadAheadFixture()
             } else if ProcessInfo.processInfo.arguments.contains("--external-player-settings-fixture") {

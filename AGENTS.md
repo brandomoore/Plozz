@@ -77,6 +77,11 @@ behavior, check affected platforms and providers, and expand coverage when the
 evidence requires it. Do not describe a focused run, skipped test, or missing
 result as a full pass.
 
+Finish visible features with the [feature screenshot comparison](docs/screenshots.md#feature-review).
+Add or update the feature's recipe, inspect the sheet and native captures,
+and include the comparison in the handoff. Identify unsupported platforms or
+missing evidence explicitly; do not substitute another screen.
+
 For observing real behaviour on a simulator or a physical device — log capture,
 frame recording, in-app presentation diagnostics, and which paths need a human —
 follow [agent device debugging](docs/agent-device-debugging.md). It records the

@@ -220,8 +220,9 @@ purposes; don't point custom overrides at another writer's folders.
 
 For repeated simulator navigation and captures, use a
 [warm UI session](../docs/agent-device-debugging.md#warm-ui-sessions).
-TV focus probes default to direct simulator input and capture. Keep
-XCTest for regression assertions and remote-specific behavior.
+TV, iPhone and iPad probes default to direct simulator input and capture
+for supported commands. Mac probes stay offscreen. Keep XCTest for regression
+assertions, gesture coverage and remote-specific behavior.
 
 Apple HomeView uses the iPhone app's [CarPlay Audio scene](https://developer.apple.com/documentation/carplay/audio),
 not a separate app target. Signed builds require CarPlay Audio on the iOS App ID
@@ -311,7 +312,9 @@ from hardware, and compilation from behavior. Docs-only changes need no app buil
 
 ### Screenshots
 
-See [screenshots](../docs/screenshots.md) for fixtures and capture commands.
+For each visible feature, finish with the [feature review](../docs/screenshots.md#feature-review)
+on the affected platforms. This is private review evidence, separate from
+public README and App Store artwork.
 
 ### Performance debugging
 

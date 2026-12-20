@@ -785,6 +785,7 @@ targets:
         basedOnDependencyAnalysis: false
     sources:
       - path: Tests/FocusHost
+      - path: Tests/SimulatorProbeSupport
       - path: Tests/TrackingPresentationSupport/TrackerHistoryImportFixture.swift
       - path: Tests/HomePresentationSupport/UpcomingCaptureFixture.swift
       - path: Tests/HomePresentationSupport/DetailSelectionFixture.swift
@@ -830,6 +831,7 @@ targets:
         basedOnDependencyAnalysis: false
     sources:
       - path: Tests/iOSPresentationHost
+      - path: Tests/SimulatorProbeSupport
       - path: Tests/DiscoverPresentationSupport/SearchStudioFixture.swift
       - path: Tests/TrackingPresentationSupport/TrackerHistoryImportFixture.swift
       - path: Tests/HomePresentationSupport/UpcomingCaptureFixture.swift

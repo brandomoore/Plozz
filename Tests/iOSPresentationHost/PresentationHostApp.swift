@@ -97,6 +97,7 @@ struct PresentationHostApp: App {
     private let interactionModel: PlozziOSAppModel?
 
     init() {
+        signalProbeReadiness()
         if ProcessInfo.processInfo.arguments.contains("--rotation-player-fixture")
             || ProcessInfo.processInfo.arguments.contains("--live-presentation-row")
             || ProcessInfo.processInfo.arguments.contains("--playback-settings-fixture") {
@@ -986,6 +987,14 @@ private struct SettingsInteractionFixture: View {
                                 .accessibilityIdentifier("fixture-opened-settings-url")
                         }
                     }
+            } else if ProcessInfo.processInfo.arguments.contains("--probe-cards-fixture") {
+                NavigationStack {
+                    CardAppearanceControls(
+                        cards: appModel.settings.cardStyle, watchIndicator: appModel.settings.watchIndicator,
+                        density: appModel.settings.density, visibility: appModel.settings.homeVisibility
+                    )
+                    .environment(appModel.settings.hero)
+                }
             } else {
                 NavigationStack {
                     PlozziOSAppearanceSettingsView(

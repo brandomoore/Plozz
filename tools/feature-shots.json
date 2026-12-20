@@ -1,0 +1,14 @@
+{
+  "appearance": {
+    "title": "Appearance",
+    "tv": ["appearance", "focus Black"],
+    "mobile": ["appearance", "wait appearance-cards"],
+    "mac": ["appearance", "wait gradient-backgrounds"]
+  },
+  "cards": {
+    "title": "Cards",
+    "tv": ["cards", "focus card-labels-recommended"],
+    "mobile": ["cards", "wait card-label-customization"],
+    "mac": ["cards", "wait watch-indicator-watched"]
+  }
+}

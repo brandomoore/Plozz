@@ -7,7 +7,7 @@ cd "$(dirname "$0")/.."
 usage() {
   echo "Usage: tools/xcbuild.sh macos|ios|tvos [--regen] [-scheme NAME] [build|build-for-testing|test] [-only-testing:TARGET[/CLASS[/METHOD]] ...]" >&2
   echo "For iOS or tvOS tests, set PLOZZ_SIM_ID to your own simulator UUID." >&2
-  echo "Internal: --tv-probe RUN prepares the TV simulator fixture for tools/ui-probe.py." >&2
+  echo "Internal: --probe RUN prepares a fixture for tools/ui-probe.py." >&2
 }
 
 platform="${1:-}"
@@ -23,12 +23,16 @@ action=build
 regen=0
 filters=()
 probe=""
+additional=()
 while (( $# )); do
   case "$1" in
     --regen) regen=1 ;;
-    --tv-probe)
+    --probe)
       [[ $# -ge 2 && "$2" =~ ^run-[a-z0-9_]+$ ]] || { usage; exit 2; }
       probe="$2"; shift ;;
+    --probe-install)
+      [[ $# -ge 2 && "$2" =~ ^[0-9A-F-]{36}$ ]] || { usage; exit 2; }
+      additional+=("$2"); shift ;;
     -scheme)
       [[ $# -ge 2 && -n "$2" && "$2" != -* ]] || { usage; exit 2; }
       scheme="$2"; shift ;;
@@ -39,9 +43,14 @@ while (( $# )); do
   shift
 done
 if [[ "$action" == build && ${#filters[@]} -gt 0 ]]; then usage; exit 2; fi
+if (( ${#additional[@]} )) && [[ -z "$probe" || "$platform" != ios ]]; then usage; exit 2; fi
 if [[ -n "$probe" ]]; then
-  [[ "$platform" == tvos && "$action" == build && "$scheme" == PlozzTVProbeTests &&
-     "${PLOZZ_SIM_ID:-}" =~ ^[0-9A-F-]{36}$ ]] || { usage; exit 2; }
+  case "$platform:$scheme:$action" in
+    macos:PlozzMacOffscreenTests:test) ;;
+    tvos:PlozzTVProbeTests:build|ios:PlozziOSProbeTests:build)
+      [[ "${PLOZZ_SIM_ID:-}" =~ ^[0-9A-F-]{36}$ ]] || { usage; exit 2; } ;;
+    *) usage; exit 2 ;;
+  esac
 fi
 if [[ "$platform" != macos ]]; then
   if [[ -n "${PLOZZ_SIM_ID:-}" ]]; then
@@ -61,6 +70,12 @@ source tools/lib/swift-package-storage.sh
 source tools/lib/local-build.sh
 prepare_plozz_debug_project "$platform-debug" "$regen"
 plozz_debug_storage "$platform"
+if [[ -n "$probe" ]]; then
+  probe_dir="$PWD/.build/ui-probes/$probe"
+  [[ -d "$probe_dir" && ! -L "$probe_dir" && ! -L .build/ui-probes ]] || exit 75
+  python3 tools/run-bounded.py 60 "UI probe client" -- xcrun clang -O2 -Wall -Werror \
+    tools/probe-client.c -o "$probe_dir/client"
+fi
 args=(-project Plozz.xcodeproj -scheme "$scheme" -configuration Debug
       -destination "$destination" -derivedDataPath "$PLOZZ_DEBUG_ROOT"
       "${PACKAGE_RESOLUTION_ARGS[@]}" ARCHS=arm64 COMPILER_INDEX_STORE_ENABLE=NO)
@@ -74,19 +89,25 @@ fi
 echo "Incremental Debug products: $PLOZZ_DEBUG_ROOT"
 python3 tools/run-bounded.py "${PLOZZ_BUILD_TIMEOUT:-2400}" "$scheme $action" -- \
   xcodebuild "$action" "${args[@]}" ${filters[@]+"${filters[@]}"}
-if [[ -n "$probe" ]]; then
-  run="$PWD/.build/ui-probes/$probe"
-  [[ -d "$run" && ! -L "$run" && ! -L .build/ui-probes ]] || exit 75
+if [[ -n "$probe" && "$platform" != macos ]]; then
   jpeg="${PLOZZ_JPEG_PREFIX:-/opt/homebrew/opt/jpeg-turbo}"
-  python3 tools/run-bounded.py 60 "TV probe bridge" -- xcrun clang -O2 -Wall -Werror -fobjc-arc \
+  python3 tools/run-bounded.py 60 "Simulator probe bridge" -- xcrun clang -O2 -Wall -Werror -fobjc-arc \
     -framework Foundation -framework IOSurface -framework CoreGraphics -I"$jpeg/include" \
-    tools/tv-probe.m "$jpeg/lib/libturbojpeg.a" -o "$run/bridge"
-  python3 tools/run-bounded.py 60 "TV probe client" -- xcrun clang -O2 -Wall -Werror \
-    tools/tv-probe-client.c -o "$run/tv"
-  host="$PLOZZ_DEBUG_ROOT/Build/Products/Debug-appletvsimulator/PlozzFocusHost.app"
-  [[ "$(plutil -extract CFBundleIdentifier raw -o - "$host/Info.plist")" == com.thatcube.Plozz.FocusHost &&
-     "$(plutil -extract CFBundleExecutable raw -o - "$host/Info.plist")" == FocusHost ]] || exit 75
-  python3 tools/run-bounded.py 120 "TV fixture install" -- xcrun simctl install "$PLOZZ_SIM_ID" "$host"
+    tools/simulator-probe.m "$jpeg/lib/libturbojpeg.a" -o "$probe_dir/bridge"
+  if [[ "$platform" == tvos ]]; then
+    host="$PLOZZ_DEBUG_ROOT/Build/Products/Debug-appletvsimulator/PlozzFocusHost.app"
+    bundle=com.thatcube.Plozz.FocusHost
+    executable=FocusHost
+  else
+    host="$PLOZZ_DEBUG_ROOT/Build/Products/Debug-iphonesimulator/PlozziOSPresentationHost.app"
+    bundle=com.thatcube.Plozz.PresentationHost
+    executable=PlozziOSPresentationHost
+  fi
+  [[ "$(plutil -extract CFBundleIdentifier raw -o - "$host/Info.plist")" == "$bundle" &&
+     "$(plutil -extract CFBundleExecutable raw -o - "$host/Info.plist")" == "$executable" ]] || exit 75
+  for device in "$PLOZZ_SIM_ID" ${additional[@]+"${additional[@]}"}; do
+    python3 tools/run-bounded.py 120 "Simulator fixture install" -- xcrun simctl install "$device" "$host"
+  done
 fi
 if [[ "$action" == test ]]; then
   python3 tools/run-bounded.py 60 "hosted test summary" -- \

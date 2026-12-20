@@ -16,6 +16,61 @@ playback positions. Full-bleed covers use licensed film frames and historical
 public-domain artwork. Online metadata and artwork are disabled for capture.
 The demonstration library is not bundled with Plozz.
 
+## Feature review
+
+At the end of a visible change, capture the same feature on Apple TV, iPhone,
+iPad, iPhone Duo and Mac wherever supported. Review the labeled comparison
+and open the original frames to check clipping, focus, text and controls.
+Include the comparison in the handoff, noting any gaps. This is a local
+development step, not an upload, an App Store capture or a replacement for
+behavior tests.
+
+```sh
+tools/feature-shots.py appearance --regen
+tools/feature-shots.py cards
+tools/feature-shots.py appearance --only iphone ipad --device iphone="$PHONE" --device ipad="$PAD"
+```
+
+Use the [warm probe prerequisites](agent-device-debugging.md#fast-commands)
+plus Pillow. Select Xcode with `DEVELOPER_DIR`; Duo requires the iOS 27.1+
+SDK and a compatible Duo runtime. Use `--regen` the first time after adding
+fixture files. Without `--device`, each missing destination gets a fresh
+owned simulator that is shut down and deleted on exit. Provide explicitly
+owned, booted simulator UUIDs to avoid repeated boots. The three mobile
+targets share one build and the runner limits concurrent launches. Mac
+renders actual controls offscreen, not an active desktop window. Duo
+captures the active portrait panel matching the fixture's viewport; this
+doesn't exercise folding or landscape.
+
+For the fastest handoff, reuse **already running** interactive probes on the
+same source. Start them with the recipe's `--fixture` and position each at
+the desired state before capture. Pass each printed session ID, not its
+client path. A live comparison only checks the final named target; it never
+replays setup actions or quits a session it didn't start.
+
+```sh
+tools/feature-shots.py appearance --live tv="$TV_RUN" --live iphone="$PHONE_RUN" \
+  --live ipad="$PAD_RUN" --live duo="$DUO_RUN" --live mac="$MAC_RUN"
+```
+
+Register a state in [feature-shots.json](../tools/feature-shots.json). Each
+target array is an allowlisted probe fixture, optional input commands, then
+a required `focus NAME` (TV) or `wait NAME` (mobile/Mac). The `mobile`
+route covers `iphone`, `ipad` and `duo`; individual routes override it.
+For new screens, expose the production view in the appropriate synthetic
+host and add its named route to the probe. Do not use real libraries,
+credentials, system screenshots, audible playback, blind delays or a
+lookalike view. Use `--only` for genuinely platform-specific changes and
+identify what wasn't captured. A missing route or failed assertion is an
+error, not a placeholder.
+
+Each successful run prints the location of a private
+`.build/feature-shots/review-*/` directory with the full-size JPEGs,
+`comparison.jpg` and `manifest.json` (revision, local input digest, routes,
+dimensions, hashes and timings). The runner rejects blank or unstable
+frames and source changes during capture. Treat animation and video
+separately: use a reproducible static fixture for this comparison.
+
 ## Provenance
 
 - [Image records](assets/screenshots/provenance.json) identify the app revision,
