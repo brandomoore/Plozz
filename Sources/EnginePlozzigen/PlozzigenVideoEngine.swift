@@ -777,7 +777,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
         var options = onDemandLoadOptions(for: request, outputPolicy: outputPolicy)
         #if os(tvOS)
         if HandoffDiagnostics.isEnabled {
-            HandoffDiagnostics.emit("playback HDMI mode=\(request.hdmiAudioPassthrough.rawValue) requested=\(options.audioBitstreamPassthrough)")
+            HandoffDiagnostics.emit("playback HDMI mode=\(request.hdmiAudioPassthrough.rawValue) requested=\(!options.audioBitstreamPassthroughCodecs.isEmpty)")
         }
         #endif
         if let archiveHeaders {
@@ -1480,8 +1480,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
         if outputPolicy.isAudible, !outputPolicy.sharesAudioSession,
            !request.suppressOrdinaryWatchReporting, !request.item.isTrailer, !request.item.isYouTubeTrailer,
            request.externalAudioURL == nil, request.sourceProvider != .iptv, !request.usesUnidentifiedDiscTimeline {
-            options.audioBitstreamPassthrough = request.hdmiAudioPassthrough != .off
-            options.audioBitstreamPassthroughLossless = request.hdmiAudioPassthrough == .includeLossless
+            options.audioBitstreamPassthroughCodecs = Set(request.hdmiAudioPassthrough.formats.map(\.bitstreamCodec))
         }
         #endif
         return options
@@ -1621,8 +1620,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
     nonisolated static func applyLiveOutputPolicy(_ policy: LiveChannelOutputPolicy, to options: inout LoadOptions) {
         #if os(tvOS)
         if policy.sharesAudioSession || !policy.isAudible {
-            options.audioBitstreamPassthrough = false
-            options.audioBitstreamPassthroughLossless = false
+            options.audioBitstreamPassthroughCodecs = []
         }
         #endif
         options.preparesNativeHLSVolumeGain = !policy.sharesAudioSession

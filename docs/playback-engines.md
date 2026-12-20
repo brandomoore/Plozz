@@ -889,8 +889,8 @@ headers when updating the vendored sources, and update sources, public headers,
 binary checksums, and bundled notices together.
 
 Plozz pins the playback-corrected
-[AetherEngine fork](https://github.com/brandomoore/AetherEngine/tree/ffd6f631fc2107fa76acb838358557942c6538ec)
-at commit `ffd6f631fc2107fa76acb838358557942c6538ec`, integrating upstream
+[AetherEngine fork](https://github.com/brandomoore/AetherEngine/tree/90a7c3796cfad912928b1408d69d19fc1f8d755d)
+at commit `90a7c3796cfad912928b1408d69d19fc1f8d755d`, integrating upstream
 **7.84.0** (`da31ca6ab0286ae2363c6a53b728f7379e81bd76`).
 Playback diagnostics show `AetherEngine v7.84.0`, read from the linked engine
 rather than a duplicated version constant. The exact fork commit remains in
@@ -1588,9 +1588,11 @@ retention assertions; they do not establish physical-device frame pacing.
 
 ## Experimental HDMI audio passthrough
 
-Apple TV only, off by default. In Settings → Playback → Audio, **Standard**
-requests AC-3, E-AC-3 and DTS core. **Standard + lossless** additionally
-requests DTS-HD and TrueHD. Connect Apple TV directly to a compatible receiver
+Apple TV only, off by default. In Settings → Playback → Audio, choose AC-3,
+E-AC-3, DTS core, DTS-HD and TrueHD independently. Existing Standard choices
+keep the first three formats; Standard + lossless keeps all five. With only
+DTS core selected, DTS-HD can send its core; choosing only DTS-HD does not
+enable ordinary DTS. Connect Apple TV directly to a compatible receiver
 for these formats. In Apple TV Settings → Video and Audio, turn off Enhance Dialogue
 and Reduce Loud Sounds. Under Audio Format, turn off Continuous Audio Connection
 and turn on Dolby Atmos. Start playback at low volume: incompatible
@@ -1608,13 +1610,39 @@ bridging is needed. Volume Boost and song identification do not process HDMI
 bursts. A receiver may take several seconds to lock after opening, seeking or
 resuming. A successful load does not establish what the receiver decoded.
 
-This is not a native compressed HDMI handoff. The [engine](https://github.com/brandomoore/AetherEngine/blob/ffd6f631fc2107fa76acb838358557942c6538ec/Sources/AetherEngine/Audio/BitstreamOutput.swift)
+This is not a native compressed HDMI handoff. The [engine](https://github.com/brandomoore/AetherEngine/blob/90a7c3796cfad912928b1408d69d19fc1f8d755d/Sources/AetherEngine/Audio/BitstreamOutput.swift)
 plays a silent media clip to prepare the link and sends IEC 61937 bursts
 described as linear PCM. [FFmpeg's S/PDIF muxer](https://github.com/FFmpeg/FFmpeg/blob/n9.1/libavformat/spdifenc.c)
 reads packet headers and timing, builds MAT frames for TrueHD and can drop
 DTS-HD extensions when the transport cannot carry them. Neither the setting
 nor a stream-copy diagnostic guarantees lossless delivery or spatial playback.
 The optional object renderers remain disabled.
+
+### Listening room
+
+The five encoded tests use original 20-second 5.1 music samples, not library
+media. Each test requests just its own format, starts paused and muted, and
+requires the bitstream renderer before playing. Starting a test never changes
+the saved selection. Check the receiver’s reported input as well as the sound
+before confirming. Stop, Back, interruption or a decoder fallback never count
+as confirmation. The 24-second, uncompressed 7.1 LPCM reference uses Apple
+playback and cannot enable passthrough. The output may be downmixed.
+
+The stage shows **source** positions. Four seconds of ensemble music precede
+two-second cues in the order left, center, right, right surround, rear right
+and rear left (7.1 only), left surround and LFE. Four seconds of ensemble
+music close the sample. The player clock indexes a 50 Hz RMS envelope measured
+offline, so the visualizer never taps or scales encoded packets. No height
+channels or object extensions are present in these tests.
+
+`python3 tools/generate-hdmi-samples.py` uses NumPy and FFmpeg to render the
+score and check the channel isolation and envelopes. The committed DTS-HD MA
+file was authored separately with the [ChimeraCraftHD XLL encoder](https://github.com/Arrestis/ChimeraCraftHD/tree/ef708d44b793d583d981f7ab9fe8cc0ca9bd783b/hd-suite)
+offline, not linked into Plozz. For a new score, pair each 512-sample block of
+the 48 kHz, 16-bit 5.1 master (L R C LFE Ls Rs) with its 768 kb/s DTS core
+frame, mux as Matroska and rerun the generator. Verify a bit-exact decode and
+that every 192 kHz type IV burst retains the XLL extension. Original audio
+and offline authoring are not codec licensing or distribution clearance.
 
 ## AirPlay 2 / HomePod Audio Recovery
 

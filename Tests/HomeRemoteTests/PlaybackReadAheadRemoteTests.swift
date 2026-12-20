@@ -193,7 +193,7 @@ final class PlaybackReadAheadRemoteTests: XCTestCase {
             .matching(NSPredicate(format: "hasFocus == true")).firstMatch.exists)
     }
 
-    func testPassthroughRequiresConsentBeforeEnablingOrAddingLosslessFormats() {
+    func testPassthroughChoicesAndTestConsentAreIndependent() {
         let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")
         app.launchArguments = ["--read-ahead-settings-fixture", "--playback-settings-workspace", "--passthrough-settings-fixture"]
         app.launch()
@@ -203,52 +203,45 @@ final class PlaybackReadAheadRemoteTests: XCTestCase {
         XCTAssertTrue(row.label.contains("Experimental"))
         XCTAssertTrue(row.isEnabled, "The saved preference must be editable without an HDMI receiver.")
         XCTAssertEqual(row.value as? String, "Off")
-        let standard = "Standard (AC-3, E-AC-3, DTS core)"
-        let lossless = "Standard + lossless (TrueHD, DTS-HD)"
-        for (option, accept, expected) in [
-            (standard, false, "Off"), (standard, true, "Standard"),
-            (lossless, true, "Standard + lossless"), ("Off", false, "Off")
-        ] {
-            XCUIRemote.shared.press(.select)
-            let choice = app.cells.containing(.any, identifier: option).firstMatch
-            XCTAssertTrue(choice.waitForExistence(timeout: 5))
-            for _ in 0..<3 where !choice.hasFocus { XCUIRemote.shared.press(option == "Off" ? .up : .down) }
-            XCTAssertTrue(waitUntil { choice.hasFocus })
-            if option == standard && !accept {
-                let menu = XCTAttachment(screenshot: app.screenshot())
-                menu.name = "HDMI format choices"
-                menu.lifetime = .keepAlways
-                add(menu)
-            }
-            XCUIRemote.shared.press(.select)
-            if option != "Off" {
-                let alert = app.alerts.firstMatch
-                XCTAssertTrue(alert.waitForExistence(timeout: 5))
-                let title = option == lossless ? "Enable lossless audio passthrough?" : "Enable experimental passthrough?"
-                XCTAssertEqual(alert.label, title)
-                let warning = alert.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "loud static")).firstMatch
-                if option == lossless {
-                    XCTAssertEqual(warning.label, "This is experimental. You may hear loud static or no sound, so test playback at a low volume")
-                    let prompt = XCTAttachment(screenshot: app.screenshot())
-                    prompt.name = "Lossless passthrough confirmation"
-                    prompt.lifetime = .keepAlways
-                    add(prompt)
-                } else {
-                    XCTAssertTrue(warning.label.contains("Start playback at low volume."))
-                }
-                let decision = alert.buttons.matching(NSPredicate(format: "label == %@", accept ? "Enable" : "Cancel")).firstMatch
-                if !decision.hasFocus { XCUIRemote.shared.press(accept ? .right : .left) }
-                XCTAssertTrue(waitUntil { decision.hasFocus })
-                XCUIRemote.shared.press(.select)
-            }
-            XCTAssertTrue(waitUntil { self.hasFocus(row) && row.value as? String == expected })
-            if option == lossless {
-                let selected = XCTAttachment(screenshot: app.screenshot())
-                selected.name = "HDMI lossless selected"
-                selected.lifetime = .keepAlways
-                add(selected)
-            }
+        let remote = XCUIRemote.shared
+        remote.press(.select)
+        let first = app.buttons["hdmi-choice-AC-3"]
+        XCTAssertTrue(waitUntil { self.hasFocus(first) })
+        let test = app.buttons["hdmi-test"]
+        remote.press(.right)
+        XCTAssertTrue(waitUntil { self.hasFocus(test) })
+        XCTAssertEqual(test.label, "Test AC-3")
+        remote.press(.select)
+        XCTAssertTrue(waitUntil { self.hasFocus(app.buttons["hdmi-start"]) })
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "loud static")).firstMatch.exists)
+        remote.press(.menu)
+        XCTAssertTrue(waitUntil { self.hasFocus(test) })
+        XCTAssertEqual(first.value as? String, "Off")
+        remote.press(.left)
+        XCTAssertTrue(waitUntil { self.hasFocus(first) })
+        for accept in [false, true] {
+            remote.press(.select)
+            let alert = app.alerts.firstMatch
+            XCTAssertTrue(alert.waitForExistence(timeout: 5))
+            let decision = alert.buttons.matching(identifier: accept ? "Enable" : "Cancel").firstMatch
+            if !hasFocus(decision) { remote.press(accept ? .right : .left) }
+            XCTAssertTrue(waitUntil { self.hasFocus(decision) })
+            remote.press(.select)
+            XCTAssertTrue(waitUntil { self.hasFocus(first) && first.value as? String == (accept ? "On" : "Off") })
         }
+        XCTAssertEqual(app.buttons["hdmi-choice-E-AC-3"].value as? String, "Off")
+        XCTAssertEqual(app.buttons["hdmi-choice-DTS-HD"].value as? String, "Off")
+        for name in ["E-AC-3", "DTS core", "DTS-HD", "TrueHD", "LPCM"] {
+            remote.press(.down)
+            XCTAssertTrue(waitUntil { self.hasFocus(app.buttons["hdmi-choice-\(name)"]) && test.label == "Test \(name)" })
+        }
+        remote.press(.playPause)
+        XCTAssertTrue(waitUntil { self.hasFocus(app.buttons["hdmi-start"]) })
+        XCTAssertTrue(app.staticTexts["LPCM · 7.1"].exists)
+        remote.press(.menu)
+        XCTAssertTrue(waitUntil { self.hasFocus(test) && test.label == "Test LPCM" })
+        remote.press(.menu)
+        XCTAssertTrue(waitUntil { self.hasFocus(row) && row.value as? String == "1 enabled" })
     }
 
     func testPlaybackAudioRowNoLongerOffersHeightConversion() {

@@ -732,11 +732,13 @@ profiles on that device, not synced to other audio setups. Off selects the
 ordinary compatibility-surround bridge. Height-channel conversion is disabled.
 
 On Apple TV, **HDMI audio passthrough** uses the same Experimental badge as
-tracker sync. This device-local choice defaults to **Off**. The picker lists formats
-for each option. Enabling passthrough or choosing **Standard + lossless** requires confirmation; cancelling
-keeps the previous choice. The setting applies to the next on-demand playback.
+tracker sync. This device-local choice defaults to **Off**. Select a format to
+toggle it, or press Right to reach **Test** for the focused format. Play/Pause
+also opens its test. Start requires a separate press. Enabling a format requires
+confirmation, and backing out of a test keeps the previous choice. The setting
+applies to the next on-demand playback. LPCM is a separate reference, not a toggle.
 It never changes the decoded fallback or syncs to another receiver.
-The menu stays editable on all outputs. Passthrough requires HDMI as the only audio output.
+The controls stay editable on all outputs. Passthrough requires HDMI as the only audio output.
 In Apple TV Settings → Video and Audio, turn off Enhance Dialogue and Reduce Loud Sounds.
 Under Audio Format, turn off Continuous Audio Connection and turn on Dolby Atmos.
 Returning to HDMI alone lets a reloadable title retry the selected format.

@@ -81,6 +81,9 @@ targets:
       - path: App/Resources/Assets.xcassets
       - path: App/Resources/CommunityAssets.xcassets
       - path: App/Resources/Fonts
+      - path: App/Resources/HDMITests
+        type: folder
+        buildPhase: resources
       # The single app-owned String Catalog. SwiftUI/Foundation lookups compiled
       # into the Swift package modules resolve against `Bundle.main`, so ALL UI
       # copy — including strings written in FeatureSettings, AppShell, etc. —
@@ -553,6 +556,9 @@ targets:
         basedOnDependencyAnalysis: false
     sources:
       - path: Tests/FocusHost
+      - path: App/Resources/HDMITests
+        type: folder
+        buildPhase: resources
       - path: Tests/TrackingPresentationSupport/TrackerHistoryImportFixture.swift
       - path: Tests/HomePresentationSupport/UpcomingCaptureFixture.swift
       - path: Tests/HomePresentationSupport/DetailSelectionFixture.swift
