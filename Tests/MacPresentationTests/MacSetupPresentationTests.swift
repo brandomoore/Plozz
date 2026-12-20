@@ -534,26 +534,37 @@ final class MacSetupPresentationTests: XCTestCase {
         host.layoutSubtreeIfNeeded()
         window.displayIfNeeded()
         let knob = cell.knobRect(flipped: slider.isFlipped)
-        let start = slider.convert(CGPoint(x: knob.midX, y: knob.midY), to: nil)
-        let end = slider.convert(CGPoint(x: slider.bounds.midX, y: knob.midY), to: nil)
-        let timestamp = ProcessInfo.processInfo.systemUptime - 0.25
-        func mouse(_ type: NSEvent.EventType, _ point: CGPoint, _ offset: TimeInterval) throws -> NSEvent {
-            try XCTUnwrap(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
-                timestamp: timestamp + offset, windowNumber: window.windowNumber, context: nil,
-                eventNumber: 1, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1))
-        }
-        let down = try mouse(.leftMouseDown, start, 0)
-        let drag = try mouse(.leftMouseDragged, end, 0.1)
-        let up = try mouse(.leftMouseUp, end, 0.2)
-        let hit = host.hitTest(try XCTUnwrap(host.superview).convert(start, from: nil))
+        let start = CGPoint(x: knob.midX, y: knob.midY)
+        let end = CGPoint(x: slider.bounds.midX, y: knob.midY)
+        let hit = host.hitTest(try XCTUnwrap(host.superview).convert(start, from: slider))
         XCTAssertTrue(hit === slider, "\(String(describing: hit))")
-        // Let AppKit dispatch the press and drain drag/up inside its native tracking loop.
-        for event in [down, drag, up] { NSApp.postEvent(event, atStart: false) }
+        if ProcessInfo.processInfo.environment["PLOZZ_INTEL_UI_RUNNER"] == "1" {
+            // Event posting doesn't change the physical button state on the virtual display.
+            XCTAssertTrue(cell.startTracking(at: start, in: slider))
+            XCTAssertTrue(cell.continueTracking(last: start, current: end, in: slider))
+            cell.stopTracking(last: start, current: end, in: slider, mouseIsUp: true)
+            XCTAssertEqual(slider.doubleValue, slider.maxValue / 2, accuracy: 0.5)
+            XCTAssertTrue(slider.sendAction(slider.action, to: slider.target))
+        } else {
+            let timestamp = ProcessInfo.processInfo.systemUptime - 0.25
+            func post(_ type: NSEvent.EventType, _ point: CGPoint, _ offset: TimeInterval) throws {
+                let event = try XCTUnwrap(NSEvent.mouseEvent(with: type, location: slider.convert(point, to: nil),
+                    modifierFlags: [], timestamp: timestamp + offset, windowNumber: window.windowNumber,
+                    context: nil, eventNumber: 1, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1))
+                NSApp.postEvent(event, atStart: false)
+            }
+            try post(.leftMouseDown, start, 0)
+            try post(.leftMouseDragged, end, 0.1)
+            try post(.leftMouseUp, end, 0.2)
+            let press = try XCTUnwrap(window.nextEvent(matching: .leftMouseDown, until: .distantPast, inMode: .default, dequeue: true))
+            NSApp.sendEvent(press)
+        }
+        XCTAssertFalse(player.scrubbing)
+        XCTAssertEqual(try XCTUnwrap(player.pendingPosition), slider.maxValue / 2, accuracy: 0.5)
         try await waitFor("Paused drag did not seek to the midpoint") {
             !player.scrubbing && player.pendingPosition == nil &&
                 abs(player.engine.currentTime - slider.maxValue / 2) < 0.5 && player.state == .paused
         }
-        XCTAssertEqual(slider.doubleValue, slider.maxValue / 2, accuracy: 0.5)
         XCTAssertTrue(window.makeFirstResponder(slider))
         let previous = slider.doubleValue
         XCTAssertTrue(window.firstResponder === slider)
@@ -1236,17 +1247,24 @@ final class MacSetupPresentationTests: XCTestCase {
         session.choosingServer = true
         try session.connect(UserSession(server: source, userID: "u", userName: "Viewer", deviceID: "test", accessToken: "fixture"))
         defer { session.cancelPreparation(); session.closePlayer(); session.library?.deactivate() }
+        // Popover margins vary by macOS version. Anchor row checks to the scroll viewport.
+        func queueViewport(_ panel: NSWindow) throws -> CGRect {
+            let scroll = try XCTUnwrap(firstView(NSScrollView.self, in: XCTUnwrap(panel.contentView)))
+            return scroll.convert(scroll.bounds, to: nil)
+        }
         func waitForQueueFocus(_ panel: NSWindow, near y: Int, capture: String? = nil) async throws {
             let content = try XCTUnwrap(panel.contentView)
+            let viewport = try queueViewport(panel)
             try await waitFor("No focused queue row at \(y)") {
                 content.layoutSubtreeIfNeeded()
                 panel.displayIfNeeded()
                 guard let image = content.bitmapImageRepForCachingDisplay(in: content.bounds) else { return false }
                 content.cacheDisplay(in: content.bounds, to: image)
                 let scale = CGFloat(image.pixelsWide) / content.bounds.width
-                let row = Int(CGFloat(y) * scale)
-                guard let background = image.colorAt(x: Int(20 * scale), y: row)?.usingColorSpace(.sRGB) else { return false }
-                return (Int(22 * scale)...Int(26 * scale)).contains { x in
+                let row = Int((content.bounds.height - viewport.maxY + CGFloat(y)) * scale)
+                let left = viewport.minX
+                guard let background = image.colorAt(x: Int((left + 7) * scale), y: row)?.usingColorSpace(.sRGB) else { return false }
+                return (Int((left + 9) * scale)...Int((left + 13) * scale)).contains { x in
                     guard let color = image.colorAt(x: x, y: row)?.usingColorSpace(.sRGB) else { return false }
                     return abs(color.brightnessComponent - background.brightnessComponent) > 0.35
                 }
@@ -1262,7 +1280,7 @@ final class MacSetupPresentationTests: XCTestCase {
             let inset = max(16, (size.width - 700) / 2)
             return CGPoint(x: offset > 0 ? inset + offset : size.width - inset + offset, y: size.height / 2 + 8)
         }
-        func openQueue(in window: NSWindow, name: String, currentY: Int = 198) async throws -> NSWindow {
+        func openQueue(in window: NSWindow, name: String, currentY: Int = 136) async throws -> NSWindow {
             let existing = Set(NSApp.windows.filter(\.isVisible).map(ObjectIdentifier.init))
             try click(window, at: control(in: window, offset: -100))
             func popover() -> NSWindow? {
@@ -1420,7 +1438,7 @@ final class MacSetupPresentationTests: XCTestCase {
                 player.dismissPanel()
                 try await waitFor("Volume didn't close") { player.panel == nil }
                 let panel = try await openQueue(in: window, name: "Queue-History-1240")
-                try click(panel, at: .init(x: 135, y: panel.contentLayoutRect.height - 122))
+                try queueClick(panel, at: .init(x: 135, y: try queueViewport(panel).maxY - 60))
                 try await waitFor("History didn't select the prior track") { session.player !== player }
             case 4, 5:
                 let generation = session.musicSkip.generation
@@ -1537,32 +1555,33 @@ final class MacSetupPresentationTests: XCTestCase {
         let image = try XCTUnwrap(content.bitmapImageRepForCachingDisplay(in: bounds))
         content.cacheDisplay(in: bounds, to: image)
         let scale = CGFloat(image.pixelsWide) / bounds.width
-        for y in [88, 240] {
+        let viewport = try queueViewport(panel)
+        for y in [26, 178] {
             let pixels = (Int(310 * scale)..<Int(380 * scale)).compactMap {
-                image.colorAt(x: $0, y: Int(CGFloat(y) * scale))?.usingColorSpace(.sRGB)?.brightnessComponent
+                image.colorAt(x: $0, y: Int((bounds.height - viewport.maxY + CGFloat(y)) * scale))?.usingColorSpace(.sRGB)?.brightnessComponent
             }
             XCTAssertGreaterThan(try XCTUnwrap(pixels.max()) - XCTUnwrap(pixels.min()), 0.35, "Invisible clear action")
         }
-        try queueClick(panel, at: .init(x: bounds.width - 42, y: bounds.height - 274))
+        try queueClick(panel, at: .init(x: viewport.maxX - 29, y: viewport.maxY - 212))
         try await waitFor("Move Down didn't move the first upcoming song") {
             session.queue == [current, repeated, current, later, repeated]
         }
-        try await waitForQueueFocus(panel, near: 322)
+        try await waitForQueueFocus(panel, near: 260)
         try press("\u{f700}", code: 126, modifiers: [.function, .numericPad, .option])
         try await waitFor("Option-Up did not follow the moved song") {
             session.queue == [current, repeated, later, current, repeated]
         }
         let originalIDs = session.queueOccurrences
         let currentID = originalIDs[1]
-        try queueClick(panel, at: .init(x: bounds.width - 110, y: bounds.height - 36))
+        try queueClick(panel, at: .init(x: viewport.maxX - 97, y: viewport.maxY + 26))
         try await waitFor("Shuffle did not activate") { session.queueShuffled }
         XCTAssertEqual(session.queueOccurrences.first, currentID)
-        try await waitForQueueFocus(panel, near: 115)
+        try await waitForQueueFocus(panel, near: 53)
         session.enqueue([later], at: .next, from: scope, for: active)
         let insertedID = session.queueOccurrences[1]
         session.editQueue(.move(insertedID, by: 1), for: active)
         XCTAssertEqual(session.queueOccurrences[2], insertedID)
-        try queueClick(panel, at: .init(x: bounds.width - 110, y: bounds.height - 36))
+        try queueClick(panel, at: .init(x: viewport.maxX - 97, y: viewport.maxY + 26))
         try await waitFor("Shuffle did not restore the queue") { !session.queueShuffled }
         var restored = originalIDs
         restored.insert(insertedID, at: 2)
@@ -1571,12 +1590,12 @@ final class MacSetupPresentationTests: XCTestCase {
         XCTAssertEqual(session.queueIndex, 1)
         XCTAssertEqual(active.state, .paused)
         XCTAssertEqual(active.engine.currentTime, time, accuracy: 0.05)
-        try await waitForQueueFocus(panel, near: 198, capture: "Queue-Restored-760")
-        try queueClick(panel, at: .init(x: bounds.width - 75, y: bounds.height - 88))
+        try await waitForQueueFocus(panel, near: 136, capture: "Queue-Restored-760")
+        try queueClick(panel, at: .init(x: viewport.maxX - 62, y: viewport.maxY - 26))
         try await waitFor("Clear History did not keep Up Next") { session.queueOccurrences == Array(restored.dropFirst()) }
         XCTAssertEqual(session.queueIndex, 0)
-        try await waitForQueueFocus(panel, near: 115, capture: "Queue-UpNext-760")
-        try queueClick(panel, at: .init(x: bounds.width - 75, y: panel.contentLayoutRect.height - 160))
+        try await waitForQueueFocus(panel, near: 53, capture: "Queue-UpNext-760")
+        try queueClick(panel, at: .init(x: viewport.maxX - 62, y: try queueViewport(panel).maxY - 98))
         try await waitFor("Clear Up Next did not keep the current occurrence") { session.queueOccurrences == [currentID] }
         XCTAssertEqual(active.engine.volume, 0)
         XCTAssertEqual(active.state, .paused)
@@ -1586,9 +1605,9 @@ final class MacSetupPresentationTests: XCTestCase {
         session.enqueue([repeated, current, later], at: .last, from: scope, for: active)
         session.editQueue(.shuffle, for: active)
         let selectedID = session.queueOccurrences[1]
-        panel = try await openQueue(in: previewWindow, name: "Queue-Shuffled-760", currentY: 115)
+        panel = try await openQueue(in: previewWindow, name: "Queue-Shuffled-760", currentY: 53)
         try press("\u{f701}", code: 125, modifiers: [.function, .numericPad])
-        try await waitForQueueFocus(panel, near: 196)
+        try await waitForQueueFocus(panel, near: 134)
         try press("\r", code: 36)
         try await waitFor("Return did not play the highlighted occurrence") {
             session.player != nil && session.player !== active && session.queueIndex == 1 && !session.busy
@@ -2943,7 +2962,7 @@ final class MacSetupPresentationTests: XCTestCase {
                 }
                 func rendered(_ topic: String, x: Int, y: Int, matches: (NSColor) -> Bool) async throws -> NSBitmapImageRep {
                     let deadline = ContinuousClock.now + .seconds(5)
-                    if topic == "Detail", #available(macOS 26, *) {
+                    if (topic == "Detail" || topic == "Saved"), #available(macOS 26, *) {
                         var image: NSBitmapImageRep
                         repeat {
                             host.layoutSubtreeIfNeeded()

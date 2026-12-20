@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 import XCTest
 
@@ -13,11 +14,10 @@ extension XCTestCase {
 
     func toggleFixtureFullscreen(_ window: NSWindow, entering: Bool) async throws {
         let name = entering ? NSWindow.didEnterFullScreenNotification : NSWindow.didExitFullScreenNotification
-        let finished = expectation(forNotification: name, object: window)
-        if ProcessInfo.processInfo.environment["PLOZZ_INTEL_UI_RUNNER"] == "1" {
-            let dock = !NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock").isEmpty
-            print("Fullscreen entering=\(entering) dock=\(dock) active=\(NSApp.isActive) key=\(window.isKeyWindow) screen=\(window.screen != nil) space=\(window.isOnActiveSpace)")
-        }
+        var finished = false
+        let observer = NotificationCenter.default.publisher(for: name, object: window)
+            .sink { _ in finished = true }
+        defer { observer.cancel() }
         // Start the Space transition in AppKit's event loop, outside the test's key dispatch.
         for type in [NSEvent.EventType.keyDown, .keyUp] {
             let key = try XCTUnwrap(NSEvent.keyEvent(with: type, location: .zero, modifierFlags: [],
@@ -25,7 +25,14 @@ extension XCTestCase {
                 characters: "f", charactersIgnoringModifiers: "f", isARepeat: false, keyCode: 3))
             NSApp.postEvent(key, atStart: false)
         }
-        await fulfillment(of: [finished], timeout: 6)
+        let deadline = ContinuousClock.now + .seconds(6)
+        while !finished {
+            guard ContinuousClock.now < deadline else {
+                XCTFail("No \(name.rawValue): window \(window.frame), screen \(String(describing: window.screen?.frame))")
+                throw CancellationError()
+            }
+            try await Task.sleep(for: .milliseconds(20))
+        }
         XCTAssertEqual(window.styleMask.contains(.fullScreen), entering)
     }
 

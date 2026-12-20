@@ -263,13 +263,13 @@ final class MacSeriesTests: XCTestCase {
         XCTAssertFalse(requests.contains { $0.target.contains("/future/Images/") || $0.target.contains("PlaybackInfo") })
         XCTAssertNil(session.player)
         func openMenu(at point: CGPoint) throws {
-            for type in [NSEvent.EventType.rightMouseDown, .rightMouseUp] {
-                let event = try XCTUnwrap(NSEvent.mouseEvent(
-                    with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
-                    windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1,
-                    pressure: type == .rightMouseUp ? 0 : 1))
-                NSApp.postEvent(event, atStart: false)
-            }
+            let event = try XCTUnwrap(NSEvent.mouseEvent(
+                with: .rightMouseDown, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
+            window.sendEvent(event)
+            window.sendEvent(try XCTUnwrap(NSEvent.mouseEvent(
+                with: .rightMouseUp, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 0)))
         }
         try await choose("Refresh Metadata", inspect: { menu in
             XCTAssertNil(menu.item(withTitle: "Mark Watched Up to Here"))
@@ -281,6 +281,7 @@ final class MacSeriesTests: XCTestCase {
             try await Task.sleep(for: .milliseconds(20))
         }
         let revision = root.revision
+        _ = try await rendered("Series-Refreshed", expectsPlaceholder: true, matching: orange)
         try await choose("Mark Watched Up to Here") { try openMenu(at: XCTUnwrap(placeholderPoint)) }
         let writeDeadline = ContinuousClock.now + .seconds(4)
         while root.revision == revision {
