@@ -51,7 +51,7 @@ public struct CinemaPreviewSettingsSupport: Equatable, Sendable {
     }
 
     func isEnabled(_ settings: CinemaPreviewSettings) -> Bool {
-        settings.isEnabled && (settings.source != .server || hasEpisodeServer
+        settings.isEnabled && ((settings.source != .server && settings.source != .discover) || hasEpisodeServer
             || (hasPlexMovies && settings.playBefore != .episodes))
     }
 
@@ -64,7 +64,7 @@ public struct CinemaPreviewSettingsSupport: Equatable, Sendable {
     }
 
     func showsLibraryEditor(_ settings: CinemaPreviewSettings) -> Bool {
-        isEnabled(settings) && settings.source != .server && (
+        isEnabled(settings) && settings.source != .server && settings.source != .discover && (
             trailerLibraries.count > 1 || trailerLibraries.contains { settings.libraries.hidden.contains($0.key) }
         )
     }
@@ -74,8 +74,8 @@ public struct CinemaPreviewSettingsSupport: Equatable, Sendable {
     func enabling(_ settings: CinemaPreviewSettings, from source: CinemaPreviewSettings.Source) -> CinemaPreviewSettings {
         var result = settings
         result.source = hasServer ? source : .plozz
-        if result.source == .server && !hasEpisodeServer { result.playBefore = .movies }
-        if result.source != .server, result.libraries.order.isEmpty, trailerLibraries.count > 1 {
+        if (result.source == .server || result.source == .discover) && !hasEpisodeServer { result.playBefore = .movies }
+        if result.source != .server, result.source != .discover, result.libraries.order.isEmpty, trailerLibraries.count > 1 {
             result.libraries.order = trailerLibraries.map(\.key)
         }
         result.isEnabled = true
@@ -181,7 +181,7 @@ private struct CinemaPreviewSettingsControl: View {
                 .accessibilityIdentifier("cinema-previews-source")
                 .accessibilityHint(Text(sourceNote))
             }
-            if settings.source != .server || support.hasEpisodeServer {
+            if (settings.source != .server && settings.source != .discover) || support.hasEpisodeServer {
                 SettingsMenuRow(title: "Play before", value: Text(settings.playBefore.title)) {
                     Picker("Play before", selection: $settings.playBefore) {
                         ForEach(CinemaPreviewSettings.PlayBefore.allCases, id: \.self) { Text($0.title).tag($0) }
@@ -223,7 +223,9 @@ private struct CinemaPreviewSettingsControl: View {
         switch settings.source {
         case .automatic: "If the server has no trailers or pre-rolls, Plozz picks trailers from your libraries."
         case .server: "Play trailers and pre-rolls provided by your media server."
-        case .plozz: "Plozz picks movie trailers from your libraries instead of using server pre-rolls."
+        case .plozz: "Play trailers for movies in your libraries."
+        case .discover: "Play server trailers for movies outside your libraries. Requires a server that offers them."
+        case .mixed: "Mix Discover trailers with trailers from your libraries."
         }
     }
 
@@ -238,7 +240,9 @@ private struct CinemaPreviewSettingsControl: View {
         switch source {
         case .automatic: Text("Automatic")
         case .server: Text("Server")
-        case .plozz: Text(verbatim: "Plozz")
+        case .plozz: Text("My Libraries")
+        case .discover: Text("Discover")
+        case .mixed: Text("Mixed")
         }
     }
 

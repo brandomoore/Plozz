@@ -587,6 +587,7 @@ public struct PlexClient: Sendable {
 
     func libraryCandidates(titles: [String], types: [Int]) async throws -> [PlexMetadata] {
         let query = containerQuery(start: 0, size: 100) + [
+            URLQueryItem(name: "includeGuids", value: "1"),
             URLQueryItem(name: "type", value: types.map(String.init).joined(separator: ",")),
             URLQueryItem(name: "title", value: titles.joined(separator: ","))
         ]

@@ -5,7 +5,7 @@ public struct CinemaPreviewSettings: Codable, Equatable, Hashable, Sendable {
     public static var title: LocalizedStringResource { "Trailers before playback" }
 
     public enum Source: String, Codable, CaseIterable, Sendable {
-        case server, automatic, plozz
+        case server, automatic, plozz, discover, mixed
 
         fileprivate var defaultTrailerCount: Int { self == .server ? 0 : 2 }
 
@@ -13,7 +13,7 @@ public struct CinemaPreviewSettings: Codable, Equatable, Hashable, Sendable {
         public var trailerCounts: ClosedRange<Int> {
             switch self {
             case .server: 0...5
-            case .automatic, .plozz: 1...5
+            case .automatic, .plozz, .discover, .mixed: 1...5
             }
         }
 

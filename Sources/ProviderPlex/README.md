@@ -131,9 +131,9 @@ different first feature yields no clips.
 
 Local trailers and custom clips need their own rating key and a playable
 `/library/parts/…` resource. Both modes also accept Plex Pass trailers with
-a canonical library key and verified IVA video parts. Those parts redirect
-outside PMS, so Plozz requests a server transcode by rating key instead. It
-never uses the IVA path for direct playback, scrubbing or download. If PMS
+a canonical library key and verified IVA video parts. For `iva://` records
+Plozz requests a server transcode by rating key. It never uses the IVA part
+path for direct playback, scrubbing or download. If PMS
 cannot transcode the clip, playback moves on. For an attached trailer, Plozz
 prefers a local file and knows the movie from its extras endpoint.
 
@@ -141,7 +141,15 @@ Preview playback rechecks clip identity and part eligibility against fresh
 metadata. In a server queue, an explicit `parentRatingKey` or
 library `parentKey` can identify an advertised movie if the current viewer can
 read it. Titles, artwork and the requested feature are never substitutes for
-a missing parent.
+a missing parent for a library extra.
+
+For theatrical and Blu-ray promotions, PMS can supply a signed HTTPS MP4
+GUID instead. Plozz checks the IVA host, path, query and asset ID against
+every rendition and the queued asset, then plays the fresh URL without PMS
+headers. Only the asset ID goes into trailer history. An unambiguous TMDB
+title and year match can identify the advertised movie, not a playable copy.
+An unidentified promotion has no movie actions. A TMDB ID alone is not a
+Plex Watchlist binding.
 
 ## Extra resume fallback
 

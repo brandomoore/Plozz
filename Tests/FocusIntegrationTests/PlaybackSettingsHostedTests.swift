@@ -394,6 +394,11 @@ final class PlaybackSettingsHostedTests: XCTestCase {
         try await checkFocusTargets(7) // One library disclosure, not a target per library.
         playback.settings.cinemaPreviews.source = .plozz
         try await checkFocusTargets(7)
+        playback.settings.cinemaPreviews.source = .discover
+        try await checkFocusTargets(5)
+        _ = try visibleText(in: window, attachment: "Discover-trailers-TV")
+        playback.settings.cinemaPreviews.source = .mixed
+        try await checkFocusTargets(7)
     }
 
     func testPlayerTabsShareOneSettingsGroupWithoutAnInfoToggle() async throws {

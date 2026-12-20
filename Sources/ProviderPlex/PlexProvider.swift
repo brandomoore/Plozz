@@ -1370,8 +1370,23 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryCatalogCandida
         let detail = try await client.metadata(ratingKey: itemID, includeChapters: true)
         let hostedPreview = streaming?.isCinemaPreview == true && !detail.isServerClip
         if streaming?.isCinemaPreview == true {
-            guard detail.ratingKey == itemID, detail.isPlayableCinemaClip else {
+            guard detail.ratingKey == itemID, detail.isPlayableCinemaClip,
+                  streaming?.promotionalAssetID == detail.promotion.map({ "iva:\($0.asset)" }) else {
                 throw StreamingQualityError.sourceUnavailable
+            }
+            if let promotion = detail.promotion, let streaming {
+                guard !forceTranscode, !streaming.forceTranscoding, let first = detail.Media?.first,
+                      mediaSourceID == nil || first.id.map(String.init) == mediaSourceID,
+                      streaming.quality.permitsOriginal(
+                          bitrate: promotion.bitrate * 1000 + streaming.quality.audioBitrate,
+                          width: first.width, height: first.height
+                      ) else {
+                    throw StreamingQualityError.sourceUnavailable
+                }
+                var request = PlaybackRequest(item: map(metadata: detail).taggingSource(accountID),
+                                              streamURL: promotion.url, sourceProvider: .plex)
+                request.suppressOrdinaryWatchReporting = true
+                return request
             }
         }
         let mediaList = detail.Media ?? []
@@ -2770,7 +2785,8 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryCatalogCandida
         // Stash the canonical Plex global guid (e.g. plex://movie/5d77...) so the
         // account-level Watchlist (Discover) writer can address the item even
         // though it's keyed globally rather than by the per-server ratingKey.
-        if let guid = dto.guid?.trimmingCharacters(in: .whitespacesAndNewlines), !guid.isEmpty {
+        if let guid = dto.guid?.trimmingCharacters(in: .whitespacesAndNewlines), !guid.isEmpty,
+           dto.type != "clip" || !guid.lowercased().hasPrefix("https://") {
             ids["PlexGuid"] = guid
         }
         return ids

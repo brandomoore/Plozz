@@ -270,12 +270,19 @@ picks: Jellyfin and Emby choose their own movie or episode queues, and Plex
 movie queues default to **Pre-roll only** until the viewer requests trailers.
 **Automatic** uses the playing server’s trailers or pre-rolls first. If none
 are available, Plozz picks trailers from the profile’s movie libraries.
-**Plozz** skips server queues and works with network shares and Silo too.
+**My Libraries** skips server queues and works with network shares and Silo too.
+**Discover** selects identified server trailers without a matching movie in
+the viewer's active libraries. A connected Plex server can supply theatrical
+or Blu-ray previews for a movie playing elsewhere if it has the same movie
+by verified external ID. Identification of these promotions requires TMDB.
+**Mixed** alternates Discover and library picks, starting with Discover.
+With no qualifying previews, Discover goes straight to the feature and Mixed
+can still use library trailers. External YouTube links never autoplay.
 With no native queue provider, **Play trailers** starts off. Enabling it
-selects Plozz without a one-option menu.
-The count applies to Plozz picks and Plex movies, not to Jellyfin or Emby.
+selects My Libraries without a one-option menu.
+The count does not change Jellyfin or Emby's native intro sequence.
 
-With multiple eligible libraries, Automatic and Plozz link to **Plozz trailer libraries**.
+With multiple eligible libraries, Automatic, Mixed and My Libraries link to **Plozz trailer libraries**.
 Reorder or disable libraries here without changing Home, navigation, the playing
 server's queue or the feature itself. A single enabled library needs no editor.
 Both watched filters default on. Kids profiles have no cinema controls.

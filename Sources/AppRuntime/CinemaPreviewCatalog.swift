@@ -1,6 +1,7 @@
 import CoreModels
 import CoreNetworking
 import Foundation
+import MetadataKit
 
 /// A bounded, read-only probe. In particular, never open a playback session
 /// just to find out whether a candidate has a trailer.
@@ -8,8 +9,8 @@ actor CinemaPreviewCatalog {
     static let width = 3
     static let probeLimit = 12
     private static let shelfSize = 24
-    private let origin: ResolvedAccount
     private let accounts: [ResolvedAccount]
+    private let inventory: [ResolvedAccount]
     private let scope: LibraryMatchScope
     private let libraries: LibraryContentLayout
     private struct Shelf: Sendable {
@@ -28,10 +29,10 @@ actor CinemaPreviewCatalog {
         origin: ResolvedAccount, accounts: [ResolvedAccount], scope: LibraryMatchScope, libraries: LibraryContentLayout,
         checkCurrent: @escaping @MainActor @Sendable () throws -> Void
     ) {
-        self.origin = origin
         // IPTV VOD can be the feature, but its search would bootstrap a full
         // catalog. It has neither a bounded title lookup nor attached trailers.
         var ordered = [origin] + accounts.filter { $0.account.id != origin.account.id }
+        inventory = ordered.filter { $0.provider.kind != .iptv }
         if !libraries.order.isEmpty {
             let ranks = ordered.map { account in
                 libraries.order.firstIndex {
@@ -55,12 +56,34 @@ actor CinemaPreviewCatalog {
     }
 
     func serverPreviews(for item: MediaItem, trailerCount: Int) async throws -> [CinemaPreview] {
-        let requiresLibraryID = !scope.disabledLibraryIDs(for: origin.account.id).isEmpty
-        return try await read(until: deadline) { [origin] in
-            try await origin.provider.cinemaPreviews(
+        guard let source = inventory.first(where: { $0.account.id == item.sourceAccountID }) else { return [] }
+        let requiresLibraryID = !scope.disabledLibraryIDs(for: source.account.id).isEmpty
+        return try await read(until: deadline) {
+            try await source.provider.cinemaPreviews(
                 for: item, trailerCount: trailerCount, requiresLibraryID: requiresLibraryID
             )
         }
+    }
+
+    func identifyingPromotions(_ previews: [CinemaPreview]) async throws -> [CinemaPreview] {
+        let pending = previews.filter {
+            $0.promotionalAssetID != nil && $0.advertised == nil && $0.clip.productionYear != nil
+        }
+        guard !pending.isEmpty else { return previews }
+        let matches: [[CinemaPreview]] = try await collect(
+            Array(pending.prefix(5)), key: { "promotion:\($0.clip.id)" }, budget: .milliseconds(1200)
+        ) { preview in
+            guard let year = preview.clip.productionYear,
+                  let movie = try await DetailMetadataResolver.household.promotedMovie(
+                      title: preview.clip.title, year: year
+                  ), !HeroDiscoveryIdentityVerification.hasConflictingStrongIdentity(preview.clip, movie)
+            else { return [] }
+            var identified = preview
+            identified.advertised = movie
+            return [identified]
+        }
+        let resolved = matches.flatMap { $0 }
+        return previews.map { preview in resolved.first { $0.clip.id == preview.clip.id } ?? preview }
     }
 
     private func orderedShelves() async throws -> [Shelf] {
@@ -205,17 +228,21 @@ actor CinemaPreviewCatalog {
 
     /// Candidate search is only a hint. The queue verifies a common strong
     /// identity with no contradictory IDs before using another viewer's result.
-    func otherCopies(of movies: [MediaItem]) async throws -> [MediaItem] {
+    func otherCopies(of movies: [MediaItem], forDiscovery: Bool = false, plexOnly: Bool = false) async throws -> [MediaItem] {
         var seen = Set<String>()
         let subjects = movies.filter {
-            !$0.hasBeenPlayed && !$0.isPlayed && MediaItemIdentity.hasStrongRetargetIdentity($0)
+            (forDiscovery || (!$0.hasBeenPlayed && !$0.isPlayed)) && MediaItemIdentity.hasStrongRetargetIdentity($0)
                 && seen.insert($0.stablePresentationID).inserted
         }.prefix(6)
-        let peers = accounts.filter { account in subjects.contains { $0.sourceAccountID != account.account.id } }
+        let peers = (forDiscovery ? inventory : accounts).filter { account in
+            (!plexOnly || account.provider.kind == .plex) && subjects.contains { $0.sourceAccountID != account.account.id }
+        }
+        let requiresInventory = forDiscovery && !plexOnly
+        if requiresInventory && (expired || peers.contains(where: { interrupted.contains($0.account.id) })) {
+            throw AppError.serverUnreachable
+        }
         guard !expired, !peers.isEmpty else { return [] }
-        let matches: [[MediaItem]] = try await collect(
-            peers, key: \.account.id, budget: .milliseconds(650)
-        ) { [scope, checkCurrent] account in
+        let lookup: @Sendable (ResolvedAccount) async throws -> [MediaItem] = { [scope, checkCurrent] account in
             let disabled = scope.disabledLibraryIDs(for: account.account.id)
             let titles = Array(subjects.filter { $0.sourceAccountID != account.account.id })
             var hits: [MediaItem] = []
@@ -229,11 +256,20 @@ actor CinemaPreviewCatalog {
             }
             return hits.prefix(48).compactMap { CinemaPreviewDiscovery.movie($0, on: account, scope: scope) }
         }
-        return matches.flatMap { $0 }
+        var copies: [MediaItem] = []
+        for start in stride(from: 0, to: peers.count, by: 4) {
+            let batch = Array(peers.dropFirst(start).prefix(4))
+            let matches = try await collect(
+                batch, key: \.account.id, budget: .milliseconds(650), requireAll: requiresInventory, fetch: lookup
+            )
+            copies += matches.joined()
+        }
+        return copies
     }
 
     private func collect<Input: Sendable, Item: Sendable>(
         _ inputs: [Input], key: (Input) -> String, owner: ((Input) -> String?)? = nil, budget: Duration,
+        requireAll: Bool = false,
         fetch: @escaping @Sendable (Input) async throws -> [Item]
     ) async throws -> [[Item]] {
         let available = inputs.filter { !interrupted.contains(owner?($0) ?? key($0)) }
@@ -262,6 +298,7 @@ actor CinemaPreviewCatalog {
         }
         if !result.failures.isEmpty {
             PlozzLog.playback.error("Cinema previews: some catalog reads were unavailable.")
+            if requireAll { throw AppError.serverUnreachable }
         }
         return result.value
     }

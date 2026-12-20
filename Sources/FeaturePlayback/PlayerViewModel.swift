@@ -1819,6 +1819,7 @@ public final class PlayerViewModel {
             options.subtitleLanguage = behavior.resolvedPreferredLanguage
             options.startPosition = itemID == self.itemID ? startPosition : 0
             options.isCinemaPreview = isCinemaPreview
+            options.promotionalAssetID = cinemaSession?.current?.promotionalAssetID
             if itemID == self.itemID, let retry = streamingQuality.fallbackCodec { options.codec = retry }
             let source = itemID == self.itemID ? (streamingMediaSourceID ?? mediaSourceID) : mediaSourceID
             let preferenceItem: MediaItem?

@@ -76,8 +76,8 @@ final class CinemaPreviewDiscoveryTests: XCTestCase {
             for source in CinemaPreviewSettings.Source.allCases {
                 for (scope, item, included) in starts {
                     let hasNative = kind == .jellyfin || kind == .emby || (kind == .plex && item.kind == .movie)
-                    let usesNative = source != .plozz && hasNative
-                    let eligible = included && (source != .server || hasNative)
+                    let usesNative = (source == .server || source == .automatic) && hasNative
+                    let eligible = included && source != .discover && (source != .server || hasNative)
                     for count in (source == .server ? 0 : 1)...5 {
                         model.settings.cinemaPreviews = .init(
                             isEnabled: true, source: source, playBefore: scope, trailerCount: count,
@@ -121,10 +121,57 @@ final class CinemaPreviewDiscoveryTests: XCTestCase {
                         libraries: .init(order: ["primary:movies"])
                     )
                     let result = try await discovery(settings, [provider.resolved]).previews(for: feature, startPosition: 0)
-                    XCTAssertEqual(result.map(\.clip.id), expected, "\(kind) \(source) \(hideMovies) \(hideTrailers)")
+                    XCTAssertEqual(result.map(\.clip.id), source == .discover ? [] : expected,
+                                   "\(kind) \(source) \(hideMovies) \(hideTrailers)")
                 }
             }
         }
+    }
+
+    func testDiscoverUsesVerifiedPlexCopyAndExcludesOwnedMoviesAcrossServers() async throws {
+        let copy = MediaItem(id: "42", title: "Feature", kind: .movie, providerIDs: ["Tmdb": "90"])
+        let owned = MediaItem(id: "owned", title: "Owned", kind: .movie, providerIDs: ["Tmdb": "91"], libraryID: "movies")
+        let missing = MediaItem(id: "new", title: "New", kind: .movie, providerIDs: ["Tmdb": "92"],
+                                locallyValidatedPlayableSource: false)
+        for kind in [ProviderKind.jellyfin, .emby, .silo, .mediaShare] {
+            let origin = PreviewProvider(kind, latest: [owned], clips: ["owned": [clip("local")]], matches: [owned])
+            let plex = PreviewProvider(.plex, id: "other", native: [
+                trailer("unknown"), trailer("already", for: owned.removingDiscoveryOwnership()),
+                trailer("promo", for: missing)
+            ], matches: [copy])
+            let accounts = [origin.resolved, plex.resolved]
+            let service = discovery(.init(source: .discover), accounts)
+            let result = try await service.previews(for: feature, startPosition: 0)
+            XCTAssertEqual(result.map(\.clip.id), ["promo"])
+            XCTAssertEqual(result.first?.clip.sourceAccountID, "other")
+            XCTAssertEqual(result.first?.advertised?.requestTMDbID, 92)
+            XCTAssertNil(result.first?.advertised?.sourceAccountID)
+            let mixed = try await discovery(.init(source: .mixed), accounts).previews(for: feature, startPosition: 0)
+            XCTAssertEqual(mixed.map(\.clip.id), ["promo", "local"], "\(kind)")
+            let wrong = PreviewProvider(.plex, id: "other", native: [trailer("wrong", for: missing)], matches: [owned])
+            let blocked = try await discovery(.init(source: .discover), [origin.resolved, wrong.resolved])
+                .previews(for: feature, startPosition: 0)
+            XCTAssertTrue(blocked.isEmpty)
+        }
+    }
+
+    func testDiscoverChecksLaterAccountsAndUsesStablePromotionHistory() async throws {
+        let movie = MediaItem(id: "owned", title: "Owned", kind: .movie, providerIDs: ["Tmdb": "91"])
+        let preview = CinemaPreview(clip: clip("temporary"), advertised: movie.removingDiscoveryOwnership(),
+                                    isTrailer: true, promotionalAssetID: "iva:123")
+        let origin = PreviewProvider(.plex, native: [preview])
+        let accounts = [origin.resolved] + (1...3).map { PreviewProvider(.jellyfin, id: "peer-\($0)").resolved }
+        let fifth = PreviewProvider(.emby, id: "last", matches: [movie])
+        let excluded = try await discovery(.init(source: .discover), accounts + [fifth.resolved])
+            .previews(for: feature, startPosition: 0)
+        XCTAssertTrue(excluded.isEmpty)
+        let service = discovery(.init(source: .discover), accounts + [PreviewProvider(.emby, id: "empty").resolved])
+        let queue = try await service.previews(for: feature, startPosition: 0)
+        var completed = try XCTUnwrap(queue.first)
+        completed.clip = clip("previous-key").taggingSource("primary")
+        service.markWatched(completed)
+        let repeatQueue = try await service.previews(for: feature, startPosition: 0)
+        XCTAssertTrue(repeatQueue.isEmpty)
     }
 
     func testOnlyFreshAuthorizedFeatureStartsReadProviders() async throws {
