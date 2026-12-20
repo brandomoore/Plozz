@@ -18,19 +18,20 @@ vertex float4 stageVertex(uint index [[vertex_id]]) {
     return float4(xy * 2.0 - 1.0, 0, 1);
 }
 
-constant float pitchSin = 0.42261826;
-constant float pitchCos = 0.90630779;
 constant float3 amber = float3(232, 184, 125) / 255.0;
 constant float3 pearl = float3(255, 242, 220) / 255.0;
 
-float2 rim(float angle) {
+float2 rim(float angle, float pitchSin) {
     return float2(sin(angle), pitchSin * cos(angle));
 }
 
-float2 project(float angle, float elevation) {
-    // Recess the upper lenses so the far pair stays inside the glass silhouette.
-    float2 point = rim(angle) * cos(elevation) + float2(0, pitchCos * sin(elevation));
-    return point * (1 - 0.12 * smoothstep(0.55, 0.95, point.y));
+float2 project(float angle, float elevation, float pitchSin) {
+    // Foreshorten the far pair and spread the near pair across the ceiling.
+    float height = sin(elevation);
+    float depth = cos(angle) * cos(elevation);
+    float spread = 1 + height * (0.14 - depth);
+    return float2(sin(angle) * cos(elevation) * spread,
+                  height * 0.90 + depth * pitchSin * (1 - 0.24 * height));
 }
 
 float soft(float distance, float width) {
@@ -41,13 +42,13 @@ float soft(float distance, float width) {
 constant float3 moon = float3(0.73, 0.84, 1);
 constant float3 smoke = float3(0.86, 0.89, 0.95);
 
-float3 listener(float3 base, float2 p, float aa, float2 source, float power, float ambient) {
+float3 listener(float3 base, float2 p, float aa, float3 source, float power, float ambient) {
     float2 q = p / 0.064;
     float r = length(q);
     if (r > 1 + aa * 16) return base;
     float3 n = float3(q, sqrt(saturate(1 - dot(q,q))));
     float key = saturate(dot(n, float3(-0.32, 0.84, 0.43)));
-    float side = dot(n, normalize(float3(source.x, 0.05, -source.y / pitchSin)));
+    float side = dot(n, normalize(source));
     float3 metal = smoke * (0.095 + 0.48 * key + 0.09 * pow(1 - n.z, 2.0));
     metal += pearl * (0.42 * pow(key, 10.0) + 0.2 * soft(n.y + 0.74, 0.14));
     metal += amber * (power * pow(saturate(side), 5.0) * 0.5 + ambient * 0.18 * dot(q,q));
@@ -56,7 +57,7 @@ float3 listener(float3 base, float2 p, float aa, float2 source, float power, flo
 
 // Fixed glass inclusions. The equator passes through the lens and bends
 // across its face; only the illumination changes between channel cues.
-float3 lens(float3 base, float2 offset, float2 pos, float size, float aa, float light) {
+float3 lens(float3 base, float2 offset, float2 pos, float size, float aa, float light, float pitchSin) {
     float2 outward = normalize(float2(pos.x, pos.y / (pitchSin * pitchSin)));
     float2 tangent = float2(outward.y, -outward.x);
     float2 q = float2(dot(offset,tangent), dot(offset,outward) * 1.10) / size;
@@ -81,8 +82,26 @@ float3 lens(float3 base, float2 offset, float2 pos, float size, float aa, float 
     return mix(seat, mix(glass, lit, light), mask);
 }
 
+// A foreshortened, downward-facing aperture, distinct from the round rim lenses.
+float3 downlight(float3 base, float2 delta, float width, float aa, float light) {
+    float2 q = delta / width;
+    if (abs(q.x) > 1.2 || abs(q.y) > 0.7) return base;
+    float edge = aa / width;
+    float rim = length(q * float2(1, 3.4));
+    float cap = length(float2(q.x, (q.y - 0.10) * 3.0));
+    float3 housing = base * 0.20 + smoke * (0.075 + 0.24 * soft(cap - 0.9, 0.14));
+    base = mix(base, housing, 1 - smoothstep(1 - edge, 1 + edge, cap));
+    float3 lip = mix(smoke * 0.46, pearl, light);
+    float3 diffuser = mix(moon * 0.14, amber + pearl * 0.32, light);
+    diffuser += lip * (0.40 * soft(rim - 0.95, 0.10 + edge) + 0.18 * soft(q.y + 0.16, 0.10));
+    return mix(base, diffuser, 1 - smoothstep(1 - 2 * edge, 1 + 2 * edge, rim));
+}
+
 fragment float4 stageFragment(float4 position [[position]], constant Stage &s [[buffer(0)]]) {
     float2 size = s.viewport.xy;
+    // Lower the camera only for 5.1.4, leaving clear space between the two planes.
+    float pitchSin = mix(0.42261826, 0.31, s.overhead.x);
+    float pitchCos = sqrt(1 - pitchSin * pitchSin);
     float scale = min(size.x / 2.37, size.y / 1.75);
     float2 p = (position.xy - size * 0.5) * float2(1,-1) / scale;
     p.y += (1.0 - pitchSin) * 0.5;
@@ -93,7 +112,7 @@ fragment float4 stageFragment(float4 position [[position]], constant Stage &s [[
     float yaw = s.effects.x;
     float wide = s.viewport.w;
     float energy = s.light.w;
-    float2 source = project(s.light.x, s.overhead.y);
+    float2 source = project(s.light.x, s.overhead.y, pitchSin);
     float above = smoothstep(0.0, s.overhead.w, s.overhead.y);
     float power = s.light.y * (0.38 + energy * 0.68);
     float group = s.front.w;
@@ -155,7 +174,7 @@ fragment float4 stageFragment(float4 position [[position]], constant Stage &s [[
     for (int i = 0; i < 7; ++i) {
         float presence = i >= 5 ? wide : 1;
         if (presence < 0.001) continue;
-        float2 pos = rim(angles[i] + yaw) * 0.982;
+        float2 pos = rim(angles[i] + yaw, pitchSin) * 0.982;
         float2 delta = p - pos;
         float strength = lights[i] * presence;
         float intensity = strength * (0.43 + 0.56 * mix(energy, strength, group));
@@ -170,36 +189,41 @@ fragment float4 stageFragment(float4 position [[position]], constant Stage &s [[
         color += pearl * strength * 0.32 * band * soft(dist, 0.18);
         color += shell * amber * intensity * 0.12 * soft(delta.x + pos.x * delta.y * 0.36, 0.095)
                * soft(delta.y - 0.16, 0.26) * smoothstep(0.0,0.08,delta.y);
-        float3 socket = lens(color, delta, pos, lensSize, aa, saturate(strength * 1.18));
+        float3 socket = lens(color, delta, pos, lensSize, aa, saturate(strength * 1.18), pitchSin);
         color = mix(color, socket, presence);
     }
     if (s.overhead.x > 0.001) {
         float presence = s.overhead.x;
         float a = s.overhead.z;
         float anglesAbove[4] = { -a, a, a - M_PI_F, M_PI_F - a };
-        float2 wake = project(s.light.x - 0.45 * s.light.z, s.overhead.y);
-        color += shell * amber * above * power * (0.32 * soft(length(p - source), 0.22)
-                                               + 0.16 * soft(length(p - wake), 0.16));
+        float2 wake = project(s.light.x - 0.45 * s.light.z, s.overhead.y, pitchSin);
+        color += shell * amber * above * power * (0.18 * soft(length(p - source), 0.22)
+                                               + 0.12 * soft(length(p - wake), 0.16));
         for (int i = 0; i < 4; ++i) {
             float angle = anglesAbove[i] + yaw;
-            float2 pos = project(angle, s.overhead.w);
+            float2 pos = project(angle, s.overhead.w, pitchSin);
             float2 delta = p - pos;
             float light = presence * s.heights[i];
             float intensity = light * (0.38 + 0.62 * mix(energy, light, group));
-            float2 footprint = rim(angle) * cos(s.overhead.w);
-            float reflection = soft(length((p - footprint) * float2(1, 2.3)), 0.21) * floorMask;
-            float shaft = soft(delta.x + delta.y * pos.x * 0.22, 0.06 + abs(delta.y) * 0.22)
-                        * soft(delta.y + 0.15, 0.33);
-            color += amber * intensity * (shell * (0.21 * shaft + 0.42 * soft(length(delta), 0.12))
-                                       + reflection * 0.20);
-            float3 socket = lens(color, delta, pos, i < 2 ? 0.052 : 0.063, aa, saturate(light * 1.18));
+            float width = i < 2 ? 0.084 : 0.105;
+            float drop = max(0.0, -delta.y);
+            float spread = width * 0.84 + drop * 0.30;
+            float beam = (1 - smoothstep(0.46, 1.18, abs(delta.x) / spread))
+                       * smoothstep(0.0, 0.024, -delta.y) * soft(drop, 0.24);
+            float2 footprint = float2(pos.x, pitchSin * cos(angle) * cos(s.overhead.w));
+            float pool = soft(length((p - footprint) * float2(1, 3.3)), 0.20) * floorMask;
+            float halo = soft(length(delta * float2(1, 1.7)), 0.15);
+            color += shell * presence * moon * 0.052 * beam;
+            color += amber * intensity * (shell * (0.55 * beam + 0.31 * halo) + pool * 0.31);
+            float3 socket = downlight(color, delta, width, aa, saturate(light * 1.18));
             color = mix(color, socket, presence);
         }
     }
     color *= 1.0 - 0.84 * soft(length(float2(p.x, (p.y + 0.05) * 2.1)), 0.093);
     color += smoke * 0.12 * soft(p.x, 0.045) * soft(p.y + 0.12, 0.062);
     color += amber * bass * 0.46 * soft(radius, 0.18);
-    color = listener(color, p, aa, source, power, ambient + bass);
+    float3 direction = float3(source.x, 0.05 + sin(s.overhead.y), -cos(s.light.x) * cos(s.overhead.y));
+    color = listener(color, p, aa, direction, power, ambient + bass);
     // Fine static dither only within the glass, never lift OLED black.
     float grain = fract(52.982 * fract(dot(position.xy, float2(0.06711056, 0.00583715)))) - 0.5;
     color += grain * max(shell, floorMask) / 255.0;
