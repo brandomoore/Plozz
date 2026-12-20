@@ -22,12 +22,12 @@ struct SpatialStageState: Equatable {
     static let rearHeightAngle = Float.pi * 137 / 180
 
     // Stage order follows the RMS columns, not the order in which cues play.
-    private static let columns: [SpeakerChannel] = [
+    fileprivate static let columns: [SpeakerChannel] = [
         .frontLeft, .center, .frontRight, .surroundLeft, .surroundRight, .rearLeft, .rearRight, .subwoofer,
         .heightFrontLeft, .heightFrontRight, .heightRearLeft, .heightRearRight
     ]
 
-    private static let heightStart = 8
+    fileprivate static let heightStart = 8
 
     private func isPresent(_ column: Int) -> Bool {
         switch column {
@@ -206,6 +206,41 @@ struct SpatialStageMotion {
         var pulseA: SIMD4<Float>
         var pulseB: SIMD4<Float>
         var pulseHeights: SIMD4<Float>
+        var lowerRibbon: SIMD64<Float>
+        var upperRibbon: SIMD64<Float>
+    }
+
+    // Let sound travel away from each lens in both directions. A fractional
+    // step spreads the light as it travels, leaving a soft tail behind each note.
+    private struct Ribbon {
+        var clockwise = SIMD64<Float>.zero
+        var counter = SIMD64<Float>.zero
+
+        mutating func advance(_ dt: Float) {
+            let steps = max(1, Int(ceil(dt * 40)))
+            let fraction = dt * 30 / Float(steps)
+            let decay = exp(-dt * 2.7 / Float(steps))
+            for _ in 0..<steps {
+                var next = SIMD64<Float>.zero
+                var previous = SIMD64<Float>.zero
+                for i in 0..<64 {
+                    next[i] = clockwise[(i + 63) % 64]
+                    previous[i] = counter[(i + 1) % 64]
+                }
+                clockwise = (clockwise + (next - clockwise) * fraction) * decay
+                counter = (counter + (previous - counter) * fraction) * decay
+            }
+        }
+
+        mutating func emit(at angle: Float, strength: Float) {
+            let i = Int((angle * (32 / Float.pi)).rounded()) + 64
+            for offset in -1...1 {
+                let index = (i + offset) % 64
+                let value = strength * (offset == 0 ? 1 : 0.72)
+                clockwise[index] = max(clockwise[index], value)
+                counter[index] = max(counter[index], value)
+            }
+        }
     }
 
     private var layout: Float
@@ -225,6 +260,11 @@ struct SpatialStageMotion {
     private var channels = SIMD16<Float>.zero
     private var attack = SIMD16<Float>.zero
     private var sustain = SIMD16<Float>.zero
+    private var lowerRibbon = Ribbon()
+    private var upperRibbon = Ribbon()
+    private var pulse: SIMD16<Float> {
+        simd_clamp(attack * 0.4 + (attack - sustain) * 2.9, .zero, .one)
+    }
     private var destination: Float?
     private var origin: Float = 0
     private var travel: Float = 0
@@ -268,6 +308,22 @@ struct SpatialStageMotion {
         let response: Float = targetLevel > level ? 12 : 6
         level += (targetLevel - level) * (still ? 1 : 1 - exp(-dt * response))
         if level < 0.001 { level = 0 }
+        if still || level == 0 {
+            lowerRibbon = Ribbon()
+            upperRibbon = Ribbon()
+        } else {
+            lowerRibbon.advance(dt)
+            upperRibbon.advance(dt)
+            let accents = pulse
+            for (i, channel) in SpatialStageState.columns.enumerated() where accents[i] > 0 {
+                guard let azimuth = state.angle(for: channel) else { continue }
+                if i >= SpatialStageState.heightStart {
+                    upperRibbon.emit(at: azimuth, strength: accents[i])
+                } else {
+                    lowerRibbon.emit(at: azimuth, strength: accents[i])
+                }
+            }
+        }
         let targetElevation: Float = state.elevated ? 1 : 0
         if destination != target, let target {
             origin = destination == nil ? target : angle
@@ -307,7 +363,7 @@ struct SpatialStageMotion {
     }
 
     func uniforms(size: CGSize, opaque: Bool, isLight: Bool = false) -> Uniforms {
-        let pulse = simd_clamp(attack * 0.4 + (attack - sustain) * 2.9, .zero, .one)
+        let pulse = self.pulse
         return .init(viewport: .init(Float(size.width), Float(size.height), clock, layout),
                      light: .init(angle + yaw, lit, max(-0.75, min(0.75, trail)), level),
                      effects: .init(yaw, bass, wave, opaque ? 1 : 0),
@@ -315,7 +371,9 @@ struct SpatialStageMotion {
                      channelA: channels.lowHalf.lowHalf, channelB: channels.lowHalf.highHalf,
                      heights: channels.highHalf.lowHalf,
                      overhead: .init(heightPresence, elevation, SpatialStageState.heightAngle, isLight ? 1 : 0),
-                     pulseA: pulse.lowHalf.lowHalf, pulseB: pulse.lowHalf.highHalf, pulseHeights: pulse.highHalf.lowHalf)
+                     pulseA: pulse.lowHalf.lowHalf, pulseB: pulse.lowHalf.highHalf, pulseHeights: pulse.highHalf.lowHalf,
+                     lowerRibbon: lowerRibbon.clockwise + lowerRibbon.counter,
+                     upperRibbon: upperRibbon.clockwise + upperRibbon.counter)
     }
 }
 #endif

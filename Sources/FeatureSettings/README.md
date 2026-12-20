@@ -742,9 +742,10 @@ a discrete 5.1.4 track. Neither changes the saved formats or decoded fallback.
 The preview and full-screen test inherit the app theme. The dome shows the
 source layout, with a separate upper ring only for height tracks. The speaker
 positions stay fixed as the gradient flows through the glass and halos,
-including when all speakers play together. Each lit orb swells on its own
-channel's accents. Silence leaves neutral glass, and Reduce Motion stops
-the swells and moving reflections.
+including when all speakers play together. Each channel's accents light its
+orb and send ribbons in both directions along its ring. Silence leaves
+neutral glass. Reduce Motion keeps the channel cues without moving ribbons
+or reflections.
 The controls stay editable on all outputs. Passthrough requires HDMI as the only audio output.
 In Apple TV Settings → Video and Audio, turn off Enhance Dialogue and Reduce Loud Sounds.
 Under Audio Format, turn off Continuous Audio Connection and turn on Dolby Atmos.

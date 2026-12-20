@@ -112,6 +112,28 @@ final class HDMIListeningRoomTests: XCTestCase {
         XCTAssertEqual(note.front.w, 0)
     }
 
+    func testNoteTravelsBothWaysOnItsOwnRingWithoutLightingOtherSpeakers() {
+        let size = CGSize(width: 788, height: 584)
+        var state = SpatialStageState(layout: .fiveOneFour, activeChannel: .center, audioLevel: 1,
+                                      mode: .fullScreenTest, channelLevels: .zero)
+        var motion = SpatialStageMotion(state)
+        state.channelLevels?[1] = 1
+        motion.update(state, dt: 1 / 60, still: false)
+        let onset = motion.uniforms(size: size, opaque: false)
+        XCTAssertGreaterThan(onset.lowerRibbon[0], 0)
+        XCTAssertEqual(onset.lowerRibbon[6], 0)
+        state.channelLevels = .zero
+        for _ in 0..<12 { motion.update(state, dt: 1 / 60, still: false) }
+        let trail = motion.uniforms(size: size, opaque: false)
+        XCTAssertGreaterThan(trail.lowerRibbon[6], 0)
+        XCTAssertEqual(trail.lowerRibbon[58], trail.lowerRibbon[6], accuracy: 0.001)
+        XCTAssertEqual(trail.upperRibbon, .zero)
+        XCTAssertEqual(trail.channelA.x, 0)
+        XCTAssertEqual(trail.channelA.z, 0)
+        motion.update(state, dt: 0, still: true)
+        XCTAssertEqual(motion.uniforms(size: size, opaque: false).lowerRibbon, .zero)
+    }
+
     func testBundledSamplesMatchSpeakerCuesAndEnvelopes() throws {
         let samples = HDMIAudioFormat.allCases.map(HDMIAudioSample.encoded) + [.lpcm, .height]
         for sample in samples {
