@@ -18,8 +18,9 @@ struct SpatialStageState: Equatable {
     static let sideFive = Float.pi * 110 / 180
     static let sideSeven = Float.pi / 2
     static let rearAngle = Float.pi * 145 / 180
-    static let heightAngle = Float.pi * 36 / 180
-    static let elevation = Float.pi * 55 / 180
+    static let heightAngle = Float.pi * 26 / 180
+    static let rearHeightAngle = Float.pi * 130 / 180
+    static let elevation = Float.pi * 48 / 180
 
     // Stage order follows the RMS columns, not the order in which cues play.
     private static let columns: [SpeakerChannel] = [
@@ -66,8 +67,8 @@ struct SpatialStageState: Equatable {
         case .rearRight: Self.rearAngle
         case .heightFrontLeft: -Self.heightAngle
         case .heightFrontRight: Self.heightAngle
-        case .heightRearLeft: Self.heightAngle - .pi
-        case .heightRearRight: .pi - Self.heightAngle
+        case .heightRearLeft: -Self.rearHeightAngle
+        case .heightRearRight: Self.rearHeightAngle
         case .subwoofer: nil
         }
     }
@@ -220,7 +221,8 @@ struct SpatialStageMotion {
         heightPresence = state.layout == .fiveOneFour ? 1 : 0
         yaw = state.mode == .sidebarPreview ? state.previewYaw : 0
         front = .init(-SpatialStageState.frontAngle, 0, SpatialStageState.frontAngle, 0)
-        sides = .init(SpatialStageState.sideFive, SpatialStageState.sideSeven, SpatialStageState.rearAngle, 0)
+        sides = .init(SpatialStageState.sideFive, SpatialStageState.sideSeven,
+                      SpatialStageState.rearAngle, SpatialStageState.rearHeightAngle)
     }
 
     mutating func update(_ state: SpatialStageState, dt: Float, still: Bool) {
