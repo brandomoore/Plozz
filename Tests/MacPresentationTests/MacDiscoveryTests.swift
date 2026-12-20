@@ -125,7 +125,7 @@ final class MacDiscoveryTests: XCTestCase {
         let library = try XCTUnwrap(session.library)
         let discovery = try XCTUnwrap(library.searchDiscovery)
         let settings = MacSettingsCatalog(session: session)
-        XCTAssertEqual(settings.pages["discover-in-search"], .screensNavigation)
+        XCTAssertEqual(settings.pages["discover-in-search"], .navigation)
         XCTAssertEqual(settings.pages["mac-seerr"], .seerr)
         http.stub(pathSuffix: "/search", json: """
             {"page":1,"totalPages":1,"totalResults":2,"results":[

@@ -170,10 +170,17 @@ struct MacSubtitlePreferences: View {
     }
 }
 
+struct MacLosslessAudioPreference: View {
+    @AppStorage(LosslessAudioSettingsStore.storageKey) private var lossless = LosslessAudioSettingsStore.defaultEnabled
+
+    var body: some View {
+        Toggle("Prefer lossless audio", isOn: $lossless).macSetting("lossless-audio")
+    }
+}
+
 struct MacVideoPreferences: View {
     @Bindable var playback: PlaybackSettingsModel
     @AppStorage(PlaybackReadAheadStore.storageKey) private var readAhead = PlaybackReadAhead.default
-    @AppStorage(LosslessAudioSettingsStore.storageKey) private var lossless = LosslessAudioSettingsStore.defaultEnabled
 
     var body: some View {
         MacSettingsSection(title: PlaybackFormSection.video.title, systemImage: "video") {
@@ -183,7 +190,6 @@ struct MacVideoPreferences: View {
             Picker("Video buffer", selection: $readAhead) {
                 ForEach(PlaybackReadAhead.allCases, id: \.self) { Text($0.title).tag($0) }
             }.macSetting("read-ahead")
-            Toggle("Prefer lossless audio", isOn: $lossless).macSetting("lossless-audio")
         }
     }
 }

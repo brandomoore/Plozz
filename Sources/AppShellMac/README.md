@@ -103,11 +103,11 @@ Play and Resume sized to their labels. The year, runtime, ratings and
 available format badges share a line below the synopsis and wrap in narrow windows.
 Hover over a format for its full name.
 
-**Settings > Screens & Navigation > Movie & show details** adjusts logo and text size,
+**Settings > Movie & show details** adjusts logo and text size,
 age guidance and rating sources for movies, shows and anime. The featured area has its own
-controls under **Screens & Navigation > Home**. Server-ordered scores keep their order.
+controls under **Settings > Edit Home**. Server-ordered scores keep their order.
 Card labels in Related and Known for can be set separately.
-**Screens & Navigation > All screens > Show content ratings** controls classifications
+**Settings > Ratings & spoilers > Show content ratings** controls classifications
 such as PG-13 on Home, featured cards and Details for the current profile.
 It doesn't change review scores, age guidance or parental controls.
 Scroll past the cast to read the full synopsis, review scores, title and
@@ -420,7 +420,7 @@ At launch the Mac can restore library tiles and Recently Added from a
 credential-free snapshot for the same profile, authorized accounts and
 library selection. Continue Watching always starts from live history.
 Use the heading chevron on longer rows to browse, sort or filter the row.
-Settings > Screens & Navigation > Home controls featured titles separately from the rows below.
+Settings > Edit Home controls featured titles separately from the rows below.
 Choose specific libraries for Random, or select one or more collections.
 Watchlist rotation can favor less recently shown titles. Discovery sources and
 provider labels are available outside Kids profiles. A catalog title needs
@@ -446,7 +446,7 @@ rows using Upcoming or Coming Soon retain their media cards and saved filters.
 
 On Home, use the **View** menu or right-click the background to open
 **Customize Home**, browse **Upcoming** when enabled, or **Refresh** (Command-R).
-**Customize Home** is also in Settings > Screens & Navigation > Home. Under
+**Customize Home** is also in Settings > Edit Home. Under
 **Preset**, choose **Match server** to follow supported server rows or
 **Combined rows** for shared rows across libraries. Confirm to replace the
 current arrangement. New profiles start with Match server. Multiple servers
@@ -470,7 +470,7 @@ Turning off **Include Next Up** in
 Home settings makes separate Next Up rows available for supported series
 libraries. Hiding watched titles in Recently Added keeps in-progress rewatches.
 
-Choose **Customize Home > Add row** from Home or Screens & Navigation > Home. Select
+Choose **Customize Home > Add row** from Home or Settings > Edit Home. Select
 **Choose Sources** to combine supported video libraries, collections,
 playlists, server recommendations, Continue Watching, Watchlist, Upcoming,
 Recently Added and MDBList lists. Paste a public MDBList link without connecting
@@ -488,7 +488,7 @@ In a default-order row, **Load more** continues the available sources while
 A sorted or filtered row waits for every source before showing results.
 Changing the sort or filters in See All doesn't edit the saved row.
 
-Screens & Navigation > Home and the Continue Watching row editor use the shared
+Settings > Edit Home and the Continue Watching row editor use the shared
 iPad and TV artwork for Artwork + logo, Thumbnail and Poster. Settings changes apply
 immediately; the row editor keeps changes local until Save. Detailed cards
 show compact playback information. Progress only removes the playback text.
@@ -499,7 +499,7 @@ unwatched titles, or neither. Series and seasons can show an attached or
 floating unwatched count instead. Hiding watch marks leaves counts and progress
 independent. Display Size changes card widths, spacing and grid columns for
 this profile on this Mac. Browse rows fit whole cards at every size.
-Screens & Navigation > Libraries edits Browse and supported Playlist labels.
+Settings > Libraries edits Browse and supported Playlist labels.
 Settings > Sources lists connected accounts and their included libraries.
 **Rename source** changes the name for the current profile, even before
 libraries load. It doesn't rename the server, change access or override a
@@ -512,7 +512,7 @@ Right-click for playback, details and supported show, Watchlist, watched
 state and removal actions. Actions target the card's own server account;
 Jellyfin asks before clearing a saved position. Recommendation rows do not
 offer history removal just because they use landscape artwork.
-In Screens & Navigation > All screens, spoiler protection hides episode titles and summaries
+In Settings > Ratings & spoilers, spoiler protection hides episode titles and summaries
 until completion, including in Downloads and the player. Blur mode uses a
 separately cached, softened bitmap. Placeholder mode uses series artwork
 without requesting the episode still. In-progress episodes keep their thumbnails.
@@ -545,7 +545,7 @@ Search shows **Discover** before typing for eligible online profiles. Browse
 Trending, Popular and Upcoming movies and shows, filter by library availability
 or hide watched titles. Discover loads more titles as you approach the end
 of a row or grid. If a request fails, choose **Try again**.
-**Settings > Screens & Navigation > Show Discover in Search**
+**Settings > App navigation > Show Discover in Search**
 turns off both these feeds and Seerr search, leaving library search and Recently
 Added. `DiscoveryBrowseKit` shares paging, filtering, public metadata fallback
 and live library matching with iPhone, iPad and Apple TV. Only verified copies
@@ -589,7 +589,12 @@ server refresh from the context menu of a supported library title or episode.
 The Watchlist remembers its sort order and media filter
 for each profile. Renaming the Watchlist row in Customize Home also changes
 the sidebar label and page heading. Clear the row name to restore Watchlist.
-Settings keeps available pages in the left sidebar. Control-Tab and
+Settings shows the active profile below search. Use its menu to switch profiles.
+Watching, Personalization and Connections follow the shared category order.
+Manage Plozz groups Profiles, iCloud Sync and Metadata Providers. Only available
+pages appear. Playback follows the same section order as iPad and Apple TV:
+resume options are separate from seeking, and audio includes song identification
+and the device's lossless audio preference. Control-Tab and
 Control-Shift-Tab cycle through them. Back and Forward (Command-[ and
 Command-]) revisit pages and tracker accounts. Press Command-F to focus
 sidebar search. Use the arrow keys and Return to reveal a control without
@@ -691,7 +696,7 @@ Repeat All starts a fresh pass at the end, reshuffling if Shuffle is on.
 With Repeat off, the final song stays ready to replay with the edited queue.
 Selecting the current song opens Now Playing without restarting it.
 Choose **Playback options > Appearance** in either player, or go to
-**Settings > Screens & Navigation > Music player**. Match App Theme uses album
+**Settings > Music player**. Match App Theme uses album
 colors when Gradient Backgrounds is on and the app's solid background otherwise.
 Artwork, Black, Dark and Light override that choice for Now Playing only.
 The dock keeps the app theme. Each profile remembers its own choice.

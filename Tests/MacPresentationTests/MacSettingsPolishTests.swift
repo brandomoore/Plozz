@@ -105,18 +105,21 @@ final class MacSettingsPolishTests: XCTestCase {
         XCTAssertTrue(ids().isSuperset(of: ["resume-rewind", "auto-hide-delay", "home-row-arrangement", "version-selection"]))
         XCTAssertEqual(MacSettingsCatalog(session: session).pages["trailer-sources"], .trailersAndMusic)
         let routes = MacSettingsCatalog(session: session).pages
-        XCTAssertEqual(routes["home-row-arrangement"], .home)
+        XCTAssertEqual(routes["home-row-arrangement"], .editHome)
         XCTAssertEqual(routes["card-label-view-browse"], .libraryPresentation)
         XCTAssertEqual(routes["detail-logo-size"], .detail)
-        XCTAssertEqual(routes["content-ratings"], .allScreens)
+        XCTAssertEqual(routes["content-ratings"], .ratingsAndSpoilers)
         XCTAssertEqual(routes["manage-profiles"], .profiles)
-        for id in ["home-row-arrangement", "card-label-view-browse", "detail-logo-size", "content-ratings"] {
-            XCTAssertEqual(routes[id]?.section.title, ProfileSettingsCategory.screensNavigation.localizedTitle)
-        }
+        let groups = MacPlaybackSettings(session: session).sidebarGroups
+        let personal = try XCTUnwrap(groups.first { $0.title == ProfileSettingsCategory.Section.personalization.title })
+        XCTAssertEqual(personal.pages, [.appearance, .editHome, .navigation, .detail, .ratingsAndSpoilers,
+                                        .language, .libraryPresentation, .musicPlayer])
+        XCTAssertTrue(groups.allSatisfy { !$0.pages.isEmpty })
         let index = SettingsSearchIndex(entries: MacSettingsCatalog(session: session).entries, locale: Locale(identifier: "en"))
         XCTAssertEqual(index.results(for: "Player URL template").first?.id, "external-template")
         XCTAssertEqual(routes["external-template"], .playback)
         XCTAssertEqual(index.results(for: "Match server").first?.id, "home-row-arrangement")
+        XCTAssertEqual(index.results(for: "Edit Home").first?.id, "home-row-arrangement")
         XCTAssertFalse(ids().contains("live-buffer"))
         viewer.hero.settings.isEnabled = true
         viewer.hero.settings.showsRatings = true
@@ -211,7 +214,17 @@ final class MacSettingsPolishTests: XCTestCase {
             try await wait("Settings didn't open") { !host.subviews.isEmpty }
             func checkSelection(_ image: NSBitmapImageRep) throws {
                 let scale = image.pixelsWide / 760
-                for y in stride(from: 64, through: 320, by: 2) {
+                func table(_ view: NSView) -> NSTableView? {
+                    if let table = view as? NSTableView { return table }
+                    return view.subviews.lazy.compactMap(table).first
+                }
+                let list = try XCTUnwrap(table(host))
+                XCTAssertGreaterThanOrEqual(list.selectedRow, 0)
+                let rect = host.convert(list.rect(ofRow: list.selectedRow), from: list)
+                let center = Int(host.isFlipped ? rect.midY : host.bounds.height - rect.midY)
+                let band = (center - 11)..<(center + 11)
+                XCTAssertTrue(host.bounds.contains(rect))
+                for y in stride(from: center - 11, through: center + 11, by: 2) {
                     for x in 17..<34 {
                         let color = try XCTUnwrap(image.colorAt(x: x * scale, y: y * scale)?.usingColorSpace(.sRGB))
                         guard color.saturationComponent * color.brightnessComponent < 0.15 else {
@@ -220,7 +233,7 @@ final class MacSettingsPolishTests: XCTestCase {
                     }
                 }
                 for interval in [18..<40, 46..<150] {
-                    let pixels = try (213..<236).flatMap { y in
+                    let pixels = try band.flatMap { y in
                         try interval.map { x in
                             try XCTUnwrap(image.colorAt(x: x * scale, y: y * scale)?.usingColorSpace(.sRGB)).brightnessComponent
                         }
@@ -959,7 +972,10 @@ final class MacSettingsPolishTests: XCTestCase {
         let guest = try XCTUnwrap(session.viewer)
         XCTAssertNotEqual(guest.profileID, original.profileID)
         XCTAssertTrue(guest.contentRatings.showsRatings)
-        session.select(profile: original.profileID)
+        let originalName = try XCTUnwrap(session.roster.first { $0.id == original.profileID }?.name)
+        let profile = try await renderedPoint("Guest", in: host, capture: "Settings-Profile")
+        try await choose(originalName) { try queueClick(window, at: profile) }
+        try await wait { session.profileID == original.profileID }
         XCTAssertEqual(session.viewer?.contentRatings.showsRatings, false)
         let restored = MacSession(defaults: defaults, initialVolume: 0)
         restored.restore { store }
@@ -1038,8 +1054,9 @@ final class MacSettingsPolishTests: XCTestCase {
         session.viewer?.appearance.theme = .dark
         session.viewer?.appearance.gradientEnabled = false
         for reduced in [false, true] {
-            let host = NSHostingView(rootView: MacPlaybackSettings(session: session, page: .screensNavigation)
-                .defaultAppStorage(defaults).environment(\._accessibilityReduceMotion, reduced))
+            let host = NSHostingView(rootView: MacPlaybackSettings(session: session, page: .ratingsAndSpoilers)
+                .defaultAppStorage(defaults).environment(\.locale, Locale(identifier: "en_US"))
+                .environment(\._accessibilityReduceMotion, reduced))
             let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 760, height: 580),
                                   styleMask: [.borderless], backing: .buffered, defer: false)
             window.isReleasedWhenClosed = false
@@ -1067,7 +1084,8 @@ final class MacSettingsPolishTests: XCTestCase {
                 add(attachment)
             }
             await Task.yield()
-            try click(window, at: .init(x: 272, y: 580 - 168))
+            let editHome = try await renderedPoint("Edit Home", in: host, capture: "Personalization")
+            try click(window, at: editHome)
             let deadline = ContinuousClock.now + .seconds(3)
             var blended = false
             while true {
@@ -1083,7 +1101,7 @@ final class MacSettingsPolishTests: XCTestCase {
             XCTAssertEqual(blended, !reduced)
             try click(window, at: .init(x: 230, y: 557))
             XCTAssertLessThan(try previewChroma(), 0.05)
-            if reduced { try capture("Screens-Navigation") }
+            if reduced { try capture("Ratings-Spoilers") }
             try click(window, at: .init(x: 259, y: 557))
             XCTAssertGreaterThan(try previewChroma(), 0.30)
             if reduced { try capture("Screens-Home") }
@@ -1207,6 +1225,7 @@ final class MacSettingsPolishTests: XCTestCase {
         viewer.appearance.gradientEnabled = false
         let size = CGSize(width: 760, height: 580)
         let host = NSHostingView(rootView: MacPlaybackSettings(session: session, page: .playback)
+            .environment(\.locale, Locale(identifier: "en_US"))
             .defaultAppStorage(defaults)
             .transaction { $0.disablesAnimations = true })
         host.sizingOptions = []
@@ -1216,15 +1235,14 @@ final class MacSettingsPolishTests: XCTestCase {
         window.orderBack(nil)
         defer { window.close() }
 
+        let controls = try await renderedPoint("Auto-hide controls", in: host)
+        let row = Int(size.height - controls.y)
         func rendersDelayThumb() throws -> Bool {
-            host.layoutSubtreeIfNeeded()
-            window.displayIfNeeded()
-            let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
-            host.cacheDisplay(in: host.bounds, to: bitmap)
+            let bitmap = try renderedShelf(host)
             let scale = CGFloat(bitmap.pixelsWide) / size.width
-            // SwiftUI need not host an NSSlider. At 3.75 seconds the bright thumb
-            // sits in the clear band between the Player labels and menu values.
-            for y in stride(from: 95, through: 205, by: 3) {
+            // At 3.75 seconds the thumb sits between the labels and menu values
+            // in the row immediately below the auto-hide mode.
+            for y in stride(from: row + 24, through: row + 50, by: 3) {
                 var run = 0
                 for x in stride(from: 430, through: 530, by: 2) {
                     let pixel = try XCTUnwrap(bitmap.colorAt(x: Int(CGFloat(x) * scale),
@@ -1241,6 +1259,7 @@ final class MacSettingsPolishTests: XCTestCase {
             let deadline = ContinuousClock.now + .seconds(3)
             while try rendersDelayThumb() != (mode != .never) {
                 guard ContinuousClock.now < deadline else {
+                    try captureControl(renderedShelf(host), name: "Delay-\(mode)")
                     return XCTFail("Incorrect auto-hide delay visibility for \(mode)")
                 }
                 try await Task.sleep(for: .milliseconds(20))

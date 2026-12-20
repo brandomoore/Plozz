@@ -14,7 +14,7 @@ public enum ProfileSettingsCategory: String, CaseIterable, Identifiable, Sendabl
     #if os(tvOS)
     case customizeHome
     #endif
-    #if os(iOS)
+    #if os(iOS) || os(macOS)
     case editHome
     case navigation
     case detail
@@ -63,7 +63,7 @@ public enum ProfileSettingsCategory: String, CaseIterable, Identifiable, Sendabl
         #if os(iOS) || os(macOS)
         case .downloads: .watching
         #endif
-        #if os(iOS)
+        #if os(iOS) || os(macOS)
         case .editHome, .navigation, .detail, .ratingsAndSpoilers: .personalization
         #else
         case .screensNavigation: .personalization
@@ -92,7 +92,7 @@ public enum ProfileSettingsCategory: String, CaseIterable, Identifiable, Sendabl
         #if os(tvOS)
         case .customizeHome: "Customize Home"
         #endif
-        #if os(iOS)
+        #if os(iOS) || os(macOS)
         case .editHome: "Edit Home"
         case .navigation: "App navigation"
         case .detail: "Movie & show details"
@@ -120,7 +120,7 @@ public enum ProfileSettingsCategory: String, CaseIterable, Identifiable, Sendabl
         #if os(tvOS)
         case .customizeHome: "house"
         #endif
-        #if os(iOS)
+        #if os(iOS) || os(macOS)
         case .editHome: "house"
         case .navigation: "rectangle.3.group"
         case .detail: "info.circle"
@@ -138,9 +138,13 @@ public enum ProfileSettingsCategory: String, CaseIterable, Identifiable, Sendabl
         switch self {
         case .appearance:
             "Theme, cards, artwork, and display size"
-        #if os(iOS)
+        #if os(iOS) || os(macOS)
         case .editHome: "Rows, hero and layout"
+        #if os(macOS)
+        case .navigation: "Navigation and screen preferences"
+        #else
         case .navigation: "Tabs, library navigation and Search"
+        #endif
         case .detail: "Layout, ratings and age recommendations"
         case .libraries: "Servers, libraries and network shares"
         case .trackers: "Trakt, Simkl, MDBList and more"

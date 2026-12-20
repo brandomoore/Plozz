@@ -3150,25 +3150,16 @@ public struct MacMediaCommands: Commands {
 
 public struct MacPlaybackSettings: View {
     let session: MacSession
-    enum Page: String, CaseIterable {
-        case appearance, screensNavigation, libraries, playback, subtitles, trackers, trailersAndMusic, liveTV, downloads
-        case navigation, allScreens, home, libraryPresentation, detail, musicPlayer, profiles, sync, language, metadata, support, seerr
-
-        static let screens: [Page] = [.navigation, .allScreens, .home, .libraryPresentation, .detail, .musicPlayer]
-        static let allCases = ProfileSettingsCategory.allCases.compactMap { Page(rawValue: $0.rawValue) }
-            + screens + [.profiles, .sync, .metadata, .support]
-
-        var section: Page { Self.screens.contains(self) ? .screensNavigation : self }
+    enum Page: String {
+        case appearance, libraries, playback, subtitles, trackers, trailersAndMusic, liveTV, downloads
+        case navigation, ratingsAndSpoilers, editHome, libraryPresentation, detail, musicPlayer
+        case profiles, sync, language, metadata, support, seerr
 
         var title: LocalizedStringResource {
             switch self {
-            case .navigation: "App navigation"
             case .support: "Help & Diagnostics"
             case .metadata: "Metadata Providers"
-            case .allScreens: "All screens"
-            case .home: "Home"
             case .libraryPresentation: SettingsCopy.libraries
-            case .detail: "Movie & show details"
             case .musicPlayer: "Music player"
             case .profiles: "Profiles"
             case .seerr: "Seerr"
@@ -3178,19 +3169,21 @@ public struct MacPlaybackSettings: View {
 
         var icon: String {
             switch self {
-            case .navigation: "sidebar.left"
             case .support: "questionmark.circle"
             case .metadata: SettingsSearchPage.metadata.symbol
-            case .allScreens: "rectangle.on.rectangle"
-            case .home: "house"
             case .libraryPresentation: "books.vertical"
-            case .detail: "film"
             case .musicPlayer: "music.note"
             case .profiles: SettingsSearchPage.profiles.symbol
             case .seerr: SettingsSearchPage.seerr.symbol
             default: ProfileSettingsCategory(rawValue: rawValue)?.symbol ?? SettingsSearchPage.sync.symbol
             }
         }
+    }
+
+    struct SidebarGroup: Identifiable {
+        let title: LocalizedStringResource
+        let pages: [Page]
+        var id: String { title.key }
     }
 
     private let initialPage: Page
@@ -3202,30 +3195,45 @@ public struct MacPlaybackSettings: View {
         initialPage = page
     }
 
-    public var body: some View {
-        let pages = Page.allCases.filter {
-            switch $0 {
-            case .appearance, .playback: true
-            case .navigation: MacNavigationSettings.canEdit(session)
-            case .language: session.viewer != nil && !session.switchingProfile
-            case .support: session.canManageProfiles && session.activeProfile?.isKids == false
-            case .downloads: session.library?.downloadSources.isEmpty == false && !session.switchingProfile
-            case .home, .libraries: session.library != nil && session.canManageProfiles
-            case .trailersAndMusic, .libraryPresentation: session.library != nil && !session.switchingProfile
-            case .musicPlayer: session.musicPlayer != nil && session.library?.hasMusicLibrary == true && !session.switchingProfile
-            case .liveTV: session.canManageProfiles && (session.library?.liveTVChoices.isEmpty == false ||
-                session.library?.liveTVDiscoveryFailed == true)
-            case .screensNavigation, .allScreens, .detail, .subtitles: session.viewer != nil && !session.switchingProfile
-            case .trackers: session.trackers != nil && !session.switchingProfile
-            case .profiles: (session.canManageProfiles && session.activeProfile?.isKids == false) || session.canEditOwnPlexAppearance
-            case .metadata: MacMetadataSettings.canEdit(session)
-            case .seerr: session.viewer?.discovery?.authorized == true
-            case .sync: session.canManageSync
-            }
+    private func isAvailable(_ page: Page) -> Bool {
+        switch page {
+        case .appearance, .playback: true
+        case .navigation: !session.switchingProfile && (MacNavigationSettings.canEdit(session) || session.viewer?.discovery?.authorized == true)
+        case .support: session.canManageProfiles && session.activeProfile?.isKids == false
+        case .downloads: session.library?.downloadSources.isEmpty == false && !session.switchingProfile
+        case .editHome, .libraries: session.library != nil && session.canManageProfiles
+        case .trailersAndMusic, .libraryPresentation: session.library != nil && !session.switchingProfile
+        case .musicPlayer: session.musicPlayer != nil && session.library?.hasMusicLibrary == true && !session.switchingProfile
+        case .liveTV: session.canManageProfiles && (session.library?.liveTVChoices.isEmpty == false ||
+            session.library?.liveTVDiscoveryFailed == true)
+        case .ratingsAndSpoilers, .detail, .subtitles, .language: session.viewer != nil && !session.switchingProfile
+        case .trackers: session.trackers != nil && !session.switchingProfile
+        case .profiles: (session.canManageProfiles && session.activeProfile?.isKids == false) || session.canEditOwnPlexAppearance
+        case .metadata: MacMetadataSettings.canEdit(session)
+        case .seerr: !session.switchingProfile && session.viewer?.discovery?.authorized == true
+        case .sync: session.canManageSync
         }
+    }
+
+    var sidebarGroups: [SidebarGroup] {
+        let kids = session.activeProfile?.isKids == true
+        var groups = ProfileSettingsCategory.Section.allCases.map { section in
+            let categories = section.categories(isKids: kids, showsParentalControls: kids && !session.canManageProfiles)
+            var pages = categories.compactMap { Page(rawValue: $0.rawValue) }
+            if section == .personalization {
+                pages += [.libraryPresentation, .musicPlayer]
+            }
+            return SidebarGroup(title: section.title, pages: pages.filter(isAvailable))
+        }
+        groups.append(SidebarGroup(title: SettingsCopy.everyone, pages: [.profiles, .sync, .metadata].filter(isAvailable)))
+        if isAvailable(.support) { groups.append(SidebarGroup(title: "About", pages: [.support])) }
+        return groups.filter { !$0.pages.isEmpty }
+    }
+
+    public var body: some View {
         let canSearch = session.viewer != nil && !session.switchingProfile && !session.needsUnlock
-        MacSettingsNavigation(session: session, pages: pages, canSearch: canSearch, initialPage: initialPage) { page, target, tracker, selection in
-            settings(page, target: target, tracker: tracker, selection: selection, pages: pages)
+        MacSettingsNavigation(session: session, groups: sidebarGroups, canSearch: canSearch, initialPage: initialPage) { page, target, tracker in
+            settings(page, target: target, tracker: tracker)
         }
         .id(session.viewer.map(ObjectIdentifier.init))
         .formStyle(.grouped)
@@ -3240,8 +3248,7 @@ public struct MacPlaybackSettings: View {
         .macAppLanguage(session.viewer?.appLanguage)
     }
 
-    @ViewBuilder private func settings(_ page: Page, target: SettingsSearchEntry?, tracker: Binding<SettingsSearchPage?>,
-                                       selection: Binding<Page?>, pages: [Page]) -> some View {
+    @ViewBuilder private func settings(_ page: Page, target: SettingsSearchEntry?, tracker: Binding<SettingsSearchPage?>) -> some View {
         switch page {
         case .language:
             if let viewer = session.viewer { Form { MacLanguagePicker(model: viewer.appLanguage) } }
@@ -3266,29 +3273,12 @@ public struct MacPlaybackSettings: View {
         case .appearance:
             MacAppearanceSettings(session: session, labelsExpanded: target?.id == "card-labels" || target?.cardCaptionView != nil,
                                   artworkExpanded: target?.id.hasPrefix("artwork-view-") == true)
-        case .screensNavigation:
-            Form {
-                if let viewer = session.viewer, viewer.discovery?.authorized == true {
-                    @Bindable var navigation = viewer.navigation
-                    Toggle("Show Discover in Search", isOn: $navigation.showsDiscoverInSearch)
-                        .macSetting("discover-in-search")
-                }
-                Section {
-                    if pages.contains(.navigation) { screenLink(.navigation, selection: selection) }
-                    screenLink(.allScreens, selection: selection)
-                }
-                Section {
-                    ForEach(Page.screens.filter { $0 != .allScreens && $0 != .navigation && pages.contains($0) }, id: \.self) { child in
-                        screenLink(child, selection: selection)
-                    }
-                }
-            }
-        case .detail, .allScreens, .libraryPresentation:
+        case .detail, .ratingsAndSpoilers, .libraryPresentation:
             if let viewer = session.viewer {
                 MacScreenPreferences(session: session, viewer: viewer, page: page,
                                      ratingsExpanded: target?.id.hasPrefix("detail-rating-source") == true)
             }
-        case .home:
+        case .editHome:
             if let library = session.library {
                 MacHomeSettings(library: library, ratingsExpanded: target?.id.hasPrefix("hero-rating-source") == true)
             }
@@ -3314,19 +3304,6 @@ public struct MacPlaybackSettings: View {
                     .id(ObjectIdentifier(viewer))
             }
         }
-    }
-
-    private func screenLink(_ page: Page, selection: Binding<Page?>) -> some View {
-        Button { selection.wrappedValue = page } label: {
-            HStack {
-                Label { Text(page.title) } icon: { Image(systemName: page.icon) }
-                Spacer()
-                Image(systemName: "chevron.forward").foregroundStyle(.secondary).accessibilityHidden(true)
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("screens-\(page.rawValue)")
     }
 }
 
@@ -3607,88 +3584,127 @@ private struct MacPlayerSettings: View {
 
     var body: some View {
         Form {
-            MacSettingsSection(title: PlaybackFormSection.player.title, systemImage: "play.rectangle") {
-                if let viewer = session.viewer {
-                    @Bindable var playback = viewer.playback
-                    if session.library != nil {
-                        Toggle("Autoplay next episode", isOn: $playback.settings.autoPlayNextEpisode)
-                            .macSetting("autoplay-next-episode")
-                        Toggle("Autoplay next playlist item", isOn: $playback.settings.autoPlayNextPlaylistItem)
-                            .macSetting("autoplay-next-playlist")
-                        Toggle("Show Up Next card", isOn: $playback.settings.showUpNextCard)
-                            .macSetting("show-up-next-card")
-                        if playback.settings.showUpNextCard {
-                            Picker("Show at least", selection: $playback.settings.upNextLeadSeconds) {
-                                ForEach(PlaybackSettings.upNextLeadSecondsOptions, id: \.self) {
-                                    Text("\($0) sec before the end").tag($0)
-                                }
-                            }.macSetting("up-next-lead")
-                        }
-                        Toggle("Identify songs", isOn: $playback.settings.identifySongs)
-                            .macSetting("identify-songs")
-                    }
-                    Picker("Auto-hide controls", selection: $playback.settings.controlsAutoHide) {
-                        ForEach(PlaybackControlsAutoHide.allCases, id: \.self) { Text($0.title).tag($0) }
-                    }
-                    .macSetting("auto-hide-controls")
+            if let viewer = session.viewer {
+                ForEach(PlaybackFormSection.allCases, id: \.self) { section in
+                    MacPlaybackSection(section: section, session: session, viewer: viewer,
+                                       customPlayerExpanded: customPlayerExpanded)
                 }
-                if session.viewer?.playback.settings.controlsAutoHide != .never {
-                    MacControlsDelay(mode: session.viewer?.playback.settings.controlsAutoHide ?? .whilePlaying)
-                        .macSetting("auto-hide-delay")
+                .defaultAppStorage(viewer.defaults)
+            } else {
+                MacSettingsSection(title: PlaybackFormSection.player.title, systemImage: "play.rectangle") {
+                    MacControlsDelay(mode: .whilePlaying).macSetting("auto-hide-delay")
                 }
             }
-            if let viewer = session.viewer {
-                @Bindable var playback = viewer.playback
-                MacSettingsSection(title: PlaybackFormSection.seeking.title, systemImage: "goforward") {
-                    if session.library != nil {
-                        Toggle("Ask to resume or start over", isOn: $playback.settings.askBeforeResuming)
-                            .macSetting("ask-before-resuming")
-                        Picker("Rewind on resume", selection: $playback.settings.resumeRewindInterval) {
-                            ForEach(ResumeRewindInterval.allCases, id: \.self) { Text($0.title).tag($0) }
-                        }
-                        .macSetting("resume-rewind")
-                    }
-                    Picker("Jump back", selection: $playback.settings.skipBackwardInterval) {
-                        ForEach(SkipInterval.allCases, id: \.self) { Text($0.title).tag($0) }
-                    }
-                    .macSetting("skip-backward")
-                    Picker("Jump forward", selection: $playback.settings.skipForwardInterval) {
-                        ForEach(SkipInterval.allCases, id: \.self) { Text($0.title).tag($0) }
-                    }
-                    .macSetting("skip-forward")
-                    Toggle("Seek without pausing", isOn: $playback.settings.seekWithoutPausing)
-                        .macSetting("seek-without-pausing")
-                }
-                if session.library != nil { MacSkipPreferences(playback: playback) }
-                if let library = session.library,
-                   library.supportsVersionSelection || library.additional.contains(where: \.supportsVersionSelection) {
-                    MacSettingsSection(title: PlaybackFormSection.versions.title, systemImage: "film.stack") {
-                        PlaybackVersionPreferencePicker(model: playback).macSetting("version-selection")
-                        Toggle("Remember series version choices", isOn: $playback.settings.rememberVersionPerSeries)
-                            .macSetting("remember-series-version")
-                    }
-                }
-                MacSettingsSection(title: PlaybackFormSection.audio.title, systemImage: "speaker.wave.2") {
-                    MacAudioPreferences(playback: playback, policy: viewer.audioPolicy, hasLibrary: session.library != nil)
-                }
-                MacVideoPreferences(playback: playback).defaultAppStorage(viewer.defaults)
-                if let support = session.library?.qualitySupport {
-                    MacStreamingPreferences(settings: $playback.settings.streaming, support: support)
-                }
-                if session.library != nil {
-                    MacSettingsSection(title: PlaybackFormSection.advanced.title, systemImage: "gearshape") {
-                        MacExternalPlayerPicker(legacy: playback.settings.externalPlayer, model: session.externalPlayer)
-                        MacCustomPlayerEditor(model: session.externalPlayer, expanded: customPlayerExpanded)
+        }
+    }
+}
+
+private struct MacPlaybackSection: View {
+    let section: PlaybackFormSection
+    let session: MacSession
+    let viewer: MacViewer
+    let customPlayerExpanded: Bool
+
+    var body: some View {
+        @Bindable var playback = viewer.playback
+        let hasLibrary = session.library != nil
+        switch section {
+        case .autoplay:
+            if hasLibrary {
+                MacSettingsSection(title: section.title, systemImage: "play.circle") {
+                    Toggle("Autoplay next episode", isOn: $playback.settings.autoPlayNextEpisode)
+                        .macSetting("autoplay-next-episode")
+                    Toggle("Autoplay next playlist item", isOn: $playback.settings.autoPlayNextPlaylistItem)
+                        .macSetting("autoplay-next-playlist")
+                    Toggle("Show Up Next card", isOn: $playback.settings.showUpNextCard)
+                        .macSetting("show-up-next-card")
+                    if playback.settings.showUpNextCard {
+                        Picker("Show at least", selection: $playback.settings.upNextLeadSeconds) {
+                            ForEach(PlaybackSettings.upNextLeadSecondsOptions, id: \.self) {
+                                Text("\($0) sec before the end").tag($0)
+                            }
+                        }.macSetting("up-next-lead")
                     }
                 }
-                MacSettingsSection(title: "Player tabs", systemImage: "rectangle.stack") {
-                    ForEach(PlayerOptionalTab.allCases.filter { $0 == .chapters || session.library != nil },
-                            id: \.self) { tab in
-                        Toggle(isOn: $playback.settings[dynamicMember: tab.visibilityKeyPath]) {
-                            Text(tab.title)
-                        }
-                        .macSetting(tab.macSearchID)
+            }
+        case .skipMarkers:
+            if hasLibrary { MacSkipPreferences(playback: playback) }
+        case .resuming:
+            if hasLibrary {
+                MacSettingsSection(title: section.title, systemImage: "gobackward") {
+                    Toggle("Ask to resume or start over", isOn: $playback.settings.askBeforeResuming)
+                        .macSetting("ask-before-resuming")
+                    Picker(selection: $playback.settings.resumeRewindInterval) {
+                        ForEach(ResumeRewindInterval.allCases, id: \.self) { Text($0.title).tag($0) }
+                    } label: {
+                        Text("Rewind on resume")
+                        Text(playback.settings.resumeRewindInterval.effectDescription)
                     }
+                    .macSetting("resume-rewind")
+                }
+            }
+        case .streaming:
+            if let support = session.library?.qualitySupport {
+                MacStreamingPreferences(settings: $playback.settings.streaming, support: support)
+            }
+        case .seeking:
+            MacSettingsSection(title: section.title, systemImage: "goforward") {
+                Picker("Jump back", selection: $playback.settings.skipBackwardInterval) {
+                    ForEach(SkipInterval.allCases, id: \.self) { Text($0.title).tag($0) }
+                }
+                .macSetting("skip-backward")
+                Picker("Jump forward", selection: $playback.settings.skipForwardInterval) {
+                    ForEach(SkipInterval.allCases, id: \.self) { Text($0.title).tag($0) }
+                }
+                .macSetting("skip-forward")
+                Toggle("Seek without pausing", isOn: $playback.settings.seekWithoutPausing)
+                    .macSetting("seek-without-pausing")
+            }
+        case .player:
+            MacSettingsSection(title: section.title, systemImage: "play.rectangle") {
+                Picker("Auto-hide controls", selection: $playback.settings.controlsAutoHide) {
+                    ForEach(PlaybackControlsAutoHide.allCases, id: \.self) { Text($0.title).tag($0) }
+                }
+                .macSetting("auto-hide-controls")
+                if playback.settings.controlsAutoHide != .never {
+                    MacControlsDelay(mode: playback.settings.controlsAutoHide).macSetting("auto-hide-delay")
+                }
+            }
+            MacSettingsSection(title: "Player tabs", systemImage: "rectangle.stack") {
+                ForEach(PlayerOptionalTab.allCases.filter { $0 == .chapters || hasLibrary }, id: \.self) { tab in
+                    Toggle(isOn: $playback.settings[dynamicMember: tab.visibilityKeyPath]) {
+                        Text(tab.title)
+                    }
+                    .macSetting(tab.macSearchID)
+                }
+            }
+        case .audio:
+            MacSettingsSection(title: section.title, systemImage: "speaker.wave.2") {
+                MacAudioPreferences(playback: playback, policy: viewer.audioPolicy, hasLibrary: hasLibrary)
+                MacLosslessAudioPreference()
+                if hasLibrary {
+                    Toggle("Identify songs", isOn: $playback.settings.identifySongs)
+                        .macSetting("identify-songs")
+                }
+            }
+        case .video:
+            MacVideoPreferences(playback: playback)
+        case .versions:
+            if let library = session.library,
+               library.supportsVersionSelection || library.additional.contains(where: \.supportsVersionSelection) {
+                MacSettingsSection(title: section.title, systemImage: "film.stack") {
+                    PlaybackVersionPreferencePicker(model: playback).macSetting("version-selection")
+                    Toggle("Remember series version choices", isOn: $playback.settings.rememberVersionPerSeries)
+                        .macSetting("remember-series-version")
+                }
+            }
+        case .discs:
+            EmptyView()
+        case .advanced:
+            if hasLibrary {
+                MacSettingsSection(title: section.title, systemImage: "gearshape") {
+                    MacExternalPlayerPicker(legacy: playback.settings.externalPlayer, model: session.externalPlayer)
+                    MacCustomPlayerEditor(model: session.externalPlayer, expanded: customPlayerExpanded)
                 }
             }
         }

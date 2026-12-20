@@ -350,16 +350,16 @@ final class MacTrackerTests: XCTestCase {
         }
         host.layoutSubtreeIfNeeded()
         let list = try XCTUnwrap(sidebar(in: host))
-        let sidebarPages: [MacPlaybackSettings.Page] = [
-            .playback, .subtitles, .trailersAndMusic, .libraries, .downloads, .appearance,
-            .screensNavigation, .trackers, .language, .profiles, .sync, .metadata, .support
-        ]
-        XCTAssertEqual(list.numberOfRows, sidebarPages.count)
-        XCTAssertEqual(list.selectedRow, sidebarPages.firstIndex(of: .appearance))
-        let trackerRow = try XCTUnwrap(sidebarPages.firstIndex(of: .trackers))
+        let groups = MacPlaybackSettings(session: session).sidebarGroups
+        XCTAssertEqual(groups.map(\.title.key), ["Watching", "Personalization", "Connections", "Manage Plozz", "About"])
+        let sidebarRows = groups.flatMap { [MacPlaybackSettings.Page?.none] + $0.pages.map(Optional.some) }
+        XCTAssertEqual(list.numberOfRows, sidebarRows.count)
+        XCTAssertEqual(list.selectedRow, sidebarRows.firstIndex(of: .appearance))
+        let trackerRow = try XCTUnwrap(sidebarRows.firstIndex(of: .trackers))
         list.selectRowIndexes(IndexSet(integer: trackerRow), byExtendingSelection: false)
         try await press("Simkl", in: host, capture: "Settings-Trackers")
         XCTAssertEqual(list.selectedRow, trackerRow)
+        XCTAssertTrue(list.visibleRect.intersects(list.rect(ofRow: trackerRow)))
         try navigate("[", code: 33)
         await Task.yield()
         try navigate("]", code: 30)

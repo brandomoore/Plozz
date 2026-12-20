@@ -2759,7 +2759,7 @@ final class MacSetupPresentationTests: XCTestCase {
             }
             viewer.hero.settings.setEnabled(.randomFromLibrary, enabled: true)
             viewer.hero.settings.randomLibraryKeys = ["\(account.id):1"]
-            for page in [MacPlaybackSettings.Page.appearance, .home, .libraries, .playback, .subtitles] {
+            for page in [MacPlaybackSettings.Page.appearance, .editHome, .libraries, .playback, .subtitles] {
                 try await render("Settings\(page)-\(scheme == .dark ? "dark" : "light")-760",
                                  size: CGSize(width: 760, height: 580), scheme: scheme) {
                     MacPlaybackSettings(session: session, page: page).defaultAppStorage(defaults)
@@ -4244,7 +4244,7 @@ final class MacSetupPresentationTests: XCTestCase {
             }
             try await render("FeedSettings-\(scheme == .dark ? "dark" : "light")-760",
                              size: CGSize(width: 760, height: 580), scheme: scheme) {
-                MacPlaybackSettings(session: session, page: .home)
+                MacPlaybackSettings(session: session, page: .editHome)
             }
         }
         home.setMergeNextUpIntoContinueWatching(true)

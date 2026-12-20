@@ -96,16 +96,22 @@ final class MacNavigationSettingsTests: XCTestCase {
         defer { session.library?.deactivate() }
         let adult = session.profileID
         XCTAssertTrue(MacNavigationSettings.canEdit(session))
+        let settings = MacPlaybackSettings(session: session)
+        XCTAssertTrue(settings.sidebarGroups.flatMap(\.pages).contains(.navigation))
         XCTAssertEqual(MacSettingsCatalog(session: session).pages["navigation-order"], .navigation)
         session.addProfile(named: "Child", kids: true)
         XCTAssertTrue(try XCTUnwrap(session.activeProfile).isKids)
         XCTAssertNotNil(session.library)
         XCTAssertFalse(MacNavigationSettings.canEdit(session))
+        let childPages = Set(settings.sidebarGroups.flatMap(\.pages))
+        XCTAssertTrue(childPages.isDisjoint(with: [.navigation, .downloads, .seerr, .profiles, .sync, .metadata, .support]))
+        XCTAssertTrue(childPages.isSuperset(of: [.playback, .ratingsAndSpoilers, .language]))
         XCTAssertNil(MacSettingsCatalog(session: session).pages["navigation-order"])
         session.select(profile: adult)
         try await session.setProfilePIN("1234")
         session.lockCurrentProfile()
         XCTAssertTrue(session.needsUnlock)
+        XCTAssertEqual(settings.sidebarGroups.flatMap(\.pages), [.playback, .appearance])
         XCTAssertFalse(MacNavigationSettings.canEdit(session))
         XCTAssertNil(MacSettingsCatalog(session: session).pages["navigation-order"])
     }
