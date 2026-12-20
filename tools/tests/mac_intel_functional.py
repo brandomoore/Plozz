@@ -8,6 +8,7 @@ import platform
 import runpy
 import subprocess
 import sys
+import time
 
 
 # Explicit methods keep live accounts, system permissions and interactive labs out of CI.
@@ -63,6 +64,9 @@ def verify(summary, tree):
         pending.extend(node.get("children", []))
         if node["nodeType"] == "Test Case":
             name = node["nodeIdentifier"].removesuffix("()")
+            repetitions = [child for child in node.get("children", []) if child["nodeType"] == "Repetition"]
+            if len(repetitions) > 1:
+                raise ValueError(f"Repeated test in merged result: {name}")
             print(f"{node['result']}: {name}")
             if node["result"] == "Passed":
                 passed.append(name)
@@ -72,6 +76,18 @@ def verify(summary, tree):
             or summary["failedTests"] or summary["skippedTests"] or summary["expectedFailures"]
             or summary["testFailures"]):
         raise ValueError(f"Expected each selected test to pass exactly once; missing or failed: {sorted(missing)}")
+
+
+def test_groups(stalled_space):
+    if not stalled_space:
+        return (CASES,)
+    # These cases leave a Space in transition on the affected VM. Give each its
+    # own process so subsequent controls have a working key window and menu bar.
+    fullscreen = (
+        "MacPlaybackTests/testPlayerWindowKeyboardAndMutedPlayback",
+        "MacSetupPresentationTests/testMutedNowPlayingSharesQueueAndSeeksFromLyrics",
+    )
+    return (tuple(name for name in CASES if name not in fullscreen), *((name,) for name in fullscreen))
 
 
 def main():
@@ -87,17 +103,29 @@ def main():
         "xcodebuild", "test-without-building", "-xctestrun", str(suite / "PlozzMac.xctestrun"),
         "-destination", "platform=macOS,arch=x86_64", "-parallel-testing-enabled", "NO",
         "-test-timeouts-enabled", "YES", "-default-test-execution-time-allowance", "180",
-        "-collect-test-diagnostics", "never", "-resultBundlePath", str(result),
-        *(f"-only-testing:PlozzMacTests/{name}" for name in CASES),
+        "-collect-test-diagnostics", "never",
     ]
-    status = subprocess.run(command, timeout=1200)
+    groups = test_groups(os.environ.get("TEST_RUNNER_PLOZZ_STALLED_SPACE") == "1")
+    bundles = []
+    statuses = []
+    deadline = time.monotonic() + 1200
+    for index, group in enumerate(groups):
+        bundle = result if len(groups) == 1 else suite / f"Group{index}.xcresult"
+        bundles.append(bundle)
+        selectors = [f"-only-testing:PlozzMacTests/{name}" for name in group]
+        statuses.append(subprocess.run([*command, "-resultBundlePath", bundle, *selectors],
+                                       timeout=deadline - time.monotonic()))
+    if len(bundles) > 1:
+        subprocess.run(["xcrun", "xcresulttool", "merge", "--output-path", result, *bundles],
+                       check=True, timeout=60)
     for kind in ("summary", "tests"):
         with (suite / f"{kind}.json").open("wb") as output:
             subprocess.run(["xcrun", "xcresulttool", "get", "test-results", kind, "--path", result],
                            stdout=output, check=True, timeout=60)
     reader = runpy.run_path(str(Path(__file__).resolve().parents[1] / "xcresult-summary.py"))
     verify(reader["read_summary"](suite / "summary.json"), json.loads((suite / "tests.json").read_text()))
-    status.check_returncode()
+    for status in statuses:
+        status.check_returncode()
 
 
 if __name__ == "__main__":

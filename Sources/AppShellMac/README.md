@@ -895,8 +895,9 @@ On the Tahoe Intel VM a blank AppKit window can fill the screen without
 WindowServer completing the Space transition. A separate control window
 checks this before XCTest. Only when it reproduces that exact stall does CI
 warn and test the F shortcut, entry notification and full-screen geometry
-last, without claiming a completed Space round trip. Sequoia and ordinary
-Mac runs still require both completion notifications. The virtual runner
+last in isolated hosts, without claiming a completed Space round trip.
+The runner merges their results before verifying the same case list.
+Sequoia and ordinary Mac runs still require both completion notifications. The virtual runner
 drives the native slider cell directly; desktop runs retain mouse dispatch.
 
 ### Playback tests

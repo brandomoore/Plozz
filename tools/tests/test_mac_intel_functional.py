@@ -27,7 +27,19 @@ class IntelEvidenceTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.verify()
 
+    def test_stalled_spaces_never_share_a_host_or_change_coverage(self):
+        groups = runner["test_groups"](True)
+        self.assertCountEqual([name for group in groups for name in group], runner["CASES"])
+        for group in groups:
+            if any("WindowKeyboard" in name or "MutedNowPlaying" in name for name in group):
+                self.assertEqual(len(group), 1)
+        self.assertEqual(runner["test_groups"](False), (runner["CASES"],))
+
     def test_summary_alone_cannot_hide_skips_or_repeated_tests(self):
+        self.nodes[0]["children"] = [dict(nodeType="Repetition", result="Passed") for _ in range(2)]
+        with self.assertRaises(ValueError):
+            self.verify()
+        del self.nodes[0]["children"]
         self.nodes[-1]["result"] = "Skipped"
         with self.assertRaises(ValueError):
             self.verify()

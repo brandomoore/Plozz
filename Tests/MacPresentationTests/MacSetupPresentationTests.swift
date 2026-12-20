@@ -111,7 +111,7 @@ extension XCTestCase {
     func choose(_ item: String, in submenu: String? = nil, inspect: @escaping @MainActor (NSMenu) -> Void = { _ in },
                 open: () throws -> Void) async throws {
         let chosen = expectation(description: "Selected \(item)")
-        let ended = expectation(description: "Closed the menu")
+        let ended = expectation(description: "Closed the menu after selecting \(item)")
         var dismissed: AnyCancellable?
         let observer = NotificationCenter.default.publisher(for: NSMenu.didBeginTrackingNotification)
             // The menu bar can begin tracking before the control's own menu.
@@ -142,7 +142,7 @@ extension XCTestCase {
             }
         defer { observer.cancel(); dismissed?.cancel() }
         try open()
-        await fulfillment(of: [chosen, ended], timeout: 3)
+        await fulfillment(of: [chosen, ended], timeout: 10)
     }
 
     func selectMenuItem(_ title: String, replacing previous: String?, in window: NSWindow, at point: CGPoint,
@@ -1841,7 +1841,6 @@ final class MacSetupPresentationTests: XCTestCase {
         let host = try XCTUnwrap(window.contentView)
         let originalFrame = window.frame
         defer {
-            if fixtureSpaceStalls && window.styleMask.contains(.fullScreen) { window.orderOut(nil) }
             window.alphaValue = 0
             window.ignoresMouseEvents = true
             window.setFrame(originalFrame, display: false)
