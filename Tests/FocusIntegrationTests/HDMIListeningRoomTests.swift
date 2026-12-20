@@ -6,14 +6,15 @@ import XCTest
 @MainActor
 final class HDMIListeningRoomTests: XCTestCase {
     func testBundledSamplesMatchSpeakerCuesAndEnvelopes() throws {
-        let samples = HDMIAudioFormat.allCases.map(HDMIAudioSample.encoded) + [.lpcm]
+        let samples = HDMIAudioFormat.allCases.map(HDMIAudioSample.encoded) + [.lpcm, .height]
         for sample in samples {
             let audio = try XCTUnwrap(sample.url(in: .main), sample.name)
             let levels = try XCTUnwrap(Bundle.main.url(forResource: sample.assetName, withExtension: "rms", subdirectory: "HDMITests"))
             let envelope = try Data(contentsOf: levels)
             let frames = Int(sample.duration * 50)
-            XCTAssertEqual(envelope.count, frames * 9)
-            guard envelope.count == frames * 9 else { continue }
+            let stride = sample == .height ? 13 : 9
+            XCTAssertEqual(envelope.count, frames * stride)
+            guard envelope.count == frames * stride else { continue }
             XCTAssertNil(sample.solo(at: 3.99))
             XCTAssertEqual(sample.solo(at: 4), .frontLeft)
             XCTAssertEqual(sample.solo(at: 10), .surroundRight)
@@ -22,14 +23,14 @@ final class HDMIListeningRoomTests: XCTestCase {
             for (i, channel) in sample.layout.speakers.enumerated() {
                 let start = 200 + i * 100
                 let cue = SpatialStageState(layout: sample.layout, activeChannel: channel, audioLevel: 1, mode: .fullScreenTest)
-                let peaks = (1...8).map { column in
-                    (start..<(start + 100)).map { envelope[$0 * 9 + column] }.max() ?? 0
+                let peaks = (1..<stride).map { column in
+                    (start..<(start + 100)).map { envelope[$0 * stride + column] }.max() ?? 0
                 }
                 let index = try XCTUnwrap(peaks.indices.max { peaks[$0] < peaks[$1] })
                 XCTAssertGreaterThan(peaks[index], 80)
                 XCTAssertEqual(cue.illumination[index], 1, "\(sample.name) \(channel)")
                 for first in [0, frames - 200] {
-                    XCTAssertTrue((first..<(first + 200)).contains { envelope[$0 * 9 + index + 1] > 0 },
+                    XCTAssertTrue((first..<(first + 200)).contains { envelope[$0 * stride + index + 1] > 0 },
                                   "\(sample.name) \(channel) missing in ensemble at frame \(first)")
                 }
             }
@@ -47,16 +48,39 @@ final class HDMIListeningRoomTests: XCTestCase {
     }
 
     func testEnsembleLightsAllPresentChannelsButIdleDoesNot() {
-        for layout in [ChannelLayout.fiveOne, .sevenOne] {
+        for layout in [ChannelLayout.fiveOne, .sevenOne, .fiveOneFour] {
             var state = SpatialStageState(layout: layout, activeChannel: nil, audioLevel: 0.7, mode: .fullScreenTest)
             XCTAssertEqual(state.illumination, .zero)
-            state.ensemble = SIMD8<Float>(0.2, 0.6, 0.8, 0.5, 0.4, 0.3, 0.2, 0.7)
+            state.ensemble = SIMD16<Float>(repeating: 0.2)
+            state.ensemble?[2] = 0.8
             let lights = state.illumination
             XCTAssertLessThan(lights[0], lights[2])
             for i in 0..<8 {
                 XCTAssertEqual(lights[i] > 0, layout == .sevenOne || (i != 5 && i != 6))
             }
+            for i in 8...11 { XCTAssertEqual(lights[i] > 0, layout == .fiveOneFour) }
         }
+    }
+
+    func testHeightCuesSendDTSHDAndLightOnlyTheirOwnLens() {
+        let sample = HDMIAudioSample.height
+        XCTAssertEqual(sample.passthroughFormat, .dtsHD)
+        XCTAssertNil(HDMIAudioSample.lpcm.passthroughFormat)
+        let order: [SpeakerChannel] = [.heightFrontLeft, .heightFrontRight, .heightRearRight, .heightRearLeft]
+        for (i, channel) in order.enumerated() {
+            XCTAssertEqual(sample.solo(at: 14 + Double(i * 2)), channel)
+            let state = SpatialStageState(layout: sample.layout, activeChannel: channel, audioLevel: 1, mode: .fullScreenTest)
+            var motion = SpatialStageMotion(state)
+            motion.update(state, dt: 0, still: true)
+            let output = motion.uniforms(size: CGSize(width: 1920, height: 1080), opaque: false)
+            XCTAssertEqual(output.channelA, .zero)
+            XCTAssertEqual(output.channelB, .zero)
+            XCTAssertGreaterThan(output.overhead.y, 0)
+            var expected = SIMD4<Float>.zero
+            expected[[0, 1, 3, 2][i]] = 1
+            XCTAssertEqual(output.heights, expected)
+        }
+        XCTAssertEqual(sample.solo(at: 22), .subwoofer)
     }
 
     func testOnlyReflectionsTravelBetweenRearSocketsAndBassHasNoRimLight() {

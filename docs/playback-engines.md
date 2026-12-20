@@ -1620,7 +1620,7 @@ The optional object renderers remain disabled.
 
 ### Listening room
 
-The five encoded tests use original 20-second 5.1 music samples, not library
+The five format toggles use original 20-second 5.1 music samples, not library
 media. Each test requests just its own format, starts paused and muted, and
 requires the bitstream renderer before playing. Starting a test never changes
 the saved selection. Check the receiver’s reported input as well as the sound
@@ -1628,25 +1628,44 @@ before confirming. Stop, Back, interruption or a decoder fallback never count
 as confirmation. The 24-second, uncompressed 7.1 LPCM reference uses Apple
 playback and cannot enable passthrough. The output may be downmixed.
 
+**Height speakers** sends a separate 28-second DTS-HD MA 5.1.4 track through
+the same HDMI-only bitstream path without enabling or disabling DTS-HD.
+After the five ear-level speakers, listen for front left, front right, rear
+right and rear left heights at 14, 16, 18 and 20 seconds, then bass at 22
+seconds. These are discrete source channels, not object metadata. A receiver
+may ignore or remap them. The compatibility core contains only the 5.1 bed,
+so hearing that bed does not establish height playback. Plozz does not
+detect which speakers played.
+
 The stage shows **source** positions. Four seconds of ensemble music precede
 two-second cues in the order left, center, right, right surround, rear right
 and rear left (7.1 only), left surround and LFE. Four seconds of ensemble
 music close the sample. During both ensemble phrases every speaker in the
 source layout lights up. Only the light travels between fixed positions;
 bass pulses across the floor. Each 50 Hz envelope record contains the mix
-followed by L, C, R, SL, SR, RL, RR and LFE levels. The clock reads these
+followed by L, C, R, SL, SR, RL, RR and LFE levels. The height sample appends
+TFL, TFR, TBL and TBR; its two ear-level rear slots are silent. The clock reads these
 offline measurements without tapping or scaling encoded packets. Use
 `python3 tools/generate-hdmi-samples.py --envelopes-only` to refresh the
-lighting without re-encoding audio. No height channels or object extensions
-are present in these tests.
+lighting without re-encoding audio. No sample contains object extensions.
 
 `python3 tools/generate-hdmi-samples.py` uses NumPy and FFmpeg to render the
 score and check the channel isolation and envelopes. The committed DTS-HD MA
 file was authored separately with the [ChimeraCraftHD XLL encoder](https://github.com/Arrestis/ChimeraCraftHD/tree/ef708d44b793d583d981f7ab9fe8cc0ca9bd783b/hd-suite)
 offline, not linked into Plozz. For a new score, pair each 512-sample block of
 the 48 kHz, 16-bit 5.1 master (L R C LFE Ls Rs) with its 768 kb/s DTS core
-frame, mux as Matroska and rerun the generator. Verify a bit-exact decode and
-that every 192 kHz type IV burst retains the XLL extension. Original audio
+frame, mux as Matroska and rerun the generator.
+
+Export the ten-channel source with `python3 tools/generate-hdmi-samples.py
+--height-master .build/Height.wav`. The offline XLL encoder was adapted to
+write two hierarchical channel sets: primary 5.1 and secondary Lh/Rh/Lhr/Rhr
+(speaker bits 13/15/23/24, pair bits 5/15), with no embedded downmix.
+Use five-bit Rice parameter fields, interleave the sets per 128-sample segment
+in both the navigation table and payload, and pair each frame with the
+corresponding 5.1-only core. `--envelopes-only` verifies the layout, compares
+the decoded sample with the master and reconstructs the entire encoded track
+from all 2,625 simulated 192 kHz type IV bursts. This checks software framing,
+not a receiver or the physical link. Original audio
 and offline authoring are not codec licensing or distribution clearance.
 
 ## AirPlay 2 / HomePod Audio Recovery

@@ -22,16 +22,20 @@ public enum HDMIAudioFormat: String, CaseIterable, Sendable {
 
 public enum SpeakerChannel: Sendable, Hashable {
     case frontLeft, center, frontRight, surroundRight, rearRight, rearLeft, surroundLeft, subwoofer
+    case heightFrontLeft, heightFrontRight, heightRearRight, heightRearLeft
 }
 
 public enum ChannelLayout: String, Sendable {
     case fiveOne = "5.1"
     case sevenOne = "7.1"
+    case fiveOneFour = "5.1.4"
 
     public var speakers: [SpeakerChannel] {
         switch self {
         case .fiveOne: [.frontLeft, .center, .frontRight, .surroundRight, .surroundLeft, .subwoofer]
         case .sevenOne: [.frontLeft, .center, .frontRight, .surroundRight, .rearRight, .rearLeft, .surroundLeft, .subwoofer]
+        case .fiveOneFour: [.frontLeft, .center, .frontRight, .surroundRight, .surroundLeft,
+                            .heightFrontLeft, .heightFrontRight, .heightRearRight, .heightRearLeft, .subwoofer]
         }
     }
 }
@@ -40,18 +44,25 @@ public enum ChannelLayout: String, Sendable {
 public enum HDMIAudioSample: Sendable, Hashable {
     case lpcm
     case encoded(HDMIAudioFormat)
+    case height
+
+    public var passthroughFormat: HDMIAudioFormat? {
+        switch self {
+        case .lpcm: nil
+        case .encoded(let format): format
+        case .height: .dtsHD
+        }
+    }
 
     public var name: String {
-        switch self {
-        case .lpcm: "LPCM"
-        case .encoded(let format): format.rawValue
-        }
+        passthroughFormat?.rawValue ?? "LPCM"
     }
 
     public var layout: ChannelLayout {
         switch self {
         case .lpcm: .sevenOne
         case .encoded: .fiveOne
+        case .height: .fiveOneFour
         }
     }
 
@@ -66,6 +77,7 @@ public enum HDMIAudioSample: Sendable, Hashable {
         switch self {
         case .lpcm: "Room-lpcm"
         case .encoded(let format): format.sampleResource
+        case .height: "Room-height"
         }
     }
 

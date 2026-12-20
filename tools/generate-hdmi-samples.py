@@ -1,6 +1,7 @@
 """Render the listening-room score with NumPy and FFmpeg. See docs/playback-engines.md for DTS-HD."""
 
 import argparse
+import json
 from pathlib import Path
 import subprocess
 import tempfile
@@ -10,7 +11,9 @@ import numpy as np
 
 RATE = 48000
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument("--envelopes-only", action="store_true", help="Measure existing files without re-encoding")
+mode = parser.add_mutually_exclusive_group()
+mode.add_argument("--envelopes-only", action="store_true", help="Measure existing files without re-encoding")
+mode.add_argument("--height-master", type=Path, help="Export the original 5.1.4 WAVE for offline authoring only")
 args = parser.parse_args()
 OUTPUT = Path(__file__).resolve().parents[1] / "App/Resources/HDMITests"
 # FFmpeg 5.1(side): left, right, center, low frequency, left surround, right surround.
@@ -73,8 +76,13 @@ def write_envelope(path, audio):
     # Each record is the mix followed by L, C, R, SL, SR, RL, RR, LFE in stage order.
     if audio.shape[1] == 6:
         power = np.pad(power, ((0, 0), (0, 2)))[:, [0, 2, 1, 4, 5, 6, 7, 3]]
-    else:
+    elif audio.shape[1] == 8:
         power = power[:, [0, 2, 1, 6, 7, 4, 5, 3]]
+    elif audio.shape[1] == 10:
+        # Keep the two unused rear slots dark. Append TFL, TFR, TBL, TBR.
+        power = np.pad(power, ((0, 0), (0, 2)))[:, [0, 2, 1, 4, 5, 10, 11, 3, 6, 7, 8, 9]]
+    else:
+        raise ValueError(f"Unexpected channel count for {path.name}")
     rms = np.sqrt(np.column_stack((power.sum(axis=1) / audio.shape[1], power)))
     envelope = np.zeros_like(rms)
     previous = np.zeros(rms.shape[1])
@@ -98,6 +106,24 @@ def encode(path, samples, layout, options):
         output.replace(path)
 
 
+bed = score
+score = np.zeros((28 * RATE, 10))
+score[:14*RATE, :6] = bed[:14*RATE]
+score[22*RATE:, :6] = bed[14*RATE:]
+heights = [(6, [69, 73, 76]), (7, [78, 76, 73]), (9, [74, 71, 69]), (8, [66, 64, 62])]
+for i, (channel, phrase) in enumerate(heights):
+    start = 14 + i * 2
+    note(channel, start, phrase[0] - 12, 2, .32 * gain, pad=True)
+    for beat, pitch, level in zip([0, .50, .875], phrase, [.70, .46, .53]):
+        note(channel, start + beat, pitch, 2 - beat, level * gain)
+    for bar, chord in [(0, [69, 73, 76, 78]), (24, [67, 71, 74, 81])]:
+        note(channel, bar, chord[i], 4, .21 * gain, pad=True)
+        note(channel, bar + 2.5 + i * .25, chord[i], 1.5 - i * .25, .32 * gain)
+height_pcm = np.rint(score * 32767).astype("<i2").tobytes()
+if args.height_master:
+    encode(args.height_master, height_pcm, "5.1.4", ["-c:a", "pcm_s16le"])
+    raise SystemExit
+
 for name, options in FORMATS.items():
     path = OUTPUT / f"Room-{name}.mka"
     encode(path, pcm, "5.1(side)", options)
@@ -117,7 +143,6 @@ for name, options in FORMATS.items():
 
 # WAVE 7.1 stores the rears before the sides. Insert both rear phrases between
 # the two side cues, and include the rear pair in the opening and closing chords.
-bed = score
 score = np.zeros((24 * RATE, 8))
 for begin, end, offset in [(0, 12, 0), (12, 20, 4)]:
     score[(begin + offset)*RATE:(end + offset)*RATE, [0, 1, 2, 3, 6, 7]] = bed[begin*RATE:end*RATE]
@@ -132,10 +157,35 @@ encode(reference, np.rint(score * 32767).astype("<i2").tobytes(), "7.1", ["-c:a"
 for name, path, channels in [
     ("lpcm", reference, [0, 2, 1, 7, 5, 4, 6, 3]),
     ("dtshd", OUTPUT / "Room-dtshd.mka", ORDER),
+    ("height", OUTPUT / "Room-height.mka", [0, 2, 1, 5, 4, 6, 7, 9, 8, 3]),
 ]:
     raw = subprocess.check_output(["ffmpeg", "-v", "error", "-xerror", "-i", str(path), "-f", "s16le", "pipe:1"])
     if name == "dtshd" and raw != pcm:
         raise ValueError("Re-author DTS-HD from the updated master before shipping")
+    if name == "height":
+        metadata = json.loads(subprocess.check_output([
+            "ffprobe", "-v", "error", "-show_entries", "stream=profile,channel_layout,sample_rate",
+            "-of", "json", str(path),
+        ]))
+        if metadata["streams"] != [{"profile": "DTS-HD MA", "channel_layout": "5.1.4", "sample_rate": "48000"}] or raw != height_pcm:
+            raise ValueError("The height track must decode to the exact 5.1.4 master")
+        bursts = subprocess.check_output([
+            "ffmpeg", "-v", "error", "-xerror", "-i", str(path), "-c:a", "copy",
+            "-dtshd_rate", "192000", "-f", "spdif", "pipe:1",
+        ])
+        original = subprocess.check_output([
+            "ffmpeg", "-v", "error", "-xerror", "-i", str(path), "-c:a", "copy", "-f", "dts", "pipe:1",
+        ])
+        # IEC 61937 type IV: 512 source samples per burst, 192 kHz stereo carrier.
+        recovered = bytearray()
+        for i in range(0, len(bursts), 8192):
+            burst = bursts[i:i+8192]
+            if burst[:6] != bytes.fromhex("72f81f4e1102"):
+                raise ValueError("Expected a DTS-HD type IV burst")
+            size = int.from_bytes(burst[18:20], "little")
+            recovered.extend(np.frombuffer(burst, dtype="<u2", count=size // 2, offset=20).byteswap().tobytes())
+        if len(bursts) != 28 * 192000 * 4 or recovered != original:
+            raise ValueError("DTS-HD height extension lost in HDMI transport")
     audio = np.frombuffer(raw, dtype="<i2").reshape(-1, len(channels))
     for i, channel in enumerate(channels):
         cue = audio[(4 + 2*i)*RATE:(6 + 2*i)*RATE]

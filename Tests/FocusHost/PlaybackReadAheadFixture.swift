@@ -50,7 +50,8 @@ struct PlaybackReadAheadFixture: View {
         _models = State(initialValue: models)
         if ProcessInfo.processInfo.arguments.contains("--hdmi-silent-preview") {
             let lpcm = ProcessInfo.processInfo.arguments.contains("--hdmi-lpcm")
-            _preview = State(initialValue: HDMIListeningTest(lpcm ? .lpcm : .encoded(.ac3)))
+            let height = ProcessInfo.processInfo.arguments.contains("--hdmi-height")
+            _preview = State(initialValue: HDMIListeningTest(height ? .height : lpcm ? .lpcm : .encoded(.ac3)))
         }
     }
 

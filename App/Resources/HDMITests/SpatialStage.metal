@@ -9,6 +9,8 @@ struct Stage {
     float4 sides;
     float4 channelA; // L, C, R, SL
     float4 channelB; // SR, RL, RR, LFE
+    float4 heights;  // front left/right, rear left/right
+    float4 overhead; // presence, moving elevation, front azimuth, fixed elevation
 };
 
 vertex float4 stageVertex(uint index [[vertex_id]]) {
@@ -23,6 +25,12 @@ constant float3 pearl = float3(255, 242, 220) / 255.0;
 
 float2 rim(float angle) {
     return float2(sin(angle), pitchSin * cos(angle));
+}
+
+float2 project(float angle, float elevation) {
+    // Recess the upper lenses so the far pair stays inside the glass silhouette.
+    float2 point = rim(angle) * cos(elevation) + float2(0, pitchCos * sin(elevation));
+    return point * (1 - 0.12 * smoothstep(0.55, 0.95, point.y));
 }
 
 float soft(float distance, float width) {
@@ -85,7 +93,8 @@ fragment float4 stageFragment(float4 position [[position]], constant Stage &s [[
     float yaw = s.effects.x;
     float wide = s.viewport.w;
     float energy = s.light.w;
-    float2 source = rim(s.light.x);
+    float2 source = project(s.light.x, s.overhead.y);
+    float above = smoothstep(0.0, s.overhead.w, s.overhead.y);
     float power = s.light.y * (0.38 + energy * 0.68);
     float group = s.front.w;
     float ambient = group * (0.32 + energy * 0.58);
@@ -116,7 +125,7 @@ fragment float4 stageFragment(float4 position [[position]], constant Stage &s [[
     float offset = p.x - source.x * (1 - 0.44 * rise * rise);
     float veil = soft(offset, 0.15 + 0.10 * energy) * soft(rise, 0.53);
     float caustic = soft(offset + 0.08 * sin(4.4 * rise + drift), 0.034 + 0.07 * rise) * soft(rise - 0.33, 0.27);
-    color += amber * power * shell * smoothstep(-0.08, 0.14, p.y - source.y) * (0.19 * veil + 0.13 * caustic);
+    color += amber * power * shell * (1 - above) * smoothstep(-0.08, 0.14, p.y - source.y) * (0.19 * veil + 0.13 * caustic);
     color += shell * amber * (0.12 * ambient * fresnel + 0.07 * bass * soft(normal.y, 0.25));
 
     float pixel = max(aa, fwidth(r));
@@ -135,7 +144,7 @@ fragment float4 stageFragment(float4 position [[position]], constant Stage &s [[
     float arcDist = atan2(floorPoint.x, floorPoint.y) - s.light.x;
     float along = atan2(sin(arcDist),cos(arcDist));
     float ribbon = soft(along + 0.42 * s.light.z, 0.20 + 0.44 * abs(s.light.z));
-    color += power * ribbon * (amber * (0.45 * band + 0.22 * soft(r-0.98,0.096))
+    color += (1 - above) * power * ribbon * (amber * (0.45 * band + 0.22 * soft(r-0.98,0.096))
                              + pearl * 0.48 * soft(r - 0.986, pixel));
 
     float side = mix(s.sides.x, s.sides.y, wide);
@@ -163,6 +172,29 @@ fragment float4 stageFragment(float4 position [[position]], constant Stage &s [[
                * soft(delta.y - 0.16, 0.26) * smoothstep(0.0,0.08,delta.y);
         float3 socket = lens(color, delta, pos, lensSize, aa, saturate(strength * 1.18));
         color = mix(color, socket, presence);
+    }
+    if (s.overhead.x > 0.001) {
+        float presence = s.overhead.x;
+        float a = s.overhead.z;
+        float anglesAbove[4] = { -a, a, a - M_PI_F, M_PI_F - a };
+        float2 wake = project(s.light.x - 0.45 * s.light.z, s.overhead.y);
+        color += shell * amber * above * power * (0.32 * soft(length(p - source), 0.22)
+                                               + 0.16 * soft(length(p - wake), 0.16));
+        for (int i = 0; i < 4; ++i) {
+            float angle = anglesAbove[i] + yaw;
+            float2 pos = project(angle, s.overhead.w);
+            float2 delta = p - pos;
+            float light = presence * s.heights[i];
+            float intensity = light * (0.38 + 0.62 * mix(energy, light, group));
+            float2 footprint = rim(angle) * cos(s.overhead.w);
+            float reflection = soft(length((p - footprint) * float2(1, 2.3)), 0.21) * floorMask;
+            float shaft = soft(delta.x + delta.y * pos.x * 0.22, 0.06 + abs(delta.y) * 0.22)
+                        * soft(delta.y + 0.15, 0.33);
+            color += amber * intensity * (shell * (0.21 * shaft + 0.42 * soft(length(delta), 0.12))
+                                       + reflection * 0.20);
+            float3 socket = lens(color, delta, pos, i < 2 ? 0.052 : 0.063, aa, saturate(light * 1.18));
+            color = mix(color, socket, presence);
+        }
     }
     color *= 1.0 - 0.84 * soft(length(float2(p.x, (p.y + 0.05) * 2.1)), 0.093);
     color += smoke * 0.12 * soft(p.x, 0.045) * soft(p.y + 0.12, 0.062);

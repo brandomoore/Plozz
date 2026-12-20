@@ -19,18 +19,20 @@ final class HDMIListeningTest {
     private(set) var phase = Phase.ready
     private(set) var time: TimeInterval = 0
     private let envelope: [UInt8]
-    private static let stride = 9
-    private var frame: Int { Int(min(time, sample.duration) * 50) * Self.stride }
+    private let stride: Int
+    private var frame: Int { Int(min(time, sample.duration) * 50) * stride }
     var level: Float {
         envelope.indices.contains(frame) ? Float(envelope[frame]) / 255 : 0
     }
 
     // A silent frame in a tutti phrase still has a layout; nil means no ensemble.
-    var ensemble: SIMD8<Float>? {
+    var ensemble: SIMD16<Float>? {
         guard phase == .playing, sample.solo(at: time) == nil else { return nil }
         let start = frame + 1
-        guard start + 8 <= envelope.count else { return .zero }
-        return SIMD8<Float>(envelope[start..<(start + 8)].map(Float.init)) / 255
+        guard frame + stride <= envelope.count else { return .zero }
+        var levels = SIMD16<Float>.zero
+        for i in 0..<(stride - 1) { levels[i] = Float(envelope[start + i]) / 255 }
+        return levels
     }
     @ObservationIgnored private var player: (any HDMIAudioTestPlaying)?
     @ObservationIgnored private var task: Task<Void, Never>?
@@ -38,9 +40,10 @@ final class HDMIListeningTest {
 
     init(_ sample: HDMIAudioSample) {
         self.sample = sample
+        stride = sample == .height ? 13 : 9
         // Precomputed from the finished sample, never from encoded HDMI bursts.
         if let url = Bundle.main.url(forResource: sample.assetName, withExtension: "rms", subdirectory: "HDMITests"),
-           let data = try? Data(contentsOf: url), data.count == Int(sample.duration * 50) * Self.stride {
+           let data = try? Data(contentsOf: url), data.count == Int(sample.duration * 50) * stride {
             envelope = Array(data)
         } else {
             PlozzLog.playback.error("Missing HDMI visual envelope: \(sample.name)")
@@ -113,6 +116,7 @@ struct HDMIListeningRoom: View {
         switch sample {
         case .encoded(let format): index = HDMIAudioFormat.allCases.firstIndex(of: format) ?? 0
         case .lpcm: index = HDMIAudioFormat.allCases.count
+        case .height: index = HDMIAudioFormat.allCases.count + 1
         }
         return SpatialStageState(layout: sample.layout,
                                  activeChannel: test?.phase == .playing ? sample.solo(at: test?.time ?? 0) : nil,
@@ -200,7 +204,7 @@ struct HDMIListeningRoom: View {
         HStack(spacing: 28) {
             Spacer(minLength: 0)
             Button { test = HDMIListeningTest(selectedSample) } label: {
-                Text("Test \(selectedSample.name)")
+                (selectedSample == .height ? Text("Test heights") : Text("Test \(selectedSample.name)"))
                     .frame(minWidth: 335)
             }
             .focused($focused, equals: .listen)
@@ -224,7 +228,7 @@ struct HDMIListeningRoom: View {
 
     private var choices: some View {
         VStack(spacing: 12) {
-            ForEach(HDMIAudioFormat.allCases.map(HDMIAudioSample.encoded) + [.lpcm], id: \.self) { sample in
+            ForEach(HDMIAudioFormat.allCases.map(HDMIAudioSample.encoded) + [.lpcm, .height], id: \.self) { sample in
                 Group {
                     switch sample {
                     case .encoded(let format):
@@ -236,12 +240,16 @@ struct HDMIListeningRoom: View {
                         }
                         .accessibilityLabel(Text(verbatim: format.rawValue))
                         .accessibilityValue(enabled ? Text("On") : Text("Off"))
-                    case .lpcm:
-                        Button { test = HDMIListeningTest(.lpcm) } label: {
+                    case .lpcm, .height:
+                        Button { test = HDMIListeningTest(sample) } label: {
                             HStack {
-                                Text(verbatim: sample.name)
+                                if sample == .height { Text("Height speakers") } else { Text(verbatim: sample.name) }
                                 Spacer()
-                                Text("7.1 reference").settingsRowSecondary()
+                                if sample == .height {
+                                    Text(verbatim: "\(sample.name) · \(sample.layout.rawValue)").settingsRowSecondary()
+                                } else {
+                                    Text("7.1 reference").settingsRowSecondary()
+                                }
                             }
                             .font(SettingsRowMetrics.titleFont)
                             .frame(minHeight: SettingsRowMetrics.minHeight(.primary))
@@ -251,7 +259,7 @@ struct HDMIListeningRoom: View {
                         .buttonStyle(SettingsFocusButtonStyle())
                     }
                 }
-                .accessibilityIdentifier("hdmi-choice-\(sample.name)")
+                .accessibilityIdentifier(sample == .height ? "hdmi-choice-height" : "hdmi-choice-\(sample.name)")
                 .focused($focused, equals: .choice(sample))
                 .onPlayPauseCommand { test = HDMIListeningTest(sample) }
                 .onMoveCommand { direction in
@@ -291,6 +299,8 @@ private struct HDMITrialControls: View {
             case .ready:
                 if test.sample == .lpcm {
                     Text("Uncompressed audio · 24 seconds. Your system may combine channels.")
+                } else if test.sample == .height {
+                    Text("Start at low volume. You may hear loud static. Listen for four height cues after the surrounds.")
                 } else {
                     Text("Start at low volume. Incompatible equipment may play loud static.")
                 }
@@ -345,6 +355,10 @@ private extension SpeakerChannel {
         case .surroundRight: "Surround Right"
         case .surroundLeft: "Surround Left"
         case .rearRight: "Rear Right"
+        case .heightFrontLeft: "Front Left Height"
+        case .heightFrontRight: "Front Right Height"
+        case .heightRearRight: "Rear Right Height"
+        case .heightRearLeft: "Rear Left Height"
         case .rearLeft: "Rear Left"
         case .subwoofer: "Subwoofer"
         }

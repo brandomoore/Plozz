@@ -31,7 +31,7 @@ public final class HDMIAudioTestPlayer: HDMIAudioTestPlaying {
         guard let url = sample.url(in: .main) else { throw HDMIAudioTestError.noSample }
         try Task.checkCancellation()
         guard hdmiOnly else { throw HDMIAudioTestError.noHDMI }
-        guard case .encoded(let format) = sample else {
+        guard let format = sample.passthroughFormat else {
             try await playReference(url, progress: progress)
             return
         }
@@ -55,7 +55,7 @@ public final class HDMIAudioTestPlayer: HDMIAudioTestPlaying {
         player.volume = 1
         player.play()
         var lastTime = 0.0
-        let limit = ContinuousClock.now + .seconds(30)
+        let limit = ContinuousClock.now + .seconds(sample.duration + 10)
         while ContinuousClock.now < limit {
             try Task.checkCancellation()
             guard engine === player, hdmiOnly else { throw HDMIAudioTestError.interrupted }

@@ -736,8 +736,9 @@ tracker sync. This device-local choice defaults to **Off**. Select a format to
 toggle it, or press Right to reach **Test** for the focused format. Play/Pause
 also opens its test. Start requires a separate press. Enabling a format requires
 confirmation, and backing out of a test keeps the previous choice. The setting
-applies to the next on-demand playback. LPCM is a separate reference, not a toggle.
-It never changes the decoded fallback or syncs to another receiver.
+applies to the next on-demand playback. **LPCM** and **Height speakers** are
+standalone tests, not toggles. The latter requests DTS-HD MA passthrough for
+a discrete 5.1.4 track. Neither changes the saved formats or decoded fallback.
 The controls stay editable on all outputs. Passthrough requires HDMI as the only audio output.
 In Apple TV Settings → Video and Audio, turn off Enhance Dialogue and Reduce Loud Sounds.
 Under Audio Format, turn off Continuous Audio Connection and turn on Dolby Atmos.

@@ -12,46 +12,62 @@ struct SpatialStageState: Equatable {
     let audioLevel: Float
     let mode: DisplayMode
     var previewYaw: Float = 0
-    var ensemble: SIMD8<Float>?
+    var ensemble: SIMD16<Float>?
 
     static let frontAngle = Float.pi / 6
     static let sideFive = Float.pi * 110 / 180
     static let sideSeven = Float.pi / 2
     static let rearAngle = Float.pi * 145 / 180
+    static let heightAngle = Float.pi * 36 / 180
+    static let elevation = Float.pi * 55 / 180
 
-    // Stage order matches the eight per-channel columns in the RMS sidecars.
-    var illumination: SIMD8<Float> {
+    // Stage order follows the RMS columns, not the order in which cues play.
+    private static let columns: [SpeakerChannel] = [
+        .frontLeft, .center, .frontRight, .surroundLeft, .surroundRight, .rearLeft, .rearRight, .subwoofer,
+        .heightFrontLeft, .heightFrontRight, .heightRearLeft, .heightRearRight
+    ]
+
+    private static let heightStart = 8
+
+    private func isPresent(_ column: Int) -> Bool {
+        switch column {
+        case 5, 6: layout == .sevenOne
+        case Self.heightStart...: layout == .fiveOneFour
+        default: true
+        }
+    }
+
+    var illumination: SIMD16<Float> {
+        var lights = SIMD16<Float>.zero
         if let ensemble {
-            var lights = SIMD8<Float>(repeating: 0.52) + ensemble * 0.48
-            if layout == .fiveOne { lights[5] = 0; lights[6] = 0 }
-            return lights
+            for i in Self.columns.indices where isPresent(i) {
+                lights[i] = 0.52 + ensemble[i] * 0.48
+            }
+        } else if let activeChannel, let index = Self.columns.firstIndex(of: activeChannel), isPresent(index) {
+            lights[index] = 1
         }
-        var lights = SIMD8<Float>.zero
-        guard let activeChannel else { return lights }
-        let index: Int
-        switch activeChannel {
-        case .frontLeft: index = 0
-        case .center: index = 1
-        case .frontRight: index = 2
-        case .surroundLeft: index = 3
-        case .surroundRight: index = 4
-        case .rearLeft: guard layout == .sevenOne else { return lights }; index = 5
-        case .rearRight: guard layout == .sevenOne else { return lights }; index = 6
-        case .subwoofer: index = 7
-        }
-        lights[index] = 1
         return lights
     }
 
+    var elevated: Bool {
+        guard let activeChannel, layout == .fiveOneFour else { return false }
+        return Self.columns[Self.heightStart...].contains(activeChannel)
+    }
+
     func angle(for channel: SpeakerChannel) -> Float? {
-        switch channel {
+        guard let index = Self.columns.firstIndex(of: channel), isPresent(index) else { return nil }
+        return switch channel {
         case .frontLeft: -Self.frontAngle
         case .center: 0
         case .frontRight: Self.frontAngle
-        case .surroundLeft: layout == .fiveOne ? -Self.sideFive : -Self.sideSeven
-        case .surroundRight: layout == .fiveOne ? Self.sideFive : Self.sideSeven
-        case .rearLeft: layout == .sevenOne ? -Self.rearAngle : nil
-        case .rearRight: layout == .sevenOne ? Self.rearAngle : nil
+        case .surroundLeft: layout == .sevenOne ? -Self.sideSeven : -Self.sideFive
+        case .surroundRight: layout == .sevenOne ? Self.sideSeven : Self.sideFive
+        case .rearLeft: -Self.rearAngle
+        case .rearRight: Self.rearAngle
+        case .heightFrontLeft: -Self.heightAngle
+        case .heightFrontRight: Self.heightAngle
+        case .heightRearLeft: Self.heightAngle - .pi
+        case .heightRearRight: .pi - Self.heightAngle
         case .subwoofer: nil
         }
     }
@@ -173,9 +189,14 @@ struct SpatialStageMotion {
         var sides: SIMD4<Float>
         var channelA: SIMD4<Float>
         var channelB: SIMD4<Float>
+        var heights: SIMD4<Float>
+        var overhead: SIMD4<Float>
     }
 
     private var layout: Float
+    private var heightPresence: Float
+    private var elevation: Float = 0
+    private var startElevation: Float = 0
     private var yaw: Float
     private var angle: Float = 0
     private var trail: Float = 0
@@ -186,7 +207,7 @@ struct SpatialStageMotion {
     private var clock: Float = 0
     private var level: Float = 0
     private var ensemble: Float = 0
-    private var channels = SIMD8<Float>.zero
+    private var channels = SIMD16<Float>.zero
     private var destination: Float?
     private var origin: Float = 0
     private var travel: Float = 0
@@ -196,6 +217,7 @@ struct SpatialStageMotion {
 
     init(_ state: SpatialStageState) {
         layout = state.layout == .sevenOne ? 1 : 0
+        heightPresence = state.layout == .fiveOneFour ? 1 : 0
         yaw = state.mode == .sidebarPreview ? state.previewYaw : 0
         front = .init(-SpatialStageState.frontAngle, 0, SpatialStageState.frontAngle, 0)
         sides = .init(SpatialStageState.sideFive, SpatialStageState.sideSeven, SpatialStageState.rearAngle, 0)
@@ -209,11 +231,14 @@ struct SpatialStageMotion {
         ensemble += ((all ? 1 : 0) - ensemble) * ease
         channels += (state.illumination - channels) * ease
         layout += ((state.layout == .sevenOne ? 1 : 0) - layout) * ease
+        heightPresence += ((state.layout == .fiveOneFour ? 1 : 0) - heightPresence) * ease
         yaw += ((state.mode == .sidebarPreview ? state.previewYaw : 0) - yaw) * ease
         let targetLevel = state.audioLevel.isFinite ? min(1, max(0, state.audioLevel)) : 0
         level += (targetLevel - level) * (still ? 1 : 1 - exp(-dt * 22))
+        let targetElevation: Float = state.elevated ? SpatialStageState.elevation : 0
         if destination != target, let target {
             origin = destination == nil ? target : angle
+            startElevation = destination == nil ? targetElevation : elevation
             travel = atan2(sin(target - origin), cos(target - origin))
             elapsed = 0
         }
@@ -223,7 +248,9 @@ struct SpatialStageMotion {
             // same curve behind the head so the tail is frame-rate independent.
             let duration = 0.32 + 0.12 * abs(travel)
             elapsed = still ? duration + 0.2 : elapsed + dt
-            angle = origin + travel * Self.glide(elapsed / duration)
+            let progress = Self.glide(elapsed / duration)
+            angle = origin + travel * progress
+            elevation = startElevation + (targetElevation - startElevation) * progress
             trail = angle - (origin + travel * Self.glide((elapsed - 0.16) / duration))
         }
         if target == nil || still { trail = 0 }
@@ -249,7 +276,9 @@ struct SpatialStageMotion {
               light: .init(angle + yaw, lit, max(-0.75, min(0.75, trail)), level),
               effects: .init(yaw, bass, wave, opaque ? 1 : 0),
               front: .init(front.x, front.y, front.z, ensemble), sides: sides,
-              channelA: channels.lowHalf, channelB: channels.highHalf)
+              channelA: channels.lowHalf.lowHalf, channelB: channels.lowHalf.highHalf,
+              heights: channels.highHalf.lowHalf,
+              overhead: .init(heightPresence, elevation, SpatialStageState.heightAngle, SpatialStageState.elevation))
     }
 }
 #endif
