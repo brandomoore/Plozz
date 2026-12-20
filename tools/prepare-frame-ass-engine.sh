@@ -5,7 +5,7 @@ cd "$(dirname "$0")/.."
 export GIT_CONFIG_PARAMETERS="'safe.bareRepository=all'"
 dest=.build/normal-ass/AetherEngine
 patch="$PWD/Vendor/Patches/aether-frame-ass.patch"
-pin=90a7c3796cfad912928b1408d69d19fc1f8d755d
+pin=9da105339a825b5bb3aac72a9addfd1e4cf34f89
 verify() {
     local extra
     extra="$(git -C "$dest" ls-files --others --exclude-standard -- Sources Package.swift Plugins)" || return 1

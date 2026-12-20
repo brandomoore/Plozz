@@ -171,7 +171,7 @@ for name, path, channels in [
             raise ValueError("The height track must decode to the exact 5.1.4 master")
         bursts = subprocess.check_output([
             "ffmpeg", "-v", "error", "-xerror", "-i", str(path), "-c:a", "copy",
-            "-dtshd_rate", "192000", "-f", "spdif", "pipe:1",
+            "-dtshd_rate", "192000", "-dtshd_fallback_time", "0", "-f", "spdif", "pipe:1",
         ])
         original = subprocess.check_output([
             "ffmpeg", "-v", "error", "-xerror", "-i", str(path), "-c:a", "copy", "-f", "dts", "pipe:1",
