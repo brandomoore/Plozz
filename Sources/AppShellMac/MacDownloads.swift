@@ -10,8 +10,9 @@ struct MacDownloadLabel {
     let detail: String?
     let hidesArtwork: Bool
     let blurred: Bool
+    private let seriesContext: String?
 
-    init(_ record: DownloadedMediaRecord, spoilers: SpoilerSettings) {
+    init(_ record: DownloadedMediaRecord, spoilers: SpoilerSettings, season: String? = nil) {
         let snapshot = record.snapshot
         let item = MediaItem(id: record.identityKey, title: snapshot.title, kind: snapshot.kind,
                              seasonNumber: snapshot.seasonNumber, episodeNumber: snapshot.episodeNumber,
@@ -20,6 +21,17 @@ struct MacDownloadLabel {
         hidesArtwork = spoilers.shouldHideThumbnail(for: item) && spoilers.mode == .placeholder
         blurred = spoilers.shouldHideThumbnail(for: item) && spoilers.mode == .blur
         let series = item.kind == .episode ? snapshot.seriesTitle : nil
+        seriesContext = season.map { [series, $0].compactMap { $0 }.joined(separator: " · ") }
+        if season != nil, item.kind == .episode {
+            if hidden {
+                title = spoilers.title(for: item)
+                detail = nil
+            } else {
+                title = item.episodeNumber.map { "E\($0) · \(item.title)" } ?? item.title
+                detail = record.versionLabel
+            }
+            return
+        }
         title = series ?? spoilers.title(for: item)
         if hidden {
             detail = series == nil ? nil : item.seasonEpisodeLabel ?? spoilers.title(for: item)
@@ -28,6 +40,14 @@ struct MacDownloadLabel {
         let episode = series != nil ? item.title : nil
         let parts = [item.seasonEpisodeLabel, episode, record.versionLabel].compactMap { $0 }
         detail = parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
+    var summary: String { [seriesContext, title, detail].compactMap { $0 }.joined(separator: " · ") }
+
+    @MainActor
+    fileprivate func artwork(for record: DownloadedMediaRecord, in downloads: MacDownloads) -> URL? {
+        if !hidesArtwork, let landscape = downloads.artwork(for: record) { return landscape }
+        return downloads.artwork(for: record, role: .poster)
     }
 }
 
@@ -165,8 +185,8 @@ private struct MacDownloadSection: View {
                 if let show = DownloadLibrary.make(from: downloads.records).shows.first(where: { $0.id == id }) {
                     Text(verbatim: show.title).font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
                     ForEach(show.seasons.filter { seasonID == nil || $0.id == seasonID }) { season in
-                        Text(verbatim: season.title).font(.headline).accessibilityAddTraits(.isHeader)
-                        ForEach(season.records) { row($0) }
+                        MacDownloadSeasonHeading(season: season)
+                        ForEach(season.records) { row($0, season: season.title) }
                     }
                 }
             case .unavailable:
@@ -194,6 +214,7 @@ private struct MacDownloadSection: View {
                 MacDownloadsHeading(sources: [downloads])
             }
             Button(editing ? "Done" : "Edit") { editing.toggle(); selected.removeAll() }
+                .downloadCapsule()
             if !editing {
                 Menu {
                     if activity.isRunning {
@@ -203,20 +224,20 @@ private struct MacDownloadSection: View {
                     }
                     Button("Remove All", systemImage: "trash", role: .destructive) { removal = records }
                 } label: {
-                    Label("More actions", systemImage: "ellipsis")
+                    Image(systemName: "ellipsis").frame(width: 14, height: 14)
                 }
-                .menuStyle(.button).menuIndicator(.hidden).labelStyle(.iconOnly)
-                .help("More actions")
+                .menuIndicator(.hidden).modifier(MacHeroButton(.menu)).fixedSize()
+                .accessibilityLabel("More actions").help("More actions")
             }
         }
         if editing {
             HStack {
                 Text("Selected: \(selected.count)").foregroundStyle(.secondary).monospacedDigit()
                 Spacer()
-                Button("Select All") { selected = Set(records.map(\.identityKey)) }
+                Button("Select All") { selected = Set(records.map(\.identityKey)) }.downloadCapsule()
                 Button("Remove Selected", role: .destructive) {
                     removal = records.filter { selected.contains($0.identityKey) }
-                }.disabled(selected.isEmpty)
+                }.downloadCapsule().disabled(selected.isEmpty)
             }
         } else if !session.offlineMode, !activity.transfers.isEmpty {
             MacDownloadSummary(activity: activity, limit: downloads.settings.policy.maximumBytesPerSecond) {
@@ -232,14 +253,13 @@ private struct MacDownloadSection: View {
                 DisclosureGroup {
                     ForEach(show.seasons) { season in
                         DisclosureGroup {
-                            ForEach(season.records) { row($0) }
+                            ForEach(season.records) { row($0, season: season.title) }
                         } label: {
-                            Text(verbatim: season.title).font(.headline)
+                            MacDownloadSeasonHeading(season: season)
                         }
                         .disclosureGroupStyle(MacDownloadDisclosureStyle(title: season.title) {
                             groupActions(season.records, isShow: false)
                         })
-                        .padding(.top, DownloadLayout.rowSpacing)
                     }
                 } label: {
                     MacDownloadShowSummary(show: show, downloads: downloads)
@@ -281,8 +301,8 @@ private struct MacDownloadSection: View {
         }
     }
 
-    private func row(_ record: DownloadedMediaRecord) -> some View {
-        let label = MacDownloadLabel(record, spoilers: session.spoilers)
+    private func row(_ record: DownloadedMediaRecord, season: String? = nil) -> some View {
+        let label = MacDownloadLabel(record, spoilers: session.spoilers, season: season)
         let selection = Binding(get: { selected.contains(record.identityKey) }, set: { value in
             if value { selected.insert(record.identityKey) } else { selected.remove(record.identityKey) }
         })
@@ -298,7 +318,7 @@ private struct MacDownloadSection: View {
             Task { await downloads.refreshSubtitles(record) }
         }, offline: session.offlineMode, selection: editing ? selection : nil,
            goToSource: path != nil && !session.offlineMode ? { openSource(record) } : nil,
-           artwork: downloads.artwork(for: record, role: label.hidesArtwork ? .poster : .landscape))
+           artwork: label.artwork(for: record, in: downloads))
     }
 
     private func openSource(_ record: DownloadedMediaRecord) {
@@ -321,6 +341,16 @@ private enum DownloadLayout {
     static let statusSpacing: CGFloat = 6
 }
 
+private extension View {
+    func downloadCapsule() -> some View {
+        buttonStyle(.bordered)
+            .buttonBorderShape(.capsule)
+            .controlSize(.large)
+            .font(.headline)
+            .fixedSize()
+    }
+}
+
 private struct MacDownloadSummary: View {
     let activity: DownloadTransferSummary
     let limit: Int64?
@@ -337,9 +367,8 @@ private struct MacDownloadSummary: View {
                     if activity.isRunning { Label("Pause All", systemImage: "pause.fill") }
                     else { Label("Resume All", systemImage: "play.fill") }
                 }
-                .buttonStyle(.bordered)
                 .labelStyle(.titleAndIcon)
-                .fixedSize()
+                .downloadCapsule()
             }
             Divider()
             HStack(alignment: .firstTextBaseline) {
@@ -368,10 +397,6 @@ private struct MacDownloadSummary: View {
         .padding(16)
         .background(palette.cardSurface, in: CardGeometry.card)
     }
-}
-
-private extension MacDownloadLabel {
-    var summary: String { [title, detail].compactMap { $0 }.joined(separator: " · ") }
 }
 
 private struct MacDownloadCompactRow<Actions: View, Content: View>: View {
@@ -404,18 +429,20 @@ private struct MacDownloadDisclosureStyle<Actions: View>: DisclosureGroupStyle {
     @ViewBuilder let actions: () -> Actions
 
     func makeBody(configuration: Configuration) -> some View {
-        MacDownloadCompactRow(title: title, actions: actions) {
+        let toggle = configuration.isExpanded ? Text("Collapse \(title)") : Text("Expand \(title)")
+        MacDownloadCompactRow(title: title, actions: {
+            Button { configuration.isExpanded.toggle() } label: { toggle }
+            Divider()
+            actions()
+        }) {
             Button { configuration.isExpanded.toggle() } label: {
-                HStack {
-                    configuration.label
-                    Spacer(minLength: 0)
-                    Image(systemName: configuration.isExpanded ? "chevron.down" : "chevron.forward")
-                        .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                        .accessibilityHidden(true)
-                }
-                .contentShape(.rect)
+                configuration.label
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(.rect)
             }
             .buttonStyle(.plain)
+            .help(toggle)
+            .accessibilityHint(toggle)
             .accessibilityValue(configuration.isExpanded ? Text("Expanded") : Text("Collapsed"))
         }
         if configuration.isExpanded { configuration.content }
@@ -451,13 +478,21 @@ private struct MacDownloadShowSummary: View {
     let downloads: MacDownloads
     @Environment(MacSession.self) private var session
 
-    var body: some View {
-        HStack(alignment: .top, spacing: DownloadLayout.rowSpacing) {
-            if let record = show.artworkRecord {
-                let label = MacDownloadLabel(record, spoilers: session.spoilers)
-                MacDownloadArtwork(file: downloads.artwork(for: record, role: label.hidesArtwork ? .poster : .landscape),
-                                   blurred: label.blurred, isMovie: false)
+    private var artwork: (file: URL, blurred: Bool)? {
+        let spoilers = session.spoilers
+        for record in show.records where record.snapshot.artworkFileName != nil || record.snapshot.posterArtworkFileName != nil {
+            let label = MacDownloadLabel(record, spoilers: spoilers)
+            if let file = label.artwork(for: record, in: downloads) {
+                return (file, label.blurred)
             }
+        }
+        return nil
+    }
+
+    var body: some View {
+        let cover = artwork
+        HStack(alignment: .top, spacing: DownloadLayout.rowSpacing) {
+            MacDownloadArtwork(file: cover?.file, blurred: cover?.blurred ?? false, isMovie: false)
             VStack(alignment: .leading, spacing: DownloadLayout.statusSpacing) {
                 Text(verbatim: show.title).font(.headline).lineLimit(2)
                 MacDownloadStatus(state: show.status, bytes: show.totalBytes, fraction: show.fractionCompleted,
@@ -466,6 +501,32 @@ private struct MacDownloadShowSummary: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(.vertical, CardGeometry.inset)
+    }
+}
+
+private struct MacDownloadSeasonHeading: View {
+    let season: DownloadedSeason
+    @Environment(\.themePalette) private var palette
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(verbatim: season.title).font(.title3.bold()).accessibilityAddTraits(.isHeader)
+            MacDownloadEpisodeCount(episodes: season.episodeCount, bytes: season.totalBytes)
+                .font(.subheadline).foregroundStyle(palette.secondaryText)
+        }
+    }
+}
+
+private struct MacDownloadEpisodeCount: View {
+    let episodes: Int
+    let bytes: Int64
+    var seasons = 1
+
+    var body: some View {
+        let size = bytes.formatted(.byteCount(style: .file))
+        if seasons > 1 { Text("\(episodes) episodes • \(seasons) seasons • \(size)") }
+        else if episodes == 1 { Text("1 episode • \(size)") }
+        else { Text("\(episodes) episodes • \(size)") }
     }
 }
 
@@ -582,10 +643,7 @@ private struct MacDownloadStatus: View {
                     if episodes != nil { Text(verbatim: "•") }
                 }
                 if let episodes {
-                    let size = bytes.formatted(.byteCount(style: .file))
-                    if seasons > 1 { Text("\(episodes) episodes • \(seasons) seasons • \(size)") }
-                    else if episodes == 1 { Text("1 episode • \(size)") }
-                    else { Text("\(episodes) episodes • \(size)") }
+                    MacDownloadEpisodeCount(episodes: episodes, bytes: bytes, seasons: seasons)
                 } else if state == .completed {
                     Text(bytes, format: .byteCount(style: .file))
                 }

@@ -519,8 +519,8 @@ final class MacSeriesTests: XCTestCase {
                 try await choose(title) { try openMenu(at: point) }
                 try await waitForSheet(window, open: true)
                 let sheet = try XCTUnwrap(window.attachedSheet)
-                let cancel = try await renderedPoint("Cancel", in: XCTUnwrap(sheet.contentView))
-                try click(sheet, at: cancel)
+                _ = try await renderedPoint("Selected: 1", in: XCTUnwrap(sheet.contentView))
+                sheet.cancelOperation(nil)
                 try await waitForSheet(window, open: false)
                 let records = await downloads.registry.all()
                 XCTAssertTrue(records.isEmpty)

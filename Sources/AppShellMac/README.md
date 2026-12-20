@@ -571,9 +571,11 @@ requests; Seerr checks permissions again before submission.
 
 With Seerr connected, open **My Requests** or an individual result to check
 status or request a title. Beside the season picker, **Season Requests**
-shows server status and missing seasons. **Download Season** saves episodes
-on this Mac. They share a capsule but work independently. The request icon
-disappears when there’s nothing left to request or track.
+opens a list of missing, requested and available seasons. Open a library
+season to check for missing episodes. **Downloads** opens a separate list
+of seasons you can save on this Mac. Choose **Download All** for the show,
+or open a season to download that season or individual episodes.
+The request icon disappears when there’s nothing left to request or track.
 Expand an account in Settings to sign in again, remove it or choose available
 movie and TV defaults. Server permissions determine the choices. Multiple
 accounts prompt for a destination unless you select a default.
@@ -793,17 +795,19 @@ the speed limit, measured speed and estimated time remaining when known.
 Use **Pause All** or **Resume All** there. Click a completed file to play it,
 or use its **…** menu or right-click for other actions. The page’s **More
 actions** menu contains **Cancel Active** and **Remove All**. The download
-picker groups files by season and shows the selected count and estimated
-size when available.
+picker groups episodes by season and initially selects one version per
+episode. Use the checkbox to include or skip an episode, or open its row
+to choose individual versions. Each selected version is a separate file.
+The picker shows the file count, estimated size and available space when known.
 
 **Settings → Downloads** controls confirmation, quality, metered connections,
 Low Data Mode, speed and notifications for the current profile. Speed limits
 apply per account. Mac file transfers can continue while the window is inactive.
 On a movie or episode page, open the completed download's checkmark menu
 and choose **Remove Download** to remove just that version after confirmation.
-Opening Downloads rechecks saved images. When online and allowed by the
-download network policy, Plozz repairs missing or damaged artwork without
-downloading the media again.
+Artwork can appear while a transfer is queued or running. Opening Downloads
+rechecks saved images. When online and allowed by the download network policy,
+Plozz repairs missing or damaged artwork without downloading the media again.
 Clicking a completion notification opens the saved item, season or show in
 Downloads, even in Offline Mode or when the sidebar shortcut is hidden.
 It uses the normal profile unlock flow and never starts playback.

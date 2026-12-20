@@ -21,6 +21,26 @@ final class MacSeriesEpisodes {
         return seasons + loose
     }
 
+    static func libraryEpisodes(in row: SeriesDownloadSeason, of series: MediaItem, owner: MacLibrary,
+                                reusing model: MacSeriesEpisodes?, revision: UUID,
+                                isCurrent: () -> Bool) async throws -> [MediaItem] {
+        var items = row.looseEpisodes
+        for season in row.librarySeasons {
+            try Task.checkCancellation()
+            guard isCurrent() else { throw AppError.accessRestricted }
+            if let model, model.selectedID == season.id, model.catalogRevision == revision,
+               let loaded = model.episodes.value {
+                items += loaded
+            } else {
+                let rows = try await owner.provider.episodes(inSeason: season.id, ofSeries: series.id)
+                try Task.checkCancellation()
+                guard isCurrent() else { throw AppError.accessRestricted }
+                items += children(rows, of: series, season: season)
+            }
+        }
+        return items
+    }
+
     func select(_ id: String?) {
         guard id != selectedID else { return }
         selectedID = id
@@ -128,6 +148,66 @@ final class MacSeriesEpisodes {
     }
 }
 
+extension SeriesDownloadSeason {
+    var macTitle: Text {
+        switch title {
+        case .content(let name): Text(verbatim: name)
+        case .localized(let resource): Text(resource)
+        }
+    }
+}
+
+struct MacSeriesSeasonRows<Accessory: View>: View {
+    let rows: [SeriesDownloadSeason]
+    let series: MediaItem
+    let open: (SeriesDownloadSeason) -> Void
+    @ViewBuilder let accessory: (SeriesDownloadSeason) -> Accessory
+    @Environment(\.themePalette) private var palette
+
+    var body: some View {
+        if !rows.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Seasons").font(.headline).accessibilityAddTraits(.isHeader)
+                LazyVStack(spacing: 0) {
+                    ForEach(rows) { row in
+                        if row.id != rows.first?.id { Divider().padding(.leading, 68) }
+                        if row.hasLibraryContent {
+                            Button { open(row) } label: { label(row) }
+                                .buttonStyle(.plain)
+                        } else {
+                            label(row)
+                        }
+                    }
+                }
+                .background(palette.fillSubtle, in: CardGeometry.card)
+            }
+        }
+    }
+
+    private func label(_ row: SeriesDownloadSeason) -> some View {
+        HStack(spacing: 12) {
+            MacDownloadSheetArtwork(item: row.librarySeasons.first ?? series, series: series, season: row)
+            VStack(alignment: .leading, spacing: 4) {
+                row.macTitle.font(.headline)
+                HStack(spacing: 6) {
+                    Label { Text(row.statusTitle) } icon: { Image(systemName: row.statusSystemImage) }
+                    if let count = row.requestState?.episodesToCover, count > 0 {
+                        if count == 1 { Text("· 1 episode") }
+                        else { Text("· \(count) episodes") }
+                    }
+                }.foregroundStyle(.secondary)
+            }
+            Spacer()
+            if row.hasLibraryContent {
+                Image(systemName: "chevron.forward").foregroundStyle(.secondary).accessibilityHidden(true)
+            } else {
+                accessory(row)
+            }
+        }
+        .padding(12).contentShape(.rect)
+    }
+}
+
 struct MacSeriesBrowser<Route: Hashable>: View {
     let library: MacLibrary
     let subject: MediaItem
@@ -174,11 +254,12 @@ struct MacSeriesBrowser<Route: Hashable>: View {
                            let scope = discovery.audience, scope.accounts.contains(library.account.id),
                            discovery.seer.isConfigured, discovery.seer.hasRequestIdentity(for: subject),
                            library.discoveryScope.allows(accountID: library.account.id, libraryID: subject.libraryID) {
-                            MacRequestAction(discovery: discovery, item: subject, children: children).id(scope)
+                            MacRequestAction(discovery: discovery, item: subject, children: children, episodes: model).id(scope)
                         }
-                        if let season = model.selectedSeason, let downloads = library.downloads, downloads.canSave {
-                            MacDownloadAction(downloads: downloads, item: season, version: nil, isSeasonAccessory: true)
-                                .id(season.id)
+                        if let downloads = library.downloads, downloads.canSave, subject.kind == .series,
+                           let revision = request.revision, model.requestChildren(for: revision)?.isEmpty == false {
+                            MacDownloadAction(downloads: downloads, item: subject, version: nil, seriesModel: model)
+                                .id(subject.stablePresentationID)
                         }
                     }
                     .background { MacSeasonCapsule() }

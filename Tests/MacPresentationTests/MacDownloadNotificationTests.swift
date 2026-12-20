@@ -369,7 +369,7 @@ final class MacDownloadNotificationTests: XCTestCase {
                 .frame(width: 224, height: 126)
             let data = try XCTUnwrap(ImageRenderer(content: cover).nsImage?.tiffRepresentation)
             try data.write(to: folder.appending(path: "cover.tiff"))
-            if episode == nil { item.snapshot.artworkFileName = "cover.tiff" }
+            if episode == nil || item.snapshot.isPlayed == true { item.snapshot.artworkFileName = "cover.tiff" }
             else { item.snapshot.posterArtworkFileName = "cover.tiff" }
             try await source.registry.beginDownload(item)
         }
@@ -377,13 +377,23 @@ final class MacDownloadNotificationTests: XCTestCase {
                       symbol: "tree.fill", status: .completed, episode: 1)
         try await pin(record(source, id: "sky"), title: "Night Sky", color: .indigo, symbol: "moon.stars.fill", status: .paused)
         try await pin(record(source, id: "sea"), title: "Across the Sea", color: .teal, symbol: "sailboat.fill", status: .completed)
-        try await pin(record(source, id: "first", batch: "show"), title: "The Crossing", color: .orange,
-                      symbol: "mountain.2.fill", status: .completed, episode: 1)
-        let last = record(source, id: "last", batch: "show")
+        var first = record(source, id: "first", batch: "show")
+        first.snapshot.isPlayed = true
+        first.snapshot.title = "Into the Mist"
+        first.versionLabel = "1080p"
+        try await pin(first, title: "The Crossing", color: .blue,
+                      symbol: "cloud.fog.fill", status: .completed, episode: 1)
+        var last = record(source, id: "last", batch: "show")
+        last.snapshot.artworkFileName = "still.tiff"
+        last.versionLabel = "Hidden finale"
         try await pin(last, title: "The Crossing", color: .orange,
                       symbol: "mountain.2.fill", status: .downloading, episode: 2)
+        // The first episode names a missing file. The second has a spoiler still and a safe orange poster.
+        let firstCover = try storage.pinnedFolderURL(forKey: first.identityKey).appending(path: "cover.tiff")
+        let hiddenStill = try storage.pinnedFolderURL(forKey: last.identityKey).appending(path: "still.tiff")
+        try FileManager.default.moveItem(at: firstCover, to: hiddenStill)
         await source.reload()
-        let window = offscreenWindow(size: .init(width: 540, height: 560))
+        let window = offscreenWindow(size: .init(width: 540, height: 580))
         defer { window.close() }
         let host = NSHostingView(rootView: NavigationStack { MacDownloadsView(downloads: source) }
             .background { MacPageBackground() }
@@ -413,16 +423,46 @@ final class MacDownloadNotificationTests: XCTestCase {
         } while ContinuousClock.now < deadline
         XCTAssertTrue(showsCover, "No spoiler-safe pinned series artwork appeared in the collapsed show row")
 
-        window.setContentSize(.init(width: 1220, height: 720))
+        window.setContentSize(.init(width: 1220, height: 780))
         source.settings.policy.maximumBytesPerSecond = 3_125_000
         _ = try await renderedPoint("25 Mbps limit", in: host)
         _ = try await renderedPoint("The Orchard", in: host, capture: "Mac-Downloads-Wide")
-        let request = VNRecognizeTextRequest()
-        request.usesLanguageCorrection = false
-        try VNImageRequestHandler(cgImage: XCTUnwrap(renderedShelf(host).cgImage)).perform([request])
-        let labels = request.results?.compactMap { $0.topCandidates(1).first?.string } ?? []
+        func recognizedLabels() throws -> [String] {
+            let request = VNRecognizeTextRequest()
+            request.usesLanguageCorrection = false
+            try VNImageRequestHandler(cgImage: XCTUnwrap(renderedShelf(host).cgImage)).perform([request])
+            return request.results?.compactMap { $0.topCandidates(1).first?.string } ?? []
+        }
+        let labels = try recognizedLabels()
         for redundant in ["Downloaded", "Resume All", "Remove", "Play"] {
             XCTAssertFalse(labels.contains { $0.contains(redundant) }, "\(redundant) was visible: \(labels)")
+        }
+        try FileManager.default.copyItem(at: hiddenStill, to: firstCover)
+        await source.reload(refreshingArtwork: true)
+        try queueClick(window, at: await renderedPoint("The Crossing", in: host))
+        try queueClick(window, at: await renderedPoint("Season 1", in: host))
+        let firstEpisode = try await renderedPoint("Into the Mist", in: host)
+        let secondEpisode = try await renderedPoint("Episode 2", in: host)
+        let expanded = try recognizedLabels()
+        XCTAssertEqual(expanded.count(where: { $0.contains("The Crossing") }), 1, "\(expanded)")
+        XCTAssertFalse(expanded.contains { $0.contains("Private title") || $0.contains("Hidden finale") })
+        _ = try await renderedPoint("1080p", in: host)
+        let episodeDeadline = ContinuousClock.now + .seconds(4)
+        while true {
+            let image = try renderedShelf(host)
+            let scale = window.backingScaleFactor
+            func cover(at point: CGPoint) throws -> NSColor {
+                try XCTUnwrap(image.colorAt(x: Int(190 * scale), y: Int((host.bounds.height - point.y) * scale))?
+                    .usingColorSpace(.sRGB))
+            }
+            let blue = try cover(at: firstEpisode)
+            let orange = try cover(at: secondEpisode)
+            if blue.blueComponent - blue.redComponent > 0.5, orange.redComponent - orange.blueComponent > 0.5 {
+                try captureControl(image, name: "Mac-Downloads-Episodes")
+                break
+            }
+            guard ContinuousClock.now < episodeDeadline else { return XCTFail("Missing pinned episode cover") }
+            try await Task.sleep(for: .milliseconds(30))
         }
         try queueClick(window, at: await renderedPoint("Pause All", in: host))
         let pauseDeadline = ContinuousClock.now + .seconds(4)
@@ -433,21 +473,6 @@ final class MacDownloadNotificationTests: XCTestCase {
         await source.reload()
         _ = try await renderedPoint("Resume All", in: host)
         XCTAssertEqual(source.records.count(where: { $0.status == .paused }), 2)
-        try queueClick(window, at: await renderedPoint("The Crossing", in: host))
-        try queueClick(window, at: await renderedPoint("Season 1", in: host))
-        let episode = try await renderedPoint("S1 E2", in: host)
-        let episodeDeadline = ContinuousClock.now + .seconds(4)
-        while true {
-            let image = try renderedShelf(host)
-            let scale = window.backingScaleFactor
-            let pixel = try XCTUnwrap(image.colorAt(x: Int(190 * scale), y: Int((host.bounds.height - episode.y) * scale))?.usingColorSpace(.sRGB))
-            if pixel.redComponent - pixel.blueComponent > 0.5 {
-                try captureControl(image, name: "Mac-Downloads-Episodes")
-                break
-            }
-            guard ContinuousClock.now < episodeDeadline else { return XCTFail("Missing pinned episode cover") }
-            try await Task.sleep(for: .milliseconds(30))
-        }
         try queueClick(window, at: await renderedPoint("Edit", in: host))
         try queueClick(window, at: await renderedPoint("Select All", in: host))
         _ = try await renderedPoint("Selected: 5", in: host)
@@ -455,14 +480,23 @@ final class MacDownloadNotificationTests: XCTestCase {
     }
 
     func testDownloadChooserGroupsSeasonsAndUpdatesSelectedFileCount() async throws {
-        let (session, _, _, _) = try fixture()
+        let art = LinearGradient(colors: [.teal, .indigo], startPoint: .topLeading, endPoint: .bottomTrailing)
+            .overlay { Image(systemName: "water.waves").font(.largeTitle).foregroundStyle(.white) }
+            .frame(width: 320, height: 180)
+        let data = try XCTUnwrap(ImageRenderer(content: art).nsImage?.tiffRepresentation)
+        let server = try LoopbackHTTPServer { _ in .init(headers: ["Content-Type": "image/tiff"], body: data) }
+        addTeardownBlock { await server.stop() }
+        let address = try await server.start()
+        let (session, _, _, _) = try fixture(address: address)
         let owner = try XCTUnwrap(session.library)
+        owner.viewer.spoilers.settings = .init(isEnabled: false)
         let titles = ["The Crossing", "The Harbour", "New Shores"]
         let items = titles.enumerated().map { index, title in
             var item = MediaItem(id: "episode-\(index)", title: title, kind: .episode,
                                  seasonNumber: index < 2 ? 1 : 2, episodeNumber: index < 2 ? index + 1 : 1)
             item.sourceAccountID = owner.account.id
             item.seriesID = "show"
+            item.posterURL = address.appendingPathComponent("still")
             item.versions = [.init(id: item.id, width: 1920, height: 1080, sizeBytes: 1_500_000_000)]
             if index == 0 {
                 item.versions.append(.init(id: "alternate", width: 3840, height: 2160, sizeBytes: 3_000_000_000))
@@ -470,20 +504,42 @@ final class MacDownloadNotificationTests: XCTestCase {
             return item
         }
         let selection = EpisodeDownloadSelection(items: items, preferences: owner.viewer.versionPreferences, capabilities: .detected())
-        let window = offscreenWindow(size: .init(width: 520, height: 432))
+        let window = offscreenWindow(size: .init(width: 540, height: 500))
         defer { window.close() }
         let host = NSHostingView(rootView: MacDownloadPicker(
             selection: selection, qualities: [.original, .hd1080, .hd720], quality: .constant(.original),
             submit: { _ in XCTFail("Changing the selection must not start a transfer") })
             .background(ThemePalette.dark.backgroundBase)
-            .environment(session).environment(\.colorScheme, .dark))
+            .environment(session).environment(\.colorScheme, .dark).environment(\.themePalette, .dark))
         host.sizingOptions = []
         window.contentView = host
         window.orderBack(nil)
         _ = try await renderedPoint("Season 2", in: host)
-        _ = try await renderedPoint("Selected: 3", in: host, capture: "Mac-Download-Chooser")
+        _ = try await renderedPoint("Selected: 3", in: host)
+        let episode = try await renderedPoint("The Crossing", in: host)
+        let deadline = ContinuousClock.now + .seconds(4)
+        while true {
+            let image = try renderedShelf(host)
+            let scale = window.backingScaleFactor
+            let pixel = try XCTUnwrap(image.colorAt(x: Int(78 * scale), y: Int((host.bounds.height - episode.y) * scale))?
+                .usingColorSpace(.sRGB))
+            if pixel.blueComponent - pixel.redComponent > 0.3 {
+                try captureControl(image, name: "Mac-Download-Chooser")
+                break
+            }
+            guard ContinuousClock.now < deadline else { return XCTFail("Missing chooser thumbnail") }
+            try await Task.sleep(for: .milliseconds(30))
+        }
+        try queueClick(window, at: episode)
+        let alternate = selection.episodes[0].recommendedID == selection.episodes[0].options[0].id ? "Version 2" : "Version 1"
+        try queueClick(window, at: await renderedPoint(alternate, in: host))
+        _ = try await renderedPoint("Selected: 4", in: host, capture: "Mac-Download-Versions")
+        try queueClick(window, at: await renderedPoint("Done", in: host))
+        _ = try await renderedPoint("2 versions selected", in: host)
         try queueClick(window, at: await renderedPoint("Deselect All", in: host))
         _ = try await renderedPoint("Selected: 0", in: host)
+        try queueClick(window, at: await renderedPoint("Select All", in: host))
+        _ = try await renderedPoint("Selected: 3", in: host)
     }
 
     func testMountedNotificationRevealsDownloadedEpisodesOnlineAndOfflineWithoutPinningDownloads() async throws {
