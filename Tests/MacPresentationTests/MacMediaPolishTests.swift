@@ -16,44 +16,61 @@ final class MacMediaPolishTests: XCTestCase {
         defer { defaults.removePersistentDomain(forName: suite) }
         let session = MacSession(defaults: defaults, initialVolume: 0)
         let size = CGSize(width: 440, height: 140)
-        let cases: [(DownloadStatus, [String])] = [
-            (.downloading, ["Pause", "Remove"]), (.paused, ["Resume", "Remove"]),
-            (.failed, ["Retry", "Remove"]), (.completed, ["Play", "Remove"])
+        let cases: [(DownloadStatus, Bool, [String])] = [
+            (.downloading, false, ["Pause", "Go to Show", "Remove"]),
+            (.paused, false, ["Resume", "Go to Show", "Remove"]),
+            (.failed, false, ["Retry", "Go to Show", "Remove"]),
+            (.completed, false, ["Play", "Go to Show", "Retry Subtitles", "Remove"]),
+            (.completed, true, ["Play", "Remove"]),
+            (.paused, true, ["Remove"])
         ]
-        for (status, actions) in cases {
-            let window = offscreenWindow(size: size)
+        for (status, offline, actions) in cases {
+            let window = heroActionPanel(size: size)
             defer { window.close() }
-            let record = DownloadedMediaRecord(
+            var record = DownloadedMediaRecord(
                 identity: .sameItemID("episode"), sourceKind: .managedHTTP, status: status,
                 localFileName: "episode.mp4", bytesDownloaded: 450_000_000, totalBytes: 900_000_000,
                 snapshot: .init(title: "Hidden ending", kind: .episode, seriesTitle: "The Crossing",
-                                seasonNumber: 1, episodeNumber: 3)
+                                seriesID: "series", seasonNumber: 1, episodeNumber: 3)
             )
+            if status == .completed { record.subtitleStatus = .unavailable }
             let label = MacDownloadLabel(record, spoilers: .init(isEnabled: true))
             var invoked: [String] = []
-            let host = NSHostingView(rootView: MacDownloadRow(record: record, label: label) {
+            let row = MacDownloadRow(record: record, label: label, play: {
                 invoked.append("Play")
-            } pause: {
+            }, pause: {
                 invoked.append("Pause")
-            } restart: {
+            }, restart: {
                 invoked.append(status == .paused ? "Resume" : "Retry")
-            } remove: {
+            }, remove: {
                 invoked.append("Remove")
-            }.environment(session))
+            }, refresh: {
+                invoked.append("Retry Subtitles")
+            }, offline: offline, goToSource: {
+                invoked.append("Go to Show")
+            })
+            let host = NSHostingView(rootView: NavigationStack {
+                ScrollView { row.frame(width: size.width) }
+            }.environment(session).environment(\.locale, Locale(identifier: "en_US")))
             host.sizingOptions = []
             window.contentView = host
-            window.orderBack(nil)
-            host.layoutSubtreeIfNeeded()
-            window.displayIfNeeded()
-            let artwork = host.convert(CGPoint(x: 40, y: host.bounds.midY), to: nil)
+            window.makeKeyAndOrderFront(nil)
+            let title = try await renderedPoint("The Crossing", in: host)
+            let artwork = CGPoint(x: 40, y: title.y - 22)
+            let inspect: @MainActor (NSMenu) -> Void = { menu in
+                XCTAssertEqual(menu.items.filter { $0.isEnabled && !$0.isHidden && !$0.title.isEmpty }.map(\.title), actions)
+            }
             let event = try XCTUnwrap(NSEvent.mouseEvent(
                 with: .rightMouseDown, location: artwork, modifierFlags: [],
                 timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
                 context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
-            try await choose(actions[0], inspect: { menu in
-                XCTAssertEqual(menu.items.filter { $0.isEnabled && !$0.title.isEmpty }.map(\.title), actions)
-            }) { window.sendEvent(event) }
-            XCTAssertEqual(invoked, [actions[0]])
+            let more = CGPoint(x: size.width - 18, y: artwork.y)
+            try await choose("Remove", inspect: inspect) { try click(window, at: more) }
+            try await choose(actions[0], inspect: inspect) { window.sendEvent(event) }
+            XCTAssertEqual(invoked, ["Remove", actions[0]])
+            try click(window, at: artwork)
+            let direct = offline && status == .paused ? [] : [actions[0]]
+            XCTAssertEqual(invoked, ["Remove", actions[0]] + direct)
         }
     }
 

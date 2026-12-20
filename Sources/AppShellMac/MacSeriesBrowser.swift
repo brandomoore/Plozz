@@ -134,6 +134,7 @@ struct MacSeriesBrowser<Route: Hashable>: View {
     let route: (MediaItem) -> Route
     @Environment(MacSession.self) private var session
     @State private var model = MacSeriesEpisodes()
+    @State private var seasonDownload: MacDownloadRequest?
 
     private struct Request: Equatable {
         let revision: UUID?
@@ -152,25 +153,38 @@ struct MacSeriesBrowser<Route: Hashable>: View {
                         SeriesSeasonPicker(
                             seasons: model.seasons, selection: model.selectedID, hasLooseEpisodes: model.hasLooseEpisodes,
                             style: library.viewer.detailPage.settings.seasonPickerStyle, horizontalInset: 0,
-                            tabStyle: MacSeasonTabStyle.init(isSelected:), onSelect: model.select
+                            tabStyle: MacSeasonTabStyle.init(isSelected:),
+                            contextActions: { id in
+                                if let season = model.seasons.first(where: { $0.id == id }) {
+                                    NavigationLink(value: route(season)) { Text("Season Details") }
+                                    MacDownloadMenuAction(item: season, request: $seasonDownload) { [session, library, model] in
+                                        request.generation == model.generation && request.revision == session.library?.revision &&
+                                            session.library?.source(season.sourceAccountID) === library
+                                    }
+                                }
+                            },
+                            onSelect: model.select
                         )
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .contextMenu {
-                            if let season = model.selectedSeason {
-                                NavigationLink(value: route(season)) { Text("Season Details") }
-                            }
+                        .macDownloadPresentation($seasonDownload)
+                    }
+                    HStack(spacing: 0) {
+                        if subject.kind == .series, !subject.isPersonalVideo, let revision = request.revision,
+                           let children = model.requestChildren(for: revision), let discovery = library.viewer.discovery,
+                           let scope = discovery.audience, scope.accounts.contains(library.account.id),
+                           discovery.seer.isConfigured, discovery.seer.hasRequestIdentity(for: subject),
+                           library.discoveryScope.allows(accountID: library.account.id, libraryID: subject.libraryID) {
+                            MacRequestAction(discovery: discovery, item: subject, children: children).id(scope)
+                        }
+                        if let season = model.selectedSeason, let downloads = library.downloads, downloads.canSave {
+                            MacDownloadAction(downloads: downloads, item: season, version: nil, isSeasonAccessory: true)
+                                .id(season.id)
                         }
                     }
-                    if subject.kind == .series, !subject.isPersonalVideo, let revision = request.revision,
-                       let children = model.requestChildren(for: revision), let discovery = library.viewer.discovery,
-                       let scope = discovery.audience, scope.accounts.contains(library.account.id),
-                       discovery.seer.isConfigured, discovery.seer.hasRequestIdentity(for: subject),
-                       library.discoveryScope.allows(accountID: library.account.id, libraryID: subject.libraryID) {
-                        MacRequestAction(discovery: discovery, item: subject, children: children).id(scope)
-                    }
-                    if let season = model.selectedSeason, let downloads = library.downloads, downloads.canSave {
-                        MacDownloadAction(downloads: downloads, item: season, version: nil).id(season.id)
-                    }
+                    .background { MacSeasonCapsule() }
+                    .fixedSize()
+                    // The compact season label sets the heading baseline, not the taller action bezel.
+                    .frame(height: DesktopMediaRailLayout.headingHeight)
                 }
                 .padding(.horizontal, MacDetail.pageInset)
                 switch model.episodes {
@@ -216,9 +230,32 @@ struct MacSeriesBrowser<Route: Hashable>: View {
     }
 }
 
+private struct MacSeasonCapsule: View {
+    @Environment(\.macReduceTransparency) private var opaque
+    @Environment(\.themePalette) private var palette
+
+    var body: some View {
+        if #available(macOS 26, *), !opaque {
+            Color.clear.glassEffect(.regular, in: .capsule)
+        } else {
+            Capsule().fill(palette.fill)
+        }
+    }
+}
+
+struct MacSeasonActionStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .labelStyle(.iconOnly)
+            .font(.title2.weight(.medium))
+            .frame(width: MacHeroButtonMetrics.height, height: MacHeroButtonMetrics.height)
+            .contentShape(.rect)
+            .opacity(configuration.isPressed ? 0.7 : 1)
+    }
+}
+
 struct MacSeasonTabStyle: ButtonStyle {
     let isSelected: Bool
-    @Environment(\.macReduceTransparency) private var opaque
     @Environment(\.themePalette) private var palette
 
     func makeBody(configuration: Configuration) -> some View {
@@ -227,15 +264,7 @@ struct MacSeasonTabStyle: ButtonStyle {
             .font(MacHeroButtonMetrics.font)
             .foregroundStyle(isSelected ? palette.primaryText : palette.secondaryText)
             .padding(.horizontal, PlozzContentTabsLayout.horizontalPadding)
-            .background {
-                if isSelected {
-                    if #available(macOS 26, *), !opaque {
-                        Color.clear.glassEffect(.regular, in: .capsule)
-                    } else {
-                        Capsule().fill(palette.fill)
-                    }
-                }
-            }
+            .background { if isSelected { MacSeasonCapsule() } }
             .contentShape(.capsule)
             .opacity(configuration.isPressed ? 0.7 : 1)
     }
@@ -243,6 +272,7 @@ struct MacSeasonTabStyle: ButtonStyle {
 
 private struct MacSeriesEpisodeCard<Route: Hashable>: View {
     @Environment(MacSession.self) private var session
+    @State private var download: MacDownloadRequest?
     let episode: MediaItem
     let destination: Route
     let season: Route?
@@ -290,6 +320,7 @@ private struct MacSeriesEpisodeCard<Route: Hashable>: View {
         }
         .macCardPresentation(session.viewer?.cards.style ?? .default)
         .contextMenu { actions(action, resumable: resumable) }
+        .macDownloadPresentation($download)
     }
 
     private func caption(_ title: String) -> some View {
@@ -316,6 +347,7 @@ private struct MacSeriesEpisodeCard<Route: Hashable>: View {
         if resumable { Button("Start Over", systemImage: "arrow.counterclockwise") { play(true) } }
         NavigationLink(value: destination) { Text("Episode Details") }
         if let season { NavigationLink(value: season) { Text("Season Details") } }
+        MacDownloadMenuAction(item: episode, request: $download, isCurrent: isCurrent)
         MacProviderActions(item: episode, context: .init(orderedSiblings: siblings), isCurrent: isCurrent)
     }
 }

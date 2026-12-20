@@ -92,12 +92,18 @@ struct MacRequestAction: View {
             let account = seer.profileConnections.offersChoice ? nil : seer.requestAccountName
             HStack {
                 if state.refreshFailed {
-                    Button(action: refresh) {
+                    let retry = Button(action: refresh) {
                         Label {
                             if item.kind == .series { Text("Retry Seasons") } else { Text("Refresh status") }
                         } icon: { Image(systemName: "arrow.clockwise") }
                     }
                     .help("Couldn’t load request status. Refresh to try again.")
+                    if children != nil {
+                        retry.buttonStyle(MacSeasonActionStyle())
+                            .accessibilityIdentifier("detail-season-requests")
+                    } else {
+                        retry
+                    }
                 } else if let availability = state.status.availability {
                     if item.kind == .series {
                         MacSeasonRequestMenu(
@@ -251,7 +257,9 @@ private struct MacSeasonRequestMenu: View {
             .accessibilityHint("View season statuses or request missing seasons")
             .accessibilityIdentifier("detail-season-requests")
             if children != nil {
-                menu.labelStyle(.iconOnly).menuIndicator(.hidden).modifier(MacHeroButton(.menu))
+                menu.menuStyle(.button).menuIndicator(.hidden)
+                    .buttonStyle(MacSeasonActionStyle())
+                    .accessibilityLabel("Season Requests")
                     .accessibilityValue(coverage.downloadProgress.map { Text("Server download: \($0, format: .percent.precision(.fractionLength(0)))") } ?? title)
                     .help(title)
             } else {

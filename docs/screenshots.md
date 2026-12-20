@@ -45,6 +45,7 @@ replacement for behavioral tests. Use the smallest applicable command:
 ```sh
 tools/feature-shots.py playback --regen
 tools/feature-shots.py cards --only tv
+tools/feature-shots.py downloads --only iphone ipad
 tools/feature-shots.py Artwork --route iphone appearance 'tap appearance-artwork' 'wait artwork-preset-library'
 tools/feature-shots.py tracker-status --view --only mac
 tools/feature-shots.py appearance --only iphone ipad --device iphone="$PHONE" --device ipad="$PAD"

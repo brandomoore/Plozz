@@ -48,23 +48,9 @@ struct MacDownloadsView: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
-                HStack(alignment: .firstTextBaseline) {
-                    Text("Downloads").font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
-                    Spacer()
-                    let bytes = sources.flatMap(\.records).lazy.filter { $0.status == .completed }
-                        .reduce(Int64.zero) { $0 + $1.bytesDownloaded }
-                    if bytes > 0 {
-                        Label {
-                            Text(bytes, format: .byteCount(style: .file))
-                        } icon: {
-                            Image(systemName: "internaldrive")
-                        }
-                        .foregroundStyle(.secondary)
-                        .help("Storage used by completed downloads")
-                        .accessibilityLabel("Downloaded: \(bytes, format: .byteCount(style: .file))")
-                    }
-                }
-                if sources.allSatisfy({ $0.records.isEmpty }) {
+                let empty = sources.allSatisfy { !$0.available || $0.records.isEmpty }
+                if empty || sources.count > 1 { MacDownloadsHeading(sources: sources) }
+                if empty {
                     ContentUnavailableView("No Downloads", systemImage: "arrow.down.circle",
                                            description: Text("Downloaded movies and episodes appear here."))
                 } else {
@@ -98,6 +84,29 @@ struct MacDownloadsView: View {
                 }
             } else {
                 ContentUnavailableView("Download unavailable", systemImage: "arrow.down.circle")
+            }
+        }
+    }
+}
+
+private struct MacDownloadsHeading: View {
+    let sources: [MacDownloads]
+
+    var body: some View {
+        HStack {
+            Text("Downloads").font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
+            Spacer()
+            let bytes = sources.lazy.filter(\.available).flatMap(\.records).filter { $0.status == .completed }
+                .reduce(Int64.zero) { $0 + $1.bytesDownloaded }
+            if bytes > 0 {
+                Label {
+                    Text(bytes, format: .byteCount(style: .file))
+                } icon: {
+                    Image(systemName: "internaldrive")
+                }
+                .foregroundStyle(.secondary)
+                .help("Storage used by completed downloads")
+                .accessibilityLabel("Downloaded: \(bytes, format: .byteCount(style: .file))")
             }
         }
     }
@@ -164,7 +173,7 @@ private struct MacDownloadSection: View {
                 ContentUnavailableView("Download unavailable", systemImage: "arrow.down.circle")
             }
         }
-        .padding(.top, DownloadLayout.sectionInset)
+        .padding(.top, multiple || destination != .library ? DownloadLayout.sectionInset : 0)
         .modifier(MacDownloadRemovalConfirmation(downloads: downloads, removal: $removal) { selected.removeAll() })
     }
 
@@ -174,111 +183,127 @@ private struct MacDownloadSection: View {
         }
     }
 
-    private var libraryContents: some View {
+    @ViewBuilder private var libraryContents: some View {
         let records = downloads.records
-        let activeCount = records.count(where: \.status.isActive)
-        return Group {
-            HStack(spacing: DownloadLayout.rowSpacing) {
-                VStack(alignment: .leading, spacing: DownloadLayout.statusSpacing) {
-                    sourceHeading
-                    if editing {
-                        Text("Selected: \(selected.count)").foregroundStyle(.secondary).monospacedDigit()
-                    } else if activeCount > 0 {
-                        Text("Active downloads: \(activeCount.formatted())").font(.headline)
+        let activity = DownloadTransferSummary(records: records, metrics: downloads.speedSampler.metrics)
+        HStack(spacing: DownloadLayout.rowSpacing) {
+            if multiple {
+                sourceHeading
+                Spacer()
+            } else {
+                MacDownloadsHeading(sources: [downloads])
+            }
+            Button(editing ? "Done" : "Edit") { editing.toggle(); selected.removeAll() }
+            if !editing {
+                Menu {
+                    if activity.isRunning {
+                        Button("Cancel Active", role: .destructive) { removal = records.filter(\.status.isActive) }
+                    } else if !session.offlineMode, activity.transfers.isEmpty, records.contains(where: { $0.status == .failed }) {
+                        Button("Resume All") { toggleTransfers(records, running: false) }
                     }
+                    Button("Remove All", systemImage: "trash", role: .destructive) { removal = records }
+                } label: {
+                    Label("More actions", systemImage: "ellipsis")
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                if editing {
-                    Button("Select All") { selected = Set(records.map(\.identityKey)) }
-                    Button("Remove Selected", role: .destructive) {
-                        removal = records.filter { selected.contains($0.identityKey) }
-                    }.disabled(selected.isEmpty)
-                } else {
-                    if activeCount > 0 {
-                        Button("Pause All") {
-                            Task { for item in records where item.status.isActive { await downloads.pause(item) } }
+                .menuStyle(.button).menuIndicator(.hidden).labelStyle(.iconOnly)
+                .help("More actions")
+            }
+        }
+        if editing {
+            HStack {
+                Text("Selected: \(selected.count)").foregroundStyle(.secondary).monospacedDigit()
+                Spacer()
+                Button("Select All") { selected = Set(records.map(\.identityKey)) }
+                Button("Remove Selected", role: .destructive) {
+                    removal = records.filter { selected.contains($0.identityKey) }
+                }.disabled(selected.isEmpty)
+            }
+        } else if !session.offlineMode, !activity.transfers.isEmpty {
+            MacDownloadSummary(activity: activity, limit: downloads.settings.policy.maximumBytesPerSecond) {
+                toggleTransfers(records, running: activity.isRunning)
+            }
+        }
+        ForEach(DownloadLibrary.make(from: records).entries) { entry in
+            switch entry {
+            case .movie(let movie):
+                row(movie.record)
+                    .macCardPresentation(session.viewer?.cards.style ?? .default)
+            case .show(let show):
+                DisclosureGroup {
+                    ForEach(show.seasons) { season in
+                        DisclosureGroup {
+                            ForEach(season.records) { row($0) }
+                        } label: {
+                            Text(verbatim: season.title).font(.headline)
                         }
+                        .disclosureGroupStyle(MacDownloadDisclosureStyle(title: season.title) {
+                            groupActions(season.records, isShow: false)
+                        })
+                        .padding(.top, DownloadLayout.rowSpacing)
                     }
-                    if !session.offlineMode, records.contains(where: { $0.status == .paused || $0.status == .failed }) {
-                        Button("Resume All") {
-                            Task {
-                                for item in records where item.status == .paused || item.status == .failed {
-                                    await downloads.resume(item)
-                                }
-                            }
-                        }
-                    }
+                } label: {
+                    MacDownloadShowSummary(show: show, downloads: downloads)
                 }
-                Button(editing ? "Done" : "Edit") { editing.toggle(); selected.removeAll() }
-                if !editing {
-                    Menu {
-                        if activeCount > 0 {
-                            Button("Cancel Active", role: .destructive) { removal = records.filter(\.status.isActive) }
-                        }
-                        Button("Remove All", systemImage: "trash", role: .destructive) { removal = records }
-                    } label: {
-                        Label("More actions", systemImage: "ellipsis")
-                    }
-                    .menuStyle(.button).menuIndicator(.hidden).labelStyle(.iconOnly)
-                    .help("More actions")
+                .disclosureGroupStyle(MacDownloadDisclosureStyle(title: show.title) {
+                    groupActions(show.records, isShow: true)
+                })
+                .macCardPresentation(session.viewer?.cards.style ?? .default)
+            }
+        }
+    }
+
+    @ViewBuilder private func groupActions(_ records: [DownloadedMediaRecord], isShow: Bool) -> some View {
+        if !session.offlineMode {
+            if path != nil, let record = records.first(where: { $0.snapshot.seriesID?.isEmpty == false }) {
+                Button("Go to Show") { openSource(record) }
+            }
+            if records.contains(where: \.status.isActive) {
+                Button(isShow ? "Pause Show" : "Pause", systemImage: "pause.fill") {
+                    toggleTransfers(records, running: true)
+                }
+            } else if records.contains(where: { $0.status == .paused || $0.status == .failed }) {
+                Button(isShow ? "Resume Show" : "Resume", systemImage: "play.fill") {
+                    toggleTransfers(records, running: false)
                 }
             }
-            ForEach(DownloadLibrary.make(from: records).entries) { entry in
-                switch entry {
-                case .movie(let movie):
-                    row(movie.record)
-                        .macCardPresentation(session.viewer?.cards.style ?? .default)
-                case .show(let show):
-                    DisclosureGroup {
-                        ForEach(show.seasons) { season in
-                            DisclosureGroup {
-                                ForEach(season.records) { record in
-                                    row(record).padding(.vertical, CardGeometry.inset)
-                                }
-                            } label: {
-                                Text(verbatim: season.title).font(.headline)
-                            }.padding(.top, DownloadLayout.rowSpacing)
-                        }
-                    } label: {
-                        MacDownloadShowSummary(show: show, downloads: downloads)
-                    }
-                    .disclosureGroupStyle(MacSettingsDisclosureStyle())
-                    .macCardPresentation(session.viewer?.cards.style ?? .default)
-                    .contextMenu {
-                        Button("Remove Show", role: .destructive) { removal = show.records }
-                    }
-                }
+        }
+        Button(isShow ? "Remove Show" : "Remove Season", systemImage: "trash", role: .destructive) {
+            removal = records
+        }
+    }
+
+    private func toggleTransfers(_ records: [DownloadedMediaRecord], running: Bool) {
+        Task {
+            for record in records {
+                if running, record.status.isActive { await downloads.pause(record) }
+                if !running, record.status == .paused || record.status == .failed { await downloads.resume(record) }
             }
         }
     }
 
     private func row(_ record: DownloadedMediaRecord) -> some View {
         let label = MacDownloadLabel(record, spoilers: session.spoilers)
-        return HStack {
-            if editing {
-                Toggle(isOn: Binding(get: { selected.contains(record.identityKey) }, set: { value in
-                    if value { selected.insert(record.identityKey) } else { selected.remove(record.identityKey) }
-                })) { Text(verbatim: label.summary) }.labelsHidden()
-            }
-            MacDownloadRow(record: record, label: label, play: {
-                Task { await downloads.play(record, session: session) }
-            }, pause: {
-                Task { await downloads.pause(record) }
-            }, restart: {
-                Task { await downloads.resume(record) }
-            }, remove: {
-                removal = [record]
-            }, refresh: {
-                Task { await downloads.refreshSubtitles(record) }
-            }, offline: session.offlineMode,
-               metrics: downloads.speedSampler.metrics[record.identityKey],
-               goToSource: path != nil && !session.offlineMode ? { openSource(record) } : nil,
-               artwork: downloads.artwork(for: record, role: label.hidesArtwork ? .poster : .landscape))
-        }
+        let selection = Binding(get: { selected.contains(record.identityKey) }, set: { value in
+            if value { selected.insert(record.identityKey) } else { selected.remove(record.identityKey) }
+        })
+        return MacDownloadRow(record: record, label: label, play: {
+            Task { await downloads.play(record, session: session) }
+        }, pause: {
+            Task { await downloads.pause(record) }
+        }, restart: {
+            Task { await downloads.resume(record) }
+        }, remove: {
+            removal = [record]
+        }, refresh: {
+            Task { await downloads.refreshSubtitles(record) }
+        }, offline: session.offlineMode, selection: editing ? selection : nil,
+           goToSource: path != nil && !session.offlineMode ? { openSource(record) } : nil,
+           artwork: downloads.artwork(for: record, role: label.hidesArtwork ? .poster : .landscape))
     }
 
     private func openSource(_ record: DownloadedMediaRecord) {
-        guard let owner = downloads.owner, let path, session.library?.source(owner.account.id) === owner else { return }
+        guard !session.offlineMode, let owner = downloads.owner, let path,
+              session.library?.source(owner.account.id) === owner else { return }
         let snapshot = record.snapshot
         let id = snapshot.kind == .episode ? snapshot.seriesID : snapshot.sourceItemID
         guard let id, !id.isEmpty else { return }
@@ -292,28 +317,132 @@ private enum DownloadLayout {
     static let maximumWidth: CGFloat = 900
     static let pageInset: CGFloat = 28
     static let sectionInset: CGFloat = 20
-    static let rowInset: CGFloat = 16
     static let rowSpacing: CGFloat = 12
     static let statusSpacing: CGFloat = 6
+}
+
+private struct MacDownloadSummary: View {
+    let activity: DownloadTransferSummary
+    let limit: Int64?
+    let toggle: () -> Void
+    @Environment(\.themePalette) private var palette
+    @Environment(\.locale) private var locale
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: DownloadLayout.rowSpacing) {
+            HStack {
+                Text("Active downloads: \(activity.transfers.count.formatted(.number.locale(locale)))").font(.headline)
+                Spacer()
+                Button(action: toggle) {
+                    if activity.isRunning { Label("Pause All", systemImage: "pause.fill") }
+                    else { Label("Resume All", systemImage: "play.fill") }
+                }
+                .buttonStyle(.bordered)
+                .labelStyle(.titleAndIcon)
+                .fixedSize()
+            }
+            Divider()
+            HStack(alignment: .firstTextBaseline) {
+                Group {
+                    if !activity.isRunning { Text("Paused") }
+                    else if activity.bytesPerSecond > 0 {
+                        Text("\(activity.bytesPerSecond, format: .byteCount(style: .file))/s")
+                    } else { Text("In Progress") }
+                }
+                .font(.title3.weight(.semibold)).monospacedDigit()
+                Spacer()
+                Group {
+                    if let limit { Text("\((limit / 125_000).formatted(.number.locale(locale))) Mbps limit") }
+                    else { Text("No speed limit") }
+                }
+                .font(.subheadline).foregroundStyle(palette.secondaryText)
+            }
+            if let remaining = activity.remaining {
+                let duration = Duration.seconds(remaining).formatted(
+                    .units(allowed: [.hours, .minutes, .seconds], width: .abbreviated, maximumUnitCount: 2).locale(locale)
+                )
+                Label("\(duration) remaining", systemImage: "clock")
+                    .font(.subheadline).monospacedDigit().foregroundStyle(palette.secondaryText)
+            }
+        }
+        .padding(16)
+        .background(palette.cardSurface, in: CardGeometry.card)
+    }
 }
 
 private extension MacDownloadLabel {
     var summary: String { [title, detail].compactMap { $0 }.joined(separator: " · ") }
 }
 
+private struct MacDownloadCompactRow<Actions: View, Content: View>: View {
+    let title: String // l10n:content — spoiler-safe title from the pinned snapshot
+    @ViewBuilder let actions: () -> Actions
+    @ViewBuilder let content: () -> Content
+    @Environment(\.themePalette) private var palette
+
+    var body: some View {
+        HStack(spacing: DownloadLayout.rowSpacing) {
+            content()
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(.rect)
+                .contextMenu { actions() }
+            Menu { actions() } label: {
+                Image(systemName: "ellipsis").font(.headline.weight(.semibold))
+                    .foregroundStyle(palette.secondaryText)
+                    .frame(width: 36, height: 36)
+                    .contentShape(.rect)
+            }
+            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+            .accessibilityLabel("More actions for \(title)")
+            .help("More actions for \(title)")
+        }
+    }
+}
+
+private struct MacDownloadDisclosureStyle<Actions: View>: DisclosureGroupStyle {
+    let title: String // l10n:content — show or season name
+    @ViewBuilder let actions: () -> Actions
+
+    func makeBody(configuration: Configuration) -> some View {
+        MacDownloadCompactRow(title: title, actions: actions) {
+            Button { configuration.isExpanded.toggle() } label: {
+                HStack {
+                    configuration.label
+                    Spacer(minLength: 0)
+                    Image(systemName: configuration.isExpanded ? "chevron.down" : "chevron.forward")
+                        .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
+                }
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .accessibilityValue(configuration.isExpanded ? Text("Expanded") : Text("Collapsed"))
+        }
+        if configuration.isExpanded { configuration.content }
+    }
+}
+
 private struct MacDownloadArtwork: View {
     let file: URL?
     let blurred: Bool
+    let isMovie: Bool
+    @Environment(\.themePalette) private var palette
 
     var body: some View {
         Color.clear
-            .frame(width: 112, height: 63)
+            .frame(width: 104, height: 60)
             .overlay {
-                MacPosterArtwork(candidates: file.flatMap { $0.isFileURL ? [.remote($0)] : nil } ?? [],
-                                 maxPixels: 240, blurred: blurred,
-                                 cornerRadius: CardGeometry.contentRadius, glyphSize: 20)
+                if let file, file.isFileURL {
+                    MacPosterArtwork(candidates: [.remote(file)], maxPixels: 240, blurred: blurred,
+                                     cornerRadius: CardGeometry.contentRadius, glyphSize: 20)
+                } else {
+                    palette.fillSubtle.overlay {
+                        Image(systemName: isMovie ? "film" : "tv").font(.title2).foregroundStyle(palette.secondaryText)
+                    }
+                }
             }
             .clipShape(CardGeometry.content)
+            .accessibilityHidden(true)
     }
 }
 
@@ -323,24 +452,20 @@ private struct MacDownloadShowSummary: View {
     @Environment(MacSession.self) private var session
 
     var body: some View {
-        HStack(spacing: DownloadLayout.rowInset) {
+        HStack(alignment: .top, spacing: DownloadLayout.rowSpacing) {
             if let record = show.artworkRecord {
                 let label = MacDownloadLabel(record, spoilers: session.spoilers)
                 MacDownloadArtwork(file: downloads.artwork(for: record, role: label.hidesArtwork ? .poster : .landscape),
-                                   blurred: label.blurred)
+                                   blurred: label.blurred, isMovie: false)
             }
             VStack(alignment: .leading, spacing: DownloadLayout.statusSpacing) {
                 Text(verbatim: show.title).font(.headline).lineLimit(2)
-                Group {
-                    if show.episodeCount == 1 { Text("1 episode") }
-                    else { Text("\(show.episodeCount) episodes") }
-                }
-                .font(.subheadline).foregroundStyle(.secondary)
                 MacDownloadStatus(state: show.status, bytes: show.totalBytes, fraction: show.fractionCompleted,
-                                  isShow: true)
+                                  episodes: show.episodeCount, seasons: show.seasons.count)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .padding(.vertical, CardGeometry.inset)
     }
 }
 
@@ -353,72 +478,85 @@ struct MacDownloadRow: View {
     let remove: () -> Void
     var refresh: (() -> Void)?
     var offline = false
-    var metrics: DownloadTransferSampler.Metrics?
+    var selection: Binding<Bool>?
     var goToSource: (() -> Void)?
     var artwork: URL?
 
     var body: some View {
-        HStack(spacing: DownloadLayout.rowInset) {
-            MacDownloadArtwork(file: artwork, blurred: label.blurred)
-            VStack(alignment: .leading, spacing: DownloadLayout.statusSpacing) {
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(verbatim: label.title).font(.headline).lineLimit(2)
-                    if record.quality != .original { Text(record.quality.menuTitle).font(.caption) }
-                    if let detail = label.detail {
-                        Text(verbatim: detail).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
-                    }
-                }.accessibilityElement(children: .combine).help(label.summary)
-                MacDownloadStatus(state: record.status, bytes: record.bytesDownloaded,
-                                  fraction: record.status == .preparing ? record.preparationFraction : record.fractionCompleted,
-                                  pauseReason: record.pauseReason)
-                if let metrics, metrics.bytesPerSecond > 0 {
-                    HStack {
-                        Text("\(metrics.bytesPerSecond, format: .byteCount(style: .file))/s")
-                        if let remaining = metrics.estimatedTimeRemaining {
-                            Text("\(Duration.seconds(remaining).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .abbreviated, maximumUnitCount: 2))) remaining")
-                        }
-                    }.font(.caption).foregroundStyle(.secondary).monospacedDigit()
-                }
-                if record.subtitleStatus == .unavailable, let refresh, !offline {
-                    Button("Retry Subtitles", action: refresh)
-                }
+        if let selection {
+            Toggle(isOn: selection) { content }.toggleStyle(.checkbox)
+                .accessibilityLabel(Text(verbatim: label.summary))
+        } else {
+            let name = Text("\(primary.title) \(label.summary)")
+            MacDownloadCompactRow(title: label.summary, actions: { actions }) {
+                Button(action: primary.perform) { content }
+                    .buttonStyle(.plain)
+                    .disabled(primaryDisabled)
+                    .accessibilityLabel(name)
+                    .accessibilityValue(status.accessibleStatus)
+                    .help(name)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            HStack {
-                primaryAction.buttonStyle(.bordered)
-                Button("Remove", systemImage: "trash", role: .destructive, action: remove)
-                    .buttonStyle(.borderless)
-                    .labelStyle(.iconOnly).help("Remove")
-                    .accessibilityLabel("Remove \(label.summary)")
-            }
-            .fixedSize()
-        }
-        .contentShape(.rect)
-        .contextMenu {
-            primaryAction
-            if let goToSource, record.snapshot.kind == .movie || record.snapshot.seriesID != nil {
-                if record.snapshot.kind == .episode { Button("Go to Show", action: goToSource) }
-                else { Button("Go to Movie", action: goToSource) }
-            }
-            Divider()
-            Button("Remove", systemImage: "trash", role: .destructive, action: remove)
         }
     }
 
-    @ViewBuilder private var primaryAction: some View {
+    private var status: MacDownloadStatus {
+        MacDownloadStatus(state: record.status, bytes: record.bytesDownloaded,
+                          fraction: record.status == .preparing ? record.preparationFraction : record.fractionCompleted,
+                          pauseReason: record.pauseReason)
+    }
+
+    private var content: some View {
+        HStack(alignment: .top, spacing: DownloadLayout.rowSpacing) {
+            MacDownloadArtwork(file: artwork, blurred: label.blurred, isMovie: record.snapshot.kind == .movie)
+            VStack(alignment: .leading, spacing: DownloadLayout.statusSpacing) {
+                Text(verbatim: label.title).font(.headline).lineLimit(2)
+                if let detail = label.detail {
+                    Text(verbatim: detail).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+                }
+                if record.quality != .original { Text(record.quality.menuTitle).font(.caption) }
+                status
+                if record.status == .failed, let reason = record.failureReason {
+                    Text(verbatim: reason).font(.caption).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.vertical, CardGeometry.inset)
+        .contentShape(.rect)
+    }
+
+    @ViewBuilder private var actions: some View {
+        Button(action: primary.perform) {
+            Label { primary.title } icon: { Image(systemName: primary.symbol) }
+        }
+        .disabled(primaryDisabled)
+        if !offline, let goToSource {
+            if record.snapshot.kind == .episode, record.snapshot.seriesID?.isEmpty == false {
+                Button("Go to Show", action: goToSource)
+            } else if record.snapshot.kind == .movie, record.snapshot.sourceItemID?.isEmpty == false {
+                Button("Go to Movie", action: goToSource)
+            }
+        }
+        if !offline, let refresh, record.status == .completed, record.managedHTTPSource?.includesTextSubtitleTracks != false {
+            if record.subtitleStatus == .unavailable {
+                Button("Retry Subtitles", systemImage: "captions.bubble", action: refresh)
+            } else {
+                Button("Update Subtitles", systemImage: "captions.bubble", action: refresh)
+            }
+        }
+        Divider()
+        Button("Remove", systemImage: "trash", role: .destructive, action: remove)
+    }
+
+    private var primaryDisabled: Bool { offline && (record.status == .paused || record.status == .failed) }
+
+    private var primary: (title: Text, symbol: String, perform: () -> Void) {
         switch record.status {
-        case .completed:
-            Button("Play", systemImage: "play.fill", action: play)
-                .accessibilityLabel("Play \(label.summary)")
-        case .paused:
-            Button("Resume", systemImage: "arrow.down.circle", action: restart)
-                .disabled(offline).accessibilityLabel("Resume \(label.summary)")
-        case .failed:
-            Button("Retry", systemImage: "arrow.clockwise", action: restart)
-                .disabled(offline).accessibilityLabel("Retry \(label.summary)")
-        case .queued, .preparing, .downloading:
-            Button("Pause", systemImage: "pause.fill", action: pause)
-                .accessibilityLabel("Pause \(label.summary)")
+        case .completed: (Text("Play"), "play.fill", play)
+        case .paused: (Text("Resume"), "arrow.down.circle", restart)
+        case .failed: (Text("Retry"), "arrow.clockwise", restart)
+        case .queued, .preparing, .downloading: (Text("Pause"), "pause.fill", pause)
         }
     }
 }
@@ -428,65 +566,64 @@ private struct MacDownloadStatus: View {
     let bytes: Int64
     let fraction: Double?
     var pauseReason: DownloadPauseReason?
-    var isShow = false
+    var episodes: Int?
+    var seasons = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.themePalette) private var palette
 
     var body: some View {
         VStack(alignment: .leading, spacing: DownloadLayout.statusSpacing) {
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: DownloadLayout.statusSpacing) {
+            HStack(alignment: .firstTextBaseline, spacing: 5) {
+                if state == .completed {
+                    Image(systemName: MediaDownloadBadge.completedSystemImage)
+                        .accessibilityLabel("Downloaded")
+                } else {
                     status
-                    byteCount
+                    if episodes != nil { Text(verbatim: "•") }
                 }
-                VStack(alignment: .leading, spacing: DownloadLayout.statusSpacing) {
-                    status
-                    byteCount
+                if let episodes {
+                    let size = bytes.formatted(.byteCount(style: .file))
+                    if seasons > 1 { Text("\(episodes) episodes • \(seasons) seasons • \(size)") }
+                    else if episodes == 1 { Text("1 episode • \(size)") }
+                    else { Text("\(episodes) episodes • \(size)") }
+                } else if state == .completed {
+                    Text(bytes, format: .byteCount(style: .file))
                 }
             }
-            .font(.subheadline).foregroundStyle(state == .failed ? palette.errorText : palette.secondaryText)
+            .font(.subheadline).monospacedDigit()
+            .foregroundStyle(state == .failed ? palette.errorText : palette.secondaryText)
+            .fixedSize(horizontal: false, vertical: true)
             .accessibilityElement(children: .combine)
-            if state == .downloading || state == .preparing || (isShow && state == .queued && fraction != nil) {
+            if state.isActive, let fraction {
                 ProgressView(value: fraction)
                     .tint(ThemePalette.brandBlue)
-                    .progressViewStyle(.linear).controlSize(.small).frame(maxWidth: 260)
+                    .progressViewStyle(.linear).controlSize(.small)
                     .accessibilityHidden(true)
             }
         }
         .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: state)
     }
 
-    @ViewBuilder private var status: some View {
-        switch state {
-        case .completed:
-            Label("Downloaded", systemImage: "checkmark.circle.fill")
-        case .paused where pauseReason == .networkPolicy:
-            Label("Waiting for an allowed network", systemImage: "wifi.slash")
-        case .paused where isShow || pauseReason == .manual:
-            Label("Paused", systemImage: "pause.circle")
-        case .paused where pauseReason == .speedLimitPolicy:
-            Label("Requires full speed", systemImage: "speedometer")
-        case .paused where pauseReason == .inactiveProfile:
-            Label("Paused", systemImage: "pause.circle")
-        case .paused, .failed:
-            Label("Download interrupted", systemImage: "exclamationmark.triangle")
-        case .queued:
-            Label("Queued", systemImage: "clock")
-        case .preparing:
-            Label("Preparing", systemImage: "hourglass")
-        case .downloading:
-            HStack(spacing: DownloadLayout.statusSpacing) {
-                Label("Downloading", systemImage: "arrow.down.circle")
-                if let fraction {
-                    Text(fraction, format: .percent.precision(.fractionLength(0))).monospacedDigit().fixedSize()
-                }
-            }
-        }
+    var accessibleStatus: Text {
+        if state == .downloading, let fraction {
+            Text("Downloading: \(fraction, format: .percent.precision(.fractionLength(0)))")
+        } else { status }
     }
 
-    @ViewBuilder private var byteCount: some View {
-        if bytes > 0 {
-            Text(bytes, format: .byteCount(style: .file)).monospacedDigit()
+    private var status: Text {
+        switch state {
+        case .completed: Text("Downloaded: \(bytes, format: .byteCount(style: .file))")
+        case .paused where pauseReason == .networkPolicy: Text("Waiting for an allowed network")
+        case .paused where episodes != nil || pauseReason == .manual || pauseReason == .inactiveProfile: Text("Paused")
+        case .paused where pauseReason == .speedLimitPolicy: Text("Requires full speed")
+        case .paused, .failed: Text("Download interrupted")
+        case .queued: Text("Queued")
+        case .preparing:
+            if let fraction { Text("Preparing on server \(fraction, format: .percent.precision(.fractionLength(0)))") }
+            else { Text("Preparing on server") }
+        case .downloading:
+            if let fraction { Text(fraction, format: .percent.precision(.fractionLength(0))) }
+            else { Text("Downloading") }
         }
     }
 }

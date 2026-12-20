@@ -238,18 +238,16 @@ struct PlozziOSDownloadsView: View {
     }
 
     private var activeTransfersHeader: some View {
-        let isRunning = model.activeTransfers.contains {
-            $0.status == .downloading || $0.status == .preparing || $0.status == .queued
-        }
+        let summary = model.transferSummary
         return PlozziOSActiveDownloadsSummary(
-            count: model.activeTransfers.count,
-            isRunning: isRunning,
-            bytesPerSecond: model.aggregateBytesPerSecond,
-            remaining: model.aggregateETA,
+            count: summary.transfers.count,
+            isRunning: summary.isRunning,
+            bytesPerSecond: summary.bytesPerSecond,
+            remaining: summary.remaining,
             limitDescription: model.activeLimitDescription
         ) {
             Task {
-                if isRunning {
+                if summary.isRunning {
                     await model.pauseAllActive()
                 } else {
                     await model.resumeAllPaused()

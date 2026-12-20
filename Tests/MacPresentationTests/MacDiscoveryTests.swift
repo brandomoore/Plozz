@@ -595,6 +595,7 @@ final class MacDiscoveryTests: XCTestCase {
         let http = SeerRecordingHTTPClient()
         let session = try await fixture(http, seriesArt: coastArtwork())
         let root = try XCTUnwrap(session.library)
+        try root.enableDownloads(profileID: session.profileID, store: DurableLocalStateStore(secureStore: InMemorySecureStore()))
         let seer = try XCTUnwrap(root.searchDiscovery?.seer)
         let show = MediaItem(id: "coast", title: "Coastlines", kind: .series, providerIDs: ["Tmdb": "42"],
                              sourceAccountID: root.account.id)
@@ -618,22 +619,40 @@ final class MacDiscoveryTests: XCTestCase {
         window.makeKeyAndOrderFront(nil)
         defer { window.close() }
 
-        func requestFrame(_ node: Any, depth: Int = 0) -> CGRect? {
+        func controlFrame(_ id: String, in node: Any, depth: Int = 0) -> CGRect? {
             guard depth < 20 else { return nil }
             let element = node as AnyObject
-            if element.accessibilityIdentifier?() == "detail-season-requests" { return element.accessibilityFrame?() }
+            if element.accessibilityIdentifier?() == id { return element.accessibilityFrame?() }
             for child in element.accessibilityChildren?() ?? [] {
-                if let frame = requestFrame(child, depth: depth + 1) { return frame }
+                if let frame = controlFrame(id, in: child, depth: depth + 1) { return frame }
             }
             return nil
         }
         let tab = try await renderedPoint("Season 1", in: host)
         _ = try await renderedPoint("Hidden Bay", in: host)
-        try await wait("Missing season request accessory") { requestFrame(host)?.isEmpty == false }
-        let frame = try XCTUnwrap(requestFrame(host))
+        try await wait("Missing season request accessory") { controlFrame("detail-season-requests", in: host)?.isEmpty == false }
+        let frame = try XCTUnwrap(controlFrame("detail-season-requests", in: host))
+        let download = try XCTUnwrap(controlFrame("detail-season-download", in: host))
+        XCTAssertEqual(frame.height, PlozzContentTabsLayout.minimumLabelHeight, accuracy: 1)
+        XCTAssertEqual(download.height, PlozzContentTabsLayout.minimumLabelHeight, accuracy: 1)
+        XCTAssertEqual(frame.maxX, download.minX, accuracy: 1)
+        XCTAssertEqual(frame.midY, download.midY, accuracy: 1)
         let button = window.convertPoint(fromScreen: .init(x: frame.midX, y: frame.midY))
-        XCTAssertEqual(button.y, tab.y, accuracy: frame.height / 2)
-        try captureControl(await compositedFixture(window), name: "Mac-Series-Request-Accessory")
+        XCTAssertEqual(button.y, tab.y, accuracy: 2)
+        let deadline = ContinuousClock.now + .seconds(4)
+        var image = try await compositedFixture(window)
+        func hasEpisodeArt(_ image: NSBitmapImageRep) throws -> Bool {
+            let scale = window.backingScaleFactor
+            return try [90, 330].allSatisfy { x in
+                let pixel = try XCTUnwrap(image.colorAt(x: Int(CGFloat(x) * scale), y: Int(110 * scale))?.usingColorSpace(.sRGB))
+                return pixel.blueComponent - pixel.redComponent > 0.28
+            }
+        }
+        while try !hasEpisodeArt(image), ContinuousClock.now < deadline {
+            image = try await compositedFixture(window)
+        }
+        XCTAssertTrue(try hasEpisodeArt(image))
+        try captureControl(image, name: "Mac-Series-Request-Accessory")
         XCTAssertNil(http.lastSent(pathSuffix: "/request"))
         let revision = seer.personalRequestsRevision
         try await choose("Request All Missing (2)", inspect: { menu in
@@ -650,7 +669,9 @@ final class MacDiscoveryTests: XCTestCase {
              {"seasonNumber":3,"status":5},{"seasonNumber":4,"status":5},{"seasonNumber":5,"status":5}]}}
             """)
         try await choose("Refresh Status") { try click(window, at: button) }
-        try await wait("Complete series kept an empty request menu") { requestFrame(host) == nil }
+        try await wait("Complete series kept an empty request menu") { controlFrame("detail-season-requests", in: host) == nil }
+        XCTAssertEqual(try XCTUnwrap(controlFrame("detail-season-download", in: host)).midX, download.midX, accuracy: 1)
+        try captureControl(await compositedFixture(window), name: "Mac-Series-Download-Only")
     }
 
     func testMountedDiscoverySeriesRequestMenuRefreshesWithoutSubmitting() async throws {

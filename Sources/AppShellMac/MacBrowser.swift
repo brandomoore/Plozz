@@ -2217,6 +2217,7 @@ private struct MacContinueWatchingCard: View {
     var reservesSubtitle = false
     @Environment(MacSession.self) private var session
     @Environment(\.locale) private var locale
+    @State private var download: MacDownloadRequest?
 
     var body: some View {
         let playable = [.movie, .episode, .video].contains(item.kind)
@@ -2236,7 +2237,8 @@ private struct MacContinueWatchingCard: View {
         .accessibilityValue(Text(verbatim: value ?? ""))
         .help(value.map { title + Text(verbatim: " · \($0)") } ?? title)
         .accessibilityHint(plays ? Text("Play") : Text("Open detail page"))
-        .contextMenu { MacContinueWatchingActions(item: item, openDetails: openDetails) }
+        .contextMenu { MacContinueWatchingActions(item: item, openDetails: openDetails, download: $download) }
+        .macDownloadPresentation($download)
     }
 }
 
@@ -2687,6 +2689,7 @@ struct MacPoster: View {
     var open: ((MediaItem) -> Void)?
     @Environment(MacSession.self) private var session
     @Environment(\.plozzShowsUnwatchedEpisodeCount) private var showsCount
+    @State private var download: MacDownloadRequest?
 
     func status(spoilers: SpoilerSettings, showsCount: Bool) -> (seerConnected: Bool, accessibilityValue: Text) {
         let playback = MediaPlaybackIndicatorState(item)
@@ -2732,7 +2735,11 @@ struct MacPoster: View {
         .accessibilityLabel(Text(verbatim: title))
         .accessibilityValue(status.accessibilityValue)
         .help([title, source].compactMap { $0 }.joined(separator: " · "))
-        .contextMenu { MacProviderActions(item: item) }
+        .contextMenu {
+            MacDownloadMenuAction(item: item, request: $download)
+            MacProviderActions(item: item)
+        }
+        .macDownloadPresentation($download)
     }
 }
 
@@ -3536,6 +3543,7 @@ struct MacDetailActions: View {
     @Binding var loadingVersions: Bool
     let update: (MediaItem, Bool) -> Void
     @State private var editing: StreamingQuality?
+    @State private var download: MacDownloadRequest?
     @Environment(MacSession.self) private var session
     @Environment(\.mediaTitleActions) private var titleActions
 
@@ -3624,6 +3632,9 @@ struct MacDetailActions: View {
                 if video, let support {
                     Menu("Quality") { MacQualityChoices(support: support, selection: $quality, editing: $editing) }
                 }
+                MacDownloadMenuAction(item: item, version: downloadVersion, request: $download) { [session, library, item] in
+                    session.library?.source(item.sourceAccountID) === library
+                }
                 if let titleAction {
                     Button(action: titleAction.perform) { Label(titleAction.title, systemImage: titleAction.symbol) }
                 }
@@ -3632,6 +3643,7 @@ struct MacDetailActions: View {
             }
             .menuIndicator(.hidden).accessibilityLabel("More actions")
             .modifier(MacHeroButton(.menu)).help("More actions")
+            .macDownloadPresentation($download)
             .sheet(item: $editing) { value in
                 if let support {
                     MacCustomQualityEditor(quality: value, support: support) { quality = $0 }
@@ -3755,6 +3767,7 @@ struct MacDetail: View {
     @State private var failure: LocalizedStringResource?
     @State private var updating = false
     @State private var versionID: String?
+    @State private var download: MacDownloadRequest?
     @State private var inventory: MediaItem?
     @State private var loadingVersions = false
     @State private var versionError = false
@@ -3780,6 +3793,7 @@ struct MacDetail: View {
 
     private func page(width: CGFloat) -> some View {
         let selectedVersion = versions.first { $0.id == versionID }
+        let downloadVersion = selectedVersion ?? (inventory != nil && versions.count == 1 ? versions.first : resolved?.selectedVersion)
         let selectedQuality = Binding(get: { quality ?? library.streamingOptions(for: heroItem).quality },
                                       set: { quality = $0 })
         let policy = library.viewer.heroBackground.settings.trailerSources
@@ -3787,7 +3801,7 @@ struct MacDetail: View {
         let actions = resolved.map { media in
             MacDetailActions(
                 library: library, item: media,
-                downloadVersion: selectedVersion ?? (inventory != nil && versions.count == 1 ? versions.first : media.selectedVersion),
+                downloadVersion: downloadVersion,
                 trailer: session.spoilers.shouldHideText(for: media) ? nil : visibleExtras.first { $0.kind == .trailer }?.playbackItem,
                 versions: versions, checkedVersions: inventory != nil, versionID: $versionID, quality: selectedQuality,
                 loadingVersions: $loadingVersions, update: update
@@ -3800,11 +3814,13 @@ struct MacDetail: View {
                     .contextMenu {
                         if let resolved {
                             let origin = item.id == resolved.id && item.sourceAccountID == library.account.id ? item.libraryID : nil
-                            MacProviderActions(item: resolved.taggingLibrary(resolved.libraryID ?? origin)) {
-                                session.library?.source(resolved.sourceAccountID) === library
-                            }
+                            let subject = resolved.taggingLibrary(resolved.libraryID ?? origin)
+                            let current = { @MainActor [session, library] in session.library?.source(resolved.sourceAccountID) === library }
+                            MacDownloadMenuAction(item: subject, version: downloadVersion, request: $download, isCurrent: current)
+                            MacProviderActions(item: subject, isCurrent: current)
                         }
                     }
+                    .macDownloadPresentation($download)
                     .disabled(updating || (resolved == nil && item.explicitSourceSelection))
                     .task(id: loadingVersions) {
                         guard loadingVersions, let resolved else { return }

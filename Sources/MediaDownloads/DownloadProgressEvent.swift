@@ -1,6 +1,36 @@
 import CoreModels
 import Foundation
 
+/// Queue summary for the Downloads page, including transfers the user can resume.
+public struct DownloadTransferSummary {
+    public let transfers: [DownloadedMediaRecord]
+    public let isRunning: Bool
+    public let bytesPerSecond: Int64
+    public let remaining: TimeInterval?
+
+    public static func includes(_ record: DownloadedMediaRecord) -> Bool {
+        record.status.isActive || record.status == .paused
+    }
+
+    public init(records: [DownloadedMediaRecord], metrics: [String: DownloadTransferSampler.Metrics]) {
+        transfers = records.filter(Self.includes)
+        isRunning = transfers.contains(where: \.status.isActive)
+        bytesPerSecond = transfers.lazy.filter { $0.status == .downloading }
+            .compactMap { metrics[$0.identityKey]?.bytesPerSecond }.reduce(0, +)
+        // A partial estimate would imply that paused or unsized work finishes with the running transfers.
+        guard bytesPerSecond > 0 else { remaining = nil; return }
+        var outstanding = 0.0
+        for record in transfers {
+            guard record.status == .downloading, let total = record.totalBytes, total > 0 else {
+                remaining = nil
+                return
+            }
+            outstanding += max(0, Double(total) - Double(record.bytesDownloaded))
+        }
+        remaining = outstanding / Double(bytesPerSecond)
+    }
+}
+
 public struct DownloadTransferSampler: Sendable {
     public struct Metrics: Equatable, Sendable {
         public let bytesPerSecond: Int64

@@ -10,6 +10,10 @@ struct FeatureShot: View {
 
     var body: some View {
         switch name {
+        #if os(iOS)
+        case "view.downloads":
+            ready(DownloadsInteractionFixture(pinnedArtwork: true))
+        #endif
         case "view.tracker-status":
             ready(TrackerConnectedStatus(username: "Viewer"))
         default:

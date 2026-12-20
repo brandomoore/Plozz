@@ -17,7 +17,7 @@ public struct SeasonPickerSetting: View {
     }
 }
 
-public struct SeriesSeasonPicker<Style: ButtonStyle>: View {
+public struct SeriesSeasonPicker<Style: ButtonStyle, ContextActions: View>: View {
     private struct Choice: Identifiable {
         let id: String?
         let title: Text
@@ -28,11 +28,13 @@ public struct SeriesSeasonPicker<Style: ButtonStyle>: View {
     private let style: SeasonPickerStyle
     private let horizontalInset: CGFloat
     private let tabStyle: (Bool) -> Style
+    private let contextActions: (String?) -> ContextActions
     private let onSelect: (String?) -> Void
 
     public init(
         seasons: [MediaItem], selection: String?, hasLooseEpisodes: Bool = false,
         style: SeasonPickerStyle, horizontalInset: CGFloat, tabStyle: @escaping (Bool) -> Style,
+        @ViewBuilder contextActions: @escaping (String?) -> ContextActions = { _ in EmptyView() },
         onSelect: @escaping (String?) -> Void
     ) {
         var choices = seasons.map { Choice(id: $0.id, title: Text(verbatim: $0.title)) }
@@ -42,6 +44,7 @@ public struct SeriesSeasonPicker<Style: ButtonStyle>: View {
         self.style = style
         self.horizontalInset = horizontalInset
         self.tabStyle = tabStyle
+        self.contextActions = contextActions
         self.onSelect = onSelect
     }
 
@@ -72,6 +75,7 @@ public struct SeriesSeasonPicker<Style: ButtonStyle>: View {
             title: \.title,
             tabIdentifier: { $0.id.map { "season-\($0)" } ?? "season-loose-episodes" },
             tabStyle: tabStyle,
+            contextActions: { contextActions($0.id) },
             onSelect: { onSelect($0.id) }
         )
         .accessibilityLabel("Season")
@@ -118,6 +122,7 @@ public struct SeriesSeasonPicker<Style: ButtonStyle>: View {
         .menuStyle(.button)
         .buttonStyle(.plain)
         .menuIndicator(.hidden)
+        .contextMenu { contextActions(selection) }
         #endif
         // Keep the server's season order when the menu opens upward.
         .menuOrder(.fixed)

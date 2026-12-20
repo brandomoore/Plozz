@@ -28,7 +28,7 @@ public enum PlozzContentTabsLayout {
 
 #if os(iOS) || os(macOS)
 /// In-page navigation shared by library modes and series seasons.
-public struct PlozzContentTabs<Option, ID: Hashable, Style: ButtonStyle>: View {
+public struct PlozzContentTabs<Option, ID: Hashable, Style: ButtonStyle, ContextActions: View>: View {
     private let options: [Option]
     private let id: KeyPath<Option, ID>
     private let selection: ID?
@@ -36,6 +36,7 @@ public struct PlozzContentTabs<Option, ID: Hashable, Style: ButtonStyle>: View {
     private let title: (Option) -> Text
     private let tabIdentifier: (Option) -> String
     private let tabStyle: (Bool) -> Style
+    private let contextActions: (Option) -> ContextActions
     private let onSelect: (Option) -> Void
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -49,6 +50,7 @@ public struct PlozzContentTabs<Option, ID: Hashable, Style: ButtonStyle>: View {
         title: @escaping (Option) -> Text,
         tabIdentifier: @escaping (Option) -> String,
         tabStyle: @escaping (Bool) -> Style,
+        @ViewBuilder contextActions: @escaping (Option) -> ContextActions,
         onSelect: @escaping (Option) -> Void
     ) {
         self.options = options
@@ -58,6 +60,7 @@ public struct PlozzContentTabs<Option, ID: Hashable, Style: ButtonStyle>: View {
         self.title = title
         self.tabIdentifier = tabIdentifier
         self.tabStyle = tabStyle
+        self.contextActions = contextActions
         self.onSelect = onSelect
     }
 
@@ -83,6 +86,9 @@ public struct PlozzContentTabs<Option, ID: Hashable, Style: ButtonStyle>: View {
                                 .frame(minHeight: PlozzContentTabsLayout.minimumLabelHeight)
                         }
                         .buttonStyle(tabStyle(isSelected))
+                        #if os(macOS)
+                        .contextMenu { contextActions(option) }
+                        #endif
                         .accessibilityAddTraits(isSelected ? .isSelected : [])
                         .accessibilityIdentifier(tabIdentifier(option))
                         .id(option[keyPath: id])

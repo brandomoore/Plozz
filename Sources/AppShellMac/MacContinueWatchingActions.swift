@@ -8,6 +8,7 @@ import SwiftUI
 struct MacContinueWatchingActions: View {
     let item: MediaItem
     let openDetails: () -> Void
+    @Binding var download: MacDownloadRequest?
     @Environment(MacSession.self) private var session
     @Environment(\.locale) private var locale
 
@@ -48,6 +49,7 @@ struct MacContinueWatchingActions: View {
             }
             let actions = target.actions
             ForEach(actions.filter { !$0.isSetApartInMenu }) { actionButton($0, on: target) }
+            MacDownloadMenuAction(item: item, request: $download)
             MacProviderActions(item: item)
             ForEach(actions.filter(\.isSetApartInMenu)) { action in
                 Divider()

@@ -304,6 +304,42 @@ final class MacDownloadNotificationTests: XCTestCase {
         XCTFail("Expected \(text) in the selected catalog, offline=\(session.offlineMode): \(labels)")
     }
 
+    func testDownloadActivityEstimatesOnlyKnownRunningTransfers() throws {
+        func transfer(_ id: String, status: DownloadStatus = .downloading) -> DownloadedMediaRecord {
+            DownloadedMediaRecord(identity: .sameItemID(id), sourceKind: .managedHTTP, status: status,
+                                  localFileName: "\(id).mp4", bytesDownloaded: 0, totalBytes: 1_000,
+                                  snapshot: .init(title: id, kind: .movie))
+        }
+        let start = Date(timeIntervalSince1970: 10)
+        var records = [transfer("one"), transfer("two"), transfer("done", status: .completed), transfer("failed", status: .failed)]
+        var sampler = DownloadTransferSampler()
+        sampler.update(records, now: start)
+        XCTAssertNil(DownloadTransferSummary(records: records, metrics: sampler.metrics).remaining)
+        records[0].bytesDownloaded = 100
+        records[1].bytesDownloaded = 300
+        sampler.update(records, now: start.addingTimeInterval(2))
+        let activity = DownloadTransferSummary(records: records, metrics: sampler.metrics)
+        XCTAssertEqual(activity.transfers.count, 2)
+        XCTAssertTrue(activity.isRunning)
+        XCTAssertEqual(activity.bytesPerSecond, 200)
+        XCTAssertEqual(activity.remaining, 8)
+        records[1].totalBytes = nil
+        XCTAssertNil(DownloadTransferSummary(records: records, metrics: sampler.metrics).remaining)
+        records[1].totalBytes = 1_000
+        for status in [DownloadStatus.queued, .preparing, .paused] {
+            records[1].status = status
+            let partial = DownloadTransferSummary(records: records, metrics: sampler.metrics)
+            XCTAssertEqual(partial.transfers.count, 2)
+            XCTAssertEqual(partial.bytesPerSecond, 50)
+            XCTAssertNil(partial.remaining)
+        }
+        records[0].status = .paused
+        let paused = DownloadTransferSummary(records: records, metrics: sampler.metrics)
+        XCTAssertEqual(paused.transfers.count, 2)
+        XCTAssertFalse(paused.isRunning)
+        XCTAssertEqual(paused.bytesPerSecond, 0)
+    }
+
     func testDownloadsShowsPinnedSeriesArtAndAggregateProgressInCompactWindow() async throws {
         let (session, _, _, state) = try fixture()
         let owner = try XCTUnwrap(session.library)
@@ -324,6 +360,7 @@ final class MacDownloadNotificationTests: XCTestCase {
             item.bytesDownloaded = status == .completed ? 2_000_000_000 : 1_000_000_000
             item.snapshot.episodeNumber = episode
             item.snapshot.seriesTitle = episode == nil ? nil : title
+            item.snapshot.seriesID = episode == nil ? nil : title
             if episode == nil { item.snapshot.title = title }
             let folder = try storage.pinnedFolderURL(forKey: item.identityKey)
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -336,36 +373,85 @@ final class MacDownloadNotificationTests: XCTestCase {
             else { item.snapshot.posterArtworkFileName = "cover.tiff" }
             try await source.registry.beginDownload(item)
         }
+        try await pin(record(source, id: "orchard", batch: "orchard"), title: "The Orchard", color: .green,
+                      symbol: "tree.fill", status: .completed, episode: 1)
         try await pin(record(source, id: "sky"), title: "Night Sky", color: .indigo, symbol: "moon.stars.fill", status: .paused)
         try await pin(record(source, id: "sea"), title: "Across the Sea", color: .teal, symbol: "sailboat.fill", status: .completed)
         try await pin(record(source, id: "first", batch: "show"), title: "The Crossing", color: .orange,
                       symbol: "mountain.2.fill", status: .completed, episode: 1)
-        try await pin(record(source, id: "last", batch: "show"), title: "The Crossing", color: .orange,
+        let last = record(source, id: "last", batch: "show")
+        try await pin(last, title: "The Crossing", color: .orange,
                       symbol: "mountain.2.fill", status: .downloading, episode: 2)
         await source.reload()
-        let window = offscreenWindow(size: .init(width: 540, height: 440))
+        let window = offscreenWindow(size: .init(width: 540, height: 560))
         defer { window.close() }
         let host = NSHostingView(rootView: NavigationStack { MacDownloadsView(downloads: source) }
-            .background(ThemePalette.dark.backgroundBase)
-            .environment(session).environment(\.colorScheme, .dark).environment(\._accessibilityReduceMotion, true))
+            .background { MacPageBackground() }
+            .environment(session).environment(\.colorScheme, .dark).environment(\.themePalette, .dark)
+            .environment(\._accessibilityReduceMotion, true).transaction { $0.disablesAnimations = true })
         host.sizingOptions = []
         window.contentView = host
         window.orderBack(nil)
+        _ = try await renderedPoint("Active downloads: 2", in: host)
+        _ = try await renderedPoint("No speed limit", in: host)
         _ = try await renderedPoint("75%", in: host)
         let deadline = ContinuousClock.now + .seconds(4)
+        var showsCover = false
         repeat {
             let image = try renderedShelf(host)
             let scale = image.pixelsWide / Int(host.bounds.width)
-            for y in stride(from: 90, to: 250, by: 4) {
+            for y in stride(from: 165, to: 300, by: 4) {
                 let color = try XCTUnwrap(image.colorAt(x: 75 * scale, y: y * scale)?.usingColorSpace(.sRGB))
                 if color.redComponent - color.blueComponent > 0.5 {
+                    showsCover = true
                     try captureControl(image, name: "Mac-Downloads-Compact")
-                    return
+                    break
                 }
             }
+            if showsCover { break }
             try await Task.sleep(for: .milliseconds(30))
         } while ContinuousClock.now < deadline
-        XCTFail("No spoiler-safe pinned series artwork appeared in the collapsed show row")
+        XCTAssertTrue(showsCover, "No spoiler-safe pinned series artwork appeared in the collapsed show row")
+
+        window.setContentSize(.init(width: 1220, height: 720))
+        source.settings.policy.maximumBytesPerSecond = 3_125_000
+        _ = try await renderedPoint("25 Mbps limit", in: host)
+        _ = try await renderedPoint("The Orchard", in: host, capture: "Mac-Downloads-Wide")
+        let request = VNRecognizeTextRequest()
+        request.usesLanguageCorrection = false
+        try VNImageRequestHandler(cgImage: XCTUnwrap(renderedShelf(host).cgImage)).perform([request])
+        let labels = request.results?.compactMap { $0.topCandidates(1).first?.string } ?? []
+        for redundant in ["Downloaded", "Resume All", "Remove", "Play"] {
+            XCTAssertFalse(labels.contains { $0.contains(redundant) }, "\(redundant) was visible: \(labels)")
+        }
+        try queueClick(window, at: await renderedPoint("Pause All", in: host))
+        let pauseDeadline = ContinuousClock.now + .seconds(4)
+        while await source.registry.record(forKey: last.identityKey)?.status != .paused {
+            guard ContinuousClock.now < pauseDeadline else { return XCTFail("Pause All did not pause the active episode") }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        await source.reload()
+        _ = try await renderedPoint("Resume All", in: host)
+        XCTAssertEqual(source.records.count(where: { $0.status == .paused }), 2)
+        try queueClick(window, at: await renderedPoint("The Crossing", in: host))
+        try queueClick(window, at: await renderedPoint("Season 1", in: host))
+        let episode = try await renderedPoint("S1 E2", in: host)
+        let episodeDeadline = ContinuousClock.now + .seconds(4)
+        while true {
+            let image = try renderedShelf(host)
+            let scale = window.backingScaleFactor
+            let pixel = try XCTUnwrap(image.colorAt(x: Int(190 * scale), y: Int((host.bounds.height - episode.y) * scale))?.usingColorSpace(.sRGB))
+            if pixel.redComponent - pixel.blueComponent > 0.5 {
+                try captureControl(image, name: "Mac-Downloads-Episodes")
+                break
+            }
+            guard ContinuousClock.now < episodeDeadline else { return XCTFail("Missing pinned episode cover") }
+            try await Task.sleep(for: .milliseconds(30))
+        }
+        try queueClick(window, at: await renderedPoint("Edit", in: host))
+        try queueClick(window, at: await renderedPoint("Select All", in: host))
+        _ = try await renderedPoint("Selected: 5", in: host)
+        XCTAssertNil(session.player)
     }
 
     func testDownloadChooserGroupsSeasonsAndUpdatesSelectedFileCount() async throws {

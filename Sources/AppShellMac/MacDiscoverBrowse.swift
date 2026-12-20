@@ -164,10 +164,13 @@ struct MacDiscoverRail: View {
                 }
             }
             .id(model.filters)
+            MacDiscoverFooter(model: model, row: row, empty: items.isEmpty)
         } else {
-            Text(row.feed.title).macRailHeading().padding(.horizontal, MacRailLayout.inset)
+            VStack(alignment: .leading, spacing: DesktopMediaRailLayout.headingSpacing) {
+                Text(row.feed.title).macRailHeading().padding(.horizontal, MacRailLayout.inset)
+                MacDiscoverFooter(model: model, row: row, empty: true)
+            }
         }
-        MacDiscoverFooter(model: model, row: row, empty: items.isEmpty)
     }
 }
 

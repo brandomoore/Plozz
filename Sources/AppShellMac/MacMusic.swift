@@ -1085,7 +1085,6 @@ private struct MacMusicPage: View {
                             MacMusicSource(accountID: scope.accountID)
                         }
                     }
-                    Text("Albums").font(.title2.bold()).accessibilityAddTraits(.isHeader)
                 } else if let selection {
                     MacMusicHeader(scope: scope, selection: selection)
                 } else {
@@ -1098,8 +1097,8 @@ private struct MacMusicPage: View {
                         }
                     }
                 }
-                if !items.albums.isEmpty {
-                    MacMusicGroup(title: "Albums", compact: searching) {
+                if artist != nil || !items.albums.isEmpty {
+                    MacMusicGroup(title: "Albums", compact: searching, showsGridHeading: artist != nil) {
                         ForEach(items.albums) { album in
                             MacMusicLink(scope: scope, target: .album(album), compact: searching,
                                          subtitle: [artist == nil ? album.artistName : nil, album.year.map(String.init)]
@@ -1115,14 +1114,16 @@ private struct MacMusicPage: View {
                     }
                 }
                 if !items.tracks.isEmpty {
-                    if searching {
-                        HStack(spacing: MusicLayout.rowSpacing) {
-                            Text(MusicCopy.songs).font(.title2.bold()).accessibilityAddTraits(.isHeader)
-                            Spacer()
-                            MacMusicPlayButtons(scope: scope, tracks: items.tracks)
+                    LazyVStack(alignment: .leading, spacing: DesktopMediaRailLayout.headingSpacing) {
+                        if searching {
+                            HStack(spacing: MusicLayout.rowSpacing) {
+                                Text(MusicCopy.songs).macRailHeading()
+                                Spacer()
+                                MacMusicPlayButtons(scope: scope, tracks: items.tracks)
+                            }
                         }
+                        MacMusicTracks(scope: scope, tracks: items.tracks, showArtwork: true)
                     }
-                    MacMusicTracks(scope: scope, tracks: items.tracks, showArtwork: true)
                 }
                 if searching && catalog.loading {
                     ProgressView("Searching music…").frame(maxWidth: .infinity)
@@ -1168,20 +1169,21 @@ private struct MacMusicPage: View {
 private struct MacMusicGroup<Content: View>: View {
     let title: LocalizedStringKey
     let compact: Bool
+    var showsGridHeading = false
     @ViewBuilder let content: () -> Content
     @Environment(\.macCardScale) private var scale
 
     var body: some View {
-        if compact {
-            LazyVStack(alignment: .leading, spacing: MusicLayout.rowSpacing) {
-                Text(title).font(.title2.bold()).accessibilityAddTraits(.isHeader)
+        LazyVStack(alignment: .leading, spacing: DesktopMediaRailLayout.headingSpacing) {
+            if compact || showsGridHeading { Text(title).macRailHeading() }
+            if compact {
                 content()
-            }
-        } else {
-            let size = GridItem.Size.adaptive(minimum: 145 * scale, maximum: DesktopMediaRailLayout.posterMaximum * scale)
-            LazyVGrid(columns: [GridItem(size, spacing: MusicLayout.gridSpacing * scale)],
-                      alignment: .leading, spacing: MusicLayout.sectionSpacing * scale) {
-                content()
+            } else {
+                let size = GridItem.Size.adaptive(minimum: 145 * scale, maximum: DesktopMediaRailLayout.posterMaximum * scale)
+                LazyVGrid(columns: [GridItem(size, spacing: MusicLayout.gridSpacing * scale)],
+                          alignment: .leading, spacing: MusicLayout.sectionSpacing * scale) {
+                    content()
+                }
             }
         }
     }

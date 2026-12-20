@@ -570,9 +570,10 @@ announces the same status. Rendering a row doesn't make per-title permission
 requests; Seerr checks permissions again before submission.
 
 With Seerr connected, open **My Requests** or an individual result to check
-status or request a title. On a library show, use the request icon beside
-the season picker to see status or request missing seasons. It disappears
-when there’s nothing left to request or track.
+status or request a title. Beside the season picker, **Season Requests**
+shows server status and missing seasons. **Download Season** saves episodes
+on this Mac. They share a capsule but work independently. The request icon
+disappears when there’s nothing left to request or track.
 Expand an account in Settings to sign in again, remove it or choose available
 movie and TV defaults. Server permissions determine the choices. Multiple
 accounts prompt for a destination unless you select a default.
@@ -596,7 +597,10 @@ without repeating the search. Select a portrait in Search or on a detail page to
 server's own person IDs, not a name-only match across accounts.
 A series opens on the season from Continue Watching
 when available. Click an episode to play or resume it. Use its ellipsis menu
-for **Start Over**, episode and season details, and other actions.
+for **Start Over**, episode and season details, and download actions.
+Right-click a season tab to download that season without switching tabs.
+For eligible movies and episodes, right-click a card to start, pause,
+resume or remove the selected download.
 In **Movie & show details > Season picker**, **Tabs**
 scroll across the page by default. **Menu** lists all seasons, and **Adaptive**
 switches to the menu when the tabs don't fit.
@@ -784,10 +788,13 @@ write does not confirm delivery. Autoplay from a download stays in the same
 account's downloaded episodes, skips missing files and alternative versions,
 and never falls back to streaming.
 
-Downloads groups episodes by show and season. The show cover and progress
-summarize the saved episodes. **More actions** contains **Cancel Active**
-and **Remove All**. The download picker groups files by season and shows
-the selected count and estimated size when available.
+Downloads groups episodes by show and season. The transfer summary shows
+the speed limit, measured speed and estimated time remaining when known.
+Use **Pause All** or **Resume All** there. Click a completed file to play it,
+or use its **…** menu or right-click for other actions. The page’s **More
+actions** menu contains **Cancel Active** and **Remove All**. The download
+picker groups files by season and shows the selected count and estimated
+size when available.
 
 **Settings → Downloads** controls confirmation, quality, metered connections,
 Low Data Mode, speed and notifications for the current profile. Speed limits

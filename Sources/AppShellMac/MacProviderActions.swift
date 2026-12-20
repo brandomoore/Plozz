@@ -1,5 +1,6 @@
 #if os(macOS)
 import CoreModels
+import MediaDownloads
 import SharedRendering
 import SwiftUI
 
@@ -46,11 +47,7 @@ struct MacProviderActions: View {
     var body: some View {
         MacTitleMenuAction(item: item, isCurrent: isCurrent)
         if let root = session.library,
-           let target = MacProviderActionTarget(item: item, root: root, context: context, isCurrent: {
-               isCurrent() && session.library === root && session.viewer === root.viewer &&
-                   session.profileID == root.profileID && !session.switchingProfile && !session.needsUnlock &&
-                   session.unlockRequest == nil && !session.offlineMode
-           }) {
+           let target = MacProviderActionTarget(item: item, root: root, session: session, context: context, isCurrent: isCurrent) {
             ForEach(target.actions) { action in
                 Button {
                     Task {
@@ -72,6 +69,62 @@ struct MacProviderActions: View {
     }
 }
 
+struct MacDownloadMenuAction: View {
+    let item: MediaItem
+    var version: MediaVersion?
+    @Binding var request: MacDownloadRequest?
+    var isCurrent: @MainActor () -> Bool = { true }
+    @Environment(MacSession.self) private var session
+
+    var body: some View {
+        let version = version ?? item.selectedVersion
+        if let root = session.library,
+           let target = MacProviderActionTarget(item: item, root: root, session: session, isCurrent: isCurrent),
+           let downloads = target.downloads,
+           let command = downloads.menuCommand(for: item, version: version) {
+            let action = command.action
+            let current = { @MainActor in target.downloads === downloads && downloads.canSave }
+            Button(role: action.isDestructive ? .destructive : nil) {
+                guard request == nil, target.downloads === downloads,
+                      let latest = downloads.menuCommand(for: item, version: version), action == latest.action,
+                      latest.record?.identityKey == command.record?.identityKey,
+                      latest.record?.createdAt == command.record?.createdAt else { return }
+                switch action {
+                case .startDownload, .removeDownload:
+                    request = MacDownloadRequest(downloads: downloads, item: item, version: version,
+                                                 removal: latest.record, isCurrent: current)
+                case .pauseDownload:
+                    if let record = latest.record { Task { if current() { await downloads.pause(record) } } }
+                case .resumeDownload:
+                    if let record = latest.record { Task { if current() { await downloads.resume(record) } } }
+                default: break
+                }
+            } label: {
+                Label {
+                    switch item.kind {
+                    case .season: Text("Download Season")
+                    case .series: Text("Download Show")
+                    default: Text(action.title)
+                    }
+                } icon: { Image(systemName: action.systemImage) }
+            }
+            .accessibilityIdentifier(action.id)
+            .disabled(request != nil)
+        }
+    }
+}
+
+private extension MacDownloads {
+    func menuCommand(for item: MediaItem, version: MediaVersion?) -> (action: MediaItemAction, record: DownloadedMediaRecord?)? {
+        // Containers use the bulk picker, never a single file's transfer state.
+        if item.kind == .series || item.kind == .season { return canSave ? (.startDownload, nil) : nil }
+        guard eligible(item, version: version) else { return nil }
+        let record = detailRecord(for: item, version: version)
+        return MediaItemActionCatalog.actions(for: item, supportsWatchState: false, downloadState: .some(record?.menuState))
+            .first(where: \.isDownload).map { ($0, record) }
+    }
+}
+
 @MainActor
 struct MacProviderActionTarget {
     private let item: MediaItem
@@ -79,6 +132,15 @@ struct MacProviderActionTarget {
     private let root: MacLibrary
     private let owner: MacLibrary
     private let isCurrent: @MainActor () -> Bool
+
+    init?(item: MediaItem, root: MacLibrary, session: MacSession, context: MediaItemActionContext = .none,
+          isCurrent: @escaping @MainActor () -> Bool) {
+        self.init(item: item, root: root, context: context) {
+            isCurrent() && session.library === root && session.viewer === root.viewer &&
+                session.profileID == root.profileID && !session.switchingProfile && !session.needsUnlock &&
+                session.unlockRequest == nil && !session.offlineMode
+        }
+    }
 
     init?(item: MediaItem, root: MacLibrary, context: MediaItemActionContext = .none,
           isCurrent: @escaping @MainActor () -> Bool) {
@@ -101,6 +163,8 @@ struct MacProviderActionTarget {
         isCurrent() && root.source(item.sourceAccountID) === owner &&
             root.discoveryScope.allows(accountID: owner.account.id, libraryID: item.libraryID)
     }
+
+    var downloads: MacDownloads? { active ? owner.downloads : nil }
 
     private var trackerOnly: Bool {
         owner.playback.trackerWatchHistory.enabled || owner.provider.trackerWatchHistory?.enabled == true

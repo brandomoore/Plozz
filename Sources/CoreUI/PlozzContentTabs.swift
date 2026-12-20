@@ -2,7 +2,7 @@
 import SharedRendering
 import SwiftUI
 
-public extension PlozzContentTabs where Style == PlozzSeasonTabStyle {
+public extension PlozzContentTabs where Style == PlozzSeasonTabStyle, ContextActions == EmptyView {
     init(
         options: [Option], id: KeyPath<Option, ID>, selection: ID?, horizontalInset: CGFloat,
         title: @escaping (Option) -> Text, tabIdentifier: @escaping (Option) -> String,
@@ -10,7 +10,7 @@ public extension PlozzContentTabs where Style == PlozzSeasonTabStyle {
     ) {
         self.init(options: options, id: id, selection: selection, horizontalInset: horizontalInset,
                   title: title, tabIdentifier: tabIdentifier, tabStyle: PlozzSeasonTabStyle.init(isSelected:),
-                  onSelect: onSelect)
+                  contextActions: { _ in EmptyView() }, onSelect: onSelect)
     }
 }
 #endif

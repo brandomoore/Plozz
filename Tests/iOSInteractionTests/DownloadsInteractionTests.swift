@@ -809,7 +809,8 @@ final class DownloadsInteractionTests: XCTestCase {
         XCTAssertTrue(edit.waitForExistence(timeout: 3))
         XCTAssertTrue(back.waitForExistence(timeout: 3))
         back.tap()
-        XCTAssertTrue(app.navigationBars["Downloads"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["More actions for Andor"].waitForExistence(timeout: 3))
+        XCTAssertFalse(showPage("Andor").exists)
     }
 
     func testEditDoneClearsSelectionAndItemRemovalKeepsOtherDownloads() {
