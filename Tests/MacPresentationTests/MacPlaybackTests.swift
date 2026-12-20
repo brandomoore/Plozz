@@ -2339,13 +2339,13 @@ final class MacPlaybackTests: XCTestCase {
         }
         try key("f", code: 3, in: window, repeatKey: true)
         XCTAssertFalse(window.styleMask.contains(.fullScreen))
-        try await toggleFixtureFullscreen(window, entering: true)
+        if !fixtureSpaceStalls { try await toggleFixtureFullscreen(window, entering: true) }
         player.panel = .title
         try key("\u{1b}", code: 53, in: window)
         XCTAssertNil(player.panel)
-        XCTAssertTrue(window.styleMask.contains(.fullScreen))
+        XCTAssertEqual(window.styleMask.contains(.fullScreen), !fixtureSpaceStalls)
         XCTAssertTrue(session.player === player)
-        try await toggleFixtureFullscreen(window, entering: false)
+        if !fixtureSpaceStalls { try await toggleFixtureFullscreen(window, entering: false) }
         for kind in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
             let button = try XCTUnwrap(window.standardWindowButton(kind))
             XCTAssertFalse(button.isHiddenOrHasHiddenAncestor)
@@ -2356,6 +2356,15 @@ final class MacPlaybackTests: XCTestCase {
         try key("\u{1b}", code: 53, in: window)
         XCTAssertNil(session.player)
         XCTAssertEqual(player.engine.state, .idle)
+        if fixtureSpaceStalls {
+            // The runner cannot leave this Space. Exercise the real F shortcut last.
+            session.open(url)
+            try await eventually("No player for fullscreen entry") {
+                session.player?.window === window && session.player?.engine.hasFirstFrameReadyForDisplay == true
+            }
+            XCTAssertEqual(session.player?.engine.volume, 0)
+            try await toggleFixtureFullscreen(window, entering: true)
+        }
     }
 
     func testPictureInPictureRoundTrip() async throws {

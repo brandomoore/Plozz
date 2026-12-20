@@ -54,6 +54,18 @@ func click(_ window: NSWindow, at point: CGPoint) throws {
 
 @MainActor
 extension XCTestCase {
+    func playerControl(in node: Any, depth: Int = 0, matching matches: (AnyObject) -> Bool) -> AnyObject? {
+        guard depth < 16 else { return nil }
+        let element = node as AnyObject
+        // Exclude channel-row menus when looking for the picker's own controls.
+        if element.accessibilityRole?() == .outline || element.accessibilityRole?() == .table { return nil }
+        if matches(element) { return element }
+        for child in element.accessibilityChildren?() ?? [] {
+            if let found = playerControl(in: child, depth: depth + 1, matching: matches) { return found }
+        }
+        return nil
+    }
+
     func waitForSheet(_ window: NSWindow, open: Bool, file: StaticString = #filePath, line: UInt = #line) async throws {
         let deadline = ContinuousClock.now + .seconds(5)
         while (window.attachedSheet?.contentView != nil) != open {
@@ -1544,7 +1556,8 @@ final class MacSetupPresentationTests: XCTestCase {
         let active = try XCTUnwrap(session.player)
         previewWindow.appearance = NSAppearance(named: .aqua)
         previewWindow.setContentSize(.init(width: 760, height: 114))
-        let compact = NSHostingView(rootView: MacMiniPlayer(player: active).environment(session).environment(\.colorScheme, .light))
+        let compact = NSHostingView(rootView: MacMiniPlayer(player: active).environment(session)
+            .environment(\.colorScheme, .light).environment(\.accessibilityEnabled, true))
         compact.sizingOptions = []
         previewWindow.contentView = compact
         try await waitFor("Second occurrence did not start") { active.state == .playing && active.engine.currentTime > 0.1 }
@@ -1570,7 +1583,13 @@ final class MacSetupPresentationTests: XCTestCase {
             }
             XCTAssertGreaterThan(try XCTUnwrap(pixels.max()) - XCTUnwrap(pixels.min()), 0.35, "Invisible clear action")
         }
-        try queueClick(panel, at: .init(x: viewport.maxX - 29, y: viewport.maxY - 212))
+        func queueAction(_ title: String) throws {
+            let action = playerControl(in: try XCTUnwrap(panel.contentView)) {
+                ($0.accessibilityLabel?() ?? $0.accessibilityTitle?()) == title && $0.isAccessibilityEnabled?() != false
+            }
+            XCTAssertTrue(try XCTUnwrap(action, title).accessibilityPerformPress?() == true, title)
+        }
+        try queueAction("Move Down")
         try await waitFor("Move Down didn't move the first upcoming song") {
             session.queue == [current, repeated, current, later, repeated]
         }
@@ -1581,7 +1600,7 @@ final class MacSetupPresentationTests: XCTestCase {
         }
         let originalIDs = session.queueOccurrences
         let currentID = originalIDs[1]
-        try queueClick(panel, at: .init(x: viewport.maxX - 97, y: viewport.maxY + 26))
+        try queueAction("Shuffle")
         try await waitFor("Shuffle did not activate") { session.queueShuffled }
         XCTAssertEqual(session.queueOccurrences.first, currentID)
         try await waitForQueueFocus(panel, near: 53)
@@ -1589,7 +1608,7 @@ final class MacSetupPresentationTests: XCTestCase {
         let insertedID = session.queueOccurrences[1]
         session.editQueue(.move(insertedID, by: 1), for: active)
         XCTAssertEqual(session.queueOccurrences[2], insertedID)
-        try queueClick(panel, at: .init(x: viewport.maxX - 97, y: viewport.maxY + 26))
+        try queueAction("Shuffle")
         try await waitFor("Shuffle did not restore the queue") { !session.queueShuffled }
         var restored = originalIDs
         restored.insert(insertedID, at: 2)
@@ -1599,11 +1618,11 @@ final class MacSetupPresentationTests: XCTestCase {
         XCTAssertEqual(active.state, .paused)
         XCTAssertEqual(active.engine.currentTime, time, accuracy: 0.05)
         try await waitForQueueFocus(panel, near: 136, capture: "Queue-Restored-760")
-        try queueClick(panel, at: .init(x: viewport.maxX - 62, y: viewport.maxY - 26))
+        try queueAction("Clear History")
         try await waitFor("Clear History did not keep Up Next") { session.queueOccurrences == Array(restored.dropFirst()) }
         XCTAssertEqual(session.queueIndex, 0)
         try await waitForQueueFocus(panel, near: 53, capture: "Queue-UpNext-760")
-        try queueClick(panel, at: .init(x: viewport.maxX - 62, y: try queueViewport(panel).maxY - 98))
+        try queueAction("Clear Up Next")
         try await waitFor("Clear Up Next did not keep the current occurrence") { session.queueOccurrences == [currentID] }
         XCTAssertEqual(active.engine.volume, 0)
         XCTAssertEqual(active.state, .paused)
@@ -2065,9 +2084,11 @@ final class MacSetupPresentationTests: XCTestCase {
         try await waitFor("Playback did not resume from the selected lyric") {
             player.state == .playing && player.engine.currentTime > 8.25
         }
-        try await toggleFixtureFullscreen(window, entering: true)
-        try attach(await compositedFixture(window), name: "NowPlaying-Fullscreen")
-        try await toggleFixtureFullscreen(window, entering: false)
+        if !fixtureSpaceStalls {
+            try await toggleFixtureFullscreen(window, entering: true)
+            try attach(await compositedFixture(window), name: "NowPlaying-Fullscreen")
+            try await toggleFixtureFullscreen(window, entering: false)
+        }
         XCTAssertTrue(session.player === player)
         XCTAssertTrue(firstView(NSSlider.self, in: host) === mini)
         // The mesh moves individual colors. Compare the unobstructed margin across both covers.
@@ -2202,6 +2223,17 @@ final class MacSetupPresentationTests: XCTestCase {
         XCTAssertNil(center.nowPlayingInfo?[MPMediaItemPropertyArtist])
         session.closePlayer()
         try await waitFor("System card survived closing the file") { center.nowPlayingInfo == nil }
+        if fixtureSpaceStalls {
+            session.playTracks(tracks, startingAt: 0)
+            try await waitFor("Music did not restart for fullscreen entry") {
+                session.player?.isMusic == true && session.player?.state == .playing
+            }
+            XCTAssertEqual(session.player?.engine.volume, 0)
+            session.showNowPlaying()
+            try await waitFor("Music didn't expand") { session.musicPanel != nil && window.toolbar?.isVisible != true }
+            try await toggleFixtureFullscreen(window, entering: true)
+            try attach(await compositedFixture(window), name: "NowPlaying-FullscreenEntry")
+        }
     }
 
     func testMountedSongsAcceptRapidSelectionsWhileFirstLookupIsHeld() async throws {

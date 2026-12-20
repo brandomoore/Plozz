@@ -12,13 +12,14 @@ extension XCTestCase {
         }
     }
 
+    var fixtureSpaceStalls: Bool {
+        let environment = ProcessInfo.processInfo.environment
+        return environment["PLOZZ_INTEL_UI_RUNNER"] == "1" && environment["PLOZZ_STALLED_SPACE"] == "1"
+    }
+
     func toggleFixtureFullscreen(_ window: NSWindow, entering: Bool) async throws {
-        let originalAnimation = window.animationBehavior
-        if ProcessInfo.processInfo.environment["PLOZZ_INTEL_UI_RUNNER"] == "1" {
-            window.animationBehavior = .none
-        }
-        defer { window.animationBehavior = originalAnimation }
-        let name = entering ? NSWindow.didEnterFullScreenNotification : NSWindow.didExitFullScreenNotification
+        let entry = fixtureSpaceStalls ? NSWindow.willEnterFullScreenNotification : NSWindow.didEnterFullScreenNotification
+        let name = entering ? entry : NSWindow.didExitFullScreenNotification
         var finished = false
         let observer = NotificationCenter.default.publisher(for: name, object: window)
             .sink { _ in finished = true }
@@ -31,7 +32,7 @@ extension XCTestCase {
             NSApp.postEvent(key, atStart: false)
         }
         let deadline = ContinuousClock.now + .seconds(6)
-        while !finished {
+        while !finished || (entering && window.frame != window.screen?.frame) {
             guard ContinuousClock.now < deadline else {
                 XCTFail("No \(name.rawValue): window \(window.frame), screen \(String(describing: window.screen?.frame))")
                 throw CancellationError()

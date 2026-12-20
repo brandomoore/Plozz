@@ -64,38 +64,21 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: intel-hosted-tests
-      - name: Run native Mac workflows without rebuilding
-        env:
-          TEST_RUNNER_PLOZZ_INTEL_UI_RUNNER: "1"
-        run: |
-          xcrun swift -e 'import Metal; for d in MTLCopyAllDevices() { print(d.name, d.architecture.name, "mac2:", d.supportsFamily(.mac2)) }'
-          ditto -x -k tests.zip "$RUNNER_TEMP"
-          python3 tools/tests/mac_intel_functional.py "$RUNNER_TEMP/suite"
-      - name: Export failed synthetic fixture captures
-        if: failure()
-        run: |
-          if [[ -d "$RUNNER_TEMP/suite/Functional.xcresult" ]]; then
-            xcrun xcresulttool export attachments \
-              --path "$RUNNER_TEMP/suite/Functional.xcresult" --output-path "$RUNNER_TEMP/captures"
-            # Report only the failing thread's symbols, not the machine's crash reports.
-            for report in "$RUNNER_TEMP"/captures/*.ips; do
-              [[ -f "$report" ]] || continue
-              jq -r 'select(.procName == "PlozzMac") | .threads[] | select(.triggered) |
-                .frames[:40][] | .symbol // "<unsymbolicated>"' "$report"
-            done
-          fi
-      - name: Diagnose the WindowServer transition without Plozz
-        if: failure() && matrix.runner == 'macos-26-intel'
+      - name: Check Tahoe Space transitions independently of Plozz
+        if: matrix.runner == 'macos-26-intel'
         run: |
           xcrun swift - <<'SWIFT'
           import AppKit
+          import Metal
           let app = NSApplication.shared
           app.setActivationPolicy(.regular)
           let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 960, height: 540),
                                 styleMask: [.titled, .resizable, .closable], backing: .buffered, defer: false)
           window.collectionBehavior = .fullScreenPrimary
           let center = NotificationCenter.default
+          var completedEntry = false
           let entered = center.addObserver(forName: NSWindow.didEnterFullScreenNotification, object: window, queue: .main) { _ in
+              completedEntry = true
               print("AppKit control: entered fullscreen")
               DispatchQueue.main.async { window.toggleFullScreen(nil) }
           }
@@ -110,11 +93,31 @@ jobs:
               DispatchQueue.main.async { window.toggleFullScreen(nil) }
           }
           DispatchQueue.main.asyncAfter(deadline: .now() + 8) {
-              print("AppKit control: transition timed out, frame=\(window.frame), active=\(app.isActive)")
-              exit(1)
+              guard !completedEntry, window.styleMask.contains(.fullScreen), window.frame == window.screen?.frame,
+                    MTLCreateSystemDefaultDevice()?.name == "Apple Paravirtual device" else { exit(1) }
+              print("::warning::AppKit resized a blank window but never completed the Space transition. Testing fullscreen entry and geometry only on Tahoe; Sequoia still requires entry and exit notifications.")
+              let file = FileHandle(forWritingAtPath: ProcessInfo.processInfo.environment["GITHUB_ENV"]!)!
+              file.seekToEndOfFile()
+              file.write(Data("TEST_RUNNER_PLOZZ_STALLED_SPACE=1\n".utf8))
+              file.closeFile()
+              exit(0)
           }
           app.run()
           SWIFT
+      - name: Run native Mac workflows without rebuilding
+        env:
+          TEST_RUNNER_PLOZZ_INTEL_UI_RUNNER: "1"
+        run: |
+          xcrun swift -e 'import Metal; for d in MTLCopyAllDevices() { print(d.name, d.architecture.name, "mac2:", d.supportsFamily(.mac2)) }'
+          ditto -x -k tests.zip "$RUNNER_TEMP"
+          python3 tools/tests/mac_intel_functional.py "$RUNNER_TEMP/suite"
+      - name: Export synthetic fixture captures for diagnosis
+        if: failure()
+        run: |
+          if [[ -d "$RUNNER_TEMP/suite/Functional.xcresult" ]]; then
+            xcrun xcresulttool export attachments \
+              --path "$RUNNER_TEMP/suite/Functional.xcresult" --output-path "$RUNNER_TEMP/captures"
+          fi
       - uses: actions/upload-artifact@v7
         if: always()
         with:
