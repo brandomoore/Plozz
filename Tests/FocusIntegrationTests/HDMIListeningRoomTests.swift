@@ -21,26 +21,31 @@ final class HDMIListeningRoomTests: XCTestCase {
         pass.colorAttachments[0].texture = texture
         pass.colorAttachments[0].storeAction = .store
 
+        func render(_ motion: SpatialStageMotion, light: Bool) async throws -> [UInt32] {
+            var uniforms = motion.uniforms(size: CGSize(width: width, height: height), opaque: false, isLight: light)
+            let command = try XCTUnwrap(queue.makeCommandBuffer())
+            let encoder = try XCTUnwrap(command.makeRenderCommandEncoder(descriptor: pass))
+            encoder.setRenderPipelineState(pipeline)
+            encoder.setFragmentBytes(&uniforms, length: MemoryLayout<SpatialStageMotion.Uniforms>.stride, index: 0)
+            encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+            encoder.endEncoding()
+            let completed = expectation(description: "Rendered speaker dome")
+            command.addCompletedHandler { _ in completed.fulfill() }
+            command.commit()
+            await fulfillment(of: [completed], timeout: 5)
+            XCTAssertEqual(command.status, .completed)
+            var pixels = [UInt32](repeating: 0, count: width * height)
+            texture.getBytes(&pixels, bytesPerRow: width * 4, from: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0)
+            return pixels
+        }
+
         for channel in [SpeakerChannel.surroundRight, .heightRearRight] {
             var darkGlass: UInt32?
             for light in [false, true] {
                 let state = SpatialStageState(layout: .fiveOneFour, activeChannel: channel, audioLevel: 1, mode: .fullScreenTest)
                 var motion = SpatialStageMotion(state)
                 motion.update(state, dt: 0, still: true)
-                var uniforms = motion.uniforms(size: CGSize(width: width, height: height), opaque: false, isLight: light)
-                let command = try XCTUnwrap(queue.makeCommandBuffer())
-                let encoder = try XCTUnwrap(command.makeRenderCommandEncoder(descriptor: pass))
-                encoder.setRenderPipelineState(pipeline)
-                encoder.setFragmentBytes(&uniforms, length: MemoryLayout<SpatialStageMotion.Uniforms>.stride, index: 0)
-                encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
-                encoder.endEncoding()
-                let completed = expectation(description: "Rendered \(channel)")
-                command.addCompletedHandler { _ in completed.fulfill() }
-                command.commit()
-                await fulfillment(of: [completed], timeout: 5)
-                XCTAssertEqual(command.status, .completed)
-                var pixels = [UInt32](repeating: 0, count: width * height)
-                texture.getBytes(&pixels, bytesPerRow: width * 4, from: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0)
+                let pixels = try await render(motion, light: light)
                 XCTAssertEqual(pixels[30 * width + 30], 0, "No rectangular background behind the dome")
                 let glass = pixels[height / 2 * width + width / 2]
                 if light {
@@ -55,6 +60,21 @@ final class HDMIListeningRoomTests: XCTestCase {
                 XCTAssertTrue(spill.isEmpty, "\(channel), light theme: \(light), \(spill.count) bright pixels on the other level: \(spill.prefix(3))")
             }
         }
+
+        // Hold level constant and measure red minus blue inside the center
+        // speaker's glass edge, not its white highlight or the surrounding halo.
+        let ensemble = SpatialStageState(layout: .fiveOneFour, activeChannel: nil, audioLevel: 1,
+                                         mode: .fullScreenTest, ensemble: .init(repeating: 1))
+        var motion = SpatialStageMotion(ensemble)
+        motion.update(ensemble, dt: 0, still: true)
+        var tints: [Int] = []
+        for _ in 0..<8 {
+            let pixels = try await render(motion, light: false)
+            let pixel = pixels[292 * width + width / 2 + 8]
+            tints.append(Int((pixel >> 16) & 255) - Int(pixel & 255))
+            for _ in 0..<60 { motion.update(ensemble, dt: 1 / 60, still: false) }
+        }
+        XCTAssertGreaterThan(try XCTUnwrap(tints.max()) - XCTUnwrap(tints.min()), 40, "\(tints)")
     }
 
     func testBundledSamplesMatchSpeakerCuesAndEnvelopes() throws {

@@ -741,7 +741,8 @@ standalone tests, not toggles. The latter requests DTS-HD MA passthrough for
 a discrete 5.1.4 track. Neither changes the saved formats or decoded fallback.
 The preview and full-screen test inherit the app theme. The dome shows the
 source layout, with a separate upper ring only for height tracks. The speaker
-positions stay fixed as the music drives the glow. Silence leaves neutral
+positions stay fixed as the gradient flows through the glass and halos,
+including when all speakers play together. Silence leaves neutral
 glass, and Reduce Motion keeps the colors stationary.
 The controls stay editable on all outputs. Passthrough requires HDMI as the only audio output.
 In Apple TV Settings → Video and Audio, turn off Enhance Dialogue and Reduce Loud Sounds.

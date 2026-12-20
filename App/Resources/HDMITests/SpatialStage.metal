@@ -23,19 +23,25 @@ float soft(float d, float width) {
     return exp(-t * t);
 }
 
-// Overlap the homepage pastels in broad pools rather than assigning a
-// stripe of color to each speaker. Only the light field moves.
+// Wrap the homepage spectrum so the wash never stalls or reverses at an endpoint.
+float weight(float phase, float stop) {
+    return soft(fract(phase - stop + 0.5) - 0.5, 0.15);
+}
+
 float3 spectrum(float2 p, float clock) {
-    float phase = 1.48 * p.x + 0.60 * p.y - clock * 0.31;
-    float x = 0.50 + 0.43 * sin(phase + 0.38 * sin(p.y * 2.3 + clock * 0.21));
-    float4 cool = float4(soft(x, 0.20), soft(x - 0.19, 0.20),
-                         soft(x - 0.36, 0.20), soft(x - 0.52, 0.20));
-    float3 warm = float3(soft(x - 0.68, 0.20), soft(x - 0.83, 0.20), soft(x - 1, 0.20));
+    float phase = 0.46 + 0.39 * p.x + 0.38 * p.y - 0.070 * clock
+                + 0.080 * sin(2.4 * p.y + 0.31 * clock)
+                + 0.055 * sin(2.1 * p.x - 0.27 * clock);
+    float4 cool = float4(weight(phase, 0), weight(phase, 0.16),
+                         weight(phase, 0.31), weight(phase, 0.45));
+    float3 warm = float3(weight(phase, 0.59), weight(phase, 0.73), weight(phase, 0.88));
     float3 tint = cool.x * float3(217,173,238) + cool.y * float3(174,184,242)
                 + cool.z * float3(162,223,236) + cool.w * float3(184,230,206)
                 + warm.x * float3(255,227,169) + warm.y * float3(240,176,204)
                 + warm.z * float3(183,181,243);
-    return tint / (255 * (dot(cool, float4(1)) + dot(warm, float3(1))));
+    tint /= 255 * (dot(cool, float4(1)) + dot(warm, float3(1)));
+    float luminance = dot(tint, float3(0.213, 0.715, 0.072));
+    return saturate(mix(float3(luminance), tint, 1.24));
 }
 
 // Composite in premultiplied space so the actual page gradient shows through.
@@ -93,7 +99,7 @@ float4 bead(float4 base, float2 delta, float size, float energy, float presence,
     float3 glass = mix(float3(0.09,0.10,0.12), float3(0.38,0.41,0.48), day);
     glass += 0.27 * edge + 0.075 * soft(uv.y - 0.78, 0.25) + mix(0.44, 0.19, day) * shine;
     glass += 0.10 * soft(r - size + 1, 0.68) + 0.07 * soft(uv.y + 0.16 * z, 0.12) * abs(uv.x);
-    float3 pearl = mix(hue, float3(1), 0.66 + 0.34 * soft(length(uv - 0.16), 0.73));
+    float3 pearl = mix(hue, float3(1), 0.16 + 0.84 * soft(length(uv - 0.12), 0.55));
     pearl = mix(pearl, hue * hue * 0.48, day * smoothstep(0.61, 1.0, length(uv)));
     float mask = 1 - smoothstep(size - aa, size + aa, r);
     return over(base, mix(glass, pearl, sqrt(energy)), presence * mask * (0.77 + 0.23 * energy));
