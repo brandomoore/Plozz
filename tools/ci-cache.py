@@ -41,6 +41,7 @@ CONFIG_INPUTS = (
     "tools/run-bounded.py",
     "tools/select-ci-tvos-simulator.py",
     "tools/lib/swift-package-storage.sh",
+    "tools/lib/local-build.sh",
 )
 
 

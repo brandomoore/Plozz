@@ -209,7 +209,7 @@ sleep 30
             path.chmod(0o700)
         runner = (ROOT / "tools/run-tests.sh").read_text()
         helpers = runner.split("# --- Run helpers", 1)[1]
-        helpers = helpers.split("\n# xcodebuild_test", 1)[0]
+        helpers = helpers.split("\n# --- Decide the build strategy", 1)[0]
         helpers = helpers.split("\n", 1)[1]
         kill_tree = "kill_tree() {" + runner.split("kill_tree() {", 1)[1].split("\n\n", 1)[0]
         script = """
@@ -227,7 +227,7 @@ PLOZZ_RESULT_TIMEOUT="$FIXTURE_RESULT_TIMEOUT"
 POLL_SECS=1
 EXPECTED_BUNDLES=1
 """ + kill_tree + "\n" + helpers + (
-            '\n_xcb_once "$FIXTURE_ROOT/main.log" -scheme Fixture'
+            '\nxcodebuild_test "$FIXTURE_ROOT/main.log" -scheme Fixture'
             + (' -only-testing:FeatureProfilesTests' if filtered else '') + '\n'
         )
         process = subprocess.Popen(
@@ -290,9 +290,13 @@ EXPECTED_BUNDLES=1
         self.assertIn("xcresult: Passed", result.stdout)
 
     def test_silent_compile_remains_bounded(self):
+        product = self.root / "derived/previous-product"
+        product.parent.mkdir()
+        product.touch()
         result = self.run_reaped_driver(summary(), build_delay=15, compile_limit=2)
         self.assertEqual(result.returncode, 124, result.stdout + result.stderr)
         self.assertIn("no compile output", result.stderr)
+        self.assertTrue(product.exists())
         self.assertEqual(len((self.root / "calls.log").read_text().splitlines()), 1)
 
     def test_silent_tests_do_not_inherit_the_compile_budget(self):

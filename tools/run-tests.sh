@@ -56,6 +56,9 @@ source tools/lib/apple-build-lease.sh
 acquire_apple_build_shared_lease "plozz/run-tests"
 install_apple_build_lease_traps
 source tools/lib/swift-package-storage.sh
+source tools/lib/local-build.sh
+# Package scheme discovery can temporarily move the generated project.
+lock_plozz_build package-tests write
 
 PARALLEL="${PLOZZ_PARALLEL:-NO}"
 
@@ -83,12 +86,9 @@ fi
 # built-in timeout, that manifests as a "build" that silently hangs forever.
 #
 # Two defenses, both here:
-#   1. A per-worktree DerivedData dir (PLOZZ_DERIVED_DATA) so this checkout never
-#      contends with another worktree's build DB, and so a wedge can be cleared
-#      by nuking just this dir — never the shared cache.
-#   2. A phase-specific no-output watchdog: if the log stops growing past its
-#      deadline, the xcodebuild process tree is killed, this worktree's
-#      DerivedData is cleared, and the invocation is retried ONCE from clean.
+#   1. A locked per-worktree DerivedData dir, reused across suite selections.
+#   2. A phase-specific no-output watchdog. A timeout fails the run without
+#      deleting incremental products or retrying an expensive cold build.
 PLOZZ_DERIVED_DATA="${PLOZZ_DERIVED_DATA:-$PWD/.build/test-derived-data}"
 PLOZZ_TEST_RESULTS_DIR="${PLOZZ_TEST_RESULTS_DIR:-$PWD/.build/test-results}"
 PLOZZ_CLONED_SOURCE_PACKAGES="${PLOZZ_CLONED_SOURCE_PACKAGES:-$PLOZZ_DERIVED_DATA/SourcePackages}"
@@ -311,7 +311,11 @@ ensure_package_scheme() {
   if [[ -d "Plozz.xcodeproj" ]]; then
     echo "run-tests.sh: Plozz.xcodeproj is shadowing the Swift package — moving it aside so 'Plozz-Package' resolves (restored on exit)."
     MOVED_PROJECT="$(pwd)/.Plozz.xcodeproj.run-tests-aside"
-    rm -rf "$MOVED_PROJECT"
+    if [[ -e "$MOVED_PROJECT" || -L "$MOVED_PROJECT" ]]; then
+      echo "run-tests.sh: existing project backup at $MOVED_PROJECT; refusing to overwrite it." >&2
+      MOVED_PROJECT=""
+      return 1
+    fi
     mv "Plozz.xcodeproj" "$MOVED_PROJECT"
     AVAILABLE_SCHEMES="$(list_schemes)"
   fi
@@ -335,14 +339,6 @@ failed_bundles_from_result() {
 reported_bundles_count() {
   grep -Eo "Test Suite '[A-Za-z0-9_]+\.xctest' (passed|failed)" "$1" 2>/dev/null \
     | sed -E "s/Test Suite '([A-Za-z0-9_]+)\.xctest'.*/\1/" | sort -u | grep -c . || true
-}
-
-# True when xcodebuild has printed its terminal verdict for this run, i.e. the
-# tests actually executed and produced an answer. Used to distinguish "wedged
-# before producing a result" (a from-clean rebuild may genuinely help) from
-# "answered, then stalled in teardown" (a rebuild cannot change the answer).
-has_verdict() {
-  grep -qE '^[[:space:]]*\*\* TEST[A-Z ]* (SUCCEEDED|FAILED) \*\*' "$1" 2>/dev/null
 }
 
 # Running from the built manifest keeps SwiftPM graph refreshes from invalidating
@@ -483,32 +479,14 @@ _xcb_once() {
   return $status
 }
 
-# xcodebuild_test <log> <xcb-arg>...  -> returns xcodebuild's exit status. Self-
-# heals a wedged build once: on a watchdog kill, clears this worktree's
-# DerivedData and retries from clean.
+# xcodebuild_test preserves the watchdog's failure and all incremental products.
 xcodebuild_test() {
-  local log="$1"; shift
-  local attempt status
-  for attempt in 1 2; do
-    set +e
-    _xcb_once "$log" "$@"
-    status=$?
-    set -e
-    if [[ $status -eq 124 && $attempt -eq 1 ]]; then
-      # Only a wedge that produced NO verdict is worth a from-clean retry. If the
-      # tests already ran and reported, rebuilding cannot change the outcome — it
-      # just pays the full compile cost again to reprint the same failures.
-      if has_verdict "$log" || [[ $(reported_bundles_count "$log") -gt 0 ]]; then
-        echo "run-tests.sh: xcodebuild stalled after reporting results — not rebuilding an incomplete run." >&2
-        return 1
-      fi
-      echo "run-tests.sh: clearing DerivedData ($PLOZZ_DERIVED_DATA) and retrying the build once from clean." >&2
-      rm -rf "$PLOZZ_DERIVED_DATA"
-      continue
-    fi
-    [[ $status -eq 124 ]] && echo "run-tests.sh: FAILURE — xcodebuild wedged twice; the simulator/toolchain likely needs attention." >&2
-    return $status
-  done
+  local status=0
+  _xcb_once "$@" || status=$?
+  if [[ $status -eq 124 ]]; then
+    echo "run-tests.sh: watchdog timeout; keeping DerivedData for the next run." >&2
+  fi
+  return "$status"
 }
 
 # --- Decide the build strategy ------------------------------------------------
@@ -565,6 +543,7 @@ fi
 
 # --- Retry-once for flaky suites ---------------------------------------------
 if [[ $STATUS -ne 0 ]]; then
+  if [[ $STATUS -eq 124 ]]; then exit 124; fi
   if [[ $(reported_bundles_count "$MAIN_LOG") -lt ${EXPECTED_BUNDLES} ]]; then
     echo "FAILURE: the run did not finish every requested bundle. An isolated retry cannot complete the matrix."
     exit 1

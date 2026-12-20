@@ -142,6 +142,7 @@ struct PresentationHostApp: App {
     private let interactionModel: PlozziOSAppModel?
 
     init() {
+        signalProbeReadiness()
         if ProcessInfo.processInfo.arguments.contains("--rotation-player-fixture")
             || ProcessInfo.processInfo.arguments.contains("--live-presentation-row")
             || ProcessInfo.processInfo.arguments.contains("--playback-settings-fixture") {
@@ -426,7 +427,9 @@ struct PresentationHostApp: App {
 
     var body: some Scene {
         WindowGroup {
-            if ProcessInfo.processInfo.arguments.contains("--mdblist-link-fixture") {
+            if let name = ProcessInfo.processInfo.environment["PLOZZ_FEATURE_SHOT"] {
+                FeatureShot(name: name) { signalProbeReadiness(mounted: name) }
+            } else if ProcessInfo.processInfo.arguments.contains("--mdblist-link-fixture") {
                 MDBListLinkFixture()
             } else if ProcessInfo.processInfo.arguments.contains("--mdblist-approval-fixture") {
                 MDBListApprovalFixture()
@@ -1058,6 +1061,14 @@ private struct SettingsInteractionFixture: View {
                                 .accessibilityIdentifier("fixture-opened-settings-url")
                         }
                     }
+            } else if ProcessInfo.processInfo.arguments.contains("--probe-cards-fixture") {
+                NavigationStack {
+                    CardAppearanceControls(
+                        cards: appModel.settings.cardStyle, watchIndicator: appModel.settings.watchIndicator,
+                        density: appModel.settings.density, visibility: appModel.settings.homeVisibility
+                    )
+                    .environment(appModel.settings.hero)
+                }
             } else {
                 NavigationStack {
                     PlozziOSAppearanceSettingsView(
