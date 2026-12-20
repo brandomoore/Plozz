@@ -138,7 +138,8 @@ final class PlexStreamingQualityTests: XCTestCase {
         container: String = "mp4", videoCodec: String = "h264", audioCodec: String = "aac",
         streams: String = #"{"id":2,"streamType":2,"codec":"aac","languageCode":"eng","default":true}"#,
         partID: Int? = 8,
-        transport: (any HTTPClient)? = nil, capabilities: MediaCapabilities = .detected()
+        transport: (any HTTPClient)? = nil, capabilities: MediaCapabilities = .detected(),
+        hybrid: Bool = false
     ) -> PlexProvider {
         http.stub(pathSuffix: "/video/:/transcode/universal/decision", json: decision ?? """
         {"MediaContainer":{"generalDecisionCode":1001,"transcodeDecisionCode":1001,
@@ -155,7 +156,7 @@ final class PlexStreamingQualityTests: XCTestCase {
         return PlexProvider(session: .init(
             server: .init(id: "plex", name: "Plex", baseURL: URL(string: "https://plex.example.test")!, provider: .plex),
             userID: "user", userName: "User", deviceID: "device", accessToken: "fixture"
-        ), http: transport ?? http, capabilities: capabilities)
+        ), http: transport ?? http, capabilities: capabilities, hybridEngineEnabled: hybrid)
     }
 
     private func locator(_ request: PlaybackRequest) throws -> AuthenticatedHTTPPlaybackLocator {
@@ -238,6 +239,46 @@ final class PlexStreamingQualityTests: XCTestCase {
         XCTAssertEqual(http.queryItems(forPathSuffix: "/library/parts/8")?.first { $0.name == "audioStreamID" }?.value,
                        "101")
         XCTAssertEqual(request.streamingOptions?.audioTrack?.id, 1)
+    }
+
+    private let mixedAudio = """
+    {"id":101,"index":1,"streamType":2,"codec":"av3a","languageCode":"eng","selected":true,"channels":10},
+    {"id":102,"index":2,"streamType":2,"codec":"dca","languageCode":"eng","default":true,"channels":6},
+    {"id":103,"index":3,"streamType":2,"codec":"eac3","languageCode":"eng","channels":6}
+    """
+
+    func testUnsupportedPlexSelectionUsesLocalSoundtrackWithoutStartingTranscoder() async throws {
+        let http = StubHTTPClient()
+        let provider = fixture(decision: #"{"MediaContainer":{"generalDecisionCode":2000}}"#,
+                               http: http, videoCodec: "hevc", audioCodec: "av3a", streams: mixedAudio, hybrid: true)
+        let request = try await provider.playbackInfo(for: "movie", mediaSourceID: "7", forceTranscode: false)
+        XCTAssertFalse(request.isTranscoding)
+        XCTAssertEqual(request.preferredAudioTrack(in: request.decoderIndexedAudioTracks)?.id, 2)
+        XCTAssertEqual(request.audioTracks.map(\.id), [1, 2, 3])
+        XCTAssertEqual(http.sentPaths, ["/library/metadata/movie"])
+
+        var options = StreamingPlaybackOptions(quality: .original)
+        options.audioTrack = request.audioTracks[2]
+        let explicit = try await provider.playbackInfo(
+            for: "movie", mediaSourceID: "7", forceTranscode: false, streaming: options
+        )
+        XCTAssertFalse(explicit.isTranscoding)
+        XCTAssertEqual(explicit.preferredAudioTrack(in: explicit.decoderIndexedAudioTracks)?.id, 3)
+        XCTAssertEqual(http.sentPaths, ["/library/metadata/movie", "/library/metadata/movie"])
+    }
+
+    func testUnsupportedAudioDoesNotSubstituteAnotherLanguageOrCommentaryOrEscapeLimit() async throws {
+        let alternatives = """
+        {"id":101,"index":1,"streamType":2,"codec":"av3a","languageCode":"eng","selected":true},
+        {"id":102,"index":2,"streamType":2,"codec":"aac","languageCode":"fra"},
+        {"id":103,"index":3,"streamType":2,"codec":"aac","languageCode":"eng","title":"Director Commentary"}
+        """
+        let noMatch = try await fixture(audioCodec: "av3a", streams: alternatives, hybrid: true)
+            .playbackInfo(for: "movie", mediaSourceID: "7", forceTranscode: false)
+        XCTAssertTrue(noMatch.isTranscoding)
+        let limited = try await fixture(audioCodec: "av3a", streams: mixedAudio, hybrid: true)
+            .playbackInfo(for: "movie", mediaSourceID: "7", forceTranscode: false, streaming: .init(quality: .low))
+        XCTAssertTrue(limited.isTranscoding)
     }
 
     func testDirectPlaybackDoesNotWriteServerAudioSelection() async throws {

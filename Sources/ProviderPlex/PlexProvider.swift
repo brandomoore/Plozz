@@ -1396,10 +1396,11 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryCatalogCandida
         let playbackSessionID =
             "plozz-\(session.deviceID)-\(itemID)-\(UUID().uuidString)"
         var streaming = streaming
+        let audio = try (part.Stream ?? []).filter { $0.streamType == 2 }.map {
+            try map(stream: $0, itemID: itemID, mediaSourceID: media.id.map(String.init))
+        }
+        let hasAudioSelection = streaming?.audioTrack != nil
         if let options = streaming {
-            let audio = try (part.Stream ?? []).filter { $0.streamType == 2 }.map {
-                try map(stream: $0, itemID: itemID, mediaSourceID: media.id.map(String.init))
-            }
             streaming?.audioTrack = options.selectedAudio(in: audio, sourceID: part.id.map(String.init))
             let subtitles = try (part.Stream ?? []).filter { $0.streamType == 3 }.map {
                 try map(stream: $0, itemID: itemID, mediaSourceID: media.id.map(String.init))
@@ -1424,6 +1425,9 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryCatalogCandida
                 $0.streamType == 3 && ($0.index ?? $0.id) == subtitle.id
             }?.id ?? subtitle.id
         }
+        let compatibleAudio = client.compatibleAudio(
+            media: media, part: part, tracks: audio, explicit: hasAudioSelection ? streaming?.audioTrack : nil
+        )
         guard let resolved = client.playbackURL(
             ratingKey: itemID,
             media: media,
@@ -1432,7 +1436,7 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryCatalogCandida
             mediaIndex: mediaIndex,
             partIndex: partIndex,
             forceTranscode: forceTranscode || hostedPreview,
-            streaming: transcodeOptions
+            streaming: transcodeOptions, compatibleAudio: compatibleAudio
         ) else {
             throw AppError.notFound
         }
@@ -1463,13 +1467,6 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryCatalogCandida
         var mappedItem = await stampExtra(map(metadata: detail))
         let streams = part.Stream ?? []
         let selectedMediaSourceID = media.id.map(String.init)
-        let audio = try streams.filter { $0.streamType == 2 }.map {
-            try map(
-                stream: $0,
-                itemID: itemID,
-                mediaSourceID: selectedMediaSourceID
-            )
-        }
         let subs = try streams.filter { $0.streamType == 3 }.map {
             try map(
                 stream: $0,
@@ -1558,6 +1555,12 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryCatalogCandida
         )
         request.scrubStillSource = originalPlaybackSource
         request.audioSourceID = part.id.map(String.init)
+        if !resolved.isTranscoding, let compatibleAudio {
+            request.compatibleAudioTrackID = compatibleAudio.id
+            if let selected = streaming?.audioTrack, selected.codec.map(PlozzigenMediaFormats.supports(audioCodec:)) == false {
+                streaming?.audioTrack = compatibleAudio
+            }
+        }
         let chapterEntries: [PlexChapter] = detail.Chapter ?? []
         request.chapters = MediaChapter.normalized(chapterEntries.compactMap { chapter -> MediaChapter? in
             guard let milliseconds = chapter.startTimeOffset else {
@@ -3082,6 +3085,9 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryCatalogCandida
                 || TrackLabeling.isHearingImpaired(dto.title)
                 || TrackLabeling.isHearingImpaired(dto.extendedDisplayTitle)
                 || TrackLabeling.isHearingImpaired(dto.displayTitle),
+            isCommentary: !isSubtitle && [dto.title, dto.displayTitle, dto.extendedDisplayTitle].contains {
+                $0?.localizedCaseInsensitiveContains("commentary") == true
+            },
             isVisualImpaired: !isSubtitle && dto.visualImpaired == true,
             deliverySource: deliverySource,
             isImageBasedSubtitle: isSubtitle && !isTextSubtitleCodec(dto.codec),

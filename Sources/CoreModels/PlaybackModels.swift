@@ -474,6 +474,8 @@ public struct PlaybackRequest: Hashable, Sendable {
     public var rememberedSeriesAudio: RememberedSeriesAudio?
     /// Explicit stream for a verified manual choice, a regional match, or an untagged default.
     public var preferredAudioTrackID: Int?
+    /// Decoder index to use when the original file's default mix cannot be decoded.
+    public var compatibleAudioTrackID: Int?
     /// A server and the local MPEG-TS probe can enumerate data streams in different
     /// orders. Even a valid audio index can refer to a different soundtrack.
     public var hasTransportAudioInventory: Bool {
@@ -529,9 +531,19 @@ public struct PlaybackRequest: Hashable, Sendable {
         return discovered[j]
     }
     public func preferredAudioTrack(in tracks: [MediaTrack]) -> MediaTrack? {
-        rememberedMovieAudio?.match(in: tracks, copyID: audioSourceID)
+        let preferred = rememberedMovieAudio?.match(in: tracks, copyID: audioSourceID)
             ?? rememberedSeriesAudio?.match(in: tracks)
             ?? AudioLanguagePolicy.regionalTrack(preferredAudioLanguages, in: tracks)
+        guard let compatibleAudioTrackID,
+              let fallback = tracks.first(where: { $0.id == compatibleAudioTrackID }) else { return preferred }
+        if streamingOptions?.audioTrack?.id == compatibleAudioTrackID { return fallback }
+        let playable = tracks.filter { $0.codec.map(PlozzigenMediaFormats.supports(audioCodec:)) == true }
+        if let preferred, playable.contains(where: { $0.id == preferred.id }) { return preferred }
+        for language in preferredAudioLanguages {
+            if AudioLanguagePolicy.rank(fallback, for: language) != nil { return fallback }
+            if let match = AudioLanguagePolicy.matchingTrack(language, in: playable) { return match }
+        }
+        return fallback
     }
     /// Ordered ISO-639 subtitle languages to steer the engine's initial subtitle
     /// selection at load, the subtitle counterpart to `preferredAudioLanguages`.

@@ -415,6 +415,13 @@ credentials or review content.
 
 ## Streaming transcodes
 
+When Plex selects an audio codec the linked decoder cannot open, Plozz can
+direct-play the same part with a supported, indexed soundtrack in the same
+language and role. The player receives the container index, not the Plex
+database ID. This does not change the server's selection, bypass a quality
+limit, or override forced conversion. Without a compatible alternative the
+normal server conversion path remains available.
+
 Universal-transcoder requests advertise HLS with fragmented MP4 audio/video
 segments, AAC audio, and WebVTT text subtitles for Automatic, H.264, and HEVC.
 The explicit target replaces the Generic profile's defaults; codec preferences
