@@ -12,7 +12,10 @@
 | Provider-native playback identity and resume | `MediaItem.retargetedForPlayback` owns account/item/file routing and cross-source resume reconciliation. Picker IDs are not provider media IDs. |
 | Live account/locality routing | `AppRuntime.PlaybackSourceSelection` remains outside feature core. A detail resolution neither authorizes playback nor replaces the normal inventory/admission gates. |
 
-If an automatically selected movie ID returns Not Found, detail can retry the
+Mobile Home and menu navigation keep the tapped movie's native ID when
+preselection finds only a different membership ID on the same account.
+The detail resolver still ranks the available copies. If an automatically
+selected movie ID returns Not Found, detail can retry the
 tapped, validated movie on the same account once. The missing ID stays out of
 that page's source picker and playback choices. Explicit editions, unverified
 discovery IDs, and authorization failures never trigger this fallback.
