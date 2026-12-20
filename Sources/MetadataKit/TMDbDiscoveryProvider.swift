@@ -24,6 +24,25 @@ public struct TMDbDiscoveryProvider: HeroDiscoveryProviding {
 
     public var isEnabled: Bool { access.isEnabled }
 
+    /// Only for a server promotion carrying the advertised movie's title and
+    /// release year. Never use a trailer filename or the first search hit.
+    public func promotedMovie(title: String, year: Int) async throws -> MediaItem? {
+        let key = MediaItemIdentity.normalizedTitle(title)
+        guard isEnabled, !key.isEmpty, (1888...9999).contains(year) else { return nil }
+        let response = try await http.decode(BrowseResponse.self, from: makeRequest(
+            path: "3/search/movie", query: [
+                .init(name: "query", value: title), .init(name: "year", value: String(year)),
+                .init(name: "include_adult", value: "false")
+            ]
+        ))
+        guard response.page == 1, response.total_pages == 1 else { return nil }
+        let matches = response.results.compactMap { $0.mediaItem(kind: .movie) }.filter {
+            $0.productionYear == year &&
+                [$0.title, $0.originalTitle].compactMap { $0 }.map(MediaItemIdentity.normalizedTitle).contains(key)
+        }
+        return matches.count == 1 ? matches.first : nil
+    }
+
     public func title(tmdbID: Int, kind: MediaItemKind, language: String) async throws -> MediaItem {
         try Task.checkCancellation()
         guard tmdbID > 0, kind == .movie || kind == .series else { throw AppError.invalidResponse }

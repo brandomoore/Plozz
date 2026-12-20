@@ -522,7 +522,7 @@ let package = Package(
         ),
         .target(
             name: "PlaybackSelectionKit",
-            dependencies: ["CoreModels", "CoreNetworking"]
+            dependencies: ["CoreModels", "CoreNetworking", "MetadataKit"]
         ),
         .target(
             name: "HomeBrowseKit",

@@ -451,6 +451,9 @@ and Emby. Universal-profile syntax is defined by released Jellyfin's
 `GET /Users/{userId}/Items/{id}/Intros` on Emby. Both servers choose the
 sequence and trailer count. An empty result is valid; the feature's own
 trailer list is not a substitute for the server's selection.
+Discover and Mixed can use a connected Plex server's promotional queue for
+a verified copy of the same movie when no eligible native trailer exists.
+An intro skipper alone does not supply trailers.
 
 Custom intros, codec clips and local trailers retain their own video IDs in
 server order. Only a trailer with a `ParentId` resolving to an accessible

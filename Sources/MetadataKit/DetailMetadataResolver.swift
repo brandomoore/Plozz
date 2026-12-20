@@ -50,6 +50,19 @@ public actor DetailMetadataResolver {
         )
     }
 
+    public func promotedMovie(title: String, year: Int) async throws -> MediaItem? {
+        guard MetadataEnrichmentConfig.resolved().merged(withUserOverrides: settingsStore.load()).isEnabled(.tmdb)
+        else { return nil }
+        return try await TMDbDiscoveryProvider(access: providerConfig().tmdb).promotedMovie(title: title, year: year)
+    }
+
+    public func promotedMovie(tmdbID: Int) async throws -> MediaItem? {
+        guard MetadataEnrichmentConfig.resolved().merged(withUserOverrides: settingsStore.load()).isEnabled(.tmdb)
+        else { return nil }
+        return try await TMDbDiscoveryProvider(access: providerConfig().tmdb)
+            .title(tmdbID: tmdbID, kind: .movie, language: Locale.current.identifier)
+    }
+
     public func trailers(for item: MediaItem, limit: Int = 6) async -> [MediaItem] {
         guard item.allowsTitleBasedMetadataMatching,
               [.movie, .video, .series].contains(item.kind), !Task.isCancelled,

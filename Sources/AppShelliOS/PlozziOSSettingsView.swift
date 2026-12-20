@@ -363,7 +363,8 @@ extension PlozziOSAppModel {
     var cinemaPreviewSupport: CinemaPreviewSettingsSupport? {
         CinemaPreviewSettingsSupport(
             isKids: profiles.activeProfile.isKids, accounts: accountsProviders.resolvedActiveAccounts.map(\.account),
-            libraries: settings.discoveredLibraries.state, disabledLibraryKeys: settings.homeVisibility.visibility.disabledKeys
+            libraries: settings.discoveredLibraries.state, disabledLibraryKeys: settings.homeVisibility.visibility.disabledKeys,
+            resolvedAccounts: accountsProviders.resolvedActiveAccounts
         )
     }
 }
