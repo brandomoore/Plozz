@@ -6,9 +6,11 @@ import DownloadRuntime
 import FeatureAuthCore
 @testable import MediaDownloads
 import FeatureShareOnboarding
+import MetadataKit
 import ProviderShare
 import ProviderSilo
 import ProviderSubsonic
+import ShareRuntimeCore
 import SwiftUI
 import XCTest
 @testable import AppShellMac
@@ -1572,6 +1574,144 @@ final class MacPlaybackTests: XCTestCase {
             throw AppError.decoding
         } catch {
             throw AppError.invalidResponse
+        }
+    }
+
+    func testLiveCombinedIndexedShareSearch() async throws {
+        let environment = ProcessInfo.processInfo.environment
+        guard environment["PLOZZ_MAC_INDEXED_SEARCH"] == "1", environment["PLOZZ_MAC_TEST_BROKER"] != nil else {
+            throw XCTSkip("Requires a dedicated, read-only WebDAV movie folder and three matching test libraries.")
+        }
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let secure = InMemorySecureStore()
+        let state = try DurableLocalStateStore(secureStore: InMemorySecureStore())
+        let store = AccountStore(secureStore: secure, mediaCredentialVault: MediaCredentialVault(secureStore: secure),
+                                 credentialJournal: try CredentialMutationJournal(store: state))
+        let metadata = MacMetadataRuntime(defaults: defaults,
+                                          baseline: .init(disabledSources: Set(MetadataEnrichmentConfig.defaultBaseOrder)))
+        let shares = MacShares(store: store, metadata: metadata)
+        var stage = "share scope"
+        do {
+            let config: LivePlaybackConfiguration = try await brokerConfiguration("webdav")
+            guard let path = config.baseURL?.path.split(separator: "/"), path.count >= 2,
+                  !path.contains(".."), !path.contains(".") else { throw AppError.accessRestricted }
+            stage = "share account"
+            let prepared = try config.prepareShare("webdav", service: .init(accountStore: store),
+                                                   library: .init(name: "Fixture", contentType: .movies))
+            // The catalog is keyed by account, not viewer. Never open an installed viewer's index.
+            var account = prepared.account
+            account.id = suite
+            try store.addMediaShare(account, credential: prepared.credential, generatedPrivateKey: nil)
+            let saved = try XCTUnwrap(store.loadAccounts().first)
+            let viewer = MacViewer(profileID: suite, defaults: defaults, liveTVStorage: secure)
+            stage = "share library"
+            let root = try MacLibrary(account: saved, store: store, profileID: suite, localState: state,
+                                      viewer: viewer, shares: shares)
+            defer { root.deactivate() }
+            let catalog = shares.catalog
+            addTeardownBlock {
+                await catalog.invalidate(accountKey: suite)
+                let directory = URL.cachesDirectory.appendingPathComponent("Plozz", isDirectory: true)
+                let files = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
+                for file in files where file.lastPathComponent.hasPrefix("share-catalog-\(suite)-") {
+                    try FileManager.default.removeItem(at: file)
+                }
+            }
+            let share = try XCTUnwrap(root.provider as? ShareProvider)
+            stage = "bounded folder inventory"
+            var folders = [share.fileBrowserLibrary.id]
+            for index in 0..<12 {
+                guard index < folders.count else { break }
+                let page = try await share.items(in: folders[index], kind: .folder, page: .init(limit: 30))
+                guard !page.hasMore, index != 0 || !page.items.isEmpty else { throw AppError.accessRestricted }
+                folders += page.items.filter { $0.kind == .folder }.map(\.id)
+                guard folders.count <= 12 else { throw AppError.accessRestricted }
+            }
+            stage = "index"
+            let scanned = expectation(description: "Read-only share indexed")
+            var reporter = ShareScanReporter.noop
+            reporter.scanFinished = { id in if id == suite { scanned.fulfill() } }
+            await catalog.configure(reporter: reporter)
+            await share.rescan()
+            await fulfillment(of: [scanned], timeout: 45)
+            stage = "indexed movie"
+            let indexed = try await share.latest(limit: 2)
+            guard indexed.count == 1, let movie = indexed.first, movie.kind == .movie,
+                  !movie.title.isEmpty, share.searchesOnDevice else { throw AppError.invalidResponse }
+            var servers: [Account] = []
+            for kind in [ProviderKind.jellyfin, .emby, .plex] {
+                stage = "\(kind.rawValue) sign-in"
+                let login = try await login(kind, route: "combined")
+                servers.append(try store.registerAuthenticatedSession(login).account)
+            }
+            stage = "account membership"
+            root.include(servers[...], store: store, profileID: suite, localState: state)
+            guard Set(root.customRowAccounts.map(\.account.id)) == Set(servers.map(\.id) + [saved.id]),
+                  root.additional.count == servers.count else { throw AppError.accessRestricted }
+            stage = "search"
+            try await verifyIndexedSearch(movie, in: root)
+        } catch {
+            XCTFail("Indexed search failed during \(stage): \(type(of: error))")
+        }
+    }
+
+    private func verifyIndexedSearch(_ movie: MediaItem, in root: MacLibrary) async throws {
+        let search = MacSearchState()
+        let local = MediaItemSourceIdentity(accountID: root.account.id, itemID: movie.id)
+        for cancel in [true, false] {
+            search.query = movie.title
+            let request = search.request(in: root)
+            let start = ContinuousClock.now
+            let task = Task { await search.load(request, in: root) }
+            defer { task.cancel() }
+            try await eventually("Missing indexed search result") {
+                !search.results(for: request, in: root).items.isEmpty
+            }
+            let first = start.duration(to: .now)
+            let partial = search.results(for: request, in: root)
+            guard partial.loading, partial.failure == nil, partial.items.count == 1,
+                  let hit = partial.items.first, local.matches(hit), !hit.hasMultipleSources else {
+                return XCTFail("Indexed share was not the first independent source")
+            }
+            if cancel {
+                task.cancel()
+                await task.value
+                let cancelled = search.results(for: request, in: root)
+                guard cancelled.loading, cancelled.items == partial.items else {
+                    return XCTFail("Cancelled search published a later result")
+                }
+                search.query = ""
+                guard search.results(for: request, in: root).items.isEmpty,
+                      search.results(for: search.request(in: root), in: root).items.isEmpty else {
+                    return XCTFail("Cancelled results survived clearing Search")
+                }
+                continue
+            }
+            await task.value
+            let elapsed = start.duration(to: .now)
+            let final = search.results(for: request, in: root)
+            guard !final.loading, final.failure == nil, final.items.contains(where: {
+                local.matches($0) || $0.source(forAccountID: root.account.id)?.itemID == movie.id
+            }) else {
+                return XCTFail("Final search did not preserve the indexed movie")
+            }
+            let term = LibrarySearchQuery(movie.title)
+            for owner in root.additional {
+                let kind = owner.provider.kind.rawValue
+                let match = final.items.first { item in
+                    item.kind == .movie && term.matchesWholeDisplayTitle(item) &&
+                        (item.sourceAccountID == owner.account.id || item.source(forAccountID: owner.account.id) != nil)
+                }
+                guard owner.authorized, let match else { return XCTFail("Missing matching \(kind) source") }
+                let selected = match.source(forAccountID: owner.account.id).map { match.selectingSource($0, explicit: true) } ?? match
+                let verified = try await owner.provider.item(id: selected.id)
+                guard selected.sourceAccountID == owner.account.id, verified.id == selected.id, verified.kind == .movie,
+                      term.matchesWholeDisplayTitle(verified) else { return XCTFail("Wrong \(kind) item or owner") }
+                print("MAC_LIVE scoped \(kind) indexed-search owner=verified")
+            }
+            print("MAC_LIVE scoped webdav indexed-search first=\(first) final=\(elapsed) cancel=passed owner=verified")
         }
     }
 

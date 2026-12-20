@@ -998,6 +998,16 @@ test login. `silo` requires a base URL, device ID, username, profile name and
 fresh test token pair; the broker must revoke its session after the run.
 Never reuse a household session. Missing fixtures are not passing coverage.
 
+For a read-only combined search, run `MacPlaybackTests/testLiveCombinedIndexedShareSearch`
+with `PLOZZ_MAC_INDEXED_SEARCH=1` and the one-run broker. Supply `webdav`
+rooted at a single approved movie folder (at most 12 directories, 30 entries
+per directory) and `combined/` routes for Jellyfin, Emby and Plex that contain
+the same movie. This authorizes searching those test servers by the indexed
+title. The test checks the local result before remote completion, cancels,
+then repeats and verifies each server's copy by ID. It runs without a window
+or playback. Disable log mirroring and keep only the `MAC_LIVE scoped`
+timings and verdicts; never export the query, title, paths or account details.
+
 ### Separate music and scrolling workloads
 
 `testLiveRapidJellyfinMusic` and `testLiveRapidPlexMusic` use the first six
