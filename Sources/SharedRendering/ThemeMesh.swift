@@ -3,13 +3,35 @@ import SwiftUI
 import CoreModels
 #if canImport(UIKit)
 import UIKit
+#elseif os(macOS)
+import Metal
 #endif
 
 @MainActor
 package enum ThemeMesh {
+    #if os(macOS)
+    // On Sequoia a virtual GPU can exist without a usable Metal shader target.
+    // RenderBox aborts instead of reporting a failed draw on those devices.
+    static let supportsMesh: Bool = {
+        if #available(macOS 26, *) { return true }
+        return MTLCreateSystemDefaultDevice()?.supportsFamily(.mac2) == true
+    }()
+
+    @ViewBuilder
+    package static func mesh(colors: [Color], points: [SIMD2<Float>] = ThemeMesh.points) -> some View {
+        if supportsMesh {
+            MeshGradient(width: 3, height: 3, points: points, colors: colors, smoothsColors: true)
+        } else {
+            LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing)
+        }
+    }
+    #else
+    static let supportsMesh = true
+
     package static func mesh(colors: [Color], points: [SIMD2<Float>] = ThemeMesh.points) -> MeshGradient {
         MeshGradient(width: 3, height: 3, points: points, colors: colors, smoothsColors: true)
     }
+    #endif
 
     nonisolated package static let points: [SIMD2<Float>] = [
         [0, 0], [0.5, 0], [1, 0],

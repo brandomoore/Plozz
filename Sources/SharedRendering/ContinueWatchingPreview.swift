@@ -188,18 +188,22 @@ package struct ContinueWatchingPreview<Chrome: View>: View {
                 startRadius: 0,
                 endRadius: width * 0.62
             )
-            Canvas { context, size in
-                var ridge = Path()
-                ridge.move(to: CGPoint(x: 0, y: size.height * 0.76))
-                ridge.addLine(to: CGPoint(x: size.width * 0.22, y: size.height * 0.46))
-                ridge.addLine(to: CGPoint(x: size.width * 0.46, y: size.height * 0.82))
-                ridge.addLine(to: CGPoint(x: size.width * 0.74, y: size.height * 0.56))
-                ridge.addLine(to: CGPoint(x: size.width, y: size.height * 0.80))
-                ridge.addLine(to: CGPoint(x: size.width, y: size.height))
-                ridge.addLine(to: CGPoint(x: 0, y: size.height))
-                ridge.closeSubpath()
-                context.fill(ridge, with: .color(Color(red: 0.10, green: 0.14, blue: 0.30).opacity(0.55)))
-            }
+            Ridge().fill(Color(red: 0.10, green: 0.14, blue: 0.30).opacity(0.55))
+        }
+    }
+
+    private struct Ridge: Shape {
+        func path(in rect: CGRect) -> Path {
+            Path { path in
+                path.move(to: CGPoint(x: 0, y: rect.height * 0.76))
+                path.addLine(to: CGPoint(x: rect.width * 0.22, y: rect.height * 0.46))
+                path.addLine(to: CGPoint(x: rect.width * 0.46, y: rect.height * 0.82))
+                path.addLine(to: CGPoint(x: rect.width * 0.74, y: rect.height * 0.56))
+                path.addLine(to: CGPoint(x: rect.width, y: rect.height * 0.80))
+                path.addLine(to: CGPoint(x: rect.width, y: rect.height))
+                path.addLine(to: CGPoint(x: 0, y: rect.height))
+                path.closeSubpath()
+            }.offsetBy(dx: rect.minX, dy: rect.minY)
         }
     }
 

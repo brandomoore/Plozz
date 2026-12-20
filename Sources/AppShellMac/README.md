@@ -872,7 +872,7 @@ at a custom limit, then checks that a fresh request uses the profile limit.
 `MacSetupPresentationTests` changes quality while paused and checks that
 canceling an invalid bitrate or applying a valid one preserves the saved defaults.
 
-#### Intel functional checks
+### Intel functional checks
 
 The [Intel workflow](../../.github/workflows/mac-intel.yml) runs the same
 [selected Mac tests](../../tools/tests/mac_intel_functional.py) on native Intel
@@ -887,7 +887,11 @@ is retained for one day for reruns; per-OS result summaries last seven days.
 
 The separate Release smoke check exercises the actual disk image. Neither
 job verifies a physical Intel GPU, HDR output, audible quality, live services
-or the public download's Gatekeeper experience.
+or the public download's Gatekeeper experience. On macOS 15, the Intel
+runner's virtual GPU can expose a Metal device without Mac2 support. Use
+the non-mesh background path there; keep testing the actual mounted UI.
+
+### Playback tests
 
 `MacPlaybackTests` mounts the player in an AppKit window and sends key events,
 waiting for actual fullscreen notifications. Its five-cycle workload uses the

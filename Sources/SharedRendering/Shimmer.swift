@@ -38,7 +38,7 @@ private struct ShimmerModifier: ViewModifier {
 
     func body(content: Content) -> some View {
         guard active && animationsEnabled else { return AnyView(content) }
-        if reduceMotion {
+        if reduceMotion || !ThemeMesh.supportsMesh {
             return AnyView(content.opacity(0.65))
         }
         guard shimmerEnabled else { return AnyView(content) }

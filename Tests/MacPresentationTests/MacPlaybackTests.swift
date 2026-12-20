@@ -2269,6 +2269,7 @@ final class MacPlaybackTests: XCTestCase {
     }
 
     func testPlayerWindowKeyboardAndMutedPlayback() async throws {
+        prepareInteractiveFixture()
         let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "glow-hd", withExtension: "mp4"))
         let session = try localSession()
         let start = ContinuousClock.now
@@ -2280,13 +2281,14 @@ final class MacPlaybackTests: XCTestCase {
         window.isReleasedWhenClosed = false
         window.setContentSize(.init(width: 960, height: 540))
         window.collectionBehavior = .fullScreenPrimary
+        window.center()
         window.makeKeyAndOrderFront(nil)
         defer {
             session.closePlayer()
             window.close()
         }
         try await eventually("No displayed frame") {
-            player.window === window && player.engine.hasFirstFrameReadyForDisplay && player.state == .playing
+            player.window === window && window.isKeyWindow && player.engine.hasFirstFrameReadyForDisplay && player.state == .playing
         }
         print("MAC_METRIC first-frame \(start.duration(to: .now))")
         XCTAssertEqual(player.engine.volume, 0)

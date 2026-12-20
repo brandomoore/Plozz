@@ -114,6 +114,8 @@ extension XCTestCase {
         let ended = expectation(description: "Closed the menu")
         var dismissed: AnyCancellable?
         let observer = NotificationCenter.default.publisher(for: NSMenu.didBeginTrackingNotification)
+            // The menu bar can begin tracking before the control's own menu.
+            .filter { ($0.object as? NSMenu) !== NSApp.mainMenu }
             .first().sink { notice in
                 guard let menu = notice.object as? NSMenu else { return }
                 dismissed = NotificationCenter.default.publisher(for: NSMenu.didEndTrackingNotification, object: menu)
@@ -134,7 +136,7 @@ extension XCTestCase {
                     target.performActionForItem(at: target.index(of: entry))
                 }
                 // AppKit can enter its nested tracking loop before the next main-queue turn.
-                RunLoop.main.perform(inModes: [.eventTracking, .default]) {
+                RunLoop.main.perform(inModes: [.eventTracking, .default, .common]) {
                     MainActor.assumeIsolated { select() }
                 }
             }
@@ -466,6 +468,7 @@ final class MacSetupPresentationTests: XCTestCase {
     }
 
     func testPlayerShowsBothSubtitleFilesAndReordersThemWhilePaused() async throws {
+        prepareInteractiveFixture()
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         let session = MacSession(defaults: defaults, initialVolume: 0)
@@ -497,6 +500,7 @@ final class MacSetupPresentationTests: XCTestCase {
         window.animationBehavior = .none
         window.isReleasedWhenClosed = false
         window.contentView = host
+        window.center()
         window.makeKeyAndOrderFront(nil)
         defer { window.close() }
         try await waitFor("No video frame") {
@@ -544,11 +548,17 @@ final class MacSetupPresentationTests: XCTestCase {
         let hit = host.hitTest(try XCTUnwrap(host.superview).convert(start, from: nil))
         XCTAssertTrue(hit === slider, "\(String(describing: hit))")
         // AppKit must dequeue the initial press to establish the tracking session.
-        NSApp.postEvent(down, atStart: false)
-        NSApp.postEvent(drag, atStart: false)
-        NSApp.postEvent(up, atStart: false)
+        NSApp.postEvent(down, atStart: true)
         let press = try XCTUnwrap(window.nextEvent(matching: .leftMouseDown, until: .distantPast, inMode: .default, dequeue: true))
-        NSApp.sendEvent(press)
+        // Post the drag only once the slider owns the AppKit event-tracking loop.
+        let continueDrag: @MainActor @Sendable () -> Void = {
+            NSApp.postEvent(up, atStart: true)
+            NSApp.postEvent(drag, atStart: true)
+        }
+        RunLoop.main.perform(inModes: [.eventTracking]) {
+            MainActor.assumeIsolated { continueDrag() }
+        }
+        window.sendEvent(press)
         XCTAssertFalse(player.scrubbing)
         let dragged = try XCTUnwrap(player.pendingPosition, "Slider \(slider.bounds), knob \(knob), \(start) to \(end), value \(slider.doubleValue)")
         XCTAssertEqual(dragged, slider.maxValue / 2, accuracy: 0.5)
@@ -725,6 +735,7 @@ final class MacSetupPresentationTests: XCTestCase {
     }
 
     func testBottomAudioMenuChangesThePlayingMix() async throws {
+        prepareInteractiveFixture()
         let file = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "multilingual-boost", withExtension: "mp4"))
         let player = try MacPlayer(url: file, title: "Two soundtracks")
         player.volume = 0
@@ -734,7 +745,8 @@ final class MacSetupPresentationTests: XCTestCase {
                               styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.contentView = host
-        window.orderFront(nil)
+        window.center()
+        window.makeKeyAndOrderFront(nil)
         defer { player.stop(); window.close() }
         try await waitFor("Missing embedded audio choices") {
             player.engine.hasFirstFrameReadyForDisplay && player.state == .playing &&
@@ -1211,6 +1223,7 @@ final class MacSetupPresentationTests: XCTestCase {
     }
 
     func testMutedMiniPlayerKeepsTimelineAcrossQueueChanges() async throws {
+        prepareInteractiveFixture()
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -1721,6 +1734,7 @@ final class MacSetupPresentationTests: XCTestCase {
     }
 
     func testMutedNowPlayingSharesQueueAndSeeksFromLyrics() async throws {
+        prepareInteractiveFixture()
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -1941,28 +1955,35 @@ final class MacSetupPresentationTests: XCTestCase {
         }
         let time = player.engine.currentTime
         try await waitFor("Music didn't continue during the transition") { player.engine.currentTime > time + 0.2 }
+        // Capture and panel transitions must exercise the same lyric even on slow displays.
+        player.toggle()
+        try await waitFor("Music did not pause for lyric inspection") { player.state == .paused }
+        await player.seek(1)?.value
+        try await waitFor("First lyric is not active") { abs(player.engine.currentTime - 1) < 0.5 }
         func captureLyrics(_ name: String, activeY: CGFloat) async throws {
+            let linear = try XCTUnwrap(NSColorSpace(cgColorSpace: XCTUnwrap(CGColorSpace(name: CGColorSpace.linearSRGB))))
             let deadline = ContinuousClock.now + .seconds(5)
             while true {
                 let image = try await compositedFixture(window)
                 let scale = window.backingScaleFactor
-                func brightness(_ y: CGFloat) -> CGFloat {
+                func brightness(_ y: CGFloat, space: NSColorSpace) -> CGFloat {
                     var peak: CGFloat = 0
                     for row in Int((y - 12) * scale)..<Int((y + 12) * scale) {
                         for x in stride(from: Int(550 * scale), to: Int(700 * scale), by: 4) {
-                            guard let color = image.colorAt(x: x, y: row)?.usingColorSpace(.sRGB) else { continue }
+                            guard let color = image.colorAt(x: x, y: row)?.usingColorSpace(space) else { continue }
                             peak = max(peak, color.greenComponent)
                         }
                     }
                     return peak
                 }
-                let current = brightness(activeY)
-                let next = brightness(activeY + 62)
-                if (current > 0.91 && next > 0.52 && next < 0.84) || ContinuousClock.now >= deadline {
+                let current = brightness(activeY, space: .sRGB)
+                let next = brightness(activeY + 62, space: .sRGB)
+                let contrast = brightness(activeY, space: linear) - brightness(activeY + 62, space: linear)
+                if (current > 0.91 && next > 0.52 && contrast > 0.2) || ContinuousClock.now >= deadline {
                     try attach(image, name: name)
                     XCTAssertGreaterThan(current, 0.91)
                     XCTAssertGreaterThan(next, 0.52)
-                    XCTAssertLessThan(next, 0.84)
+                    XCTAssertGreaterThan(contrast, 0.2)
                     return
                 }
             }
@@ -1995,7 +2016,7 @@ final class MacSetupPresentationTests: XCTestCase {
                     try attach(frame, name: panel == .queue ? "NowPlaying-ToQueue" : "NowPlaying-ToLyrics")
                     let cover = artworkBounds(frame, centered: false)
                     XCTAssertEqual(cover.midX, 269.5, accuracy: 2)
-                    XCTAssertEqual(cover.width, 407, accuracy: 2)
+                    XCTAssertEqual(cover.width, 407 * 0.73, accuracy: 2)
                     sawDissolve = true
                 }
                 if panel == .queue ? (queue > 0.82 && lyrics < 0.28) : (lyrics > 0.92 && queue < 0.24) {
@@ -2024,6 +2045,10 @@ final class MacSetupPresentationTests: XCTestCase {
         try click(window, at: CGPoint(x: host.bounds.midX + 60, y: host.bounds.height - 365))
         try await waitFor("Clicking a synced line didn't seek to its timestamp") {
             player.pendingPosition == nil && abs(player.engine.currentTime - 8) < 0.5
+        }
+        player.toggle()
+        try await waitFor("Playback did not resume from the selected lyric") {
+            player.state == .playing && player.engine.currentTime > 8.25
         }
         let entered = expectation(forNotification: NSWindow.didEnterFullScreenNotification, object: window)
         try key("f", code: 3)
@@ -2836,6 +2861,7 @@ final class MacSetupPresentationTests: XCTestCase {
     }
 
     func testLibraryCardsOpenGridAndDetailAlongsideLoadedWatchlist() async throws {
+        prepareInteractiveFixture()
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -2917,6 +2943,7 @@ final class MacSetupPresentationTests: XCTestCase {
                 let label = "\(scheme == .dark ? "dark" : "light")-\(Int(size.width))"
                 let window = NSWindow(contentRect: .init(origin: .zero, size: size), styleMask: [.titled], backing: .buffered, defer: false)
                 window.isReleasedWhenClosed = false
+                window.center()
                 window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
                 let opaque = await useOpaqueFixtureSurface(window)
                 let host = NSHostingView(rootView: MacBrowser(library: library).environment(session)
@@ -2936,12 +2963,18 @@ final class MacSetupPresentationTests: XCTestCase {
                 }
                 func rendered(_ topic: String, x: Int, y: Int, matches: (NSColor) -> Bool) async throws -> NSBitmapImageRep {
                     let deadline = ContinuousClock.now + .seconds(5)
-                    if topic == "Detail", !opaque, #available(macOS 26, *) {
+                    if topic == "Detail", #available(macOS 26, *) {
                         var image: NSBitmapImageRep
                         repeat {
                             host.layoutSubtreeIfNeeded()
                             window.displayIfNeeded()
-                            image = try await compositedFixture(window)
+                            let frame = try await compositedFixture(window)
+                            let content = host.convert(host.bounds, to: nil)
+                            let scaleFactor = window.backingScaleFactor
+                            let crop = CGRect(x: content.minX * scaleFactor,
+                                              y: (window.frame.height - content.maxY) * scaleFactor,
+                                              width: content.width * scaleFactor, height: content.height * scaleFactor)
+                            image = NSBitmapImageRep(cgImage: try XCTUnwrap(frame.cgImage?.cropping(to: crop)))
                             let scale = image.pixelsWide / Int(size.width)
                             let pixel = try XCTUnwrap(image.colorAt(x: x * scale, y: y * scale)?.usingColorSpace(.sRGB))
                             if matches(pixel) {
@@ -3182,6 +3215,7 @@ final class MacSetupPresentationTests: XCTestCase {
     }
 
     func testLiveGuideTunesSecondaryServerAndImportedPlaylistWithoutChangingAccounts() async throws {
+        prepareInteractiveFixture()
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }

@@ -3,6 +3,13 @@ import XCTest
 
 @MainActor
 extension XCTestCase {
+    /// Only the disposable runner may take focus. Local offscreen probes never do.
+    func prepareInteractiveFixture() {
+        if ProcessInfo.processInfo.environment["PLOZZ_INTEL_UI_RUNNER"] == "1", !NSApp.isActive {
+            NSApp.activate()
+        }
+    }
+
     /// Keep the window ordered so SwiftUI runs its normal appearance and layout
     /// lifecycle, but don't take focus or show the fixture on any display.
     func offscreenWindow(size: CGSize) -> NSPanel {
