@@ -570,10 +570,11 @@ moves it to the top. **Clear** removes the profile's recent selections and
 returns keyboard focus to Search. Search keeps the query,
 results and open detail when changing sidebar destinations, and rechecks access
 when a library is hidden. A studio name finds credited movies in enabled
-libraries, even if the name isn't in the title. Search ranks each completed
-server's results with the same rules as iPhone, iPad and Apple TV while slower
-servers finish. For missing spaces and typos, Mac uses visible Recently Added
-and Continue Watching titles as hints, not a full library scan. The system
+libraries, even if the name isn't in the title. Indexed share results can
+appear immediately while remote searches wait for a pause in typing.
+Mac ranks each completed source with the same rules as iPhone, iPad and
+Apple TV while slower sources finish. For missing spaces and typos, Mac uses
+visible Recently Added and Continue Watching titles as hints, not a full library scan. The system
 dictionary can also suggest a spelling. Only server-confirmed matches appear.
 Filter mixed results by media type or **Cast & Crew**
 without repeating the search. Select a portrait in Search or on a detail page to see

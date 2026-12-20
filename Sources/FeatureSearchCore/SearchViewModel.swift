@@ -562,7 +562,9 @@ public final class SearchViewModel {
                 if case let .failure(error) = result, error.deniesLibraryAccess {
                     if case .loaded = titleState { titleState = .loading }
                     progress(byIndex)
-                } else if !group.isEmpty, byIndex[index].hits?.isEmpty == false {
+                } else if !group.isEmpty || (seerSearch != nil && accounts[index].provider.searchesOnDevice),
+                          byIndex[index].hits?.isEmpty == false {
+                    // Discovery runs outside this group and may still be debouncing after the last local read.
                     progress(byIndex)
                 }
             }
