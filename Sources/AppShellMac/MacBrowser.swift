@@ -1812,7 +1812,7 @@ struct MacHero: View {
                                 .fixedSize()
                         }
                     }
-                    .environment(\.macHeroControlSize, .extraLarge)
+                    .environment(\.macHeroControlSize, MacHeroButtonMetrics.controlSize)
                     .layoutPriority(1)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -2005,7 +2005,7 @@ struct MacHeroButton: ViewModifier {
         styled(content)
             .controlSize(controlSize)
             .buttonBorderShape(kind == .play ? .capsule : .circle)
-            .font(.headline)
+            .font(MacHeroButtonMetrics.font)
             .lineLimit(1)
     }
 

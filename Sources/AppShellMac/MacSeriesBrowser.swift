@@ -216,17 +216,17 @@ struct MacSeriesBrowser<Route: Hashable>: View {
     }
 }
 
-private struct MacSeasonTabStyle: ButtonStyle {
+struct MacSeasonTabStyle: ButtonStyle {
     let isSelected: Bool
     @Environment(\.macReduceTransparency) private var opaque
     @Environment(\.themePalette) private var palette
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.subheadline.weight(isSelected ? .semibold : .regular))
+            .controlSize(MacHeroButtonMetrics.controlSize)
+            .font(MacHeroButtonMetrics.font)
             .foregroundStyle(isSelected ? palette.primaryText : palette.secondaryText)
             .padding(.horizontal, PlozzContentTabsLayout.horizontalPadding)
-            .padding(.vertical, PlozzContentTabsLayout.verticalPadding)
             .background {
                 if isSelected {
                     if #available(macOS 26, *), !opaque {

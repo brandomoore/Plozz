@@ -84,7 +84,7 @@ public struct SeriesSeasonPicker<Style: ButtonStyle>: View {
         HStack(spacing: PlozzContentTabsLayout.spacing) {
             ForEach(seasons) { season in
                 season.title
-                    .font(.subheadline.weight(.semibold))
+                    .font(PlozzContentTabsLayout.selectedFont)
                     .lineLimit(1)
                     .fixedSize()
                     .frame(minHeight: PlozzContentTabsLayout.minimumLabelHeight)

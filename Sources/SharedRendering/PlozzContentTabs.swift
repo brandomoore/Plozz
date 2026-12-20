@@ -1,13 +1,29 @@
 #if canImport(SwiftUI)
 import SwiftUI
 
+#if os(macOS)
+package enum MacHeroButtonMetrics {
+    package static let controlSize: ControlSize = .extraLarge
+    package static let font: Font = .headline
+    // Native extra-large capsule height, including its bezel.
+    package static let height: CGFloat = 36
+}
+#endif
+
 /// Shared with callers that need the row's full width before choosing it.
 public enum PlozzContentTabsLayout {
     public static let spacing: CGFloat = 4
+    #if os(macOS)
+    public static let minimumLabelHeight = MacHeroButtonMetrics.height
+    public static let verticalPadding: CGFloat = 0
+    static let selectedFont = MacHeroButtonMetrics.font
+    #else
     public static let minimumLabelHeight: CGFloat = 24
+    public static let verticalPadding: CGFloat = 10
+    static let selectedFont: Font = .subheadline.weight(.semibold)
+    #endif
     public static let verticalInset: CGFloat = 4
     public static let horizontalPadding: CGFloat = 20
-    public static let verticalPadding: CGFloat = 10
 }
 
 #if os(iOS) || os(macOS)

@@ -157,6 +157,19 @@ final class MacHeroBadgeTests: XCTestCase {
             XCTAssertEqual(sizes[0], sizes[1])
             XCTAssertEqual(sizes[0].width, resume ? 156 : 92, accuracy: 12)
             XCTAssertEqual(sizes[0].height, 36, accuracy: 2)
+            if !resume {
+                let season = MediaItem(id: "first", title: "Season 1", kind: .season)
+                for style in [SeasonPickerStyle.tabs, .adaptive] {
+                    let picker = SeriesSeasonPicker(
+                        seasons: [season, MediaItem(id: "next", title: "Season 2", kind: .season)],
+                        selection: season.id, style: style, horizontalInset: 0,
+                        tabStyle: MacSeasonTabStyle.init(isSelected:), onSelect: { _ in }
+                    )
+                    let row = NSHostingView(rootView: picker.frame(width: 540).fixedSize(horizontal: false, vertical: true))
+                    let buttonHeight = row.fittingSize.height - 2 * PlozzContentTabsLayout.verticalInset
+                    XCTAssertEqual(buttonHeight, sizes[0].height, accuracy: 1, "\(style)")
+                }
+            }
         }
         movie.resumePosition = nil
         let chips = MacHeroBadges(ratings: [], familyGuidanceAge: nil, formats: formats)

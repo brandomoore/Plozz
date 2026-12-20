@@ -594,7 +594,8 @@ for **Start Over**, episode and season details, and other actions.
 In **Movie & show details > Season picker**, **Tabs**
 scroll across the page by default. **Menu** lists all seasons, and **Adaptive**
 switches to the menu when the tabs don't fit.
-The season menu shares the media row heading style and spacing. Detail
+Season tabs match the hero Play button's height and font. The season
+menu shares the media row heading style and spacing. Detail
 content starts at the rail inset so paging arrows stay outside the cards.
 Right-click an episode for **Mark Watched Up to Here**.
 This updates unwatched episodes through that card on the selected server only.
