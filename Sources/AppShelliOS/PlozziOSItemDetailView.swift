@@ -755,6 +755,7 @@ private struct PlozziOSCanonicalItemDetailView: View {
                 if detail.item.kind == .series, !isDiscoveryItem {
                     AnyView(PlozziOSInlineSeriesBrowser(
                         viewModel: viewModel,
+                        seasonPickerStyle: appModel.settings.detailPage.settings.seasonPickerStyle,
                         seasons: detail.children.filter { $0.kind == .season },
                         looseEpisodes: detail.children.filter { $0.kind == .episode },
                         initialSeasonID: initialSeasonID,
@@ -2091,6 +2092,7 @@ struct PlozziOSInlineSeriesBrowser: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
     let viewModel: ItemDetailViewModel
+    let seasonPickerStyle: SeasonPickerStyle
     let seasons: [MediaItem]
     let looseEpisodes: [MediaItem]
     let initialEpisode: MediaItem?
@@ -2099,6 +2101,7 @@ struct PlozziOSInlineSeriesBrowser: View {
 
     init(
         viewModel: ItemDetailViewModel,
+        seasonPickerStyle: SeasonPickerStyle = .tabs,
         seasons: [MediaItem],
         looseEpisodes: [MediaItem],
         initialSeasonID: String?,
@@ -2107,6 +2110,7 @@ struct PlozziOSInlineSeriesBrowser: View {
         onPlay: @escaping (MediaItem, Bool) -> Void
     ) {
         self.viewModel = viewModel
+        self.seasonPickerStyle = seasonPickerStyle
         self.seasons = seasons
         self.looseEpisodes = looseEpisodes
         self.initialEpisode = initialEpisode
@@ -2135,32 +2139,14 @@ struct PlozziOSInlineSeriesBrowser: View {
         if !seasons.isEmpty || !looseEpisodes.isEmpty {
             let overviewRequest = viewModel.seasonOverviewRequest(for: selectedSeasonID)
             VStack(alignment: .leading, spacing: 14) {
-                // Detail-path telemetry anchor (PLZXFAN-gated; counts only). Fires
-                // whenever a series page actually builds its episode browser, which
-                // is the surface the "detail reflow" report is about; the return
-                // refresh itself is logged by `DETAILRETURN`.
-                Color.clear
-                    .frame(width: 0, height: 0)
-                    .onAppear {
-                        if FanoutDiagnostics.isEnabled {
-                            FanoutDiagnostics.emit(
-                                "DETAILRAIL appeared seasons=\(seasons.count) "
-                                + "loose=\(looseEpisodes.count) "
-                                + "episodes=\(displayedEpisodes?.count ?? -1)"
-                            )
-                        }
-                    }
                 if !seasons.isEmpty {
-                    PlozzContentTabs(
-                        options: seasons, id: \.id, selection: selectedSeasonID,
-                        horizontalInset: pageInset,
-                        title: { Text(verbatim: $0.title) },
-                        tabIdentifier: { "season-\($0.id)" }
-                    ) { season in
-                        viewModel.selectSeriesSeason(season.id)
+                    SeriesSeasonPicker(
+                        seasons: seasons, selection: selectedSeasonID,
+                        style: seasonPickerStyle, horizontalInset: pageInset,
+                        tabStyle: PlozzSeasonTabStyle.init(isSelected:)
+                    ) { id in
+                        if let id { viewModel.selectSeriesSeason(id) }
                     }
-                    .accessibilityLabel("Season")
-                    .accessibilityIdentifier("series-season-tabs")
                 }
 
                 PlozziOSInlineEpisodeRail(
@@ -2186,6 +2172,14 @@ struct PlozziOSInlineSeriesBrowser: View {
                         { viewModel.retrySeriesSeason(seasonID) }
                     },
                     onPlay: onPlay
+                )
+            }
+            .onAppear {
+                guard FanoutDiagnostics.isEnabled else { return }
+                FanoutDiagnostics.emit(
+                    "DETAILRAIL appeared seasons=\(seasons.count) "
+                    + "loose=\(looseEpisodes.count) "
+                    + "episodes=\(displayedEpisodes?.count ?? -1)"
                 )
             }
             .task(id: overviewRequest) { await viewModel.fillSeasonOverviews(overviewRequest) }

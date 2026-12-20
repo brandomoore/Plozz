@@ -103,7 +103,7 @@ struct MacSettingsCatalog {
             }
         }
         add(.appearance, ["theme", "plozz-logo", "gradient-backgrounds", "progress-bars", "card-labels"])
-        add(.detail, ["detail-ratings", "detail-logo-size", "detail-text-size", "detail-age"])
+        add(.detail, ["detail-ratings", "detail-logo-size", "detail-text-size", "detail-age", "detail-seasons"])
         add(.ratingsAndSpoilers, ["content-ratings", "hide-ratings", "spoilers"])
         if viewer.detailPage.settings.showsHeaderRatings { addRatings(.detail, prefix: "detail", section: .detail) }
         if viewer.spoilers.settings.isEnabled { add(.ratingsAndSpoilers, ["spoiler-treatment"]) }
@@ -212,7 +212,7 @@ struct MacSettingsCatalog {
         entries = (SettingsSearchCatalog.entries + nativeEntries).compactMap { entry in
             guard let route = routes[entry.id], canManage || (route != .editHome && route != .libraries),
                   entry.platform == nil || route == .trackers || route == .downloads || entry.page == .artwork ||
-                      entry.id == "circadian-schedule-mobile" || entry.id.hasPrefix("quality-"),
+                      entry.id == "circadian-schedule-mobile" || entry.id == "detail-seasons" || entry.id.hasPrefix("quality-"),
                   !(profile.isKids && entry.requiresAdultProfile),
                   !entry.page.requiresParentalAuthorization || (!profile.isKids && !session.needsUnlock) else { return nil }
             guard let title = titles[entry.id] else { return entry }

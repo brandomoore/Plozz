@@ -1816,7 +1816,7 @@ struct MacHero: View {
                     .layoutPriority(1)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, detail ? 28 : DesktopMediaRailLayout.pageInset)
+                .padding(.horizontal, detail ? MacDetail.pageInset : DesktopMediaRailLayout.pageInset)
                 .padding(.bottom, detail ? 24 : 40)
                 .opacity(foregroundVisible ? 1 : 0)
                 .allowsHitTesting(slide == nil)
@@ -2515,6 +2515,8 @@ struct MacCardRail<Cards: View>: View {
     let title: Text
     let customTitle: String?
     var preferredWidth: CGFloat = 170
+    var showsHeading = true
+    var initialIndex: Int?
     var browse: MacRailDestination?
     var loadingCard: MacPosterSkeleton?
     var loadMore: (@MainActor () async -> Void)?
@@ -2534,22 +2536,22 @@ struct MacCardRail<Cards: View>: View {
     var body: some View {
         let layout = MacRailLayout(width: viewportWidth ?? 900, preferredWidth: preferredWidth, scale: scale)
         let heading = customTitle.map { Text(verbatim: $0) } ?? title
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 8) {
-                heading.font(.title2.bold()).lineLimit(1).help(heading)
-                    .accessibilityAddTraits(.isHeader)
-                if let browse {
-                    browse.link {
-                        Label("See all", systemImage: "chevron.forward")
+        VStack(alignment: .leading, spacing: DesktopMediaRailLayout.headingSpacing) {
+            if showsHeading {
+                HStack(spacing: 8) {
+                    heading.macRailHeading().lineLimit(1).help(heading)
+                    if let browse {
+                        browse.link {
+                            Label("See all", systemImage: "chevron.forward")
+                        }
+                        .help("See all").accessibilityHint(heading)
                     }
-                    .help("See all").accessibilityHint(heading)
+                    Spacer(minLength: 0)
                 }
-                Spacer(minLength: 0)
+                .labelStyle(.iconOnly)
+                .buttonStyle(.borderless)
+                .padding(.horizontal, inset)
             }
-            .labelStyle(.iconOnly)
-            .buttonStyle(.borderless)
-            .frame(minHeight: 24)
-            .padding(.horizontal, inset)
             Group(subviews: cards(layout.cardWidth)) { cells in
                 row(cells, layout: layout, heading: heading)
             }
@@ -2572,20 +2574,26 @@ struct MacCardRail<Cards: View>: View {
                 }
             }
             .scrollTargetLayout()
-            .id(layoutRevision)
             .frame(width: max(0, CGFloat(cells.count + placeholders) * layout.pitch - layout.spacing), alignment: .leading)
         }
         .scrollDisabled(cells.isEmpty)
         .scrollTargetBehavior(.viewAligned)
         .scrollIndicators(.hidden)
         .scrollPosition($position)
+        .id(layoutRevision)
         .onScrollPhaseChange { _, phase in
             pagingAnimation = phase == .animating
             guard !pagingAnimation, let target = pendingPage else { return }
             pendingPage = nil
             if phase == .idle { scroll(to: target) }
         }
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { viewportWidth = $0 }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
+            if viewportWidth == nil, let initialIndex, initialIndex > 0 {
+                let fitted = MacRailLayout(width: width, preferredWidth: preferredWidth, scale: scale)
+                position.scrollTo(x: CGFloat(min(initialIndex, max(0, cells.count - fitted.count))) * fitted.pitch)
+            }
+            viewportWidth = width
+        }
         .onScrollGeometryChange(for: Int.self) { geometry in
             let offset = geometry.contentOffset.x + geometry.contentInsets.leading
             return Int((offset / layout.pitch).rounded())
@@ -2593,7 +2601,8 @@ struct MacCardRail<Cards: View>: View {
         .onChange(of: layout) { [first] _, layout in
             pendingPage = nil
             guard first > 0 else { return }
-            // Offscreen slots retain their old widths in a scrolled lazy stack.
+            // Recreate the scroller with the fitted offset so AppKit doesn't also
+            // apply its own resize correction to the newly sized lazy stack.
             layoutRevision &+= 1
             let last = max(0, cells.count - layout.count)
             position.scrollTo(x: CGFloat(min(first, last)) * layout.pitch)
@@ -3682,15 +3691,14 @@ private struct MacDetailChildren: View {
             if subject.locallyValidatedPlayableSource, !subject.opensExternalSource {
                 MacSeriesBrowser(library: library, subject: subject) { MacTitleRoute(item: $0) }
                     .id(subject.stablePresentationID)
-                    .padding(.horizontal, 28)
             }
         } else if !items.isEmpty {
             let episodes = items.allSatisfy { $0.kind == .episode }
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: DesktopMediaRailLayout.headingSpacing) {
                 if episodes {
-                    Text("Episodes").font(.title2.bold()).accessibilityAddTraits(.isHeader).padding(.horizontal, 28)
+                    Text("Episodes").macRailHeading().padding(.horizontal, MacDetail.pageInset)
                 } else if items.allSatisfy({ $0.kind == .season }) {
-                    Text("Seasons").font(.title2.bold()).accessibilityAddTraits(.isHeader).padding(.horizontal, 28)
+                    Text("Seasons").macRailHeading().padding(.horizontal, MacDetail.pageInset)
                 }
                 MacGrid(items: items, landscape: episodes || LibrarySection.Style.poster.forMediaGroup(items) == .landscape)
             }
@@ -3703,8 +3711,8 @@ private struct MacDetailExtras: View {
     @Environment(MacSession.self) private var session
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Extras").font(.title2.bold()).accessibilityAddTraits(.isHeader)
+        VStack(alignment: .leading, spacing: DesktopMediaRailLayout.headingSpacing) {
+            Text("Extras").macRailHeading()
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 220, maximum: 340), spacing: 12)], alignment: .leading, spacing: 10) {
                 ForEach(extras) { extra in
                     let title = session.spoilers.title(for: extra.item)
@@ -3722,11 +3730,12 @@ private struct MacDetailExtras: View {
                     .accessibilityLabel("Play \(title)")
                 }
             }
-        }.padding(.horizontal, 28)
+        }.padding(.horizontal, MacDetail.pageInset)
     }
 }
 
 struct MacDetail: View {
+    static let pageInset = MacRailLayout.inset
     let library: MacLibrary
     private var provider: any MediaProvider { library.provider }
     let item: MediaItem
@@ -3802,7 +3811,7 @@ struct MacDetail: View {
                             if !Task.isCancelled { versionError = true }
                         }
                     }
-                if versionError { Text("Couldn't load versions").padding(.horizontal, 28) }
+                if versionError { Text("Couldn't load versions").padding(.horizontal, Self.pageInset) }
                 if let resolved {
                     MacDetailChildren(library: library, subject: resolved, items: children)
                     if !session.spoilers.shouldHideText(for: resolved) {
@@ -3819,7 +3828,7 @@ struct MacDetail: View {
                         }
                     }
                 }
-                if let failure { Text(failure).padding(.horizontal, 28) }
+                if let failure { Text(failure).padding(.horizontal, Self.pageInset) }
                 else if resolved == nil { ProgressView().frame(maxWidth: .infinity) }
             }.padding(.bottom, 28)
         }

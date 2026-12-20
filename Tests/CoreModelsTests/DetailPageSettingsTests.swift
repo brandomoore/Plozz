@@ -37,6 +37,7 @@ final class DetailPageSettingsTests: XCTestCase {
     func testLegacyCountDoesNotHideSelectedSources() throws {
         let data = Data(#"{"maxHeaderRatings":1,"enabledRatingSources":["imdb","tmdb"]}"#.utf8)
         let settings = try JSONDecoder().decode(DetailPageSettings.self, from: data)
+        XCTAssertEqual(settings.seasonPickerStyle, .tabs)
         XCTAssertEqual(settings.headerRatings(
             from: [critics, audience, imdb, tmdb], isAnime: false, hidesRatings: false
         ), [imdb, tmdb])
@@ -144,7 +145,7 @@ final class DetailPageSettingsTests: XCTestCase {
     func testCodableReadsLegacySettingsWithoutResettingChoices() throws {
         let selected = DetailPageSettings(
             showsHeaderRatings: false,
-            ratingSourceOrder: [.imdb, .tmdb], enabledRatingSources: [.tmdb]
+            ratingSourceOrder: [.imdb, .tmdb], enabledRatingSources: [.tmdb], seasonPickerStyle: .menu
         )
         let encoder = JSONEncoder()
         let decoder = JSONDecoder()
@@ -220,6 +221,7 @@ final class DetailPageSettingsTests: XCTestCase {
             },
             enabledRatingSources: [.imdb, .community]
         )
+        selected.seasonPickerStyle = .adaptive
         selected.setEnabled(false, provider: .init(.imdb), for: .movies)
         first.save(selected)
         XCTAssertEqual(first.load(), selected)
@@ -254,6 +256,7 @@ final class DetailPageSettingsTests: XCTestCase {
             "enabledRatingSources": [RatingSource.imdb.rawValue]
         ], forKey: DetailPageSettingsStore.baseKey)
         let settings = DetailPageSettingsStore(defaults: defaults).load()
+        XCTAssertEqual(settings.seasonPickerStyle, .tabs)
         XCTAssertFalse(settings.showsHeaderRatings)
         XCTAssertEqual(settings.ratingSourceOrder, [.imdb])
         XCTAssertEqual(settings.enabledRatingSources, [.imdb])

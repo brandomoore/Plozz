@@ -165,7 +165,7 @@ struct MacDiscoverRail: View {
             }
             .id(model.filters)
         } else {
-            Text(row.feed.title).font(.title2.bold()).padding(.horizontal, MacRailLayout.inset)
+            Text(row.feed.title).macRailHeading().padding(.horizontal, MacRailLayout.inset)
         }
         MacDiscoverFooter(model: model, row: row, empty: items.isEmpty)
     }

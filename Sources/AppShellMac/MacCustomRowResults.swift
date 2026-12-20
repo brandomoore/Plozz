@@ -56,7 +56,7 @@ struct MacCustomRowResults: View {
 
     var body: some View {
         let title = section.localizedTitle.map(Text.init) ?? Text(verbatim: section.title)
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: DesktopMediaRailLayout.headingSpacing) {
             if dismissed {
                 EmptyView()
             } else if !expanded, items.isEmpty, request != nil {
@@ -64,7 +64,7 @@ struct MacCustomRowResults: View {
                             loadingCard: .init(style: section.cardStyle, titleLogo: section.titleLogo)) { _ in EmptyView() }
             } else if expanded || items.isEmpty {
                 HStack {
-                    title.font(.title2.bold()).accessibilityAddTraits(.isHeader)
+                    title.macRailHeading()
                     if let query {
                         Spacer()
                         Menu("Sort By", systemImage: "arrow.up.arrow.down") {

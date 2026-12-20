@@ -589,9 +589,15 @@ without repeating the search. Select a portrait in Search or on a detail page to
 **Known for** and any biography the server supplies. Credits use each
 server's own person IDs, not a name-only match across accounts.
 A series opens on the season from Continue Watching
-when available. Choose a season in place, open episode details, or click the
-thumbnail to play. Right-click an episode for **Mark Watched Up to Here**.
-This updates unwatched episodes through that row on the selected server only.
+when available. Click an episode to play or resume it. Use its ellipsis menu
+for **Start Over**, episode and season details, and other actions.
+In **Movie & show details > Season picker**, **Tabs**
+scroll across the page by default. **Menu** lists all seasons, and **Adaptive**
+switches to the menu when the tabs don't fit.
+The season menu shares the media row heading style and spacing. Detail
+content starts at the rail inset so paging arrows stay outside the cards.
+Right-click an episode for **Mark Watched Up to Here**.
+This updates unwatched episodes through that card on the selected server only.
 It isn't available with tracker-only history. **Refresh Metadata** queues a
 server refresh from the context menu of a supported library title or episode.
 

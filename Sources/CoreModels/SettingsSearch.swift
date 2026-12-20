@@ -598,6 +598,8 @@ public enum SettingsSearchCatalog {
               keywords: "movie show ratings review scores reviews stars external"),
         .init("detail-age", page: .detail, title: "Show Common Sense age",
               keywords: "movie show family guidance recommended age children appropriate"),
+        .init("detail-seasons", page: .detail, title: "Season picker",
+              keywords: "tv shows series seasons episodes tabs buttons dropdown menu adaptive layout", platform: .mobile),
         .init("live-start", page: .liveTV, title: "Live TV opens to",
               keywords: "start live channel guide categories default screen"),
         .init("channel-order", page: .liveTV, title: "Channel order",

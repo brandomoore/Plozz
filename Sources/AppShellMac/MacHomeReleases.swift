@@ -330,8 +330,8 @@ struct MacUpcomingPage: View {
                             }
                         }
                         ForEach(groups.keys.sorted(), id: \.self) { date in
-                            VStack(alignment: .leading) {
-                                Text(date, format: .dateTime.weekday(.wide).month(.wide).day()).font(.title2.bold())
+                            VStack(alignment: .leading, spacing: DesktopMediaRailLayout.headingSpacing) {
+                                Text(date, format: .dateTime.weekday(.wide).month(.wide).day()).macRailHeading()
                                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 150 * scale), spacing: 16 * scale)],
                                           spacing: 20 * scale) {
                                     ForEach(groups[date] ?? []) { release in

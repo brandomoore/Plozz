@@ -83,7 +83,7 @@ struct MacDetailInformation: View {
                         }
                     }
                 }
-                .padding(.horizontal, 28)
+                .padding(.horizontal, MacDetail.pageInset)
                 .padding(.vertical, 12)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -97,8 +97,8 @@ struct MacDetailInformation: View {
     }
 
     private func section(_ title: LocalizedStringResource, @ViewBuilder content: () -> some View) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(title).font(.title2.bold()).accessibilityAddTraits(.isHeader)
+        VStack(alignment: .leading, spacing: DesktopMediaRailLayout.headingSpacing) {
+            Text(title).macRailHeading()
             content()
         }
     }

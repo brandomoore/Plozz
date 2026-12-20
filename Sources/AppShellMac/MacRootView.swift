@@ -3455,6 +3455,10 @@ private struct MacScreenPreferences: View {
                                       ratings: $detail.settings, expanded: ratingsExpanded, library: session.library)
                     if session.library != nil, viewer.hero.allowsDiscovery { MacRelatedControl(preference: viewer.related) }
                 }
+                MacSettingsSection(title: "TV Shows", systemImage: "tv") {
+                    SeasonPickerSetting(selection: $detail.settings.seasonPickerStyle)
+                        .macSetting("detail-seasons")
+                }
             } else {
                 @Bindable var spoilers = viewer.spoilers
                 MacSettingsSection(title: "Ratings", systemImage: "star") {

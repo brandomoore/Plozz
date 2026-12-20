@@ -654,6 +654,12 @@ Movie & show details exposes episodes, related titles, and extras. Central prese
 replace all overrides; contextual edits preserve other views. Screen-specific
 sizing stays with its screen, while overall display size stays in Appearance.
 
+On iPhone, iPad and Mac, Movie & show details also stores the profile's
+**Season picker** in `DetailPageSettings`: scrolling **Tabs** (default),
+**Menu**, or **Adaptive** based on the actual width of the season names.
+Changing presentation does not change the selected season or resume target.
+Apple TV keeps its focus-driven season bar.
+
 Collection-cover layout is a presentation setting, not a browse filter.
 Libraries lists collection directories alongside video libraries and
 owns each library's Auto/Posters/Landscape choice. Collection-only directories

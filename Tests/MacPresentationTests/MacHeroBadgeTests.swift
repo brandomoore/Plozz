@@ -197,7 +197,7 @@ final class MacHeroBadgeTests: XCTestCase {
             }
             XCTAssertGreaterThanOrEqual(height, size.height * 0.78)
             XCTAssertLessThan(height, size.height)
-            let bitmap = try await settledHero(in: host, scheme: scheme, playOrigin: .init(x: 28, y: height - 24 - 36))
+            let bitmap = try await settledHero(in: host, scheme: scheme, playOrigin: .init(x: MacDetail.pageInset, y: height - 24 - 36))
             let scale = bitmap.pixelsWide / Int(size.width)
             for x in [8, Int(size.width / 2), Int(size.width) - 8] {
                 let pixel = try XCTUnwrap(bitmap.colorAt(x: x * scale, y: 5 * scale)?.usingColorSpace(.sRGB))

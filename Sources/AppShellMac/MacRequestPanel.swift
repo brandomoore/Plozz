@@ -1,6 +1,7 @@
 #if os(macOS)
 import CoreModels
 import SeerService
+import SharedRendering
 import SwiftUI
 
 @MainActor @Observable
@@ -87,9 +88,9 @@ struct MacRequestPanel: View {
     var body: some View {
         let seer = discovery.seer
         if let scope = discovery.audience, seer.isConfigured {
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: DesktopMediaRailLayout.headingSpacing) {
                 HStack {
-                    Text("Requests").font(.title2.bold()).accessibilityAddTraits(.isHeader)
+                    Text("Requests").macRailHeading()
                     if !seer.profileConnections.offersChoice, let name = seer.requestAccountName {
                         Text(verbatim: name).foregroundStyle(.secondary)
                     }

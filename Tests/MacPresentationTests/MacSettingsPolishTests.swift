@@ -108,6 +108,7 @@ final class MacSettingsPolishTests: XCTestCase {
         XCTAssertEqual(routes["home-row-arrangement"], .editHome)
         XCTAssertEqual(routes["card-label-view-browse"], .libraryPresentation)
         XCTAssertEqual(routes["detail-logo-size"], .detail)
+        XCTAssertEqual(routes["detail-seasons"], .detail)
         XCTAssertEqual(routes["content-ratings"], .ratingsAndSpoilers)
         XCTAssertEqual(routes["manage-profiles"], .profiles)
         let groups = MacPlaybackSettings(session: session).sidebarGroups
@@ -117,6 +118,7 @@ final class MacSettingsPolishTests: XCTestCase {
         XCTAssertTrue(groups.allSatisfy { !$0.pages.isEmpty })
         let index = SettingsSearchIndex(entries: MacSettingsCatalog(session: session).entries, locale: Locale(identifier: "en"))
         XCTAssertEqual(index.results(for: "Player URL template").first?.id, "external-template")
+        XCTAssertEqual(index.results(for: "season picker").first?.id, "detail-seasons")
         XCTAssertEqual(routes["external-template"], .playback)
         XCTAssertEqual(index.results(for: "Match server").first?.id, "home-row-arrangement")
         XCTAssertEqual(index.results(for: "Edit Home").first?.id, "home-row-arrangement")
@@ -984,6 +986,27 @@ final class MacSettingsPolishTests: XCTestCase {
         XCTAssertEqual(restored.viewer?.contentRatings.showsRatings, false)
         restored.select(profile: guest.profileID)
         XCTAssertEqual(restored.viewer?.contentRatings.showsRatings, true)
+    }
+
+    func testSeasonPickerMenuPersistsForTheCurrentViewer() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let session = MacSession(defaults: defaults, initialVolume: 0)
+        session.restore { AccountStore(secureStore: InMemorySecureStore()) }
+        let viewer = try XCTUnwrap(session.viewer)
+        let host = NSHostingView(rootView: MacPlaybackSettings(session: session, page: .detail)
+            .defaultAppStorage(defaults).environment(\.locale, Locale(identifier: "en_US")))
+        host.sizingOptions = []
+        let window = offscreenWindow(size: .init(width: 800, height: 620))
+        window.contentView = host
+        window.orderBack(nil)
+        defer { window.close() }
+        let point = try await renderedPoint("Tabs", in: host, capture: "Season-picker-settings")
+        try await selectMenuItem("Adaptive", replacing: "Tabs", in: window, at: point, choices: ["Tabs", "Menu", "Adaptive"])
+        _ = try await renderedPoint("Adaptive", in: host)
+        XCTAssertEqual(MacViewer(profileID: viewer.profileID, defaults: defaults).detailPage.settings.seasonPickerStyle, .adaptive)
+        XCTAssertEqual(MacViewer(profileID: "Guest", defaults: defaults).detailPage.settings.seasonPickerStyle, .tabs)
     }
 
     func testDetailHeaderControlsPersistWithoutChangingHomeOrAnotherProfile() async throws {

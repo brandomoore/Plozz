@@ -108,8 +108,8 @@ public struct PlozzSeasonTabStyle: ButtonStyle {
                 // swipe. The scale lift below still animates — that's the nice bit on
                 // single left/right steps, and being pure geometry it leaves no ghost.
                 .transaction { $0.animation = nil }
-                .padding(.horizontal, 20)
-                .padding(.vertical, 10)
+                .padding(.horizontal, PlozzContentTabsLayout.horizontalPadding)
+                .padding(.vertical, PlozzContentTabsLayout.verticalPadding)
                 .background(pill)
                 .scaleEffect(configuration.isPressed ? 0.96 : (isFocused ? 1.06 : 1.0))
                 .animation(.easeOut(duration: 0.16), value: isFocused)
