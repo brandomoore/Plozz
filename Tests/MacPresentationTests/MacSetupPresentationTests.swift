@@ -2797,7 +2797,7 @@ final class MacSetupPresentationTests: XCTestCase {
                 MacNewProfile(session: session).macAppearance(viewer.appearance)
             }
             try await render("ManageProfiles-\(scheme == .dark ? "dark" : "light")",
-                             size: CGSize(width: 510, height: 480), scheme: scheme) {
+                             size: CGSize(width: 510, height: 560), scheme: scheme) {
                 MacProfileManagement(session: session) { _, _ in XCTFail("Unexpected Plex selection") }
                     .macAppearance(viewer.appearance)
             }

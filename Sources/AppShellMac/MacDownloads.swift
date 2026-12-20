@@ -51,12 +51,75 @@ struct MacDownloadLabel {
     }
 }
 
+private struct MacDownloadPage: Hashable {
+    let catalog: String
+    let generation: UUID
+    let destination: DownloadNotificationDestination
+    let notification: MacDownloadRoute?
+
+    @MainActor
+    init(_ downloads: MacDownloads, destination: DownloadNotificationDestination, notification: MacDownloadRoute? = nil) {
+        catalog = downloads.catalog
+        generation = downloads.generation
+        self.destination = destination
+        self.notification = notification
+    }
+}
+
+struct MacDownloadOrigin {
+    let downloads: MacDownloads
+    let record: DownloadedMediaRecord
+
+    func matches(_ item: MediaItem, version: MediaVersion?) -> Bool {
+        guard record.snapshot.sourceItemID == item.id, record.snapshot.sourceAccountID == item.sourceAccountID,
+              record.snapshot.kind == item.kind else { return false }
+        guard let version else { return true }
+        return (version.sourceItemID ?? item.id) == item.id &&
+            (version.sourceAccountID ?? item.sourceAccountID) == item.sourceAccountID &&
+            (version.id == record.versionID || (version.playbackMediaSourceID != nil &&
+                version.playbackMediaSourceID == record.managedHTTPSource?.mediaSourceID))
+    }
+}
+
+extension EnvironmentValues {
+    @Entry var macDownloadOrigin: MacDownloadOrigin?
+}
+
+private extension MacDownloads {
+    func detailItem(for record: DownloadedMediaRecord, session: MacSession) -> MediaItem? {
+        guard let owner, owner.authorizes(record), session.library?.source(account.id) === owner,
+              session.viewer === owner.viewer, session.profileID == owner.profileID, !session.switchingProfile,
+              !session.needsUnlock, let id = record.snapshot.sourceItemID,
+              records.contains(where: { $0.downloadDestination == record.downloadDestination }) else { return nil }
+        let snapshot = record.snapshot
+        let landscape = artwork(for: record)
+        let poster = artwork(for: record, role: .poster)
+        var item = MediaItem(
+            id: id, title: snapshot.title, kind: snapshot.kind, overview: snapshot.overview,
+            parentTitle: snapshot.seriesTitle, seasonNumber: snapshot.seasonNumber, episodeNumber: snapshot.episodeNumber,
+            productionYear: snapshot.year, officialRating: snapshot.officialRating, genres: snapshot.genres ?? [],
+            seriesID: snapshot.seriesID, seasonID: snapshot.seasonID, runtime: snapshot.runtime,
+            resumePosition: snapshot.resumePosition, isPlayed: snapshot.isPlayed ?? false,
+            posterURL: snapshot.kind == .episode ? landscape : poster, seriesPosterURL: snapshot.kind == .episode ? poster : nil,
+            backdropURL: landscape, logoURL: artwork(for: record, role: .logo), providerIDs: snapshot.providerIDs,
+            allowsTitleBasedMetadataMatching: !session.offlineMode, sourceAccountID: account.id, libraryID: snapshot.libraryID
+        )
+        if let version = record.versionID {
+            item.versions = [.init(id: version, name: record.versionLabel, sourceItemID: id, sourceAccountID: account.id,
+                                   providerMediaSourceID: record.managedHTTPSource?.mediaSourceID ?? version)]
+            item.selectedVersionID = version
+        }
+        return owner.playback.trackerWatchHistory.project(item)
+    }
+}
+
 struct MacDownloadsView: View {
     let downloads: MacDownloads
     var notificationID: UUID?
-    @State private var notificationRoute: MacDownloadRoute?
+    @State private var selection: MacDownloadPage?
     @Environment(MacSession.self) private var session
     @Environment(\.themePalette) private var palette
+    @Environment(\.macBrowserPath) private var path
 
     private var sources: [MacDownloads] {
         guard let sources = session.library?.downloadSources, sources.contains(where: { $0 === downloads }) else {
@@ -73,10 +136,14 @@ struct MacDownloadsView: View {
                 if empty {
                     ContentUnavailableView("No Downloads", systemImage: "arrow.down.circle",
                                            description: Text("Downloaded movies and episodes appear here."))
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, DownloadLayout.sectionInset)
                 } else {
                     ForEach(sources, id: \.account.id) { source in
                         if source.available, !source.records.isEmpty {
-                            MacDownloadSection(downloads: source, multiple: sources.count > 1)
+                            MacDownloadSection(downloads: source, multiple: sources.count > 1) { destination in
+                                open(MacDownloadPage(source, destination: destination))
+                            }
                         }
                     }
                 }
@@ -92,25 +159,101 @@ struct MacDownloadsView: View {
             }
         }
         .task(id: notificationID) {
-            guard !Task.isCancelled, let notificationID, session.library?.downloadSources.first === downloads else { return }
-            notificationRoute = session.claimDownloadRoute(notificationID)
+            guard !Task.isCancelled, let notificationID, session.library?.downloadSources.first === downloads,
+                  let route = session.claimDownloadRoute(notificationID), let source = route.source(in: session) else { return }
+            selection = MacDownloadPage(source, destination: route.destination, notification: route)
         }
-        .navigationDestination(item: $notificationRoute) { route in
-            if let source = route.source(in: session) {
-                ScrollView {
-                    MacDownloadSection(downloads: source, multiple: sources.count > 1, destination: route.destination)
-                        .frame(maxWidth: DownloadLayout.maximumWidth)
-                        .padding(DownloadLayout.pageInset)
+        .navigationDestination(for: MacDownloadPage.self, destination: page)
+        .navigationDestination(item: $selection, destination: page)
+    }
+
+    private func open(_ page: MacDownloadPage) {
+        if let path { path.wrappedValue.append(page) }
+        else { selection = page }
+    }
+
+    @ViewBuilder private func page(_ page: MacDownloadPage) -> some View {
+        if let source = sources.first(where: { $0.catalog == page.catalog && $0.generation == page.generation }),
+           let owner = source.owner, session.library?.source(owner.account.id) === owner,
+           session.viewer === owner.viewer, session.profileID == owner.profileID, !session.switchingProfile, !session.needsUnlock,
+           page.notification == nil || page.notification?.source(in: session) === source {
+            MacDownloadDestination(downloads: source, multiple: sources.count > 1, destination: page.destination)
+        } else {
+            ContentUnavailableView("Download unavailable", systemImage: "arrow.down.circle")
+        }
+    }
+}
+
+private struct MacDownloadDestination: View {
+    let downloads: MacDownloads
+    let multiple: Bool
+    let destination: DownloadNotificationDestination
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.themePalette) private var palette
+    @Environment(MacSession.self) private var session
+    @State private var item: DownloadNotificationDestination?
+
+    var body: some View {
+        Group {
+            if case .item = destination {
+                detail(destination)
+            } else {
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        MacDownloadSection(downloads: downloads, multiple: multiple, destination: destination) { item = $0 }
+                            .frame(maxWidth: DownloadLayout.maximumWidth)
+                            .padding(DownloadLayout.pageInset)
+                            .frame(maxWidth: .infinity)
+                    }
+                    .task(id: destination) {
+                        guard case let .show(_, seasonID?) = destination else { return }
+                        await Task.yield()
+                        if !Task.isCancelled { proxy.scrollTo(seasonID, anchor: .top) }
+                    }
                 }
+            }
+        }
+        .background { MacPageBackground() }
+        .tint(palette.accent)
+        .navigationDestination(item: $item, destination: detail)
+        .onChange(of: exists) { _, exists in
+            if !exists { dismiss() }
+        }
+    }
+
+    @ViewBuilder private func detail(_ destination: DownloadNotificationDestination) -> some View {
+        if let root = session.library, let owner = downloads.owner,
+           let record = downloads.records.first(where: { $0.downloadDestination == destination }),
+           let item = downloads.detailItem(for: record, session: session) {
+            if !session.offlineMode {
+                MacSourceDetail(root: root, owner: owner, item: item)
+                    .environment(\.macDownloadOrigin, record.status == .completed ? MacDownloadOrigin(downloads: downloads, record: record) : nil)
+                    .background { MacPageBackground() }
+            } else if record.status == .completed {
+                MacOfflineDetail(item: item, playDownload: { restart in
+                    Task { await downloads.play(record, session: session, restart: restart) }
+                })
+                .background { MacPageBackground() }
             } else {
                 ContentUnavailableView("Download unavailable", systemImage: "arrow.down.circle")
             }
+        } else {
+            ContentUnavailableView("Download unavailable", systemImage: "arrow.down.circle")
+        }
+    }
+
+    private var exists: Bool {
+        switch destination {
+        case let .show(id, _): DownloadLibrary.make(from: downloads.records).shows.contains { $0.id == id }
+        case let .item(key, createdAt): downloads.records.contains { $0.identityKey == key && $0.createdAt == createdAt }
+        case .library, .unavailable: false
         }
     }
 }
 
 private struct MacDownloadsHeading: View {
     let sources: [MacDownloads]
+    @Environment(MacSession.self) private var session
 
     var body: some View {
         HStack {
@@ -127,6 +270,26 @@ private struct MacDownloadsHeading: View {
                 .foregroundStyle(.secondary)
                 .help("Storage used by completed downloads")
                 .accessibilityLabel("Downloaded: \(bytes, format: .byteCount(style: .file))")
+            }
+            if let viewer = session.viewer, !session.switchingProfile {
+                NavigationLink {
+                    if viewer === session.viewer, !session.switchingProfile {
+                        MacDownloadPreferences(settings: viewer.downloadSettings, session: session)
+                            .formStyle(.grouped)
+                            .toggleStyle(MacSettingsSwitchStyle())
+                            .scrollContentBackground(.hidden)
+                            .frame(maxWidth: DownloadLayout.maximumWidth)
+                            .frame(maxWidth: .infinity)
+                            .background { MacPageBackground(settings: true) }
+                            .navigationTitle("Download Settings")
+                    }
+                } label: {
+                    Label("Download Settings", systemImage: "gearshape")
+                }
+                .labelStyle(.iconOnly)
+                .modifier(MacHeroButton(.icon))
+                .help("Download Settings")
+                .accessibilityIdentifier("download-settings")
             }
         }
     }
@@ -162,14 +325,19 @@ struct MacDownloadRemovalConfirmation: ViewModifier {
     }
 }
 
+private extension DownloadedMediaRecord {
+    var downloadDestination: DownloadNotificationDestination { .item(identityKey: identityKey, createdAt: createdAt) }
+}
+
 private struct MacDownloadSection: View {
     let downloads: MacDownloads
     let multiple: Bool
     var destination: DownloadNotificationDestination = .library
+    let open: (DownloadNotificationDestination) -> Void
     @Environment(MacSession.self) private var session
     @Environment(\.macBrowserPath) private var path
     @State private var removal: [DownloadedMediaRecord] = []
-    @State private var selected: Set<String> = []
+    @State private var selected: Set<DownloadNotificationDestination> = []
     @State private var editing = false
 
     var body: some View {
@@ -177,24 +345,19 @@ private struct MacDownloadSection: View {
             if destination != .library { sourceHeading }
             switch destination {
             case .library: libraryContents
-            case let .item(key, createdAt):
-                if let record = downloads.records.first(where: {
-                    $0.identityKey == key && $0.createdAt == createdAt && $0.status == .completed
-                }) { row(record) }
-            case let .show(id, seasonID):
+            case let .show(id, _):
                 if let show = DownloadLibrary.make(from: downloads.records).shows.first(where: { $0.id == id }) {
-                    Text(verbatim: show.title).font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
-                    ForEach(show.seasons.filter { seasonID == nil || $0.id == seasonID }) { season in
-                        MacDownloadSeasonHeading(season: season)
-                        ForEach(season.records) { row($0, season: season.title) }
-                    }
+                    showContents(show)
+                } else {
+                    ContentUnavailableView("Download unavailable", systemImage: "arrow.down.circle")
                 }
-            case .unavailable:
+            case .item, .unavailable:
                 ContentUnavailableView("Download unavailable", systemImage: "arrow.down.circle")
             }
         }
-        .padding(.top, multiple || destination != .library ? DownloadLayout.sectionInset : 0)
+        .padding(.top, multiple ? DownloadLayout.sectionInset : 0)
         .modifier(MacDownloadRemovalConfirmation(downloads: downloads, removal: $removal) { selected.removeAll() })
+        .onChange(of: downloads.generation) { editing = false; selected.removeAll() }
     }
 
     @ViewBuilder private var sourceHeading: some View {
@@ -213,8 +376,7 @@ private struct MacDownloadSection: View {
             } else {
                 MacDownloadsHeading(sources: [downloads])
             }
-            Button(editing ? "Done" : "Edit") { editing.toggle(); selected.removeAll() }
-                .downloadCapsule()
+            editButton
             if !editing {
                 Menu {
                     if activity.isRunning {
@@ -231,14 +393,7 @@ private struct MacDownloadSection: View {
             }
         }
         if editing {
-            HStack {
-                Text("Selected: \(selected.count)").foregroundStyle(.secondary).monospacedDigit()
-                Spacer()
-                Button("Select All") { selected = Set(records.map(\.identityKey)) }.downloadCapsule()
-                Button("Remove Selected", role: .destructive) {
-                    removal = records.filter { selected.contains($0.identityKey) }
-                }.downloadCapsule().disabled(selected.isEmpty)
-            }
+            selectionActions(records)
         } else if !session.offlineMode, !activity.transfers.isEmpty {
             MacDownloadSummary(activity: activity, limit: downloads.settings.policy.maximumBytesPerSecond) {
                 toggleTransfers(records, running: activity.isRunning)
@@ -250,24 +405,80 @@ private struct MacDownloadSection: View {
                 row(movie.record)
                     .macCardPresentation(session.viewer?.cards.style ?? .default)
             case .show(let show):
-                DisclosureGroup {
-                    ForEach(show.seasons) { season in
-                        DisclosureGroup {
-                            ForEach(season.records) { row($0, season: season.title) }
-                        } label: {
-                            MacDownloadSeasonHeading(season: season)
-                        }
-                        .disclosureGroupStyle(MacDownloadDisclosureStyle(title: season.title) {
-                            groupActions(season.records, isShow: false)
-                        })
-                    }
-                } label: {
-                    MacDownloadShowSummary(show: show, downloads: downloads)
+                showRow(show).macCardPresentation(session.viewer?.cards.style ?? .default)
+            }
+        }
+    }
+
+    private var editButton: some View {
+        Button(editing ? "Done" : "Edit") { editing.toggle(); selected.removeAll(); removal = [] }
+            .modifier(MacHeroButton(.secondary))
+            .fixedSize()
+    }
+
+    private func selectionActions(_ records: [DownloadedMediaRecord]) -> some View {
+        let ids = Set(records.map(\.downloadDestination))
+        let selection = selected.intersection(ids)
+        return HStack {
+            Text("Selected: \(selection.count)").foregroundStyle(.secondary).monospacedDigit()
+            Spacer()
+            Button("Select All") { selected = ids }.downloadCapsule()
+            Button("Remove Selected", role: .destructive) {
+                removal = records.filter { selection.contains($0.downloadDestination) }
+            }.downloadCapsule().disabled(selection.isEmpty)
+        }
+        .onChange(of: ids) { selected.formIntersection(ids) }
+    }
+
+    @ViewBuilder private func showRow(_ show: DownloadedShow) -> some View {
+        let summary = MacDownloadShowSummary(show: show, downloads: downloads)
+        if editing {
+            let ids = Set(show.records.map(\.downloadDestination))
+            Toggle(isOn: Binding(get: { ids.isSubset(of: selected) }, set: { value in
+                if value { selected.formUnion(ids) } else { selected.subtract(ids) }
+            })) { summary }
+            .toggleStyle(.checkbox)
+        } else {
+            MacDownloadCompactRow(title: show.title, actions: { groupActions(show.records, isShow: true) }) {
+                Button { open(.show(id: show.id, seasonID: nil)) } label: {
+                    summary.contentShape(.rect)
                 }
-                .disclosureGroupStyle(MacDownloadDisclosureStyle(title: show.title) {
-                    groupActions(show.records, isShow: true)
-                })
-                .macCardPresentation(session.viewer?.cards.style ?? .default)
+                .buttonStyle(.plain)
+                .help("Show downloaded episodes")
+                .accessibilityHint("Show downloaded episodes")
+            }
+        }
+    }
+
+    @ViewBuilder private func showContents(_ show: DownloadedShow) -> some View {
+        HStack {
+            Text(verbatim: show.title).font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
+            Spacer()
+            editButton
+        }
+        if editing { selectionActions(show.records) }
+        ForEach(show.seasons) { season in
+            MacDownloadCompactRow(title: season.title, actions: { groupActions(season.records, isShow: false) }) {
+                HStack {
+                    MacDownloadSeasonHeading(season: season)
+                    Spacer()
+                    let running = season.records.contains(where: \.status.isActive)
+                    if !session.offlineMode, running || season.records.contains(where: { $0.status == .paused || $0.status == .failed }) {
+                        Button { toggleTransfers(season.records, running: running) } label: {
+                            Image(systemName: running ? "pause.fill" : "play.fill")
+                                .frame(width: 36, height: 36).contentShape(.rect)
+                        }
+                        .buttonStyle(.plain)
+                        .help(running ? Text("Pause") : Text("Resume"))
+                        .accessibilityLabel(running ? Text("Pause \(season.title)") : Text("Resume \(season.title)"))
+                    }
+                }
+            }
+            .padding(.top, DownloadLayout.rowSpacing)
+            .id(season.id)
+            ForEach(season.records) { record in
+                row(record, season: season.title)
+                    .macCardPresentation(session.viewer?.cards.style ?? .default)
             }
         }
     }
@@ -302,11 +513,14 @@ private struct MacDownloadSection: View {
     }
 
     private func row(_ record: DownloadedMediaRecord, season: String? = nil) -> some View {
+        let key = record.downloadDestination
         let label = MacDownloadLabel(record, spoilers: session.spoilers, season: season)
-        let selection = Binding(get: { selected.contains(record.identityKey) }, set: { value in
-            if value { selected.insert(record.identityKey) } else { selected.remove(record.identityKey) }
+        let selection = Binding(get: { selected.contains(key) }, set: { value in
+            if value { selected.insert(key) } else { selected.remove(key) }
         })
-        return MacDownloadRow(record: record, label: label, play: {
+        return MacDownloadRow(record: record, label: label, open: {
+            open(key)
+        }, play: {
             Task { await downloads.play(record, session: session) }
         }, pause: {
             Task { await downloads.pause(record) }
@@ -322,14 +536,8 @@ private struct MacDownloadSection: View {
     }
 
     private func openSource(_ record: DownloadedMediaRecord) {
-        guard !session.offlineMode, let owner = downloads.owner, let path,
-              session.library?.source(owner.account.id) === owner else { return }
-        let snapshot = record.snapshot
-        let id = snapshot.kind == .episode ? snapshot.seriesID : snapshot.sourceItemID
-        guard let id, !id.isEmpty else { return }
-        path.wrappedValue.append(MacTitleRoute(item: MediaItem(
-            id: id, title: snapshot.seriesTitle ?? snapshot.title, kind: snapshot.kind == .episode ? .series : .movie,
-            sourceAccountID: owner.account.id, libraryID: snapshot.libraryID)))
+        guard !session.offlineMode, let path, let item = downloads.detailItem(for: record, session: session) else { return }
+        path.wrappedValue.append(MacTitleRoute(item: item, opensSeries: item.kind == .episode))
     }
 }
 
@@ -424,31 +632,6 @@ private struct MacDownloadCompactRow<Actions: View, Content: View>: View {
     }
 }
 
-private struct MacDownloadDisclosureStyle<Actions: View>: DisclosureGroupStyle {
-    let title: String // l10n:content — show or season name
-    @ViewBuilder let actions: () -> Actions
-
-    func makeBody(configuration: Configuration) -> some View {
-        let toggle = configuration.isExpanded ? Text("Collapse \(title)") : Text("Expand \(title)")
-        MacDownloadCompactRow(title: title, actions: {
-            Button { configuration.isExpanded.toggle() } label: { toggle }
-            Divider()
-            actions()
-        }) {
-            Button { configuration.isExpanded.toggle() } label: {
-                configuration.label
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .contentShape(.rect)
-            }
-            .buttonStyle(.plain)
-            .help(toggle)
-            .accessibilityHint(toggle)
-            .accessibilityValue(configuration.isExpanded ? Text("Expanded") : Text("Collapsed"))
-        }
-        if configuration.isExpanded { configuration.content }
-    }
-}
-
 private struct MacDownloadArtwork: View {
     let file: URL?
     let blurred: Bool
@@ -533,6 +716,7 @@ private struct MacDownloadEpisodeCount: View {
 struct MacDownloadRow: View {
     let record: DownloadedMediaRecord
     let label: MacDownloadLabel
+    let open: () -> Void
     let play: () -> Void
     let pause: () -> Void
     let restart: () -> Void
@@ -548,11 +732,11 @@ struct MacDownloadRow: View {
             Toggle(isOn: selection) { content }.toggleStyle(.checkbox)
                 .accessibilityLabel(Text(verbatim: label.summary))
         } else {
-            let name = Text("\(primary.title) \(label.summary)")
+            let name = Text("Details: \(label.summary)")
             MacDownloadCompactRow(title: label.summary, actions: { actions }) {
-                Button(action: primary.perform) { content }
+                Button(action: open) { content }
                     .buttonStyle(.plain)
-                    .disabled(primaryDisabled)
+                    .disabled(offline && record.status != .completed)
                     .accessibilityLabel(name)
                     .accessibilityValue(status.accessibleStatus)
                     .help(name)

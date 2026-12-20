@@ -1,6 +1,7 @@
 import AppKit
 import CoreModels
 @testable import DownloadRuntime
+@testable import EnginePlozzigenMac
 import FeatureAuthCore
 @testable import MediaDownloads
 import PlaybackSelectionKit
@@ -340,6 +341,187 @@ final class MacDownloadNotificationTests: XCTestCase {
         XCTAssertEqual(paused.bytesPerSecond, 0)
     }
 
+    @Observable fileprivate final class DownloadNavigation {
+        var path = NavigationPath()
+    }
+
+    private func back(_ window: NSWindow) throws {
+        let event = try XCTUnwrap(NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: .command,
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+            characters: "[", charactersIgnoringModifiers: "[", isARepeat: false, keyCode: 33))
+        if window.performKeyEquivalent(with: event) { return }
+        let button = try XCTUnwrap(window.toolbar?.visibleItems?.first {
+            $0.label.contains("Back") || $0.toolTip?.contains("Back") == true
+        })
+        if let action = button.action {
+            XCTAssertTrue(NSApp.sendAction(action, to: button.target, from: button))
+        } else {
+            let view = try XCTUnwrap(button.view)
+            let bounds = view.convert(view.bounds, to: nil)
+            try queueClick(window, at: .init(x: bounds.midX, y: bounds.midY))
+        }
+    }
+
+    func testDownloadSettingsOpensFromEmptyLibraryAndBackReturnsToDownloads() async throws {
+        let (session, _, _, _) = try fixture()
+        let source = try XCTUnwrap(session.library?.downloads)
+        let host = NSHostingView(rootView: NavigationStack { MacDownloadsView(downloads: source) }
+            .background { MacPageBackground() }
+            .environment(session).environment(\.locale, Locale(identifier: "en_US"))
+            .transaction { $0.disablesAnimations = true })
+        host.sizingOptions = []
+        let window = backgroundFixturePanel(size: .init(width: 720, height: 600))
+        window.contentView = host
+        defer { window.close() }
+        window.orderBack(nil)
+        _ = try await renderedPoint("No Downloads", in: host, capture: "Downloads-Empty")
+        let title = try await renderedPoint("Downloads", in: host)
+        try queueClick(window, at: .init(x: host.bounds.maxX - 42, y: title.y))
+        _ = try await renderedPoint("Ask Each Time", in: host, capture: "Download-Settings")
+        try back(window)
+        _ = try await renderedPoint("No Downloads", in: host)
+    }
+
+    func testDownloadedMoviesAndEpisodesOpenTheirOwnDetailsAndPlayThePinnedVersionOffline() async throws {
+        let wasOffline = OfflineMode.shared.isEnabled
+        defer { OfflineMode.shared.setEnabled(wasOffline) }
+        let art = LinearGradient(colors: [.blue, .indigo], startPoint: .topLeading, endPoint: .bottomTrailing)
+            .overlay { Image(systemName: "sailboat.fill").font(.largeTitle).foregroundStyle(.white) }
+            .frame(width: 640, height: 360)
+        let image = try XCTUnwrap(ImageRenderer(content: art).nsImage?.tiffRepresentation)
+        let server = try LoopbackHTTPServer { request in
+            if request.target.contains("/Images/") {
+                return .init(headers: ["Content-Type": "image/tiff"], body: image)
+            }
+            if request.target.contains("Ids=episode") {
+                return .json(#"{"Items":[{"Id":"episode","Name":"First Light","Type":"Episode","SeriesName":"Beyond","SeriesId":"show","ParentIndexNumber":1,"IndexNumber":1,"Overview":"The journey begins.","BackdropImageTags":["sea"],"SpecialFeatureCount":0,"LocalTrailerCount":0,"RunTimeTicks":350000000}]}"#)
+            }
+            if request.target.contains("Ids=movie") {
+                return .json(#"{"Items":[{"Id":"movie","Name":"At Sea","Type":"Movie","Overview":"Sailing the coast.","BackdropImageTags":["sea"],"SpecialFeatureCount":0,"LocalTrailerCount":0,"RunTimeTicks":350000000}]}"#)
+            }
+            return .json(#"{"Items":[],"TotalRecordCount":0}"#)
+        }
+        addTeardownBlock { await server.stop() }
+        let (session, _, _, state) = try fixture(address: await server.start())
+        let owner = try XCTUnwrap(session.library)
+        owner.viewer.spoilers.settings = .init(isEnabled: false)
+        let storage = PlatformDownloadStorageLocator(subdirectory: "DownloadsFixture-\(UUID().uuidString)")
+        let root = try storage.pinnedMediaDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let source = try MacDownloads(library: owner, profileID: session.profileID, store: state, storageOverride: storage,
+                                      observer: StaticDownloadNetworkObserver(.unsatisfied),
+                                      notificationClient: DownloadNotificationClientStub())
+        defer { session.closePlayer(); source.retire() }
+        var movie = record(source)
+        movie.snapshot.title = "At Sea"
+        movie.snapshot.seriesTitle = nil
+        movie.snapshot.seriesID = nil
+        movie.snapshot.seasonNumber = nil
+        movie.status = .completed
+        var episode = record(source, id: "episode", batch: "batch")
+        episode.snapshot.title = "First Light"
+        episode.snapshot.seriesTitle = "Beyond"
+        episode.snapshot.artworkFileName = "coast.tiff"
+        episode.snapshot.episodeNumber = 1
+        episode.versionLabel = "Cinema edition"
+        episode.status = .completed
+        let alternate = DownloadedMediaRecord(
+            identity: episode.identity, versionID: "alternate", versionLabel: "Festival edition",
+            sourceKind: .managedHTTP, status: .completed, managedHTTPSource: episode.managedHTTPSource,
+            localFileName: "saved.mp4", snapshot: episode.snapshot)
+        let folder = try storage.pinnedFolderURL(forKey: episode.identityKey)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try image.write(to: folder.appendingPathComponent("coast.tiff"))
+        let file = try storage.pinnedFileURL(for: episode)
+        try FileManager.default.copyItem(at: XCTUnwrap(Bundle(for: Self.self).url(forResource: "glow-hd", withExtension: "mp4")), to: file)
+        try FileManager.default.createDirectory(at: storage.pinnedFolderURL(forKey: alternate.identityKey), withIntermediateDirectories: true)
+        try image.write(to: storage.pinnedFolderURL(forKey: alternate.identityKey).appendingPathComponent("coast.tiff"))
+        try FileManager.default.copyItem(at: file, to: storage.pinnedFileURL(for: alternate))
+        _ = try await source.registry.beginDownloads([movie, alternate, episode])
+        await source.reload()
+        let window = backgroundFixturePanel(size: .init(width: 860, height: 640))
+        defer { window.close() }
+        @Bindable var navigation = DownloadNavigation()
+        let path = $navigation.path
+        let host = NSHostingView(rootView: NavigationStack(path: path) {
+            MacDownloadsView(downloads: source)
+        }.background { MacPageBackground() }.environment(\.macBrowserPath, path)
+            .environment(session).transaction { $0.disablesAnimations = true })
+        host.sizingOptions = []
+        window.contentView = host
+        window.orderBack(nil)
+        func checkTitle(_ title: String, record: DownloadedMediaRecord) async throws {
+            try queueClick(window, at: await renderedPoint(title, in: host))
+            let movie = record.snapshot.kind == .movie
+            _ = try await renderedPoint(movie ? "Sailing the coast" : "The journey begins", in: host)
+            let artDeadline = ContinuousClock.now + .seconds(4)
+            while true {
+                let frame = try await compositedFixture(window)
+                let pixel = try XCTUnwrap(frame.colorAt(x: frame.pixelsWide / 2, y: frame.pixelsHigh / 5)?.usingColorSpace(.sRGB))
+                if pixel.blueComponent - pixel.redComponent > 0.4 {
+                    try captureControl(frame, name: movie ? "Downloads-Movie" : "Downloads-Episode")
+                    break
+                }
+                guard ContinuousClock.now < artDeadline else { return XCTFail("Detail artwork did not load for \(title)") }
+            }
+            XCTAssertNil(session.player)
+            if !movie {
+                let height = MacHero.detailHeight(width: host.bounds.width, viewport: host.bounds.height)
+                try queueClick(window, at: .init(x: MacDetail.pageInset + 55, y: host.bounds.height - height + 42))
+                let deadline = ContinuousClock.now + .seconds(5)
+                while session.player == nil {
+                    guard ContinuousClock.now < deadline else { return XCTFail("Play did not use the saved episode online") }
+                    try await Task.sleep(for: .milliseconds(20))
+                }
+                let player = try XCTUnwrap(session.player)
+                guard case .video(let request) = player.request else { return XCTFail("Expected local video") }
+                XCTAssertEqual(request.item.selectedVersionID, record.versionID)
+                XCTAssertEqual(request.streamURL, file)
+                session.closePlayer()
+                await player.stop()?.value
+            }
+            try back(window)
+        }
+        try await checkTitle("At Sea", record: movie)
+        try queueClick(window, at: await renderedPoint("Beyond", in: host))
+        _ = try await renderedPoint("Season 1", in: host)
+        try await checkTitle("Cinema edition", record: episode)
+        _ = try await renderedPoint("Season 1", in: host)
+        try back(window)
+        _ = try await renderedPoint("At Sea", in: host)
+        session.setOfflineMode(true)
+        XCTAssertTrue(session.offlineMode)
+        let offline = NSHostingView(rootView: NavigationStack { MacDownloadsView(downloads: source) }
+            .environment(session).transaction { $0.disablesAnimations = true })
+        offline.sizingOptions = []
+        window.contentView = offline
+        try queueClick(window, at: await renderedPoint("Beyond", in: offline))
+        try queueClick(window, at: await renderedPoint("Cinema edition", in: offline))
+        _ = try await renderedPoint("Cinema edition", in: offline)
+        let artDeadline = ContinuousClock.now + .seconds(4)
+        while true {
+            let frame = try renderedShelf(offline)
+            let scale = window.backingScaleFactor
+            let pixel = try XCTUnwrap(frame.colorAt(x: Int(100 * scale), y: Int(100 * scale))?.usingColorSpace(.sRGB))
+            if pixel.blueComponent - pixel.redComponent > 0.4 { break }
+            guard ContinuousClock.now < artDeadline else { return XCTFail("Saved file artwork did not appear offline") }
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        let play = try await renderedPoint("Play", in: offline, capture: "Mac-Downloads-Offline-Episode")
+        XCTAssertNil(session.player)
+        try queueClick(window, at: play)
+        let deadline = ContinuousClock.now + .seconds(5)
+        while session.player == nil {
+            guard ContinuousClock.now < deadline else { return XCTFail("Local Play did not open the pinned episode") }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        guard case .video(let request) = try XCTUnwrap(session.player).request else { return XCTFail("Expected local video") }
+        XCTAssertEqual(request.item.id, episode.snapshot.sourceItemID)
+        XCTAssertEqual(request.item.selectedVersionID, episode.versionID)
+        XCTAssertEqual(request.streamURL, file)
+    }
+
     func testDownloadsShowsPinnedSeriesArtAndAggregateProgressInCompactWindow() async throws {
         let (session, _, _, state) = try fixture()
         let owner = try XCTUnwrap(session.library)
@@ -383,7 +565,7 @@ final class MacDownloadNotificationTests: XCTestCase {
         first.versionLabel = "1080p"
         try await pin(first, title: "The Crossing", color: .blue,
                       symbol: "cloud.fog.fill", status: .completed, episode: 1)
-        var last = record(source, id: "last", batch: "show")
+        var last = record(source, id: "last", batch: "show", season: 2)
         last.snapshot.artworkFileName = "still.tiff"
         last.versionLabel = "Hidden finale"
         try await pin(last, title: "The Crossing", color: .orange,
@@ -393,9 +575,12 @@ final class MacDownloadNotificationTests: XCTestCase {
         let hiddenStill = try storage.pinnedFolderURL(forKey: last.identityKey).appending(path: "still.tiff")
         try FileManager.default.moveItem(at: firstCover, to: hiddenStill)
         await source.reload()
-        let window = offscreenWindow(size: .init(width: 540, height: 580))
+        let window = backgroundFixturePanel(size: .init(width: 540, height: 580))
         defer { window.close() }
-        let host = NSHostingView(rootView: NavigationStack { MacDownloadsView(downloads: source) }
+        @Bindable var navigation = DownloadNavigation()
+        let path = $navigation.path
+        let host = NSHostingView(rootView: NavigationStack(path: path) { MacDownloadsView(downloads: source) }
+            .environment(\.macBrowserPath, path)
             .background { MacPageBackground() }
             .environment(session).environment(\.colorScheme, .dark).environment(\.themePalette, .dark)
             .environment(\._accessibilityReduceMotion, true).transaction { $0.disablesAnimations = true })
@@ -414,19 +599,20 @@ final class MacDownloadNotificationTests: XCTestCase {
                 let color = try XCTUnwrap(image.colorAt(x: 75 * scale, y: y * scale)?.usingColorSpace(.sRGB))
                 if color.redComponent - color.blueComponent > 0.5 {
                     showsCover = true
-                    try captureControl(image, name: "Mac-Downloads-Compact")
+                    try captureControl(await compositedFixture(window), name: "Mac-Downloads-Compact")
                     break
                 }
             }
             if showsCover { break }
             try await Task.sleep(for: .milliseconds(30))
         } while ContinuousClock.now < deadline
-        XCTAssertTrue(showsCover, "No spoiler-safe pinned series artwork appeared in the collapsed show row")
+        XCTAssertTrue(showsCover, "No spoiler-safe pinned sibling artwork appeared in the library")
 
         window.setContentSize(.init(width: 1220, height: 780))
         source.settings.policy.maximumBytesPerSecond = 3_125_000
         _ = try await renderedPoint("25 Mbps limit", in: host)
-        _ = try await renderedPoint("The Orchard", in: host, capture: "Mac-Downloads-Wide")
+        _ = try await renderedPoint("The Orchard", in: host)
+        try captureControl(await compositedFixture(window), name: "Mac-Downloads-Wide")
         func recognizedLabels() throws -> [String] {
             let request = VNRecognizeTextRequest()
             request.usesLanguageCorrection = false
@@ -439,13 +625,25 @@ final class MacDownloadNotificationTests: XCTestCase {
         }
         try FileManager.default.copyItem(at: hiddenStill, to: firstCover)
         await source.reload(refreshingArtwork: true)
-        try queueClick(window, at: await renderedPoint("The Crossing", in: host))
-        try queueClick(window, at: await renderedPoint("Season 1", in: host))
+        let show = try await renderedPoint("The Crossing", in: host)
+        try await choose("Remove Show", inspect: { menu in
+            XCTAssertNotNil(menu.item(withTitle: "Pause Show"))
+        }) {
+            try queueClick(window, at: CGPoint(x: host.bounds.midX + 432, y: show.y - 22))
+        }
+        try await waitForSheet(window, open: true)
+        try XCTUnwrap(window.attachedSheet).cancelOperation(nil)
+        try await waitForSheet(window, open: false)
+        XCTAssertTrue(navigation.path.isEmpty)
+        try queueClick(window, at: show)
+        _ = try await renderedPoint("Season 1", in: host)
+        _ = try await renderedPoint("Season 2", in: host)
         let firstEpisode = try await renderedPoint("Into the Mist", in: host)
         let secondEpisode = try await renderedPoint("Episode 2", in: host)
-        let expanded = try recognizedLabels()
-        XCTAssertEqual(expanded.count(where: { $0.contains("The Crossing") }), 1, "\(expanded)")
-        XCTAssertFalse(expanded.contains { $0.contains("Private title") || $0.contains("Hidden finale") })
+        XCTAssertEqual(navigation.path.count, 1)
+        let page = try recognizedLabels()
+        XCTAssertEqual(page.count(where: { $0.contains("The Crossing") }), 1, "\(page)")
+        XCTAssertFalse(page.contains { $0.contains("Private title") || $0.contains("Hidden finale") || $0.contains("Across the Sea") })
         _ = try await renderedPoint("1080p", in: host)
         let episodeDeadline = ContinuousClock.now + .seconds(4)
         while true {
@@ -458,12 +656,41 @@ final class MacDownloadNotificationTests: XCTestCase {
             let blue = try cover(at: firstEpisode)
             let orange = try cover(at: secondEpisode)
             if blue.blueComponent - blue.redComponent > 0.5, orange.redComponent - orange.blueComponent > 0.5 {
-                try captureControl(image, name: "Mac-Downloads-Episodes")
+                try captureControl(await compositedFixture(window), name: "Mac-Downloads-Episodes")
                 break
             }
             guard ContinuousClock.now < episodeDeadline else { return XCTFail("Missing pinned episode cover") }
             try await Task.sleep(for: .milliseconds(30))
         }
+        let season = try await renderedPoint("Season 2", in: host)
+        try await choose("Remove Season", inspect: { menu in
+            XCTAssertNotNil(menu.item(withTitle: "Pause"))
+        }) {
+            window.sendEvent(try XCTUnwrap(NSEvent.mouseEvent(
+                with: .rightMouseDown, location: season, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                context: nil, eventNumber: 1, clickCount: 1, pressure: 1)))
+        }
+        try await waitForSheet(window, open: true)
+        try XCTUnwrap(window.attachedSheet).cancelOperation(nil)
+        try await waitForSheet(window, open: false)
+        XCTAssertEqual(navigation.path.count, 1)
+        try queueClick(window, at: await renderedPoint("Edit", in: host))
+        try queueClick(window, at: await renderedPoint("Select All", in: host))
+        _ = try await renderedPoint("Selected: 2", in: host)
+        try captureControl(await compositedFixture(window), name: "Mac-Downloads-Show-Editing")
+        try queueClick(window, at: await renderedPoint("Remove Selected", in: host))
+        try await waitForSheet(window, open: true)
+        let confirmation = try XCTUnwrap(window.attachedSheet)
+        _ = try await renderedPoint("Remove 2 Downloads", in: XCTUnwrap(confirmation.contentView))
+        confirmation.cancelOperation(nil)
+        try await waitForSheet(window, open: false)
+        XCTAssertEqual(source.records.count, 5)
+        try queueClick(window, at: await renderedPoint("Done", in: host))
+        _ = try await renderedPoint("Edit", in: host)
+        try back(window)
+        _ = try await renderedPoint("Across the Sea", in: host)
+        XCTAssertTrue(navigation.path.isEmpty)
         try queueClick(window, at: await renderedPoint("Pause All", in: host))
         let pauseDeadline = ContinuousClock.now + .seconds(4)
         while await source.registry.record(forKey: last.identityKey)?.status != .paused {

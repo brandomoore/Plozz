@@ -36,9 +36,11 @@ The onboarding logo is shown during setup, not when choosing a profile.
 The server chooser starts with a default profile created silently.
 Use **Add Profile** to choose which accounts to share. New selections start
 empty. **Manage Profiles** controls server and library access, Kids profiles,
-the household PIN and adding Plex Home viewers. **Save** (Command-S) applies
-the draft even when edited rows are out of view. Escape or choosing a different
-profile discards unsaved changes.
+the household PIN and adding Plex Home viewers. Pick the profile beside the
+title. Click the picture to change it or click the name below it to rename
+the profile. **Save** (Command-S) applies the draft even when edited rows
+are out of view. Close, Escape or choosing a different profile discards
+unsaved changes.
 
 Connect a server and choose libraries, or choose **Not Now** to use local files, then select an appearance
 and optionally set a profile PIN. Local files and all connected servers share
@@ -790,11 +792,17 @@ write does not confirm delivery. Autoplay from a download stays in the same
 account's downloaded episodes, skips missing files and alternative versions,
 and never falls back to streaming.
 
-Downloads groups episodes by show and season. The transfer summary shows
-the speed limit, measured speed and estimated time remaining when known.
-Use **Pause All** or **Resume All** there. Click a completed file to play it,
-or use its **…** menu or right-click for other actions. The page’s **More
-actions** menu contains **Cancel Active** and **Remove All**. The download
+In Downloads, click a show once to see all its saved episodes under season
+headings. **Edit** on that page selects files across seasons of that show.
+Click a movie or episode to open its details. **Play** uses the selected
+saved copy when complete, including in Offline Mode. The **…** menu and
+right-click offer playback and transfer actions without opening the title.
+Back returns to the previous page.
+
+The gear opens **Download Settings**, even when the library is empty.
+The transfer summary shows the speed limit, measured speed and estimated
+time remaining when known. Use **Pause All** or **Resume All** there.
+The page’s **More actions** menu contains **Cancel Active** and **Remove All**. The download
 picker groups episodes by season and initially selects one version per
 episode. Use the checkbox to include or skip an episode, or open its row
 to choose individual versions. Each selected version is a separate file.

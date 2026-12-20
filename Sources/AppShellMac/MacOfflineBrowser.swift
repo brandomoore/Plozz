@@ -182,8 +182,9 @@ struct MacOfflineBrowser: View {
     }
 }
 
-private struct MacOfflineDetail: View {
+struct MacOfflineDetail: View {
     let item: MediaItem
+    var playDownload: ((_ restart: Bool) -> Void)?
     @Environment(MacSession.self) private var session
     @State private var selection: String?
 
@@ -191,19 +192,25 @@ private struct MacOfflineDetail: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 let hidden = session.spoilers.shouldHideThumbnail(for: item)
-                if let url = hidden && session.spoilers.mode == .placeholder ? item.seriesPosterURL : item.backdropURL,
+                let fallback = item.kind == .episode ? item.seriesPosterURL : item.posterURL
+                if let url = hidden && session.spoilers.mode == .placeholder ? fallback : item.backdropURL ?? fallback,
                    url.isFileURL {
-                    MacArtwork(url: url, maxPixels: 1040, blurred: hidden && session.spoilers.mode == .blur,
-                               fadeIn: true) { image, unavailable in
-                        if let image { image.resizable().scaledToFit() }
-                        else if unavailable { MediaArtworkPlaceholder(symbol: .init(for: item)) }
-                        else { MediaArtworkSkeleton() }
-                    }
-                    .frame(maxHeight: 300).clipShape(CardGeometry.content)
+                    Color.clear
+                        .aspectRatio(url == fallback ? 2.0 / 3 : 16.0 / 9, contentMode: .fit)
+                        .frame(maxHeight: 300)
+                        .overlay {
+                            MacPosterArtwork(candidates: [.remote(url)], maxPixels: 1040,
+                                             blurred: hidden && session.spoilers.mode == .blur,
+                                             symbol: .init(for: item), cornerRadius: CardGeometry.contentRadius)
+                        }
+                        .clipShape(CardGeometry.content)
                 }
                 Text(verbatim: session.spoilers.title(for: item)).font(.largeTitle.bold())
-                if let title = item.parentTitle { Text(verbatim: title).font(.headline) }
-                if let number = item.seasonEpisodeLabel { Text(verbatim: number) }
+                if let title = item.parentTitle {
+                    Text(verbatim: [title, item.seasonEpisodeLabel].compactMap { $0 }.joined(separator: " · ")).font(.headline)
+                } else if let number = item.seasonEpisodeLabel {
+                    Text(verbatim: number)
+                }
                 if item.versions.count > 1 {
                     Picker("Version", selection: $selection) {
                         ForEach(item.versions, id: \.id) { version in
@@ -211,19 +218,26 @@ private struct MacOfflineDetail: View {
                             else { Text("Original").tag(Optional(version.id)) }
                         }
                     }.onAppear { selection = item.versions.first?.id }
+                } else if playDownload != nil, !session.spoilers.shouldHideText(for: item), let name = item.selectedVersion?.name {
+                    Text(verbatim: name).foregroundStyle(.secondary)
                 }
                 let version = item.versions.first { $0.id == selection }
                 HStack {
-                    Button("Play", systemImage: "play.fill") { session.play(item, version: version) }
+                    Button("Play", systemImage: "play.fill") { play(version, restart: false) }
                     if (item.resumePosition ?? 0) > 0 {
-                        Button("Start Over") { session.play(item, version: version, restart: true) }
+                        Button("Start Over") { play(version, restart: true) }
                     }
-                }.controlSize(.large)
+                }.controlSize(.large).buttonBorderShape(.capsule)
                 if !session.spoilers.shouldHideText(for: item), let overview = item.overview {
                     Text(verbatim: overview)
                 }
             }.frame(maxWidth: .infinity, alignment: .leading).padding(28)
         }
+    }
+
+    private func play(_ version: MediaVersion?, restart: Bool) {
+        if let playDownload { playDownload(restart) }
+        else { session.play(item, version: version, restart: restart) }
     }
 }
 #endif

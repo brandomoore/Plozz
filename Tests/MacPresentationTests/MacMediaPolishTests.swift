@@ -36,7 +36,9 @@ final class MacMediaPolishTests: XCTestCase {
             if status == .completed { record.subtitleStatus = .unavailable }
             let label = MacDownloadLabel(record, spoilers: .init(isEnabled: true))
             var invoked: [String] = []
-            let row = MacDownloadRow(record: record, label: label, play: {
+            let row = MacDownloadRow(record: record, label: label, open: {
+                invoked.append("Details")
+            }, play: {
                 invoked.append("Play")
             }, pause: {
                 invoked.append("Pause")
@@ -69,7 +71,7 @@ final class MacMediaPolishTests: XCTestCase {
             try await choose(actions[0], inspect: inspect) { window.sendEvent(event) }
             XCTAssertEqual(invoked, ["Remove", actions[0]])
             try click(window, at: artwork)
-            let direct = offline && status == .paused ? [] : [actions[0]]
+            let direct = offline && status != .completed ? [] : ["Details"]
             XCTAssertEqual(invoked, ["Remove", actions[0]] + direct)
         }
     }

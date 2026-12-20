@@ -1993,7 +1993,7 @@ private struct MacHeroWordmark: View {
 }
 
 struct MacHeroButton: ViewModifier {
-    enum Kind { case play, icon, menu }
+    enum Kind { case play, secondary, icon, menu }
     let kind: Kind
     @Environment(\.themePalette) private var palette
     @Environment(\.macReduceTransparency) private var opaque
@@ -2004,7 +2004,7 @@ struct MacHeroButton: ViewModifier {
     func body(content: Content) -> some View {
         styled(content)
             .controlSize(controlSize)
-            .buttonBorderShape(kind == .play ? .capsule : .circle)
+            .buttonBorderShape(kind == .play || kind == .secondary ? .capsule : .circle)
             .font(MacHeroButtonMetrics.font)
             .lineLimit(1)
     }
@@ -2016,7 +2016,7 @@ struct MacHeroButton: ViewModifier {
                 content.buttonStyle(.glassProminent).tint(palette.accent)
             case .menu:
                 content.menuStyle(.button).buttonStyle(GlassMenuTrigger()).tint(nil)
-            case .icon:
+            case .icon, .secondary:
                 content.buttonStyle(.glass).tint(nil)
             }
         } else if kind == .play {
@@ -2050,6 +2050,7 @@ struct MacHeroPlay: View {
     let quality: StreamingQuality?
     @Environment(MacSession.self) private var session
     @Environment(\.macPlaylistOrigin) private var playlistOrigin
+    @Environment(\.macDownloadOrigin) private var downloadOrigin
     @State private var resolver = MacHeroPlayback()
     @State private var requested = false
 
@@ -2057,7 +2058,9 @@ struct MacHeroPlay: View {
         let container = item.kind.needsPlaybackTargetResolution
         let target = container ? MacHeroPlayback.knownTarget(for: item, session: session) ?? item : item
         Button {
-            if container { requested = true }
+            if let origin = downloadOrigin, origin.matches(item, version: version) {
+                Task { await origin.downloads.play(origin.record, session: session) }
+            } else if container { requested = true }
             else { session.play(item, version: version, quality: quality, playlistOrigin: playlistOrigin) }
         } label: {
             MacHeroPlayLabel(item: target)
@@ -3534,6 +3537,7 @@ struct MacDetailActions: View {
     let library: MacLibrary
     let item: MediaItem
     @Environment(\.macPlaylistOrigin) private var playlistOrigin
+    @Environment(\.macDownloadOrigin) private var downloadOrigin
     let downloadVersion: MediaVersion?
     let trailer: MediaItem?
     let versions: [MediaVersion]
@@ -3603,8 +3607,12 @@ struct MacDetailActions: View {
                 }
                 if video, (item.resumePosition ?? 0) > 0 {
                     Button("Start Over", systemImage: "arrow.counterclockwise") {
-                        session.play(item, version: versions.first { $0.id == versionID }, quality: quality, restart: true,
-                                     playlistOrigin: playlistOrigin)
+                        let version = versions.first { $0.id == versionID }
+                        if let origin = downloadOrigin, origin.matches(item, version: version) {
+                            Task { await origin.downloads.play(origin.record, session: session, restart: true) }
+                        } else {
+                            session.play(item, version: version, quality: quality, restart: true, playlistOrigin: playlistOrigin)
+                        }
                     }
                 }
                 if video, versions.count > 1 {

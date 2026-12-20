@@ -44,6 +44,14 @@ func heroActionPanel(size: CGSize) -> NSPanel {
 }
 
 @MainActor
+func backgroundFixturePanel(size: CGSize) -> NSPanel {
+    let panel = heroActionPanel(size: size)
+    panel.becomesKeyOnlyIfNeeded = true
+    panel.setFrameOrigin(.init(x: (NSScreen.screens.map(\.frame.maxX).max() ?? 0) + 100, y: 0))
+    return panel
+}
+
+@MainActor
 func activeHeroCapture(_ window: NSPanel) async throws -> NSBitmapImageRep {
     window.makeKeyAndOrderFront(nil)
     let deadline = ContinuousClock.now + .seconds(3)
