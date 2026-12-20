@@ -3034,9 +3034,14 @@ final class MacSetupPresentationTests: XCTestCase {
                         y: Int(77 * window.backingScaleFactor))?.usingColorSpace(.sRGB) else { return false }
                     return edge.greenComponent > edge.redComponent + 0.3
                 }
-                let home = try await rendered("Shelves", x: 278, y: 350, matches: violet)
+                let home = try await rendered("Shelves", x: 278, y: 380, matches: violet)
                 let scale = home.pixelsWide / Int(size.width)
                 let cardWidth = try assertWholeCards(home, scale: scale) { $0.greenComponent > $0.redComponent + 0.3 }
+                let posterPixels = try (210 * scale ..< home.pixelsWide).filter { x in
+                    violet(try XCTUnwrap(home.colorAt(x: x, y: 380 * scale)?.usingColorSpace(.sRGB)))
+                }
+                let posterWidth = CGFloat(try XCTUnwrap(posterPixels.last) - XCTUnwrap(posterPixels.first) + 1) / CGFloat(scale)
+                XCTAssertGreaterThan(cardWidth, posterWidth * 1.5, "Libraries should use landscape slots, not poster slots.")
                 let user = scheme == .dark ? "u2" : "u1"
                 let beforeGrid = await listener.requests.count
                 let secondOffset = cardWidth + 16
@@ -5569,8 +5574,98 @@ final class MacSetupPresentationTests: XCTestCase {
     }
 
     @Observable fileprivate final class HeroSelection {
-        var id: String? { didSet { changes += 1 } }
-        var changes = 0
+        var id: String? { didSet { if let id { history.append(id) } } }
+        var history: [String] = []
+        var changes: Int { history.count }
+    }
+
+    func testRapidHeroReversalFinishesEachManualMoveBeforeAutoAdvance() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let gate = AsyncStream.makeStream(of: Void.self)
+        defer { gate.continuation.finish() }
+        func art(_ color: Color) throws -> Data {
+            let image = color.frame(width: 760, height: 384).overlay { Color.white.frame(width: 18, height: 100) }
+            return try XCTUnwrap(ImageRenderer(content: image).nsImage?.tiffRepresentation)
+        }
+        let orange = try art(.orange), blue = try art(.blue)
+        let server = try LoopbackHTTPServer { request in
+            if request.target == "/blue" {
+                for await _ in gate.stream { break }
+                return .init(headers: ["Content-Type": "image/tiff"], body: blue)
+            }
+            if request.target == "/orange" { return .init(headers: ["Content-Type": "image/tiff"], body: orange) }
+            return .json(#"{"Items":[],"TotalRecordCount":0}"#)
+        }
+        addTeardownBlock { await server.stop() }
+        let url = try await server.start()
+        let session = MacSession(defaults: defaults, initialVolume: 0)
+        session.restore { AccountStore(secureStore: InMemorySecureStore()) }
+        session.choosingServer = true
+        try session.connect(.init(server: .init(id: "s", name: "Cinema", baseURL: url, provider: .jellyfin),
+                                  userID: "u", userName: "Viewer", deviceID: "test", accessToken: "fixture"))
+        session.choosingServer = false
+        let library = try XCTUnwrap(session.library)
+        defer { library.deactivate() }
+        let titles = ["Golden hour", "Ocean currents", "Coastline"].enumerated().map { index, name in
+            MediaItem(id: name, title: name, kind: .movie, backdropURL: url.appendingPathComponent(index == 1 ? "blue" : "orange"))
+                .taggingSource(library.account.id)
+        }
+        _ = try await library.artwork.image(url: url.appendingPathComponent("orange"), maxPixels: 2560, library: library)
+        var settings = HeroSettings.default
+        settings.autoAdvance = true
+        settings.autoAdvanceSeconds = 4
+        @Bindable var selected = HeroSelection()
+        let host = NSHostingView(rootView: ScrollView {
+            MacHomeCarousel(titles: titles, settings: settings, obscured: false, reduceMotion: false, selectedID: $selected.id)
+        }.environment(session).environment(\.appearsActive, true).environment(\.macTransparencyPreference, .off)
+            .environment(\.themePalette, .dark).environment(\.colorScheme, .dark).background(Color.black))
+        host.sizingOptions = []
+        let window = heroActionPanel(size: .init(width: 760, height: 480))
+        window.appearance = NSAppearance(named: .darkAqua)
+        window.contentView = host
+        window.makeKeyAndOrderFront(nil)
+        defer { window.close() }
+        try await waitFor("Inactive carousel") {
+            selected.id == titles[0].stablePresentationID && firstView(MacHeroTrackingArea.Surface.self, in: host)?.page != nil
+        }
+        let y = host.bounds.height - DesktopHomeHero.height(in: host.bounds.height) / 2
+        try click(window, at: .init(x: 730, y: y))
+        let deadline = ContinuousClock.now + .seconds(3)
+        while await !server.requests.contains(where: { $0.target == "/blue" }) {
+            guard ContinuousClock.now < deadline else { return XCTFail("First move did not request artwork") }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let left = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+            characters: "\u{f702}", charactersIgnoringModifiers: "\u{f702}", isARepeat: false, keyCode: 123))
+        NSApp.sendEvent(left)
+        let repeated = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+            characters: "\u{f702}", charactersIgnoringModifiers: "\u{f702}", isARepeat: true, keyCode: 123))
+        for _ in 0..<8 { NSApp.sendEvent(repeated) }
+        gate.continuation.finish()
+        let completion = ContinuousClock.now + .seconds(3)
+        var sawBlue = false
+        var blends = 0
+        while selected.changes < 3, ContinuousClock.now < completion {
+            let frame = try await compositedFixture(window)
+            let color = try XCTUnwrap(frame.colorAt(x: frame.pixelsWide / 4, y: frame.pixelsHigh / 4)?.usingColorSpace(.sRGB))
+            let difference = color.blueComponent - color.redComponent
+            if difference > 0.5 { sawBlue = true }
+            if abs(difference) < 0.45, blends == (sawBlue ? 1 : 0) {
+                try captureControl(frame, name: sawBlue ? "Hero-return" : "Hero-outbound")
+                blends += 1
+            }
+        }
+        _ = try await renderedPoint("Golden hour", in: host)
+        XCTAssertTrue(sawBlue, "A rapid reversal must first reach the incoming artwork")
+        XCTAssertEqual(blends, 2, "Both changes should animate, not jump")
+        XCTAssertEqual(selected.history, [titles[0], titles[1], titles[0]].map(\.stablePresentationID))
+        try click(window, at: .init(x: 730, y: y))
+        try await waitFor("Held key repeats displaced the next deliberate input") { selected.changes >= 4 }
+        XCTAssertEqual(selected.history.last, titles[1].stablePresentationID)
     }
 
     func testPendingHeroArtworkCannotReplaceASupersedingSelection() async throws {

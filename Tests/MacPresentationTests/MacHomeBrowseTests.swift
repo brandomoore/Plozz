@@ -1013,14 +1013,16 @@ final class MacHomeBrowseTests: XCTestCase {
         let host = try XCTUnwrap(window.contentView)
         try await wait { host.subviews.contains { $0 is NSScrollView || !$0.subviews.isEmpty } }
         try capture(host, "Home-Row")
-        try click(window, at: .init(x: MacRailLayout.inset + 59, y: host.bounds.height - 36))
-        try await wait { path.opened?.model.items.count == 28 }
-        XCTAssertEqual(path.opened?.rowID, row)
-        XCTAssertEqual(path.opened?.model.title, "Orbit")
-        try capture(host, "Home-Grid")
-        path.value.removeLast()
-        try await wait { path.opened == nil }
-        XCTAssertTrue(path.value.isEmpty)
+        for offset: CGFloat in [18, 52] {
+            try click(window, at: .init(x: MacRailLayout.inset + offset, y: host.bounds.height - 36))
+            try await wait { path.opened?.model.items.count == 28 }
+            XCTAssertEqual(path.opened?.rowID, row)
+            XCTAssertEqual(path.opened?.model.title, "Orbit")
+            if offset == 18 { try capture(host, "Home-Grid") }
+            path.value.removeLast()
+            try await wait { path.opened == nil }
+            XCTAssertTrue(path.value.isEmpty)
+        }
     }
 
     private func mount(_ root: MacLibrary, session: MacSession) -> (NSWindow, NavigationState) {
@@ -1124,7 +1126,7 @@ final class MacHomeBrowseTests: XCTestCase {
             try click(window, at: host.convert(.init(x: x, y: host.isFlipped ? top : host.bounds.height - top), to: nil))
         }
         try await wait { root.feeds.watchlist?.count == 14 }
-        try tap(MacRailLayout.inset + 59, 36)
+        try tap(MacRailLayout.inset + 52, 36)
         try await wait { path.opened?.model.items.count == 14 }
         let route = try XCTUnwrap(path.opened)
         route.model.query.sort = .init(field: .name, direction: .ascending)
@@ -1139,7 +1141,7 @@ final class MacHomeBrowseTests: XCTestCase {
                 return path.value.count == 2 && requests.contains { $0.target.contains("SpecialFeatures") }
             }
             try capture(host, reject ? "Watchlist-RejectedDetail" : "Watchlist-Detail")
-            try tap(198, MacHero.detailHeight(width: host.bounds.width, viewport: host.bounds.height) - 42)
+            try tap(MacDetail.pageInset + 174, MacHero.detailHeight(width: host.bounds.width, viewport: host.bounds.height) - 42)
             try await wait {
                 await server.requests.dropFirst(before).contains { $0.target.contains("/FavoriteItems/42") }
             }

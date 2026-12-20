@@ -9,6 +9,7 @@ struct MacDetailInformation: View {
     let spoilers: SpoilerSettings
     var tagLibrary: MacLibrary?
     var seed: MediaItem?
+    var horizontalInset: CGFloat = MacDetail.pageInset
     @Environment(\.macBrowserPath) private var path
     @Environment(\.plozzShowsContentRatings) private var showsContentRatings
     @Environment(\.locale) private var locale
@@ -83,7 +84,7 @@ struct MacDetailInformation: View {
                         }
                     }
                 }
-                .padding(.horizontal, MacDetail.pageInset)
+                .padding(.horizontal, horizontalInset)
                 .padding(.vertical, 12)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }

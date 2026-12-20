@@ -14,10 +14,30 @@ import XCTest
 
 @MainActor
 final class MacDiscoveryTests: XCTestCase {
-    private func fixture(_ http: SeerRecordingHTTPClient, vault: SecureStore = InMemorySecureStore()) async throws -> MacSession {
+    private func fixture(_ http: SeerRecordingHTTPClient, vault: SecureStore = InMemorySecureStore(),
+                         seriesArt: Data? = nil) async throws -> MacSession {
         let server = try LoopbackHTTPServer { request in
             if request.target.contains("searchTerm=Harbor") {
                 return .json(#"{"Items":[{"Id":"local","Name":"Harbor","Type":"Movie","ProviderIds":{"Tmdb":"10"}}]}"#)
+            }
+            if let seriesArt {
+                if request.target.contains("/Images/") {
+                    return .init(headers: ["Content-Type": "image/tiff"], body: seriesArt)
+                }
+                if request.target.contains("ParentId=coast") {
+                    return .json("""
+                        {"Items":[{"Id":"one","Type":"Season","ParentId":"coast","IndexNumber":1,"Name":"Season 1"},
+                                  {"Id":"two","Type":"Season","ParentId":"coast","IndexNumber":2,"Name":"Season 2"}]}
+                        """)
+                }
+                if request.target.hasPrefix("/Shows/coast/Episodes") {
+                    return .json("""
+                        {"Items":[{"Id":"bay","Type":"Episode","SeriesId":"coast","SeasonId":"one","ParentIndexNumber":1,
+                        "IndexNumber":1,"Name":"Hidden Bay","Overview":"A walk along the shore.","ImageTags":{"Primary":"bay"}},
+                        {"Id":"tide","Type":"Episode","SeriesId":"coast","SeasonId":"one","ParentIndexNumber":1,
+                        "IndexNumber":2,"Name":"High Tide","Overview":"The coast changes with the tide.","ImageTags":{"Primary":"tide"}}]}
+                        """)
+                }
             }
             return .json(#"{"Items":[],"TotalRecordCount":0}"#)
         }
@@ -561,6 +581,104 @@ final class MacDiscoveryTests: XCTestCase {
             .environment(session))
         window.contentView = detail
         try await rendered("Requested", in: detail)
+        XCTAssertNil(http.lastSent(pathSuffix: "/request"))
+    }
+
+    private func coastArtwork() throws -> Data {
+        let artwork = LinearGradient(colors: [.teal, .indigo], startPoint: .topLeading, endPoint: .bottomTrailing)
+            .overlay { Image(systemName: "water.waves").font(.largeTitle).foregroundStyle(.white) }
+            .frame(width: 480, height: 270)
+        return try XCTUnwrap(ImageRenderer(content: artwork).nsImage?.tiffRepresentation)
+    }
+
+    func testMountedSeriesRequestMenuOnlyOffersMissingSeasons() async throws {
+        let http = SeerRecordingHTTPClient()
+        let session = try await fixture(http, seriesArt: coastArtwork())
+        let root = try XCTUnwrap(session.library)
+        let seer = try XCTUnwrap(root.searchDiscovery?.seer)
+        let show = MediaItem(id: "coast", title: "Coastlines", kind: .series, providerIDs: ["Tmdb": "42"],
+                             sourceAccountID: root.account.id)
+        http.stub(pathSuffix: "/tv/42", json: """
+            {"seasons":[{"seasonNumber":1},{"seasonNumber":2},{"seasonNumber":3},{"seasonNumber":4},{"seasonNumber":5}],
+             "mediaInfo":{"status":4,"seasons":[{"seasonNumber":2,"status":5},{"seasonNumber":5,"status":2}]}}
+            """)
+        http.stub(pathSuffix: "/auth/me", json: #"{"id":10,"permissions":32}"#)
+        http.stub(pathSuffix: "/request", json: #"{"id":9,"status":1}"#)
+        let host = NSHostingView(rootView: NavigationStack {
+            MacSeriesBrowser(library: root, subject: show) { MacTitleRoute(item: $0) }
+                .background { MacPageBackground() }
+        }
+        .environment(session).environment(\.themePalette, .dark).environment(\.colorScheme, .dark)
+        .environment(\.accessibilityEnabled, true).environment(\.locale, Locale(identifier: "en_US"))
+        .transaction { $0.disablesAnimations = true })
+        host.sizingOptions = []
+        let window = heroActionPanel(size: .init(width: 800, height: 340))
+        window.appearance = NSAppearance(named: .darkAqua)
+        window.contentView = host
+        window.makeKeyAndOrderFront(nil)
+        defer { window.close() }
+
+        func requestFrame(_ node: Any, depth: Int = 0) -> CGRect? {
+            guard depth < 20 else { return nil }
+            let element = node as AnyObject
+            if element.accessibilityIdentifier?() == "detail-season-requests" { return element.accessibilityFrame?() }
+            for child in element.accessibilityChildren?() ?? [] {
+                if let frame = requestFrame(child, depth: depth + 1) { return frame }
+            }
+            return nil
+        }
+        let tab = try await renderedPoint("Season 1", in: host)
+        _ = try await renderedPoint("Hidden Bay", in: host)
+        try await wait("Missing season request accessory") { requestFrame(host)?.isEmpty == false }
+        let frame = try XCTUnwrap(requestFrame(host))
+        let button = window.convertPoint(fromScreen: .init(x: frame.midX, y: frame.midY))
+        XCTAssertEqual(button.y, tab.y, accuracy: frame.height / 2)
+        try captureControl(await compositedFixture(window), name: "Mac-Series-Request-Accessory")
+        XCTAssertNil(http.lastSent(pathSuffix: "/request"))
+        let revision = seer.personalRequestsRevision
+        try await choose("Request All Missing (2)", inspect: { menu in
+            XCTAssertNotNil(menu.item(withTitle: "Request Season 3"))
+            XCTAssertNotNil(menu.item(withTitle: "Request Season 4"))
+            XCTAssertNotNil(menu.item(withTitle: "Refresh Status"))
+            for number in [1, 2, 5] { XCTAssertNil(menu.item(withTitle: "Request Season \(number)")) }
+        }) { try click(window, at: button) }
+        try await wait { seer.personalRequestsRevision != revision }
+        XCTAssertEqual(http.lastSent(pathSuffix: "/request")?.json?["seasons"] as? [Int], [3, 4])
+        // A title-only response retains just-accepted seasons until Seerr confirms them.
+        http.stub(pathSuffix: "/tv/42", json: """
+            {"mediaInfo":{"status":5,"seasons":[{"seasonNumber":1,"status":5},{"seasonNumber":2,"status":5},
+             {"seasonNumber":3,"status":5},{"seasonNumber":4,"status":5},{"seasonNumber":5,"status":5}]}}
+            """)
+        try await choose("Refresh Status") { try click(window, at: button) }
+        try await wait("Complete series kept an empty request menu") { requestFrame(host) == nil }
+    }
+
+    func testMountedDiscoverySeriesRequestMenuRefreshesWithoutSubmitting() async throws {
+        let http = SeerRecordingHTTPClient()
+        let session = try await fixture(http, seriesArt: coastArtwork())
+        let root = try XCTUnwrap(session.library)
+        let scope = try XCTUnwrap(root.searchDiscovery?.audience)
+        let item = MediaItem(id: "seer:series:42", title: "Coastlines", kind: .series,
+                             overview: "Tracing the changing edge of the sea.", productionYear: 2025, genres: ["Documentary"],
+                             posterURL: root.account.server.baseURL.appendingPathComponent("Images/Coastlines"),
+                             availability: .unknown, locallyValidatedPlayableSource: false)
+        http.stub(pathSuffix: "/tv/42", json: #"{"seasons":[{"seasonNumber":1}]}"#)
+        let host = NSHostingView(rootView: MacDiscoverDestination(library: root, route: .init(scope: scope, content: .title(item)))
+            .background { MacPageBackground() }
+            .environment(session).environment(\.locale, Locale(identifier: "en_US")).macAppearance(root.viewer.appearance))
+        host.sizingOptions = []
+        let window = heroActionPanel(size: .init(width: 760, height: 480))
+        window.contentView = host
+        window.makeKeyAndOrderFront(nil)
+        defer { window.close() }
+        let point = try await renderedPoint("Request Seasons", in: host)
+        try captureControl(await compositedFixture(window), name: "Mac-Discover-Request-Seasons")
+        http.stub(pathSuffix: "/tv/42", json: #"{"mediaInfo":{"status":5}}"#)
+        try await choose("Refresh Status", inspect: { menu in
+            XCTAssertNotNil(menu.item(withTitle: "Request Season 1"))
+            XCTAssertFalse(menu.items.contains { $0.title.contains("Request All") })
+        }) { try click(window, at: point) }
+        try await rendered("Available on Server", in: host)
         XCTAssertNil(http.lastSent(pathSuffix: "/request"))
     }
 

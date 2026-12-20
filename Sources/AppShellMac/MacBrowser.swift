@@ -1081,7 +1081,7 @@ struct MacHome: View {
                         MacLiveRail(catalog: library.liveCatalog, name: name, style: appearance.style ?? .landscape)
                     } else if row == .libraries {
                         MacCardRail(title: Text("Libraries"), customTitle: name,
-                                    preferredWidth: appearance.style?.macWidth ?? 170) { width in
+                                    preferredWidth: (appearance.style ?? .landscape).macWidth) { width in
                             ForEach(library.homeLibraries) { entry in
                                 Button { openLibrary(entry) } label: {
                                     MacLibraryCard(entry: entry, width: width, showServer: !library.additional.isEmpty,
@@ -2538,18 +2538,29 @@ struct MacCardRail<Cards: View>: View {
         let heading = customTitle.map { Text(verbatim: $0) } ?? title
         VStack(alignment: .leading, spacing: DesktopMediaRailLayout.headingSpacing) {
             if showsHeading {
-                HStack(spacing: 8) {
-                    heading.macRailHeading().lineLimit(1).help(heading)
+                let titleLabel = heading.macRailHeading().lineLimit(1)
+                Group {
                     if let browse {
                         browse.link {
-                            Label("See all", systemImage: "chevron.forward")
+                            HStack(spacing: 4) {
+                                titleLabel
+                                Image(systemName: "chevron.forward")
+                                    .font(.title2.bold())
+                                    .foregroundStyle(.secondary)
+                                    .fixedSize()
+                                    .accessibilityHidden(true)
+                            }
+                            .contentShape(Rectangle())
                         }
-                        .help("See all").accessibilityHint(heading)
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(heading)
+                        .accessibilityHint("See all")
+                        .accessibilityAddTraits(.isHeader)
+                    } else {
+                        titleLabel
                     }
-                    Spacer(minLength: 0)
                 }
-                .labelStyle(.iconOnly)
-                .buttonStyle(.borderless)
+                .help(heading)
                 .padding(.horizontal, inset)
             }
             Group(subviews: cards(layout.cardWidth)) { cells in

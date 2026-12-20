@@ -1,5 +1,4 @@
 import AppKit
-import Combine
 import CoreModels
 import CoreSecureStore
 import FeatureAuthCore
@@ -17,16 +16,13 @@ final class MacMediaPolishTests: XCTestCase {
         defer { defaults.removePersistentDomain(forName: suite) }
         let session = MacSession(defaults: defaults, initialVolume: 0)
         let size = CGSize(width: 440, height: 140)
-        let window = NSWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: [.borderless],
-                              backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.animationBehavior = .none
-        defer { window.close() }
         let cases: [(DownloadStatus, [String])] = [
             (.downloading, ["Pause", "Remove"]), (.paused, ["Resume", "Remove"]),
             (.failed, ["Retry", "Remove"]), (.completed, ["Play", "Remove"])
         ]
         for (status, actions) in cases {
+            let window = offscreenWindow(size: size)
+            defer { window.close() }
             let record = DownloadedMediaRecord(
                 identity: .sameItemID("episode"), sourceKind: .managedHTTP, status: status,
                 localFileName: "episode.mp4", bytesDownloaded: 450_000_000, totalBytes: 900_000_000,
@@ -46,30 +42,17 @@ final class MacMediaPolishTests: XCTestCase {
             }.environment(session))
             host.sizingOptions = []
             window.contentView = host
-            window.orderFront(nil)
+            window.orderBack(nil)
             host.layoutSubtreeIfNeeded()
             window.displayIfNeeded()
-            let inspected = expectation(description: "Opened \(status) menu")
-            let observer = NotificationCenter.default.publisher(for: NSMenu.didBeginTrackingNotification)
-                .first().sink { notice in
-                    guard let menu = notice.object as? NSMenu else { return }
-                    RunLoop.main.perform(inModes: [.eventTracking, .default]) {
-                        MainActor.assumeIsolated {
-                            defer { menu.cancelTrackingWithoutAnimation(); inspected.fulfill() }
-                            XCTAssertEqual(menu.items.filter { $0.isEnabled && !$0.title.isEmpty }.map(\.title), actions)
-                            if let item = menu.item(withTitle: actions[0]), item.isEnabled {
-                                menu.performActionForItem(at: menu.index(of: item))
-                            }
-                        }
-                    }
-                }
-            defer { observer.cancel() }
+            let artwork = host.convert(CGPoint(x: 40, y: host.bounds.midY), to: nil)
             let event = try XCTUnwrap(NSEvent.mouseEvent(
-                with: .rightMouseDown, location: CGPoint(x: 40, y: size.height / 2), modifierFlags: [],
+                with: .rightMouseDown, location: artwork, modifierFlags: [],
                 timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
                 context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
-            window.sendEvent(event)
-            await fulfillment(of: [inspected], timeout: 3)
+            try await choose(actions[0], inspect: { menu in
+                XCTAssertEqual(menu.items.filter { $0.isEnabled && !$0.title.isEmpty }.map(\.title), actions)
+            }) { window.sendEvent(event) }
             XCTAssertEqual(invoked, [actions[0]])
         }
     }

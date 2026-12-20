@@ -75,7 +75,7 @@ struct MacDownloadsView: View {
                     }
                 }
             }
-            .frame(maxWidth: 1_040)
+            .frame(maxWidth: DownloadLayout.maximumWidth)
             .padding(DownloadLayout.pageInset)
             .frame(maxWidth: .infinity)
         }
@@ -93,7 +93,7 @@ struct MacDownloadsView: View {
             if let source = route.source(in: session) {
                 ScrollView {
                     MacDownloadSection(downloads: source, multiple: sources.count > 1, destination: route.destination)
-                        .frame(maxWidth: 1_040)
+                        .frame(maxWidth: DownloadLayout.maximumWidth)
                         .padding(DownloadLayout.pageInset)
                 }
             } else {
@@ -144,10 +144,8 @@ private struct MacDownloadSection: View {
     @State private var editing = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            if multiple, let owner = session.library?.source(downloads.account.id) {
-                Text(verbatim: owner.sourceLabel).font(.headline)
-            }
+        LazyVStack(alignment: .leading, spacing: DownloadLayout.rowSpacing) {
+            if destination != .library { sourceHeading }
             switch destination {
             case .library: libraryContents
             case let .item(key, createdAt):
@@ -158,7 +156,7 @@ private struct MacDownloadSection: View {
                 if let show = DownloadLibrary.make(from: downloads.records).shows.first(where: { $0.id == id }) {
                     Text(verbatim: show.title).font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
                     ForEach(show.seasons.filter { seasonID == nil || $0.id == seasonID }) { season in
-                        Text(verbatim: season.title).font(.headline).padding(.top, 12)
+                        Text(verbatim: season.title).font(.headline).accessibilityAddTraits(.isHeader)
                         ForEach(season.records) { row($0) }
                     }
                 }
@@ -170,20 +168,36 @@ private struct MacDownloadSection: View {
         .modifier(MacDownloadRemovalConfirmation(downloads: downloads, removal: $removal) { selected.removeAll() })
     }
 
+    @ViewBuilder private var sourceHeading: some View {
+        if multiple, let owner = session.library?.source(downloads.account.id) {
+            Text(verbatim: owner.sourceLabel).font(.headline).lineLimit(2).accessibilityAddTraits(.isHeader)
+        }
+    }
+
     private var libraryContents: some View {
         let records = downloads.records
+        let activeCount = records.count(where: \.status.isActive)
         return Group {
-            HStack {
-                Button(editing ? "Done" : "Edit") { editing.toggle(); selected.removeAll() }
+            HStack(spacing: DownloadLayout.rowSpacing) {
+                VStack(alignment: .leading, spacing: DownloadLayout.statusSpacing) {
+                    sourceHeading
+                    if editing {
+                        Text("Selected: \(selected.count)").foregroundStyle(.secondary).monospacedDigit()
+                    } else if activeCount > 0 {
+                        Text("Active downloads: \(activeCount.formatted())").font(.headline)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
                 if editing {
                     Button("Select All") { selected = Set(records.map(\.identityKey)) }
                     Button("Remove Selected", role: .destructive) {
                         removal = records.filter { selected.contains($0.identityKey) }
                     }.disabled(selected.isEmpty)
                 } else {
-                    if records.contains(where: \.status.isActive) {
-                        Button("Pause All") { Task { for item in records where item.status.isActive { await downloads.pause(item) } } }
-                        Button("Cancel Active", role: .destructive) { removal = records.filter(\.status.isActive) }
+                    if activeCount > 0 {
+                        Button("Pause All") {
+                            Task { for item in records where item.status.isActive { await downloads.pause(item) } }
+                        }
                     }
                     if !session.offlineMode, records.contains(where: { $0.status == .paused || $0.status == .failed }) {
                         Button("Resume All") {
@@ -194,37 +208,45 @@ private struct MacDownloadSection: View {
                             }
                         }
                     }
-                    Spacer()
-                    Button("Remove All", role: .destructive) { removal = records }
                 }
-            }.padding(.vertical, 12)
-            Divider()
+                Button(editing ? "Done" : "Edit") { editing.toggle(); selected.removeAll() }
+                if !editing {
+                    Menu {
+                        if activeCount > 0 {
+                            Button("Cancel Active", role: .destructive) { removal = records.filter(\.status.isActive) }
+                        }
+                        Button("Remove All", systemImage: "trash", role: .destructive) { removal = records }
+                    } label: {
+                        Label("More actions", systemImage: "ellipsis")
+                    }
+                    .menuStyle(.button).menuIndicator(.hidden).labelStyle(.iconOnly)
+                    .help("More actions")
+                }
+            }
             ForEach(DownloadLibrary.make(from: records).entries) { entry in
                 switch entry {
-                case .movie(let movie): row(movie.record)
+                case .movie(let movie):
+                    row(movie.record)
+                        .macCardPresentation(session.viewer?.cards.style ?? .default)
                 case .show(let show):
                     DisclosureGroup {
                         ForEach(show.seasons) { season in
                             DisclosureGroup {
-                                ForEach(season.records) { row($0) }
+                                ForEach(season.records) { record in
+                                    row(record).padding(.vertical, CardGeometry.inset)
+                                }
                             } label: {
-                                Text(verbatim: season.title)
-                            }.padding(.vertical, 6)
+                                Text(verbatim: season.title).font(.headline)
+                            }.padding(.top, DownloadLayout.rowSpacing)
                         }
                     } label: {
-                        HStack {
-                            Text(verbatim: show.title).font(.headline)
-                            Text("\(show.episodeCount) episodes").foregroundStyle(.secondary)
-                            if let fraction = show.fractionCompleted, show.status.isActive {
-                                ProgressView(value: fraction).frame(width: 120)
-                            }
-                        }
+                        MacDownloadShowSummary(show: show, downloads: downloads)
                     }
-                    .padding(.vertical, 12)
+                    .disclosureGroupStyle(MacSettingsDisclosureStyle())
+                    .macCardPresentation(session.viewer?.cards.style ?? .default)
                     .contextMenu {
                         Button("Remove Show", role: .destructive) { removal = show.records }
                     }
-                    Divider()
                 }
             }
         }
@@ -267,14 +289,59 @@ private struct MacDownloadSection: View {
 }
 
 private enum DownloadLayout {
+    static let maximumWidth: CGFloat = 900
     static let pageInset: CGFloat = 28
     static let sectionInset: CGFloat = 20
     static let rowInset: CGFloat = 16
+    static let rowSpacing: CGFloat = 12
     static let statusSpacing: CGFloat = 6
 }
 
 private extension MacDownloadLabel {
     var summary: String { [title, detail].compactMap { $0 }.joined(separator: " · ") }
+}
+
+private struct MacDownloadArtwork: View {
+    let file: URL?
+    let blurred: Bool
+
+    var body: some View {
+        Color.clear
+            .frame(width: 112, height: 63)
+            .overlay {
+                MacPosterArtwork(candidates: file.flatMap { $0.isFileURL ? [.remote($0)] : nil } ?? [],
+                                 maxPixels: 240, blurred: blurred,
+                                 cornerRadius: CardGeometry.contentRadius, glyphSize: 20)
+            }
+            .clipShape(CardGeometry.content)
+    }
+}
+
+private struct MacDownloadShowSummary: View {
+    let show: DownloadedShow
+    let downloads: MacDownloads
+    @Environment(MacSession.self) private var session
+
+    var body: some View {
+        HStack(spacing: DownloadLayout.rowInset) {
+            if let record = show.artworkRecord {
+                let label = MacDownloadLabel(record, spoilers: session.spoilers)
+                MacDownloadArtwork(file: downloads.artwork(for: record, role: label.hidesArtwork ? .poster : .landscape),
+                                   blurred: label.blurred)
+            }
+            VStack(alignment: .leading, spacing: DownloadLayout.statusSpacing) {
+                Text(verbatim: show.title).font(.headline).lineLimit(2)
+                Group {
+                    if show.episodeCount == 1 { Text("1 episode") }
+                    else { Text("\(show.episodeCount) episodes") }
+                }
+                .font(.subheadline).foregroundStyle(.secondary)
+                MacDownloadStatus(state: show.status, bytes: show.totalBytes, fraction: show.fractionCompleted,
+                                  isShow: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
 }
 
 struct MacDownloadRow: View {
@@ -292,13 +359,7 @@ struct MacDownloadRow: View {
 
     var body: some View {
         HStack(spacing: DownloadLayout.rowInset) {
-            Color.clear
-                .frame(width: 80, height: 56)
-                .overlay {
-                    MacPosterArtwork(candidates: artwork.flatMap { $0.isFileURL ? [.remote($0)] : nil } ?? [],
-                                     maxPixels: 240, blurred: label.blurred,
-                                     cornerRadius: CardGeometry.contentRadius, glyphSize: 20)
-                }.clipShape(CardGeometry.content)
+            MacDownloadArtwork(file: artwork, blurred: label.blurred)
             VStack(alignment: .leading, spacing: DownloadLayout.statusSpacing) {
                 VStack(alignment: .leading, spacing: 0) {
                     Text(verbatim: label.title).font(.headline).lineLimit(2)
@@ -307,7 +368,9 @@ struct MacDownloadRow: View {
                         Text(verbatim: detail).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
                     }
                 }.accessibilityElement(children: .combine).help(label.summary)
-                MacDownloadStatus(record: record)
+                MacDownloadStatus(state: record.status, bytes: record.bytesDownloaded,
+                                  fraction: record.status == .preparing ? record.preparationFraction : record.fractionCompleted,
+                                  pauseReason: record.pauseReason)
                 if let metrics, metrics.bytesPerSecond > 0 {
                     HStack {
                         Text("\(metrics.bytesPerSecond, format: .byteCount(style: .file))/s")
@@ -322,15 +385,14 @@ struct MacDownloadRow: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             HStack {
-                primaryAction.buttonBorderShape(.capsule)
-                Button("Remove", systemImage: "trash", action: remove)
-                    .buttonBorderShape(.circle)
+                primaryAction.buttonStyle(.bordered)
+                Button("Remove", systemImage: "trash", role: .destructive, action: remove)
+                    .buttonStyle(.borderless)
                     .labelStyle(.iconOnly).help("Remove")
                     .accessibilityLabel("Remove \(label.summary)")
             }
-            .buttonStyle(.bordered).controlSize(.large).fixedSize()
+            .fixedSize()
         }
-        .padding(.vertical, DownloadLayout.rowInset)
         .contentShape(.rect)
         .contextMenu {
             primaryAction
@@ -341,7 +403,6 @@ struct MacDownloadRow: View {
             Divider()
             Button("Remove", systemImage: "trash", role: .destructive, action: remove)
         }
-        .overlay(alignment: .bottom) { Divider().allowsHitTesting(false) }
     }
 
     @ViewBuilder private var primaryAction: some View {
@@ -363,8 +424,13 @@ struct MacDownloadRow: View {
 }
 
 private struct MacDownloadStatus: View {
-    let record: DownloadedMediaRecord
+    let state: DownloadStatus
+    let bytes: Int64
+    let fraction: Double?
+    var pauseReason: DownloadPauseReason?
+    var isShow = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.themePalette) private var palette
 
     var body: some View {
         VStack(alignment: .leading, spacing: DownloadLayout.statusSpacing) {
@@ -378,28 +444,29 @@ private struct MacDownloadStatus: View {
                     byteCount
                 }
             }
-            .font(.subheadline).foregroundStyle(.secondary)
+            .font(.subheadline).foregroundStyle(state == .failed ? palette.errorText : palette.secondaryText)
             .accessibilityElement(children: .combine)
-            if record.status == .downloading || record.status == .preparing {
-                ProgressView(value: record.status == .preparing ? record.preparationFraction : record.fractionCompleted)
+            if state == .downloading || state == .preparing || (isShow && state == .queued && fraction != nil) {
+                ProgressView(value: fraction)
+                    .tint(ThemePalette.brandBlue)
                     .progressViewStyle(.linear).controlSize(.small).frame(maxWidth: 260)
                     .accessibilityHidden(true)
             }
         }
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: record.status)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: state)
     }
 
     @ViewBuilder private var status: some View {
-        switch record.status {
+        switch state {
         case .completed:
             Label("Downloaded", systemImage: "checkmark.circle.fill")
-        case .paused where record.pauseReason == .networkPolicy:
+        case .paused where pauseReason == .networkPolicy:
             Label("Waiting for an allowed network", systemImage: "wifi.slash")
-        case .paused where record.pauseReason == .manual:
+        case .paused where isShow || pauseReason == .manual:
             Label("Paused", systemImage: "pause.circle")
-        case .paused where record.pauseReason == .speedLimitPolicy:
+        case .paused where pauseReason == .speedLimitPolicy:
             Label("Requires full speed", systemImage: "speedometer")
-        case .paused where record.pauseReason == .inactiveProfile:
+        case .paused where pauseReason == .inactiveProfile:
             Label("Paused", systemImage: "pause.circle")
         case .paused, .failed:
             Label("Download interrupted", systemImage: "exclamationmark.triangle")
@@ -410,7 +477,7 @@ private struct MacDownloadStatus: View {
         case .downloading:
             HStack(spacing: DownloadLayout.statusSpacing) {
                 Label("Downloading", systemImage: "arrow.down.circle")
-                if let fraction = record.fractionCompleted {
+                if let fraction {
                     Text(fraction, format: .percent.precision(.fractionLength(0))).monospacedDigit().fixedSize()
                 }
             }
@@ -418,8 +485,8 @@ private struct MacDownloadStatus: View {
     }
 
     @ViewBuilder private var byteCount: some View {
-        if record.bytesDownloaded > 0 {
-            Text(record.bytesDownloaded, format: .byteCount(style: .file)).monospacedDigit()
+        if bytes > 0 {
+            Text(bytes, format: .byteCount(style: .file)).monospacedDigit()
         }
     }
 }

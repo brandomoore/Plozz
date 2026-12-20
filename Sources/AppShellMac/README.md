@@ -466,7 +466,8 @@ Customize Home can reorder or hide shared, server and per-library rows, includin
 Recently Added, Next Up and provider recommendations. Edit a row to rename it
 or preview Posters, Landscape (with optional logo) or Featured using loaded
 items. Save applies the draft to this profile; clear the name and choose
-Default to restore the original presentation. Drag the handle or use the arrows
+Default to restore the original presentation. Libraries uses landscape-width
+tiles by default, with the same 5:3 artwork shape as iPad. Drag the handle or use the arrows
 to move a row. **Undo hide** (Command-Z) restores the last hidden row to its
 previous position. **Shuffle rows** changes the displayed order each day without
 changing the saved arrangement. Pin a row to keep its slot. Continue Watching has its own
@@ -539,9 +540,12 @@ Home shares the iPad-on-Mac top alignment, responsive height and mirrored
 slide motion, leaving the first row visible. Reduce Motion switches titles
 without sliding. The artwork and shading dissolve together into the page.
 Use the arrow keys, click either edge arrow or click a dot to jump directly;
-smaller edge dots reveal more titles. Automatic paging uses
+smaller edge dots reveal more titles. Each manual slide and its title reveal
+finish before the next move starts. Automatic paging waits for the last
+manual move to finish before starting a fresh countdown. It uses
 the shared Core Animation fill. Pointer movement pauses progress; playback,
 inactive windows, keyboard focus, Reduce Motion and VoiceOver stop rotation.
+Click a row title or its chevron to open the full row when available.
 Hover over a browse row to reveal arrows just inside the scrollbar.
 Click an arrow to move one page, or scroll horizontally with the trackpad.
 Cards fade into the margins as they scroll and settle fully in view. Movie
@@ -566,7 +570,9 @@ announces the same status. Rendering a row doesn't make per-title permission
 requests; Seerr checks permissions again before submission.
 
 With Seerr connected, open **My Requests** or an individual result to check
-status, request a movie or missing seasons, or manage the title in Seerr.
+status or request a title. On a library show, use the request icon beside
+the season picker to see status or request missing seasons. It disappears
+when there’s nothing left to request or track.
 Expand an account in Settings to sign in again, remove it or choose available
 movie and TV defaults. Server permissions determine the choices. Multiple
 accounts prompt for a destination unless you select a default.
@@ -777,6 +783,11 @@ reconciles playback with eligible sources and trackers when online; a local
 write does not confirm delivery. Autoplay from a download stays in the same
 account's downloaded episodes, skips missing files and alternative versions,
 and never falls back to streaming.
+
+Downloads groups episodes by show and season. The show cover and progress
+summarize the saved episodes. **More actions** contains **Cancel Active**
+and **Remove All**. The download picker groups files by season and shows
+the selected count and estimated size when available.
 
 **Settings → Downloads** controls confirmation, quality, metered connections,
 Low Data Mode, speed and notifications for the current profile. Speed limits

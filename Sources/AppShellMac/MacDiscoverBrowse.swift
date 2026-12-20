@@ -275,15 +275,17 @@ struct MacDiscoverDestination: View {
                                         Text(verbatim: item.title).font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
                                         Text(verbatim: item.metadataComponents(maxGenres: 3).joined(separator: " · "))
                                             .foregroundStyle(.secondary)
-                                        MacDetailInformation(item: item, version: nil, spoilers: library.viewer.spoilers.settings)
-                                    }
-                                }
-                                if resolved != nil {
-                                    if discovery.seer.isConfigured, discovery.seer.hasRequestIdentity(for: item) {
-                                        MacRequestPanel(discovery: discovery, item: item, children: [])
-                                    } else {
-                                        Text("No matching title in your libraries.")
-                                        SettingsLink { Text("Open Settings") }
+                                        if resolved != nil {
+                                            if discovery.seer.isConfigured, discovery.seer.hasRequestIdentity(for: item) {
+                                                MacRequestAction(discovery: discovery, item: item, children: nil)
+                                                    .id(SeasonRequestState.itemKey(for: item))
+                                            } else {
+                                                Text("No matching title in your libraries.")
+                                                SettingsLink { Text("Open Settings") }
+                                            }
+                                        }
+                                        MacDetailInformation(item: item, version: nil, spoilers: library.viewer.spoilers.settings,
+                                                             horizontalInset: 0)
                                     }
                                 }
                                 footer

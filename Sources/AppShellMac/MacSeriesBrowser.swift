@@ -144,17 +144,10 @@ struct MacSeriesBrowser<Route: Hashable>: View {
         let request = Request(revision: session.library?.revision, generation: model.generation)
         if session.library?.source(library.account.id) === library, session.profileID == library.profileID {
             VStack(alignment: .leading, spacing: DesktopMediaRailLayout.headingSpacing) {
-                if subject.kind == .series, !subject.isPersonalVideo, let revision = request.revision,
-                   let children = model.requestChildren(for: revision), let discovery = library.viewer.discovery,
-                   let scope = discovery.audience, scope.accounts.contains(library.account.id),
-                   discovery.seer.isConfigured, discovery.seer.hasRequestIdentity(for: subject),
-                   library.discoveryScope.allows(accountID: library.account.id, libraryID: subject.libraryID) {
-                    MacRequestPanel(discovery: discovery, item: subject, children: children).id(scope)
-                        .padding(.horizontal, MacDetail.pageInset)
-                }
                 HStack {
                     if model.seasons.isEmpty {
                         Text("Episodes").macRailHeading()
+                        Spacer()
                     } else {
                         SeriesSeasonPicker(
                             seasons: model.seasons, selection: model.selectedID, hasLooseEpisodes: model.hasLooseEpisodes,
@@ -167,9 +160,16 @@ struct MacSeriesBrowser<Route: Hashable>: View {
                                 NavigationLink(value: route(season)) { Text("Season Details") }
                             }
                         }
-                        if let season = model.selectedSeason, let downloads = library.downloads, downloads.canSave {
-                            MacDownloadAction(downloads: downloads, item: season, version: nil).id(season.id)
-                        }
+                    }
+                    if subject.kind == .series, !subject.isPersonalVideo, let revision = request.revision,
+                       let children = model.requestChildren(for: revision), let discovery = library.viewer.discovery,
+                       let scope = discovery.audience, scope.accounts.contains(library.account.id),
+                       discovery.seer.isConfigured, discovery.seer.hasRequestIdentity(for: subject),
+                       library.discoveryScope.allows(accountID: library.account.id, libraryID: subject.libraryID) {
+                        MacRequestAction(discovery: discovery, item: subject, children: children).id(scope)
+                    }
+                    if let season = model.selectedSeason, let downloads = library.downloads, downloads.canSave {
+                        MacDownloadAction(downloads: downloads, item: season, version: nil).id(season.id)
                     }
                 }
                 .padding(.horizontal, MacDetail.pageInset)

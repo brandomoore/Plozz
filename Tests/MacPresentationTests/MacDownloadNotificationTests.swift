@@ -3,6 +3,8 @@ import CoreModels
 @testable import DownloadRuntime
 import FeatureAuthCore
 @testable import MediaDownloads
+import PlaybackSelectionKit
+import SharedRendering
 import SwiftUI
 import UserNotifications
 import Vision
@@ -300,6 +302,102 @@ final class MacDownloadNotificationTests: XCTestCase {
                other.map({ !labels.contains($0) }) ?? true { return }
         } while ContinuousClock.now < deadline
         XCTFail("Expected \(text) in the selected catalog, offline=\(session.offlineMode): \(labels)")
+    }
+
+    func testDownloadsShowsPinnedSeriesArtAndAggregateProgressInCompactWindow() async throws {
+        let (session, _, _, state) = try fixture()
+        let owner = try XCTUnwrap(session.library)
+        owner.viewer.spoilers.settings = .init(isEnabled: true, mode: .placeholder)
+        let storage = PlatformDownloadStorageLocator(subdirectory: "DownloadsFixture-\(UUID().uuidString)")
+        let root = try storage.pinnedMediaDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let source = try MacDownloads(library: owner, profileID: session.profileID, store: state,
+                                      storageOverride: storage, observer: StaticDownloadNetworkObserver(.unsatisfied),
+                                      notificationClient: DownloadNotificationClientStub())
+        defer { source.retire() }
+        func pin(_ item: DownloadedMediaRecord, title: String, color: Color, symbol: String,
+                 status: DownloadStatus, episode: Int? = nil) async throws {
+            var item = item
+            item.status = status
+            item.pauseReason = status == .paused ? .manual : nil
+            item.totalBytes = 2_000_000_000
+            item.bytesDownloaded = status == .completed ? 2_000_000_000 : 1_000_000_000
+            item.snapshot.episodeNumber = episode
+            item.snapshot.seriesTitle = episode == nil ? nil : title
+            if episode == nil { item.snapshot.title = title }
+            let folder = try storage.pinnedFolderURL(forKey: item.identityKey)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let cover = Rectangle().fill(color.gradient)
+                .overlay { Image(systemName: symbol).font(.largeTitle).foregroundStyle(.white) }
+                .frame(width: 224, height: 126)
+            let data = try XCTUnwrap(ImageRenderer(content: cover).nsImage?.tiffRepresentation)
+            try data.write(to: folder.appending(path: "cover.tiff"))
+            if episode == nil { item.snapshot.artworkFileName = "cover.tiff" }
+            else { item.snapshot.posterArtworkFileName = "cover.tiff" }
+            try await source.registry.beginDownload(item)
+        }
+        try await pin(record(source, id: "sky"), title: "Night Sky", color: .indigo, symbol: "moon.stars.fill", status: .paused)
+        try await pin(record(source, id: "sea"), title: "Across the Sea", color: .teal, symbol: "sailboat.fill", status: .completed)
+        try await pin(record(source, id: "first", batch: "show"), title: "The Crossing", color: .orange,
+                      symbol: "mountain.2.fill", status: .completed, episode: 1)
+        try await pin(record(source, id: "last", batch: "show"), title: "The Crossing", color: .orange,
+                      symbol: "mountain.2.fill", status: .downloading, episode: 2)
+        await source.reload()
+        let window = offscreenWindow(size: .init(width: 540, height: 440))
+        defer { window.close() }
+        let host = NSHostingView(rootView: NavigationStack { MacDownloadsView(downloads: source) }
+            .background(ThemePalette.dark.backgroundBase)
+            .environment(session).environment(\.colorScheme, .dark).environment(\._accessibilityReduceMotion, true))
+        host.sizingOptions = []
+        window.contentView = host
+        window.orderBack(nil)
+        _ = try await renderedPoint("75%", in: host)
+        let deadline = ContinuousClock.now + .seconds(4)
+        repeat {
+            let image = try renderedShelf(host)
+            let scale = image.pixelsWide / Int(host.bounds.width)
+            for y in stride(from: 90, to: 250, by: 4) {
+                let color = try XCTUnwrap(image.colorAt(x: 75 * scale, y: y * scale)?.usingColorSpace(.sRGB))
+                if color.redComponent - color.blueComponent > 0.5 {
+                    try captureControl(image, name: "Mac-Downloads-Compact")
+                    return
+                }
+            }
+            try await Task.sleep(for: .milliseconds(30))
+        } while ContinuousClock.now < deadline
+        XCTFail("No spoiler-safe pinned series artwork appeared in the collapsed show row")
+    }
+
+    func testDownloadChooserGroupsSeasonsAndUpdatesSelectedFileCount() async throws {
+        let (session, _, _, _) = try fixture()
+        let owner = try XCTUnwrap(session.library)
+        let titles = ["The Crossing", "The Harbour", "New Shores"]
+        let items = titles.enumerated().map { index, title in
+            var item = MediaItem(id: "episode-\(index)", title: title, kind: .episode,
+                                 seasonNumber: index < 2 ? 1 : 2, episodeNumber: index < 2 ? index + 1 : 1)
+            item.sourceAccountID = owner.account.id
+            item.seriesID = "show"
+            item.versions = [.init(id: item.id, width: 1920, height: 1080, sizeBytes: 1_500_000_000)]
+            if index == 0 {
+                item.versions.append(.init(id: "alternate", width: 3840, height: 2160, sizeBytes: 3_000_000_000))
+            }
+            return item
+        }
+        let selection = EpisodeDownloadSelection(items: items, preferences: owner.viewer.versionPreferences, capabilities: .detected())
+        let window = offscreenWindow(size: .init(width: 520, height: 432))
+        defer { window.close() }
+        let host = NSHostingView(rootView: MacDownloadPicker(
+            selection: selection, qualities: [.original, .hd1080, .hd720], quality: .constant(.original),
+            submit: { _ in XCTFail("Changing the selection must not start a transfer") })
+            .background(ThemePalette.dark.backgroundBase)
+            .environment(session).environment(\.colorScheme, .dark))
+        host.sizingOptions = []
+        window.contentView = host
+        window.orderBack(nil)
+        _ = try await renderedPoint("Season 2", in: host)
+        _ = try await renderedPoint("Selected: 3", in: host, capture: "Mac-Download-Chooser")
+        try queueClick(window, at: await renderedPoint("Deselect All", in: host))
+        _ = try await renderedPoint("Selected: 0", in: host)
     }
 
     func testMountedNotificationRevealsDownloadedEpisodesOnlineAndOfflineWithoutPinningDownloads() async throws {

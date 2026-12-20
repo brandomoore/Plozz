@@ -6,6 +6,7 @@ import MediaDownloads
 import MetadataKit
 import PlaybackSelectionKit
 import ProviderSilo
+import SharedRendering
 import SwiftUI
 
 extension MacDownloads {
@@ -254,13 +255,40 @@ struct MacDownloadAction: View {
     }
 }
 
-private struct MacDownloadPicker: View {
+struct MacDownloadPicker: View {
     @State var selection: EpisodeDownloadSelection
     let qualities: [DownloadQuality]
     @Binding var quality: DownloadQuality
     let submit: (EpisodeDownloadSelection) -> Void
     @Environment(\.dismiss) private var dismiss
     @Environment(MacSession.self) private var session
+    @Environment(\.themePalette) private var palette
+
+    private struct Season: Hashable {
+        let account: String?
+        let series: String?
+        let number: Int?
+        let unnumberedID: String?
+
+        init(_ episode: EpisodeDownloadSelection.Episode) {
+            let item = episode.item
+            account = item.sourceAccountID
+            series = item.seriesID
+            number = item.seasonNumber
+            unnumberedID = number == nil ? item.seasonID : nil
+        }
+    }
+
+    private var seasons: [(id: Season, episodes: [EpisodeDownloadSelection.Episode])] {
+        var order: [Season] = []
+        var groups: [Season: [EpisodeDownloadSelection.Episode]] = [:]
+        for episode in selection.episodes {
+            let season = Season(episode)
+            if groups[season] == nil { order.append(season) }
+            groups[season, default: []].append(episode)
+        }
+        return order.map { ($0, groups[$0] ?? []) }
+    }
 
     private var selectedBytes: Int64? {
         var total: Int64 = 0
@@ -275,30 +303,47 @@ private struct MacDownloadPicker: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            HStack {
-                Text("Download").font(.title2.bold())
+            HStack(alignment: .firstTextBaseline) {
+                Text("Download").font(.title2.bold()).accessibilityAddTraits(.isHeader)
                 Spacer()
+                Text("Selected: \(selection.selectedIDs.count)").monospacedDigit()
                 if let bytes = selectedBytes {
-                    Text("Estimated: \(bytes, format: .byteCount(style: .file))").foregroundStyle(.secondary)
+                    Text("Estimated: \(bytes, format: .byteCount(style: .file))")
+                        .foregroundStyle(palette.secondaryText).monospacedDigit()
                 }
             }
-            Picker("Quality", selection: $quality) {
-                ForEach(qualities, id: \.self) { Text($0.menuTitle).tag($0) }
-            }.disabled(qualities.count == 1)
-            Text(quality == .original ? "Keeps embedded tracks and saves available text subtitles." :
-                    "Converted files may include fewer audio or subtitle tracks.")
-                .foregroundStyle(.secondary).font(.callout)
-            List(selection.episodes) { episode in
-                Text(verbatim: [episode.item.seasonEpisodeLabel, session.spoilers.title(for: episode.item)]
-                    .compactMap { $0 }.joined(separator: " · ")).font(.headline)
-                ForEach(episode.options) { option in
-                    Toggle(isOn: Binding(get: { selection.selectedIDs.contains(option.id) },
-                                         set: { selection.setSelected($0, optionID: option.id) })) {
-                        if let label = option.version.displayLabel { Text(verbatim: label) }
-                        else { Text(DownloadQuality.original.menuTitle) }
+            VStack(alignment: .leading, spacing: CardGeometry.inset) {
+                if qualities.count == 1 {
+                    LabeledContent("Quality") { Text(quality.menuTitle) }
+                } else {
+                    Picker("Quality", selection: $quality) {
+                        ForEach(qualities, id: \.self) { Text($0.menuTitle).tag($0) }
+                    }
+                }
+                Text(quality == .original ? "Keeps embedded tracks and saves available text subtitles." :
+                        "Converted files may include fewer audio or subtitle tracks.")
+                    .foregroundStyle(palette.secondaryText).font(.callout)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            List {
+                ForEach(seasons, id: \.id) { season in
+                    Section {
+                        ForEach(season.episodes) { episode in
+                            MacDownloadChoice(episode: episode, selection: $selection, spoilers: session.spoilers)
+                                .padding(.vertical, CardGeometry.inset)
+                        }
+                    } header: {
+                        if selection.episodes.count > 1 {
+                            if let number = season.id.number { Text("Season \(number)") }
+                            else { Text("Episodes") }
+                        }
                     }
                 }
             }
+            .listStyle(.inset)
+            .scrollContentBackground(.hidden)
+            .background(palette.fillSubtle, in: CardGeometry.content)
+            .clipShape(CardGeometry.content)
             HStack {
                 if selection.episodes.count > 1 {
                     Button("Select All") { for episode in selection.episodes { selection.setSelected(true, episode: episode) } }
@@ -309,7 +354,58 @@ private struct MacDownloadPicker: View {
                 Button("Download") { submit(selection) }.keyboardShortcut(.defaultAction)
                     .disabled(selection.selectedIDs.isEmpty || session.switchingProfile)
             }
-        }.padding(24).frame(width: 520, height: selection.episodes.count > 1 ? 520 : 320)
+        }
+        .padding(24)
+        .frame(width: 520, height: selection.episodes.count > 1 ? 432 : 336)
+        .tint(palette.accent)
+    }
+}
+
+private struct MacDownloadChoice: View {
+    let episode: EpisodeDownloadSelection.Episode
+    @Binding var selection: EpisodeDownloadSelection
+    let spoilers: SpoilerSettings
+
+    var body: some View {
+        let hidden = spoilers.shouldHideText(for: episode.item)
+        let title = [hidden ? nil : episode.item.seasonEpisodeLabel, spoilers.title(for: episode.item)]
+            .compactMap { $0 }.joined(separator: " · ")
+        VStack(alignment: .leading, spacing: CardGeometry.inset) {
+            if episode.options.count > 1 {
+                Text(verbatim: title).font(.headline).lineLimit(2)
+            }
+            ForEach(Array(episode.options.enumerated()), id: \.element.id) { index, option in
+                Toggle(isOn: Binding(get: { selection.selectedIDs.contains(option.id) },
+                                     set: { selection.setSelected($0, optionID: option.id) })) {
+                    HStack {
+                        VStack(alignment: .leading) {
+                            if episode.options.count == 1 {
+                                Text(verbatim: title).font(.headline).lineLimit(2)
+                            }
+                            if let detail = versionLabel(option.version, hidden: hidden) {
+                                Text(verbatim: detail).lineLimit(2)
+                                    .foregroundStyle(episode.options.count == 1 ? .secondary : .primary)
+                            } else if episode.options.count > 1 {
+                                Text("Version \(index + 1)")
+                            }
+                        }
+                        Spacer(minLength: 0)
+                        if episode.options.count > 1, option.id == episode.recommendedID {
+                            Text("Recommended").font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                    .contentShape(.rect)
+                }
+                .toggleStyle(.checkbox)
+            }
+        }
+    }
+
+    private func versionLabel(_ version: MediaVersion, hidden: Bool) -> String? {
+        // displayLabel can fall back to the provider's file name, including the episode title.
+        guard hidden else { return version.displayLabel }
+        let facts = [version.resolutionLabel, version.hdrLabel, version.audioLabel, version.sizeLabel].compactMap { $0 }
+        return facts.isEmpty ? nil : facts.joined(separator: " · ")
     }
 }
 #endif
