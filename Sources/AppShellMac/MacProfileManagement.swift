@@ -112,7 +112,7 @@ struct MacProfileManagement: View {
             }
             if let household, session.viewer === household.viewer, !session.switchingProfile {
                 let profiles = household.profiles
-                Form {
+                List {
                     if let profile = profiles.first(where: { $0.id == (selected ?? session.profileID) }) {
                         if profiles.count > 1 {
                             Picker("Profile", selection: Binding(get: { profile.id }, set: { selected = $0 })) {
@@ -132,7 +132,8 @@ struct MacProfileManagement: View {
                                 Button { pin = .change } label: { Text(KidsProfileCopy.parentalPINChange) }
                                 Button { pin = .remove } label: { Text(KidsProfileCopy.parentalPINRemove) }
                             }
-                        } footer: { Text(KidsProfileCopy.parentalPINExplanation) }
+                            MacProfileExplanation(text: KidsProfileCopy.parentalPINExplanation)
+                        }
                     }
                     let sources = household.accounts.filter { $0.server.provider == .plex }
                     if household.managesHousehold, !sources.isEmpty {
@@ -145,7 +146,10 @@ struct MacProfileManagement: View {
                         }
                     }
                 }
-                .formStyle(.grouped)
+                .listStyle(.inset)
+                .environment(\.defaultMinListRowHeight, 37)
+                .lineLimit(nil)
+                .textFieldStyle(.roundedBorder)
                 .toggleStyle(MacSettingsSwitchStyle())
                 .disabled(session.player != nil || session.busy)
                 .id(ObjectIdentifier(household))
@@ -176,6 +180,19 @@ struct MacProfileManagement: View {
             household = try MacHousehold(session: session)
             failed = false
         } catch { household = nil; failed = true }
+    }
+}
+
+// AppKit list footers have a fixed height, even when the explanation wraps.
+private struct MacProfileExplanation: View {
+    let text: LocalizedStringResource
+
+    var body: some View {
+        Text(text)
+            .font(.subheadline).foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+            .listRowSeparator(.hidden, edges: .top)
+            .padding(.bottom, 4)
     }
 }
 
@@ -238,9 +255,9 @@ private struct MacProfileDraft: View {
 
     var body: some View {
         Section {
-            TextField("Name", text: $name)
+            LabeledContent("Name") { TextField("Name", text: $name).labelsHidden() }
                 .task {
-                    if edit.canEditAccess { access = session.libraryAccess(for: edit.profile) }
+                    if access == nil, edit.canEditAccess { access = session.libraryAccess(for: edit.profile) }
                 }
             MacManagedAvatar(profile: edit.profile, choice: $avatar)
         }
@@ -248,7 +265,8 @@ private struct MacProfileDraft: View {
             Section {
                 Toggle(isOn: $kids) { Text(KidsProfileCopy.title) }
                     .disabled(!kids && !edit.hasOtherManager)
-            } footer: { Text(KidsProfileCopy.explanation) }
+                MacProfileExplanation(text: KidsProfileCopy.explanation)
+            }
             if !accounts.isEmpty {
                 Section("Servers") {
                     ForEach(accounts.filter { selected.contains($0.id) && edit.isMapped($0) }) { account in

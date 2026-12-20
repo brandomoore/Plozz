@@ -24,6 +24,64 @@ final class MacProfileManagementTests: XCTestCase {
                                                             deviceID: "test", accessToken: "fixture")).account
     }
 
+    func testLargeProfileKeepsDraftAcrossRecycledRowsUntilSave() async throws {
+        let (session, store, profiles) = try household()
+        let names = ["North", "South"] + (2..<20).map { "Server \($0)" }
+        let ids = try names.map { try account($0, provider: .jellyfin, in: store).id }
+        let peer = Profile(id: ProfileStore.defaultProfileID, name: "Other")
+        let profile = Profile(name: "Viewer")
+        profiles.saveProfiles([peer, profile])
+        profiles.setActiveAccountIDs([ids[1]], forProfile: peer.id)
+        profiles.setActiveAccountIDs(ids, forProfile: profile.id)
+        profiles.setActiveProfileID(profile.id)
+        session.restore { store }
+        defer { session.library?.deactivate() }
+        let root = try XCTUnwrap(session.library)
+        for owner in [root] + root.additional {
+            owner.libraries = (0..<6).map { .init(id: "films-\($0)", title: "Films \($0)", kind: .movie) }
+        }
+        let host = NSHostingView(rootView: MacProfileManagement(session: session) { _, _ in XCTFail("Unexpected Plex selection") }
+            .environment(session).environment(\.locale, Locale(identifier: "en_US")))
+        host.sizingOptions = []
+        let window = offscreenWindow(size: .init(width: 510, height: 480))
+        window.contentView = host
+        window.orderBack(nil)
+        defer { window.close() }
+
+        func controls<T: NSView>(_ type: T.Type, in view: NSView) -> [T] {
+            if let control = view as? T { return [control] }
+            return view.subviews.flatMap { controls(type, in: $0) }
+        }
+        let north = try await renderedPoint("North", in: host)
+        XCTAssertLessThan(controls(NSSwitch.self, in: host).count, ids.count,
+                          "The editor should not mount the entire inventory at once.")
+        let table = try XCTUnwrap(controls(NSTableView.self, in: host).first)
+        let serverRow = table.row(at: table.convert(north, from: nil))
+        let initialCount = table.numberOfRows
+        XCTAssertGreaterThan(initialCount, 120)
+        try click(window, at: north)
+        let deadline = ContinuousClock.now + .seconds(3)
+        while table.numberOfRows == initialCount, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(table.numberOfRows, initialCount - 7, "Remove just North's header and six libraries.")
+        table.scrollRowToVisible(serverRow + ids.count + 4)
+        try click(window, at: await renderedPoint("Films 0", in: host))
+        table.scrollRowToVisible(table.numberOfRows - 1)
+        let save = try await renderedPoint("Save", in: host)
+        XCTAssertEqual(try profiles.readActiveAccountIDs(forProfile: profile.id), ids)
+        XCTAssertTrue(root.home.visibility.disabledKeys.isEmpty)
+        try click(window, at: save)
+        let saved = ContinuousClock.now + .seconds(3)
+        while root.active, ContinuousClock.now < saved { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertFalse(root.active)
+        XCTAssertEqual(try profiles.readActiveAccountIDs(forProfile: profile.id), Array(ids.dropFirst()))
+        XCTAssertEqual(session.viewer?.home.visibility.disabledKeys, ["\(ids[1]):films-0"])
+        session.select(profile: peer.id)
+        XCTAssertEqual(session.accounts.map(\.id), [ids[1]])
+        XCTAssertEqual(session.viewer?.home.visibility.disabledKeys, [])
+    }
+
     func testRenameSourceUpdatesOnlyTheSelectedAccountAndSurvivesRelaunch() async throws {
         let (session, store, profiles) = try household()
         let server = MediaServer(id: "cinema", name: "Cinema", baseURL: try XCTUnwrap(URL(string: "https://example.invalid")),
