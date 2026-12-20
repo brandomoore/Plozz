@@ -13,6 +13,7 @@ public struct CinemaPreviewSettingsSupport: Equatable, Sendable {
     let hasPlexMovies: Bool
     let hasEpisodeServer: Bool
     let trailerLibraries: [AggregatedLibrary]
+    let trailerFolders: [AggregatedLibrary]
     var hasServer: Bool { hasPlexMovies || hasEpisodeServer }
 
     public init?(
@@ -24,6 +25,7 @@ public struct CinemaPreviewSettingsSupport: Equatable, Sendable {
         var plexMovies = false
         var episodeServer = false
         var choices: [AggregatedLibrary] = []
+        var folders: [AggregatedLibrary] = []
         for account in accounts {
             let provider = account.server.provider
             guard provider != .subsonic else { continue }
@@ -34,6 +36,9 @@ public struct CinemaPreviewSettingsSupport: Equatable, Sendable {
                 guard !video.isEmpty else { continue }
                 choices += video.filter {
                     $0.providerKind == provider && CinemaPreviewSettings.offersTrailers($0.library, on: provider)
+                }
+                folders += video.filter {
+                    $0.providerKind == provider && CinemaPreviewSettings.offersTrailerFolder($0.library, on: provider)
                 }
             } else if provider == .iptv {
                 continue
@@ -48,6 +53,7 @@ public struct CinemaPreviewSettingsSupport: Equatable, Sendable {
         hasPlexMovies = plexMovies
         hasEpisodeServer = episodeServer
         trailerLibraries = choices
+        trailerFolders = folders
     }
 
     func isEnabled(_ settings: CinemaPreviewSettings) -> Bool {
@@ -73,7 +79,7 @@ public struct CinemaPreviewSettingsSupport: Equatable, Sendable {
     /// Resolve unsupported choices only on an explicit enable or source change.
     func enabling(_ settings: CinemaPreviewSettings, from source: CinemaPreviewSettings.Source) -> CinemaPreviewSettings {
         var result = settings
-        result.source = hasServer ? source : .plozz
+        result.source = hasServer || source == .automatic ? source : .plozz
         if (result.source == .server || result.source == .discover) && !hasEpisodeServer { result.playBefore = .movies }
         if result.source != .server, result.source != .discover, result.libraries.order.isEmpty, trailerLibraries.count > 1 {
             result.libraries.order = trailerLibraries.map(\.key)
@@ -204,6 +210,14 @@ private struct CinemaPreviewSettingsControl: View {
                 Toggle("Hide watched movies", isOn: $settings.hideWatchedMovies)
                 Toggle("Hide watched trailers", isOn: $settings.hideWatchedTrailers)
             }
+            if settings.source != .server, settings.source != .discover {
+                if support.trailerFolders.isEmpty && settings.trailerFolderKey == nil {
+                    Text("To use your own trailers, connect a dedicated network share as Personal Videos.")
+                        .settingsHelperText()
+                } else {
+                    folderPicker
+                }
+            }
             if support.showsLibraryEditor(settings) {
                 SettingsPageLink {
                     CinemaPreviewLibrariesPage(settings: $settings)
@@ -219,11 +233,31 @@ private struct CinemaPreviewSettingsControl: View {
         }
     }
 
+    private var folderPicker: some View {
+        SettingsMenuRow(
+            title: "Trailer folder", value: folderLabel,
+            subtitle: "Choose a folder containing only trailers. For movie actions, end each filename with a movie ID, like [tmdb-123]."
+        ) {
+            Picker("Trailer folder", selection: $settings.trailerFolderKey) {
+                Text("None").tag(String?.none)
+                ForEach(support.trailerFolders, id: \.key) { folder in
+                    Text("\(folder.library.displayName) · \(folder.serverName)").tag(Optional(folder.key))
+                }
+            }
+        }
+        .accessibilityIdentifier("cinema-previews-folder")
+    }
+
+    private var folderLabel: Text {
+        guard let key = settings.trailerFolderKey else { return Text("None") }
+        return support.trailerFolders.first { $0.key == key }?.library.displayName ?? Text("Unavailable")
+    }
+
     private var sourceNote: LocalizedStringResource {
         switch settings.source {
-        case .automatic: "If the server has no trailers or pre-rolls, Plozz picks trailers from your libraries."
+        case .automatic: "Prefer upcoming movies, then other trailers from your servers and libraries."
         case .server: "Play trailers and pre-rolls provided by your media server."
-        case .plozz: "Play trailers for movies in your libraries."
+        case .plozz: "Play trailers from your selected folder and movie libraries."
         case .discover: "Play server trailers for movies outside your libraries. Requires a server that offers them."
         case .mixed: "Mix Discover trailers with trailers from your libraries."
         }
@@ -231,9 +265,7 @@ private struct CinemaPreviewSettingsControl: View {
 
     private var countNote: LocalizedStringResource? {
         if settings.source == .server { return "Plex plays trailers before movies only." }
-        guard settings.source == .automatic else { return nil }
-        return support.hasPlexMovies && settings.playBefore != .episodes
-            ? "Applies to Plex movies and Plozz picks." : "Applies to Plozz picks only."
+        return nil
     }
 
     private func sourceLabel(_ source: CinemaPreviewSettings.Source) -> Text {

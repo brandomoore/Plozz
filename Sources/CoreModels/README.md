@@ -148,13 +148,15 @@ checks, not an atomic transaction with either remote service.
   default; payloads written before it existed decode as on.
 - `PlaybackSettings.cinemaPreviews` travels in the same profile playback
   payload, including transfer and sync. Profiles without a cinema preference
-  default to Server for movies with zero Plex trailers. Saved choices, including
+  default to Automatic for movies with one trailer. Saved choices, including
   Off, take precedence. Unrecognized settings disable previews without resetting
   other playback choices.
   `CinemaPreviewSettings` bounds the count on decode, edits and source changes:
   1–5 for Automatic and Plozz, 0–5 for Plex in Server (zero requests the
   pre-roll only). Switching from zero to library picks starts at two.
-  Jellyfin and Emby determine their own count. The profile's
+  Jellyfin and Emby determine their own count in Server mode. A separate
+  optional `trailerFolderKey` selects one account-scoped library for standalone
+  clips; it never defaults to an existing folder. The profile's
   `LibraryContentLayout` uses `AggregatedLibrary.key` for Plozz trailer picks,
   independently of the order and visibility of shortcuts in navigation.
 - `LosslessAudioSettingsStore` defaults on and remains device-local across

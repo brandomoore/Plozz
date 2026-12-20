@@ -39,6 +39,12 @@ public struct CinemaPreviewSettings: Codable, Equatable, Hashable, Sendable {
     public var hideWatchedMovies: Bool
     public var hideWatchedTrailers: Bool
     public var libraries: LibraryContentLayout
+    public var trailerFolderKey: String?
+
+    public static func offersTrailerFolder(_ library: MediaLibrary, on provider: ProviderKind) -> Bool {
+        library.kind == .folder && !library.isMusic && !library.isServerCollectionDirectory
+            && ((provider == .mediaShare && library.synthesizedName != .browseFiles) || provider.usesMediaBrowserAPI)
+    }
 
     public static func offersTrailers(_ library: MediaLibrary, on provider: ProviderKind) -> Bool {
         guard provider != .iptv, provider != .subsonic, !library.isMusic,
@@ -55,7 +61,8 @@ public struct CinemaPreviewSettings: Codable, Equatable, Hashable, Sendable {
         trailerCount: Int? = nil,
         hideWatchedMovies: Bool = true,
         hideWatchedTrailers: Bool = true,
-        libraries: LibraryContentLayout = .init()
+        libraries: LibraryContentLayout = .init(),
+        trailerFolderKey: String? = nil
     ) {
         self.isEnabled = isEnabled
         self.source = source
@@ -64,6 +71,7 @@ public struct CinemaPreviewSettings: Codable, Equatable, Hashable, Sendable {
         self.hideWatchedMovies = hideWatchedMovies
         self.hideWatchedTrailers = hideWatchedTrailers
         self.libraries = libraries
+        self.trailerFolderKey = trailerFolderKey
     }
 
     public init(from decoder: Decoder) throws {
@@ -78,7 +86,8 @@ public struct CinemaPreviewSettings: Codable, Equatable, Hashable, Sendable {
                 ?? defaults.hideWatchedMovies,
             hideWatchedTrailers: try values.decodeIfPresent(Bool.self, forKey: .hideWatchedTrailers)
                 ?? defaults.hideWatchedTrailers,
-            libraries: try values.decodeIfPresent(LibraryContentLayout.self, forKey: .libraries) ?? .init()
+            libraries: try values.decodeIfPresent(LibraryContentLayout.self, forKey: .libraries) ?? .init(),
+            trailerFolderKey: try values.decodeIfPresent(String.self, forKey: .trailerFolderKey)
         )
     }
 }

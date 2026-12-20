@@ -2,11 +2,18 @@ import CoreModels
 import XCTest
 
 final class CinemaPreviewSettingsTests: XCTestCase {
-    func testMissingPreferenceInheritsServerPreviewsButSavedOffAndUnknownSettingsStayOff() throws {
+    func testOnlyExplicitUnambiguousFolderMovieTagsAllowLookup() {
+        XCTAssertEqual(CinemaPreview.folderMovieID(in: "Trailer [TMDb-123]"), 123)
+        for name in ["Movie (2027)", "[tmdb-0]", "[tmdb-1] [tmdb-2]", "[tmdb-12] extra", "[tmdb-+1]"] {
+            XCTAssertNil(CinemaPreview.folderMovieID(in: name))
+        }
+    }
+
+    func testMissingPreferenceInheritsAutomaticButSavedOffAndUnknownSettingsStayOff() throws {
         let older = try JSONDecoder().decode(PlaybackSettings.self, from: Data(#"{"showUpNextCard":false}"#.utf8))
         XCTAssertFalse(older.showUpNextCard)
         XCTAssertEqual(older.cinemaPreviews, CinemaPreviewSettings(
-            isEnabled: true, source: .server, playBefore: .movies, trailerCount: 0
+            isEnabled: true, source: .automatic, playBefore: .movies, trailerCount: 1
         ))
         let saved = #"{"cinemaPreviews":{"isEnabled":false,"source":"automatic","trailerCount":3,"playBefore":"both"}}"#
         let playback = try JSONDecoder().decode(PlaybackSettings.self, from: Data(saved.utf8))
@@ -51,14 +58,15 @@ final class CinemaPreviewSettingsTests: XCTestCase {
         let previews = CinemaPreviewSettings(
             isEnabled: true, source: .plozz, playBefore: .both, trailerCount: 4,
             hideWatchedMovies: false, hideWatchedTrailers: false,
-            libraries: .init(order: ["b:movies", "a:movies"], hidden: ["a:movies"])
+            libraries: .init(order: ["b:movies", "a:movies"], hidden: ["a:movies"]),
+            trailerFolderKey: "nas:trailers"
         )
         model.settings.cinemaPreviews = previews
         XCTAssertEqual(guest.load().cinemaPreviews, previews)
         let entries = ProfileSettingsTransfer.capture(namespace: "guest", defaults: defaults)
         ProfileSettingsTransfer.apply(entries, namespace: "receiver", defaults: defaults)
         XCTAssertEqual(PlaybackSettingsStore(defaults: defaults, namespace: "receiver").load().cinemaPreviews, previews)
-        XCTAssertEqual(primary.load().cinemaPreviews, .init(isEnabled: true, source: .server, trailerCount: 0))
+        XCTAssertEqual(primary.load().cinemaPreviews, .init(source: .automatic, trailerCount: 1))
         let primaryModel = PlaybackSettingsModel(store: primary)
         primaryModel.settings.cinemaPreviews.isEnabled = false
         XCTAssertFalse(primary.load().cinemaPreviews.isEnabled)

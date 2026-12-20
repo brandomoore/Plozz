@@ -86,6 +86,59 @@ actor CinemaPreviewCatalog {
         return previews.map { preview in resolved.first { $0.clip.id == preview.clip.id } ?? preview }
     }
 
+    func identifyingFolderMovies(_ previews: [CinemaPreview]) async throws -> [CinemaPreview] {
+        var seen = Set<Int>()
+        let tagged = previews.compactMap { CinemaPreview.folderMovieID(in: $0.clip.title) }
+            .filter { seen.insert($0).inserted }
+        guard !tagged.isEmpty else { return previews }
+        let movies: [[MediaItem]] = try await collect(
+            Array(tagged.prefix(5)), key: { "movie:\($0)" }, budget: .milliseconds(850)
+        ) { id in
+            guard let movie = try await DetailMetadataResolver.household.promotedMovie(tmdbID: id) else { return [] }
+            return [movie.removingDiscoveryOwnership()]
+        }
+        let resolved = movies.flatMap { $0 }
+        return previews.map { preview in
+            guard let id = CinemaPreview.folderMovieID(in: preview.clip.title) else { return preview }
+            var result = preview
+            result.advertised = resolved.first { $0.requestTMDbID == id }
+            return result
+        }
+    }
+
+    func standaloneTrailers(in key: String) async throws -> [CinemaPreview] {
+        guard !libraries.hidden.contains(key),
+              let account = inventory.first(where: { key.hasPrefix("\($0.account.id):") }),
+              account.provider.kind == .mediaShare || account.provider.kind.usesMediaBrowserAPI,
+              !interrupted.contains(account.account.id), !expired else { return [] }
+        let id = account.account.id
+        let libraryID = String(key.dropFirst(id.count + 1))
+        guard !libraryID.isEmpty, scope.allows(accountID: id, libraryID: libraryID) else { return [] }
+        let results: [[CinemaPreview]] = try await collect(
+            [account], key: \.account.id, budget: .milliseconds(850)
+        ) { [checkCurrent] account in
+            let provider = account.provider
+            guard try await provider.libraries().contains(where: {
+                $0.id == libraryID && CinemaPreviewSettings.offersTrailerFolder($0, on: provider.kind)
+            }) else { return [] }
+            try await checkCurrent()
+            let page = PageRequest(limit: Self.shelfSize, sort: .init(field: .dateAdded, direction: .descending))
+            let files = try await provider.items(in: libraryID, kind: .folder, page: page)
+            return files.items.prefix(Self.shelfSize).compactMap { file in
+                guard file.kind == .video, file.libraryID == nil || file.libraryID == libraryID,
+                      file.sourceAccountID == nil || file.sourceAccountID == id,
+                      file.selectedSourceAccountID == nil || file.selectedSourceAccountID == id,
+                      file.runtime.map({ $0 > 0 && $0 <= 600 }) ?? true,
+                      !file.isExtra || file.isTrailer else { return nil }
+                // Standalone files don't establish which movie they advertise.
+                var clip = file.taggingSource(id).taggingLibrary(libraryID)
+                clip.allowsTitleBasedMetadataMatching = false
+                return CinemaPreview(clip: clip, isTrailer: true)
+            }
+        }
+        return results.flatMap { $0 }
+    }
+
     private func orderedShelves() async throws -> [Shelf] {
         let inventory: [[Shelf]] = try await collect(
             accounts, key: \.account.id, budget: .milliseconds(550)

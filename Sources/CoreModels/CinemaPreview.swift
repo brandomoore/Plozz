@@ -11,6 +11,15 @@ public struct CinemaPreview: Sendable {
     public var promotionalAssetID: String?
     public var historyID: String { promotionalAssetID ?? clip.id }
 
+    /// Only a deliberate trailing movie tag opts a standalone clip into metadata lookup.
+    public static func folderMovieID(in title: String) -> Int? {
+        let parts = title.lowercased().components(separatedBy: "[tmdb-")
+        guard parts.count == 2, parts[1].last == "]" else { return nil }
+        let digits = parts[1].dropLast()
+        guard let id = Int(digits), id > 0, String(id) == digits else { return nil }
+        return id
+    }
+
     public init(clip: MediaItem, advertised: MediaItem? = nil, isTrailer: Bool = false, promotionalAssetID: String? = nil) {
         self.clip = clip
         self.advertised = advertised

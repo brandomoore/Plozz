@@ -30,8 +30,8 @@ final class CinemaPreviewDiscoveryTests: XCTestCase {
         CinemaPreview(clip: clip(id), advertised: movie, isTrailer: true)
     }
 
-    func testDefaultPlaysOnlyTheOriginServersMovieQueueWithoutLibraryFallback() async throws {
-        let settings = PlaybackSettings.default.cinemaPreviews
+    func testServerOnlyPlaysTheOriginServersMovieQueueWithoutLibraryFallback() async throws {
+        let settings = CinemaPreviewSettings(source: .server)
         let episode = MediaItem(id: "episode", title: "Episode", kind: .episode, sourceAccountID: "primary")
         let secondary = PreviewProvider(.plex, id: "other", native: [trailer("other-server")])
         for kind in [ProviderKind.plex, .emby, .jellyfin, .silo, .mediaShare] {
@@ -54,6 +54,41 @@ final class CinemaPreviewDiscoveryTests: XCTestCase {
         }
         let otherReads = await secondary.requests
         XCTAssertTrue(otherReads.isEmpty)
+    }
+
+    func testDefaultRanksUpcomingPromotionsBeforeLimitingAndKeepsPreRoll() async throws {
+        var future = MediaItem(id: "new", title: "New", kind: .movie, providerIDs: ["Tmdb": "123"],
+                               locallyValidatedPlayableSource: false)
+        future.releaseDate = .distantFuture
+        let provider = PreviewProvider(.plex, native: [
+            trailer("unknown"), trailer("upcoming", for: future), .init(clip: clip("intro"))
+        ])
+        let result = try await discovery(PlaybackSettings.default.cinemaPreviews, [provider.resolved])
+            .previews(for: feature, startPosition: 0)
+        XCTAssertEqual(result.map(\.clip.id), ["upcoming", "intro"])
+    }
+
+    func testDedicatedFolderRequiresOptInAndKeepsClipOwnershipWithoutInventingMovieActions() async throws {
+        let origin = PreviewProvider(.plex)
+        for kind in [ProviderKind.mediaShare, .jellyfin, .emby] {
+            let folder = PreviewProvider(kind, id: "nas", latest: [
+                clip("wrong").taggingSource("other"), clip("private").taggingLibrary("private"),
+                MediaItem(id: "long", title: "Long", kind: .video, runtime: 7200),
+                MediaItem(id: "movie", title: "Movie", kind: .movie), clip("teaser")
+            ], libraryIDs: ["folder"])
+            let accounts = [origin.resolved, folder.resolved]
+            var settings = PlaybackSettings.default.cinemaPreviews
+            let empty = try await discovery(settings, accounts).previews(for: feature, startPosition: 0)
+            XCTAssertTrue(empty.isEmpty)
+            settings.trailerFolderKey = "nas:folder"
+            let hidden = try await discovery(settings, accounts, hidden: ["nas:folder"]).previews(for: feature, startPosition: 0)
+            XCTAssertTrue(hidden.isEmpty)
+            let result = try await discovery(settings, accounts).previews(for: feature, startPosition: 0)
+            XCTAssertEqual(result.map(\.clip.id), ["teaser"])
+            XCTAssertEqual(result.first?.clip.sourceAccountID, "nas")
+            XCTAssertEqual(result.first?.clip.libraryID, "folder")
+            XCTAssertNil(result.first?.advertised)
+        }
     }
 
     func testSavedPlaybackScopeAndCountSelectTheRightQueueForEachProvider() async throws {
@@ -85,7 +120,7 @@ final class CinemaPreviewDiscoveryTests: XCTestCase {
                         )
                         let service = discovery(store.load().cinemaPreviews, [provider.resolved])
                         let queue = try await service.previews(for: item, startPosition: 0)
-                        let limit = usesNative && kind != .plex ? movies.count : count
+                        let limit = source == .server && kind != .plex ? movies.count : count
                         let prefix = usesNative ? "native-" : "pick-"
                         let expected = eligible ? movies.prefix(limit).map { prefix + $0.id } : []
                         XCTAssertEqual(queue.map(\.clip.id), expected, "\(kind) \(source) \(scope) \(item.kind) \(count)")
@@ -250,7 +285,7 @@ final class CinemaPreviewDiscoveryTests: XCTestCase {
             let result = try await service.previews(for: feature, startPosition: 0)
             XCTAssertEqual(result.map(\.clip.id), ["c", "a"])
             let reads = await other.requests
-            XCTAssertEqual(reads, ["library:archive", "trailers:third"])
+            XCTAssertEqual(reads, ["copies:private", "library:archive", "trailers:third"])
             let primaryReads = await origin.requests
             XCTAssertEqual(primaryReads.contains("native:2"), kind == .jellyfin)
 
@@ -624,12 +659,15 @@ private actor PreviewProvider: LibraryCatalogCandidateProviding {
     }
 
     func libraries() async throws -> [MediaLibrary] {
-        libraryIDs.map { .init(id: $0, title: "Movies", kind: kind == .silo ? .video : .movie) }
+        libraryIDs.map { .init(id: $0, title: "Movies", kind: $0 == "folder" ? .folder : kind == .silo ? .video : .movie) }
     }
     func continueWatching(limit: Int) async throws -> [MediaItem] { [] }
     func item(id: String) async throws -> MediaItem { throw AppError.notFound }
     func children(of itemID: String) async throws -> [MediaItem] { [] }
     func items(in containerID: String, kind: MediaItemKind, page: PageRequest) async throws -> MediaPage {
+        if kind == .folder, containerID == "folder", libraryIDs.contains(containerID) {
+            return MediaPage(items: recent, startIndex: 0, totalCount: recent.count)
+        }
         guard kind == .movie, libraryIDs.contains(containerID) else { throw AppError.notFound }
         requests.append("library:\(containerID)")
         let items = recent.filter { $0.libraryID == containerID }

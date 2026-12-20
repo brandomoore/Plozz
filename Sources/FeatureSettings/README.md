@@ -264,12 +264,12 @@ The remaining order is **Seeking**, **Player**, **Audio**, **Video**,
 
 **Settings → Trailers & theme music → Trailers before playback** shows On or Off
 and opens a separate page independent of Home and detail trailers.
-**Play trailers & pre-rolls** defaults to **Server** before movies on supported
-servers. Saved choices, including Off, are preserved. Server never adds library
+**Play trailers & pre-rolls** defaults to **Automatic** with one trailer before
+movies. Saved choices, including Off, are preserved. Server never adds library
 picks: Jellyfin and Emby choose their own movie or episode queues, and Plex
-movie queues default to **Pre-roll only** until the viewer requests trailers.
-**Automatic** uses the playing server’s trailers or pre-rolls first. If none
-are available, Plozz picks trailers from the profile’s movie libraries.
+movie queues support **Pre-roll only**.
+**Automatic** keeps server bumpers and prefers identified promotions with future
+release dates. With no usable queue it can fall back to attached movie trailers.
 **My Libraries** skips server queues and works with network shares and Silo too.
 **Discover** selects identified server trailers without a matching movie in
 the viewer's active libraries. A connected Plex server can supply theatrical
@@ -278,9 +278,18 @@ by verified external ID. Identification of these promotions requires TMDB.
 **Mixed** alternates Discover and library picks, starting with Discover.
 With no qualifying previews, Discover goes straight to the feature and Mixed
 can still use library trailers. External YouTube links never autoplay.
-With no native queue provider, **Play trailers** starts off. Enabling it
-selects My Libraries without a one-option menu.
-The count does not change Jellyfin or Emby's native intro sequence.
+Without a native queue provider the source menu is hidden. In Server mode
+Jellyfin and Emby control the entire intro sequence.
+
+For **Trailer folder**, connect a dedicated share (such as SMB or WebDAV) as
+Personal Videos, or select a Jellyfin or Emby folder library. Put only trailer
+videos at its top level. Automatic, Mixed and My Libraries can use the selected
+folder, not arbitrary files from other shares. The first 24 entries are checked;
+known runtimes over ten minutes are excluded. To enable movie actions, name a
+clip `Movie title [tmdb-123].mp4` using the actual TMDB movie ID. Only the ID
+is looked up, not the filename. Without a verified match the clip can still play
+without movie actions. Plozz supplies no trailer feed and requires no Plex Pass
+for these files.
 
 With multiple eligible libraries, Automatic, Mixed and My Libraries link to **Plozz trailer libraries**.
 Reorder or disable libraries here without changing Home, navigation, the playing
