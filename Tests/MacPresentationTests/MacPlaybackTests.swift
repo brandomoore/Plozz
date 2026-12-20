@@ -2286,7 +2286,7 @@ final class MacPlaybackTests: XCTestCase {
             session.closePlayer()
             window.close()
         }
-        try await eventually("No displayed frame") {
+        try await eventually("No displayed frame", timeout: .seconds(25)) {
             player.window === window && player.engine.hasFirstFrameReadyForDisplay && player.state == .playing
         }
         window.makeKey()

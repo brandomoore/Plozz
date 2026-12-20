@@ -610,6 +610,18 @@ final class MacHomeBrowseTests: XCTestCase {
         XCTAssertTrue(requests.contains { $0.hasPrefix("/Videos/123/stream.ts") })
     }
 
+    private func playerControl(in node: Any, depth: Int = 0, matching matches: (AnyObject) -> Bool) -> AnyObject? {
+        guard depth < 16 else { return nil }
+        let element = node as AnyObject
+        // Exclude channel-row menus when looking for the picker's own controls.
+        if element.accessibilityRole?() == .outline || element.accessibilityRole?() == .table { return nil }
+        if matches(element) { return element }
+        for child in element.accessibilityChildren?() ?? [] {
+            if let found = playerControl(in: child, depth: depth + 1, matching: matches) { return found }
+        }
+        return nil
+    }
+
     private func button(_ title: String, in node: Any) -> AnyObject? {
         playerControl(in: node) {
             $0.accessibilityRole?() == .button && ($0.accessibilityLabel?() ?? $0.accessibilityTitle?()) == title

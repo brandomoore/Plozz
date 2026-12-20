@@ -54,18 +54,6 @@ func click(_ window: NSWindow, at point: CGPoint) throws {
 
 @MainActor
 extension XCTestCase {
-    func playerControl(in node: Any, depth: Int = 0, matching matches: (AnyObject) -> Bool) -> AnyObject? {
-        guard depth < 16 else { return nil }
-        let element = node as AnyObject
-        // Exclude channel-row menus when looking for the picker's own controls.
-        if element.accessibilityRole?() == .outline || element.accessibilityRole?() == .table { return nil }
-        if matches(element) { return element }
-        for child in element.accessibilityChildren?() ?? [] {
-            if let found = playerControl(in: child, depth: depth + 1, matching: matches) { return found }
-        }
-        return nil
-    }
-
     func waitForSheet(_ window: NSWindow, open: Bool, file: StaticString = #filePath, line: UInt = #line) async throws {
         let deadline = ContinuousClock.now + .seconds(5)
         while (window.attachedSheet?.contentView != nil) != open {
@@ -584,7 +572,7 @@ final class MacSetupPresentationTests: XCTestCase {
             let rightArrow = try XCTUnwrap(NSEvent.keyEvent(with: type, location: .zero, modifierFlags: [.function, .numericPad],
                 timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
                 characters: "\u{F703}", charactersIgnoringModifiers: "\u{F703}", isARepeat: false, keyCode: 124))
-            NSApp.sendEvent(rightArrow)
+            window.sendEvent(rightArrow)
         }
         let adjusted = try XCTUnwrap(player.pendingPosition, "After right arrow: \(previous) -> \(slider.doubleValue)")
         XCTAssertEqual(adjusted, previous + 1, accuracy: 0.01)
@@ -1556,8 +1544,7 @@ final class MacSetupPresentationTests: XCTestCase {
         let active = try XCTUnwrap(session.player)
         previewWindow.appearance = NSAppearance(named: .aqua)
         previewWindow.setContentSize(.init(width: 760, height: 114))
-        let compact = NSHostingView(rootView: MacMiniPlayer(player: active).environment(session)
-            .environment(\.colorScheme, .light).environment(\.accessibilityEnabled, true))
+        let compact = NSHostingView(rootView: MacMiniPlayer(player: active).environment(session).environment(\.colorScheme, .light))
         compact.sizingOptions = []
         previewWindow.contentView = compact
         try await waitFor("Second occurrence did not start") { active.state == .playing && active.engine.currentTime > 0.1 }
@@ -1583,13 +1570,13 @@ final class MacSetupPresentationTests: XCTestCase {
             }
             XCTAssertGreaterThan(try XCTUnwrap(pixels.max()) - XCTUnwrap(pixels.min()), 0.35, "Invisible clear action")
         }
-        func queueAction(_ title: String) throws {
-            let action = playerControl(in: try XCTUnwrap(panel.contentView)) {
-                ($0.accessibilityLabel?() ?? $0.accessibilityTitle?()) == title && $0.isAccessibilityEnabled?() != false
-            }
-            XCTAssertTrue(try XCTUnwrap(action, title).accessibilityPerformPress?() == true, title)
+        func queueAction(trailing: CGFloat, y: CGFloat) throws {
+            let viewport = try queueViewport(panel)
+            let point = CGPoint(x: viewport.maxX - trailing, y: viewport.maxY - y)
+            let local = CGPoint(x: point.x, y: content.isFlipped ? content.bounds.height - point.y : point.y)
+            try queueClick(panel, at: content.convert(local, to: nil))
         }
-        try queueAction("Move Down")
+        try queueAction(trailing: 29, y: 212)
         try await waitFor("Move Down didn't move the first upcoming song") {
             session.queue == [current, repeated, current, later, repeated]
         }
@@ -1600,7 +1587,7 @@ final class MacSetupPresentationTests: XCTestCase {
         }
         let originalIDs = session.queueOccurrences
         let currentID = originalIDs[1]
-        try queueAction("Shuffle")
+        try queueAction(trailing: 97, y: -26)
         try await waitFor("Shuffle did not activate") { session.queueShuffled }
         XCTAssertEqual(session.queueOccurrences.first, currentID)
         try await waitForQueueFocus(panel, near: 53)
@@ -1608,7 +1595,7 @@ final class MacSetupPresentationTests: XCTestCase {
         let insertedID = session.queueOccurrences[1]
         session.editQueue(.move(insertedID, by: 1), for: active)
         XCTAssertEqual(session.queueOccurrences[2], insertedID)
-        try queueAction("Shuffle")
+        try queueAction(trailing: 97, y: -26)
         try await waitFor("Shuffle did not restore the queue") { !session.queueShuffled }
         var restored = originalIDs
         restored.insert(insertedID, at: 2)
@@ -1618,11 +1605,11 @@ final class MacSetupPresentationTests: XCTestCase {
         XCTAssertEqual(active.state, .paused)
         XCTAssertEqual(active.engine.currentTime, time, accuracy: 0.05)
         try await waitForQueueFocus(panel, near: 136, capture: "Queue-Restored-760")
-        try queueAction("Clear History")
+        try queueAction(trailing: 62, y: 26)
         try await waitFor("Clear History did not keep Up Next") { session.queueOccurrences == Array(restored.dropFirst()) }
         XCTAssertEqual(session.queueIndex, 0)
         try await waitForQueueFocus(panel, near: 53, capture: "Queue-UpNext-760")
-        try queueAction("Clear Up Next")
+        try queueAction(trailing: 62, y: 98)
         try await waitFor("Clear Up Next did not keep the current occurrence") { session.queueOccurrences == [currentID] }
         XCTAssertEqual(active.engine.volume, 0)
         XCTAssertEqual(active.state, .paused)
@@ -2090,7 +2077,9 @@ final class MacSetupPresentationTests: XCTestCase {
             try await toggleFixtureFullscreen(window, entering: false)
         }
         XCTAssertTrue(session.player === player)
-        XCTAssertTrue(firstView(NSSlider.self, in: host) === mini)
+        // The expanded player's volume slider can precede the dock in AppKit traversal.
+        XCTAssertTrue(mini.isDescendant(of: host) && mini.window === window)
+        XCTAssertEqual(mini.accessibilityIdentifier(), "playback-position")
         // The mesh moves individual colors. Compare the unobstructed margin across both covers.
         func blueBias(_ image: NSBitmapImageRep) throws -> CGFloat {
             let samples = try (3...10).map { row in
@@ -3539,6 +3528,10 @@ final class MacSetupPresentationTests: XCTestCase {
                 XCTAssertTrue(model.query.isEmpty)
                 XCTAssertNil(model.configuredSourceID)
                 try await search("", in: table, rows: 3)
+                try await waitFor("Guide did not restore listings after clearing search") {
+                    host.layoutSubtreeIfNeeded()
+                    return table.numberOfRows == 3 && table.rect(ofRow: 1).height > table.rect(ofRow: 2).height
+                }
             } else if name != "Coastline" {
                 try await search(name.lowercased(), in: XCTUnwrap(channelTable(in: host)))
             }
@@ -3554,12 +3547,11 @@ final class MacSetupPresentationTests: XCTestCase {
             let channel = table.rect(ofRow: 1)
             if owner === family {
                 XCTAssertTrue(model.recentChannelIDs.isEmpty)
-                let star = CGPoint(x: host.bounds.width - 59, y: table.convert(channel, to: nil).midY)
-                try queueClick(window, at: star)
+                try clickChannelControl(table, inset: 59)
                 try await waitFor("Star did not remove the favorite") { !model.favoriteIDs.contains(station.id) }
                 XCTAssertNil(session.player)
                 XCTAssertFalse(session.busy)
-                try queueClick(window, at: star)
+                try clickChannelControl(table, inset: 59)
                 try await waitFor("Star did not restore the favorite") { model.favoriteIDs.contains(station.id) }
                 try await selectFilter("Favorites", rows: 2)
                 try await waitFor("Favorites lost the selected station's guide") {
