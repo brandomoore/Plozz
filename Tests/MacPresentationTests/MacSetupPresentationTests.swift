@@ -5696,25 +5696,57 @@ final class MacSetupPresentationTests: XCTestCase {
         defer { defaults.removePersistentDomain(forName: suite) }
         let session = MacSession(defaults: defaults, initialVolume: 0)
         session.restore { AccountStore(secureStore: InMemorySecureStore()) }
-        let movie = MediaItem(id: "movie", title: "Daybreak", kind: .movie, runtime: 6240, resumePosition: 420)
-        for opaque in [false, true] {
+        let movie = MediaItem(id: "movie", title: "Daybreak", kind: .movie, runtime: 6240)
+        var resumed = movie
+        resumed.resumePosition = 420
+        let window = heroActionPanel(size: .init(width: 480, height: 120))
+        defer { window.close() }
+        let linearRGB = try XCTUnwrap(CGColorSpace(name: CGColorSpace.extendedLinearSRGB))
+        let space = try XCTUnwrap(NSColorSpace(cgColorSpace: linearRGB))
+        func check(_ scheme: ColorScheme, opaque: Bool) async throws {
+            let palette = ThemePalette.palette(for: .system, systemColorScheme: scheme)
+            window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
             var size = CGSize.zero
-            try await render("HeroResume-\(opaque ? "opaque" : "standard")", size: .init(width: 240, height: 64),
-                             scheme: .dark, beforeCapture: {
-                try await self.waitFor("Missing resume button") { size.width > 0 }
-            }) {
-                MacHeroPlay(item: movie, detail: false, version: nil, quality: .original)
-                    .environment(\.macHeroControlSize, .extraLarge)
+            window.contentView = NSHostingView(rootView: HStack(spacing: 0) {
+                MacHeroPlay(item: movie, detail: true, version: nil, quality: .original).frame(width: 240)
+                MacHeroPlay(item: resumed, detail: false, version: nil, quality: .original)
                     .fixedSize()
                     .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
-                    .environment(session)
-                    .environment(\.locale, Locale(identifier: "en_US"))
-                    .environment(\.appearsActive, true)
-                    .environment(\._accessibilityReduceTransparency, opaque)
+                    .frame(width: 240)
             }
+            .frame(height: 120).background(palette.backgroundBase)
+            .environment(session).environment(\.macHeroControlSize, .extraLarge)
+            .environment(\.macTransparencyPreference, opaque ? .off : .on)
+            .environment(\.themePalette, palette).environment(\.colorScheme, scheme).tint(palette.accent)
+            .environment(\.locale, Locale(identifier: "en_US")))
+            let image = try await activeHeroCapture(window)
+            let name = "HeroResume-\(opaque ? "opaque" : "standard")-\(scheme)"
+            try captureControl(image, name: name)
             XCTAssertLessThanOrEqual(size.width, 168, "Keep the full 1h 37m resume control compact")
             XCTAssertGreaterThan(size.width, 110, "Do not fall back to a text-only button")
             XCTAssertEqual(size.height, 36, accuracy: 2)
+            // Sample only the English text and its fill, excluding the play
+            // symbol, progress bar, capsule edges and title bar.
+            let scale = window.backingScaleFactor
+            for (label, range) in [("Play", 115..<144), ("1h 37m", 369..<419)] {
+                var luminance: [CGFloat] = []
+                for y in Int(52 * scale)..<Int(68 * scale) {
+                    for x in Int(CGFloat(range.lowerBound) * scale)..<Int(CGFloat(range.upperBound) * scale) {
+                        let color = try XCTUnwrap(image.colorAt(x: x, y: image.pixelsHigh - y)?.usingColorSpace(space))
+                        luminance.append(0.2126 * color.redComponent + 0.7152 * color.greenComponent + 0.0722 * color.blueComponent)
+                    }
+                }
+                luminance.sort()
+                let low = luminance[luminance.count * 5 / 100]
+                let high = luminance[luminance.count * 95 / 100]
+                XCTAssertGreaterThanOrEqual((high + 0.05) / (low + 0.05), 4.5, "\(name): \(label)")
+                let fill = luminance[luminance.count / 2]
+                XCTAssertEqual(fill > 0.5, scheme == .dark, "\(name): \(label) has the wrong tint")
+            }
+        }
+        for scheme in [ColorScheme.light, .dark] {
+            if #available(macOS 26, *) { try await check(scheme, opaque: false) }
+            try await check(scheme, opaque: true)
         }
     }
 

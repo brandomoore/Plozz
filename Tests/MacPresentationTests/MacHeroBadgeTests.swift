@@ -31,6 +31,36 @@ func settledHero(in host: NSView, scheme: ColorScheme, playOrigin: CGPoint) asyn
     throw AppError.invalidResponse
 }
 
+@MainActor
+func heroActionPanel(size: CGSize) -> NSPanel {
+    // A borderless window can't become key. Overriding appearsActive changes
+    // the label but leaves the system glass material inactive.
+    let panel = NSPanel(contentRect: .init(origin: .zero, size: size), styleMask: [.titled, .nonactivatingPanel],
+                        backing: .buffered, defer: false)
+    panel.hidesOnDeactivate = false
+    panel.isReleasedWhenClosed = false
+    panel.animationBehavior = .none
+    return panel
+}
+
+@MainActor
+func activeHeroCapture(_ window: NSPanel) async throws -> NSBitmapImageRep {
+    window.makeKeyAndOrderFront(nil)
+    let deadline = ContinuousClock.now + .seconds(3)
+    while !window.isKeyWindow || !NSApp.isActive {
+        guard ContinuousClock.now < deadline else {
+            XCTFail("Hero fixture did not become active")
+            throw AppError.invalidResponse
+        }
+        try await Task.sleep(for: .milliseconds(20))
+    }
+    window.contentView?.layoutSubtreeIfNeeded()
+    window.displayIfNeeded()
+    let image = try await compositedFixture(window)
+    XCTAssertTrue(window.isKeyWindow && NSApp.isActive)
+    return image
+}
+
 final class MacHeroBadgeTests: XCTestCase {
     @MainActor
     func testHeroMenuAndWatchActionsUseMatchingNativeCircles() async throws {
@@ -50,10 +80,7 @@ final class MacHeroBadgeTests: XCTestCase {
         let actions = MacDetailActions(library: library, item: movie, downloadVersion: nil, trailer: nil, versions: [],
                                        checkedVersions: true, versionID: .constant(nil), quality: .constant(.original),
                                        loadingVersions: .constant(false)) { _, _ in }
-        let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 540, height: 150), styleMask: [.borderless],
-                              backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.animationBehavior = .none
+        let window = heroActionPanel(size: .init(width: 540, height: 150))
         window.appearance = NSAppearance(named: .darkAqua)
         defer { window.close() }
         for glass in [true, false] {
@@ -65,22 +92,13 @@ final class MacHeroBadgeTests: XCTestCase {
             .environment(\.macTransparencyPreference, glass ? .on : .off)
             .environment(\.locale, Locale(identifier: "en_US"))
             .environment(\.themePalette, .dark).environment(\.colorScheme, .dark)
-            .environment(\.appearsActive, true)
             .frame(width: 540, height: 150)
             .background(Color(white: 0.1)))
             window.contentView = host
-            window.orderFront(nil)
-            await Task.yield()
-            host.layoutSubtreeIfNeeded()
-            window.displayIfNeeded()
-            let image = try await compositedFixture(window)
-            let shot = XCTAttachment(data: try XCTUnwrap(image.representation(using: .png, properties: [:])),
-                                     uniformTypeIdentifier: "public.png")
-            shot.name = glass ? "Hero-glass" : "Hero-opaque"
-            shot.lifetime = .keepAlways
-            add(shot)
+            let image = try await activeHeroCapture(window)
+            try captureControl(image, name: glass ? "Hero-glass" : "Hero-opaque")
             let scale = CGFloat(image.pixelsWide) / host.bounds.width
-            let y = image.pixelsHigh / 2 - Int(10 * scale)
+            let y = image.pixelsHigh - Int((host.bounds.midY + 10) * scale)
             let background = try XCTUnwrap(image.colorAt(x: image.pixelsWide / 8, y: y)?.usingColorSpace(.sRGB))
             let surfaces = IndexSet(try (0..<image.pixelsWide).filter { x in
                 let color = try XCTUnwrap(image.colorAt(x: x, y: y)?.usingColorSpace(.sRGB))
