@@ -12,11 +12,36 @@ struct SpatialStageState: Equatable {
     let audioLevel: Float
     let mode: DisplayMode
     var previewYaw: Float = 0
+    var ensemble: SIMD8<Float>?
 
     static let frontAngle = Float.pi / 6
     static let sideFive = Float.pi * 110 / 180
     static let sideSeven = Float.pi / 2
     static let rearAngle = Float.pi * 145 / 180
+
+    // Stage order matches the eight per-channel columns in the RMS sidecars.
+    var illumination: SIMD8<Float> {
+        if let ensemble {
+            var lights = SIMD8<Float>(repeating: 0.52) + ensemble * 0.48
+            if layout == .fiveOne { lights[5] = 0; lights[6] = 0 }
+            return lights
+        }
+        var lights = SIMD8<Float>.zero
+        guard let activeChannel else { return lights }
+        let index: Int
+        switch activeChannel {
+        case .frontLeft: index = 0
+        case .center: index = 1
+        case .frontRight: index = 2
+        case .surroundLeft: index = 3
+        case .surroundRight: index = 4
+        case .rearLeft: guard layout == .sevenOne else { return lights }; index = 5
+        case .rearRight: guard layout == .sevenOne else { return lights }; index = 6
+        case .subwoofer: index = 7
+        }
+        lights[index] = 1
+        return lights
+    }
 
     func angle(for channel: SpeakerChannel) -> Float? {
         switch channel {
@@ -146,6 +171,8 @@ struct SpatialStageMotion {
         var effects: SIMD4<Float>
         var front: SIMD4<Float>
         var sides: SIMD4<Float>
+        var channelA: SIMD4<Float>
+        var channelB: SIMD4<Float>
     }
 
     private var layout: Float
@@ -155,8 +182,15 @@ struct SpatialStageMotion {
     private var lit: Float = 0
     private var bass: Float = 0
     private var wave: Float = 0
+    private var lastBassCue = false
     private var clock: Float = 0
     private var level: Float = 0
+    private var ensemble: Float = 0
+    private var channels = SIMD8<Float>.zero
+    private var destination: Float?
+    private var origin: Float = 0
+    private var travel: Float = 0
+    private var elapsed: Float = 0
     private let front: SIMD4<Float>
     private let sides: SIMD4<Float>
 
@@ -168,34 +202,54 @@ struct SpatialStageMotion {
     }
 
     mutating func update(_ state: SpatialStageState, dt: Float, still: Bool) {
-        let ease: Float = still ? 1 : 1 - exp(-dt * 8)
+        let ease: Float = still ? 1 : 1 - exp(-dt * 9)
         let target = state.activeChannel.flatMap(state.angle)
         let lfe = state.activeChannel == .subwoofer
+        let all = state.ensemble != nil
+        ensemble += ((all ? 1 : 0) - ensemble) * ease
+        channels += (state.illumination - channels) * ease
         layout += ((state.layout == .sevenOne ? 1 : 0) - layout) * ease
         yaw += ((state.mode == .sidebarPreview ? state.previewYaw : 0) - yaw) * ease
         let targetLevel = state.audioLevel.isFinite ? min(1, max(0, state.audioLevel)) : 0
         level += (targetLevel - level) * (still ? 1 : 1 - exp(-dt * 22))
-        if let target {
-            let delta = atan2(sin(target - angle), cos(target - angle))
-            let step = lit < 0.01 || still ? delta : delta * (1 - exp(-dt * 12))
-            angle += step
-            trail = still || lit < 0.01 ? 0 : trail * exp(-dt * 10) + step
-        } else {
-            trail = 0
+        if destination != target, let target {
+            origin = destination == nil ? target : angle
+            travel = atan2(sin(target - origin), cos(target - origin))
+            elapsed = 0
         }
+        destination = target
+        if target != nil {
+            // A finite minimum-jerk arc starts and lands at rest. Sample the
+            // same curve behind the head so the tail is frame-rate independent.
+            let duration = 0.32 + 0.12 * abs(travel)
+            elapsed = still ? duration + 0.2 : elapsed + dt
+            angle = origin + travel * Self.glide(elapsed / duration)
+            trail = angle - (origin + travel * Self.glide((elapsed - 0.16) / duration))
+        }
+        if target == nil || still { trail = 0 }
         lit += ((target == nil ? 0 : 1) - lit) * ease
-        if lfe && bass < 0.01 { wave = still ? 0.5 : 0 }
+        if lfe != lastBassCue || (!all && !lfe) { wave = 0 }
+        lastBassCue = lfe
         bass += ((lfe ? 1 : 0) - bass) * ease
-        if !still {
+        if still {
+            wave = 0.5
+        } else {
             clock += dt
-            if lfe { wave += dt * 0.55 }
+            if lfe || all { wave += dt * 0.55 }
         }
+    }
+
+    private static func glide(_ progress: Float) -> Float {
+        let t = min(1, max(0, progress))
+        return t * t * t * (10 + t * (-15 + 6 * t))
     }
 
     func uniforms(size: CGSize, opaque: Bool) -> Uniforms {
         .init(viewport: .init(Float(size.width), Float(size.height), clock, layout),
               light: .init(angle + yaw, lit, max(-0.75, min(0.75, trail)), level),
-              effects: .init(yaw, bass, wave, opaque ? 1 : 0), front: front, sides: sides)
+              effects: .init(yaw, bass, wave, opaque ? 1 : 0),
+              front: .init(front.x, front.y, front.z, ensemble), sides: sides,
+              channelA: channels.lowHalf, channelB: channels.highHalf)
     }
 }
 #endif

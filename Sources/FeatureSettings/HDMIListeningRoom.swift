@@ -19,9 +19,18 @@ final class HDMIListeningTest {
     private(set) var phase = Phase.ready
     private(set) var time: TimeInterval = 0
     private let envelope: [UInt8]
+    private static let stride = 9
+    private var frame: Int { Int(min(time, sample.duration) * 50) * Self.stride }
     var level: Float {
-        let index = Int(min(time, sample.duration) * 50)
-        return envelope.indices.contains(index) ? Float(envelope[index]) / 255 : 0
+        envelope.indices.contains(frame) ? Float(envelope[frame]) / 255 : 0
+    }
+
+    // A silent frame in a tutti phrase still has a layout; nil means no ensemble.
+    var ensemble: SIMD8<Float>? {
+        guard phase == .playing, sample.solo(at: time) == nil else { return nil }
+        let start = frame + 1
+        guard start + 8 <= envelope.count else { return .zero }
+        return SIMD8<Float>(envelope[start..<(start + 8)].map(Float.init)) / 255
     }
     @ObservationIgnored private var player: (any HDMIAudioTestPlaying)?
     @ObservationIgnored private var task: Task<Void, Never>?
@@ -31,7 +40,7 @@ final class HDMIListeningTest {
         self.sample = sample
         // Precomputed from the finished sample, never from encoded HDMI bursts.
         if let url = Bundle.main.url(forResource: sample.assetName, withExtension: "rms", subdirectory: "HDMITests"),
-           let data = try? Data(contentsOf: url), data.count == Int(sample.duration * 50) {
+           let data = try? Data(contentsOf: url), data.count == Int(sample.duration * 50) * Self.stride {
             envelope = Array(data)
         } else {
             PlozzLog.playback.error("Missing HDMI visual envelope: \(sample.name)")
@@ -109,7 +118,8 @@ struct HDMIListeningRoom: View {
                                  activeChannel: test?.phase == .playing ? sample.solo(at: test?.time ?? 0) : nil,
                                  audioLevel: test?.level ?? 0,
                                  mode: test == nil ? .sidebarPreview : .fullScreenTest,
-                                 previewYaw: (Float(index) - 2.5) * 0.026)
+                                 previewYaw: (Float(index) - 2.5) * 0.026,
+                                 ensemble: test?.ensemble)
     }
 
     var body: some View {
@@ -122,14 +132,14 @@ struct HDMIListeningRoom: View {
                     .frame(width: min(width, height * 1.11), height: height * 0.82)
                     .scaleEffect(full ? 1 : 0.78)
                     .offset(x: full ? 0 : -width * 0.25, y: full ? -height * 0.045 : 0)
-                    .animation(reduceMotion ? nil : .spring(duration: 0.58, bounce: 0.1), value: full)
+                    .animation(reduceMotion ? nil : .timingCurve(0.22, 0.04, 0.12, 1, duration: 0.76), value: full)
                     .accessibilityHidden(true)
                 if let test {
                     HDMITrialControls(test: test, selection: selection) { result in
                         if case .encoded(let format) = test.sample, let result { set(format, enabled: result) }
                         closeTrial()
                     }
-                    .transition(.opacity)
+                    .transition(.opacity.animation(reduceMotion ? nil : .easeInOut(duration: 0.32).delay(0.18)))
                 } else {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 24) {
@@ -147,7 +157,7 @@ struct HDMIListeningRoom: View {
                     .defaultScrollAnchor(.center, for: .alignment)
                     .frame(width: width * 0.49)
                     .offset(x: width * 0.25)
-                    .transition(.opacity)
+                    .transition(.opacity.animation(reduceMotion ? nil : .easeInOut(duration: 0.26)))
                 }
             }
             .frame(width: width, height: height)
@@ -291,7 +301,9 @@ private struct HDMITrialControls: View {
                     Text("Preparing HDMI…")
                 } else {
                     Text(test.sample.solo(at: test.time)?.title ?? "All speakers")
-                        .font(.title2.weight(.medium))
+                        .font(.title3)
+                        .contentTransition(.opacity)
+                        .animation(.easeInOut(duration: 0.24), value: test.sample.solo(at: test.time))
                         .accessibilityIdentifier("hdmi-channel")
                 }
                 Button("Stop", systemImage: "stop.fill") { finish(nil) }

@@ -5,8 +5,10 @@ struct Stage {
     float4 viewport; // pixels, time, 5.1 -> 7.1
     float4 light;    // azimuth, visibility, trail length, RMS
     float4 effects;  // yaw, LFE, wave phase, increased opacity
-    float4 front;
+    float4 front;    // front angles, ensemble fade
     float4 sides;
+    float4 channelA; // L, C, R, SL
+    float4 channelB; // SR, RL, RR, LFE
 };
 
 vertex float4 stageVertex(uint index [[vertex_id]]) {
@@ -28,20 +30,47 @@ float soft(float distance, float width) {
     return exp2(-v * v);
 }
 
-float3 bead(float3 base, float2 p, float radius, float aa, float amount, float silver) {
-    float dist = length(p);
-    if (dist > radius + aa) return base;
-    float2 uv = p / radius;
-    float3 n = float3(uv, sqrt(saturate(1 - dot(uv, uv))));
-    float key = saturate(dot(n, float3(-0.45, 0.73, 0.5)));
-    float edge = pow(1.0 - n.z, 2.0);
-    float3 grey = float3(0.97, 0.98, 1.0);
-    float3 surface = grey * (0.059 + 0.14 * key + 0.35 * edge + 0.055 * abs(n.x));
-    surface += 0.23 * soft(1.0 - key, 0.115) + 0.09 * soft(n.y + 0.74, 0.12);
-    surface += base * 0.28;
-    float3 satin = grey * (0.19 + 0.48 * key + 0.24 * edge + 0.08 * n.y) + 0.15 * soft(1.0 - key, 0.18);
-    satin += amber * 0.16 * soft(n.x - 0.68, 0.27) * soft(n.y, 0.34);
-    return mix(base, mix(surface, satin, silver), amount * (1 - smoothstep(radius-aa, radius+aa, dist)));
+constant float3 moon = float3(0.73, 0.84, 1);
+constant float3 smoke = float3(0.86, 0.89, 0.95);
+
+float3 listener(float3 base, float2 p, float aa, float2 source, float power, float ambient) {
+    float2 q = p / 0.064;
+    float r = length(q);
+    if (r > 1 + aa * 16) return base;
+    float3 n = float3(q, sqrt(saturate(1 - dot(q,q))));
+    float key = saturate(dot(n, float3(-0.32, 0.84, 0.43)));
+    float side = dot(n, normalize(float3(source.x, 0.05, -source.y / pitchSin)));
+    float3 metal = smoke * (0.095 + 0.48 * key + 0.09 * pow(1 - n.z, 2.0));
+    metal += pearl * (0.42 * pow(key, 10.0) + 0.2 * soft(n.y + 0.74, 0.14));
+    metal += amber * (power * pow(saturate(side), 5.0) * 0.5 + ambient * 0.18 * dot(q,q));
+    return mix(base, metal, 1 - smoothstep(1-aa*16, 1+aa*16, r));
+}
+
+// Fixed glass inclusions. The equator passes through the lens and bends
+// across its face; only the illumination changes between channel cues.
+float3 lens(float3 base, float2 offset, float2 pos, float size, float aa, float light) {
+    float2 outward = normalize(float2(pos.x, pos.y / (pitchSin * pitchSin)));
+    float2 tangent = float2(outward.y, -outward.x);
+    float2 q = float2(dot(offset,tangent), dot(offset,outward) * 1.10) / size;
+    float r = length(q);
+    if (r > 1.5) return base;
+    float z = sqrt(saturate(1 - dot(q,q)));
+    float v = offset.y / size;
+    float u = offset.x / size;
+    float edge = pow(1 - z, 1.5);
+    float width = aa / size;
+    float mask = 1 - smoothstep(1-width, 1+width, r);
+    float bevel = soft(r - 1.01, 0.064 + width);
+    float refraction = soft(q.y - 0.32 * z, 0.12 + width) * q.x * q.x;
+    float shine = soft(v - 0.57 + 0.38 * u * u, 0.14) * soft(u + 0.16, 0.50);
+    float lower = soft(v + 0.73 - 0.48 * u * u, 0.12) * soft(u - 0.12, 0.68);
+    float3 glass = base * (0.08 + 0.50 * edge) + smoke * (0.046 + 0.18 * edge + 0.22 * refraction
+                   + 0.19 * shine + 0.14 * lower + 0.043 * z);
+    float3 lit = mix(amber * 0.72, pearl, soft(r, 0.72)) + 0.30 * soft(r, 0.41)
+               + 0.18 * shine + 0.24 * edge + 0.08 * lower;
+    float3 seat = base * (1 - 0.22 * soft(r - 1.10, 0.13));
+    seat += bevel * mix(smoke * 0.23, pearl * 0.55, light) * (0.5 + 0.36 * abs(v));
+    return mix(seat, mix(glass, lit, light), mask);
 }
 
 fragment float4 stageFragment(float4 position [[position]], constant Stage &s [[buffer(0)]]) {
@@ -57,10 +86,13 @@ fragment float4 stageFragment(float4 position [[position]], constant Stage &s [[
     float wide = s.viewport.w;
     float energy = s.light.w;
     float2 source = rim(s.light.x);
-    float power = s.light.y * (0.42 + energy * 0.85);
-    float3 cool = float3(0.97, 0.96, 0.96);
+    float power = s.light.y * (0.38 + energy * 0.68);
+    float group = s.front.w;
+    float ambient = group * (0.32 + energy * 0.58);
+    float bass = s.effects.y * (0.26 + 1.45 * energy) + group * s.channelB.w * 0.48;
     float3 color = 0;
-    float breath = 0.92 + 0.08 * sin(s.viewport.z * 0.82);
+    float breath = sin(s.viewport.z * 0.62);
+    float drift = 0.055 * breath + yaw;
 
     // Intersect an orthographic ray with the upper half of the sphere.
     float depth = sqrt(saturate(1.0 - radius * radius));
@@ -68,58 +100,76 @@ fragment float4 stageFragment(float4 position [[position]], constant Stage &s [[
     float shell = 1.0 - smoothstep(1.0 - aa, 1.0 + aa, radius);
     shell *= smoothstep(-aa, aa, normal.y);
     float fresnel = pow(1.0 - depth, 2.7);
-    float arc = atan2(p.x, max(0.0001, p.y + 0.02)) - yaw;
-    float key = soft(arc + 0.77, 0.56) + 0.56 * soft(arc - 1.27, 0.32);
-    float strip = soft(arc + 0.64, 0.21) * soft(radius - 0.945, 0.065)
-                + 0.46 * soft(arc - 0.91, 0.34) * soft(radius - 0.93, 0.10);
-    float canopy = length((p - float2(-0.045 + yaw, 0.48)) / float2(0.72, 0.49));
-    float reflection = (1.0 - smoothstep(0.985, 1.006, canopy)) * pow(saturate(p.y), 4.0);
-    float lip = soft(radius - 0.974, 0.009) * (0.4 + 0.6 * key);
-    float sheen = (0.026 + 0.035 * normal.y + fresnel * (0.2 + 0.19 * key)
-                   + 0.098 * strip + 0.046 * key * pow(radius, 4.0)
-                   + 0.265 * reflection + 0.085 * lip) * breath;
-    color += shell * cool * (sheen + 0.07 * s.effects.w);
-    color += shell * cool * soft(radius - 0.997, aa * 1.25) * (0.12 + 0.16 * key);
-    float glow = soft(p.x - source.x * (1 - 0.40 * pow(max(p.y - source.y, 0.0), 1.5)), 0.09 + 0.11 * energy)
-               * soft(p.y - source.y, 0.56) * smoothstep(-0.07, 0.16, p.y - source.y);
-    color += amber * power * shell * (0.24 * glow + 0.22 * fresnel * soft(arc - s.light.x, 0.28));
+    float arc = atan2(p.x, max(0.001, p.y)) - drift;
+    float key = soft(arc + 0.88, 0.44) + 0.64 * soft(arc - 1.25, 0.27);
+    float canopy = length((p - float2(-0.04 + drift * 0.52, 0.44)) / float2(0.73, 0.53));
+    float reflection = (1.0 - smoothstep(0.99, 1.007, canopy)) * pow(saturate(p.y), 3.7);
+    float lip = soft(radius - 0.973, 0.012) * (0.28 + key);
+    float strip = soft(arc + 1.08, 0.165) + 0.66 * soft(arc - 0.79, 0.09);
+    float3 spectrum = mix(moon, pearl, smoothstep(-0.75,0.78,p.x));
+    float wall = soft(radius - 0.918 + 0.024 * sin(4 * arc), 0.044);
+    color += shell * smoke * (0.022 + 0.021 * normal.y + 0.09 * s.effects.w);
+    color += shell * spectrum * (fresnel * (0.17 + 0.26 * key) + 0.12 * lip + 0.15 * wall * strip);
+    color += shell * mix(smoke, pearl, 0.38) * reflection * (0.32 + 0.025 * breath + 0.08 * ambient);
+    color += shell * spectrum * soft(radius - 0.997, aa * 1.25) * (0.095 + 0.28 * key);
+    float rise = max(0.0, p.y - source.y);
+    float offset = p.x - source.x * (1 - 0.44 * rise * rise);
+    float veil = soft(offset, 0.15 + 0.10 * energy) * soft(rise, 0.53);
+    float caustic = soft(offset + 0.08 * sin(4.4 * rise + drift), 0.034 + 0.07 * rise) * soft(rise - 0.33, 0.27);
+    color += amber * power * shell * smoothstep(-0.08, 0.14, p.y - source.y) * (0.19 * veil + 0.13 * caustic);
+    color += shell * amber * (0.12 * ambient * fresnel + 0.07 * bass * soft(normal.y, 0.25));
 
     float pixel = max(aa, fwidth(r));
     float floorMask = 1.0 - smoothstep(1.0 - pixel, 1.0 + pixel, r);
-    float wave = s.effects.y * (0.24 + 1.5 * energy) * soft(r - s.effects.z, 0.112);
-    color += floorMask * (cool * (0.027 + 0.032 * r) + amber * wave * 0.46);
+    float wave = bass * soft(r - fmod(s.effects.z, 1.22), 0.112);
+    color += floorMask * (smoke * (0.027 + 0.038 * r) + amber * wave * 0.46);
+    color += floorMask * spectrum * (0.084 * soft(p.x + 0.62 - drift, 0.16) + 0.052 * soft(p.x - 0.81, 0.075)) * r;
     for (int i = 1; i <= 3; ++i) {
-        color += soft(r - float(i) * 0.25, pixel * 0.85) * (cool * 0.19 + amber * wave);
+        color += soft(r - float(i) * 0.25, pixel * 0.85) * (smoke * 0.18 + amber * (wave + ambient * 0.10));
     }
     float rimLine = soft(r - 1.0, pixel * 1.2);
-    color += cool * (rimLine * (0.23 + 0.17 * key) + 0.085 * soft(r - 1.0, 0.036));
-    color += cool * soft(r - 0.977, pixel * 0.85) * 0.126;
-    color += amber * power * (0.17 * soft(length(p - source), 0.33) * floorMask
-                           + 0.56 * soft(length(p - source), 0.25) * rimLine);
+    float band = soft(r - 0.987, 0.017);
+    color += spectrum * (rimLine * (0.23 + 0.21 * key) + 0.085 * soft(r - 1.0, 0.036));
+    color += spectrum * soft(r - 0.973, pixel * 0.9) * 0.17;
+    color += amber * ambient * (0.16 * band + 0.055 * floorMask * pow(r, 4.0));
+    float arcDist = atan2(floorPoint.x, floorPoint.y) - s.light.x;
+    float along = atan2(sin(arcDist),cos(arcDist));
+    float ribbon = soft(along + 0.42 * s.light.z, 0.20 + 0.44 * abs(s.light.z));
+    color += power * ribbon * (amber * (0.45 * band + 0.22 * soft(r-0.98,0.096))
+                             + pearl * 0.48 * soft(r - 0.986, pixel));
 
     float side = mix(s.sides.x, s.sides.y, wide);
     float rear = mix(s.sides.x, s.sides.z, wide);
     float angles[7] = { s.front.x, s.front.y, s.front.z, -side, side, -rear, rear };
+    float lights[7] = { s.channelA.x, s.channelA.y, s.channelA.z, s.channelA.w,
+                        s.channelB.x, s.channelB.y, s.channelB.z };
     for (int i = 0; i < 7; ++i) {
         float presence = i >= 5 ? wide : 1;
-        float2 beadPos = rim(angles[i] + yaw);
-        color = bead(color, p - beadPos, 0.064 - 0.027 * beadPos.y, aa, presence, 0);
+        if (presence < 0.001) continue;
+        float2 pos = rim(angles[i] + yaw) * 0.982;
+        float2 delta = p - pos;
+        float strength = lights[i] * presence;
+        float intensity = strength * (0.43 + 0.56 * mix(energy, strength, group));
+        float lensSize = 0.069 - 0.021 * pos.y;
+        float dist = length(delta);
+        // A reflected pool below the socket and a fine caustic on the inner wall.
+        float inward = 1 - r;
+        float reflectionX = delta.x + pos.x * inward * 0.45;
+        float streak = soft(reflectionX, 0.033 + 0.10 * abs(inward)) * soft(inward, 0.34);
+        float pool = floorMask * (0.27 * streak + 0.12 * soft(dist, 0.32));
+        color += amber * intensity * (pool + 0.38 * soft(dist, 0.114));
+        color += pearl * strength * 0.32 * band * soft(dist, 0.18);
+        color += shell * amber * intensity * 0.12 * soft(delta.x + pos.x * delta.y * 0.36, 0.095)
+               * soft(delta.y - 0.16, 0.26) * smoothstep(0.0,0.08,delta.y);
+        float3 socket = lens(color, delta, pos, lensSize, aa, saturate(strength * 1.18));
+        color = mix(color, socket, presence);
     }
-    color *= 1.0 - 0.78 * soft(length(float2(p.x, (p.y + 0.05) * 2.1)), 0.093);
-    color += amber * s.effects.y * (0.12 + energy * 0.45) * soft(radius, 0.18);
-    color = bead(color, p, 0.065, aa, 1, 1);
-    if (s.light.y > 0.001) {
-        float dist = length(p - source);
-        if (abs(s.light.z) > 0.004) {
-            float a = atan2(floorPoint.x, floorPoint.y) - s.light.x;
-            float t = -atan2(sin(a), cos(a)) / s.light.z;
-            color += amber * power * soft(r - 1.0, 0.026) * 0.64 * smoothstep(0.0, 0.07, t)
-                   * (1 - smoothstep(0.0, 1.0, t));
-        }
-        color += amber * power * (0.33 * soft(dist, 0.148) + 0.28 * soft(dist, 0.081));
-        float3 orb = mix(amber * 0.77, pearl, soft(dist, 0.053));
-        orb += 0.25 * soft(dist - 0.071, 0.007);
-        color = mix(color, orb, s.light.y * (1.0 - smoothstep(0.075 - aa, 0.075 + aa, dist)));
-    }
+    color *= 1.0 - 0.84 * soft(length(float2(p.x, (p.y + 0.05) * 2.1)), 0.093);
+    color += smoke * 0.12 * soft(p.x, 0.045) * soft(p.y + 0.12, 0.062);
+    color += amber * bass * 0.46 * soft(radius, 0.18);
+    color = listener(color, p, aa, source, power, ambient + bass);
+    // Fine static dither only within the glass, never lift OLED black.
+    float grain = fract(52.982 * fract(dot(position.xy, float2(0.06711056, 0.00583715)))) - 0.5;
+    color += grain * max(shell, floorMask) / 255.0;
     return float4(saturate(color), 1);
 }

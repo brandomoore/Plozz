@@ -1631,9 +1631,14 @@ playback and cannot enable passthrough. The output may be downmixed.
 The stage shows **source** positions. Four seconds of ensemble music precede
 two-second cues in the order left, center, right, right surround, rear right
 and rear left (7.1 only), left surround and LFE. Four seconds of ensemble
-music close the sample. The player clock indexes a 50 Hz RMS envelope measured
-offline, so the visualizer never taps or scales encoded packets. No height
-channels or object extensions are present in these tests.
+music close the sample. During both ensemble phrases every speaker in the
+source layout lights up. Only the light travels between fixed positions;
+bass pulses across the floor. Each 50 Hz envelope record contains the mix
+followed by L, C, R, SL, SR, RL, RR and LFE levels. The clock reads these
+offline measurements without tapping or scaling encoded packets. Use
+`python3 tools/generate-hdmi-samples.py --envelopes-only` to refresh the
+lighting without re-encoding audio. No height channels or object extensions
+are present in these tests.
 
 `python3 tools/generate-hdmi-samples.py` uses NumPy and FFmpeg to render the
 score and check the channel isolation and envelopes. The committed DTS-HD MA

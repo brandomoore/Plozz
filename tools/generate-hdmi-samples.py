@@ -1,12 +1,17 @@
 """Render the listening-room score with NumPy and FFmpeg. See docs/playback-engines.md for DTS-HD."""
 
+import argparse
 from pathlib import Path
 import subprocess
+import tempfile
 
 import numpy as np
 
 
 RATE = 48000
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("--envelopes-only", action="store_true", help="Measure existing files without re-encoding")
+args = parser.parse_args()
 OUTPUT = Path(__file__).resolve().parents[1] / "App/Resources/HDMITests"
 # FFmpeg 5.1(side): left, right, center, low frequency, left surround, right surround.
 ORDER = [0, 2, 1, 5, 4, 3]
@@ -64,22 +69,38 @@ def write_envelope(path, audio):
     """20 ms RMS windows, smoothed attack/release. Never tap encoded HDMI data."""
     samples = audio.astype(np.float64)
     padded = np.pad(samples, ((0, -len(samples) % 960), (0, 0)))
-    rms = np.sqrt(np.mean(padded.reshape(-1, 960 * audio.shape[1]) ** 2, axis=1))
+    power = np.mean(padded.reshape(-1, 960, audio.shape[1]) ** 2, axis=1)
+    # Each record is the mix followed by L, C, R, SL, SR, RL, RR, LFE in stage order.
+    if audio.shape[1] == 6:
+        power = np.pad(power, ((0, 0), (0, 2)))[:, [0, 2, 1, 4, 5, 6, 7, 3]]
+    else:
+        power = power[:, [0, 2, 1, 6, 7, 4, 5, 3]]
+    rms = np.sqrt(np.column_stack((power.sum(axis=1) / audio.shape[1], power)))
     envelope = np.zeros_like(rms)
-    previous = 0
+    previous = np.zeros(rms.shape[1])
     for i, value in enumerate(rms):
-        previous += (value - previous) * (.42 if value > previous else .13)
+        previous += (value - previous) * np.where(value > previous, .42, .13)
         envelope[i] = previous
-    path.with_suffix(".rms").write_bytes(np.rint(envelope * (255 / envelope.max())).astype("u1").tobytes())
+    peaks = np.maximum(envelope.max(axis=0), 1e-9)
+    path.with_suffix(".rms").write_bytes(np.rint(envelope * (255 / peaks)).astype("u1").tobytes())
+
+
+def encode(path, samples, layout, options):
+    if args.envelopes_only:
+        return
+    with tempfile.TemporaryDirectory(dir=OUTPUT) as staging:
+        output = Path(staging) / path.name
+        subprocess.run([
+            "ffmpeg", "-nostdin", "-cpuflags", "0", "-v", "error", "-f", "s16le", "-ar", str(RATE),
+            "-ch_layout", layout, "-i", "pipe:0", *options, "-threads", "1", "-fflags", "+bitexact",
+            "-map_metadata", "-1", str(output)
+        ], input=samples, check=True)
+        output.replace(path)
 
 
 for name, options in FORMATS.items():
     path = OUTPUT / f"Room-{name}.mka"
-    subprocess.run([
-        "ffmpeg", "-nostdin", "-cpuflags", "0", "-y", "-v", "error", "-f", "s16le", "-ar", str(RATE),
-        "-ch_layout", "5.1(side)", "-i", "pipe:0", *options, "-threads", "1", "-fflags", "+bitexact",
-        "-map_metadata", "-1", str(path)
-    ], input=pcm, check=True)
+    encode(path, pcm, "5.1(side)", options)
     decoded = subprocess.check_output([
         "ffmpeg", "-nostdin", "-v", "error", "-i", str(path), "-f", "f32le", "pipe:1"
     ])
@@ -107,10 +128,7 @@ for channel, start, phrase in [(5, 12, [73, 71, 69]), (4, 14, [66, 64, 62])]:
     for bar in [0, 20]:
         note(channel, bar, 62 if channel == 5 else 69, 4, .24 * gain, pad=True)
 reference = OUTPUT / "Room-lpcm.wav"
-subprocess.run([
-    "ffmpeg", "-nostdin", "-y", "-v", "error", "-f", "s16le", "-ar", str(RATE),
-    "-ch_layout", "7.1", "-i", "pipe:0", "-c:a", "pcm_s16le", "-fflags", "+bitexact", str(reference)
-], input=np.rint(score * 32767).astype("<i2").tobytes(), check=True)
+encode(reference, np.rint(score * 32767).astype("<i2").tobytes(), "7.1", ["-c:a", "pcm_s16le"])
 for name, path, channels in [
     ("lpcm", reference, [0, 2, 1, 7, 5, 4, 6, 3]),
     ("dtshd", OUTPUT / "Room-dtshd.mka", ORDER),
