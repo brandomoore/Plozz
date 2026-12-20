@@ -212,6 +212,7 @@ final class MacSetupPresentationTests: XCTestCase {
             MacPageBackground()
                 .onAppear { report(palette, scheme, gradient) }
                 .onChange(of: palette) { report(palette, scheme, gradient) }
+                .onChange(of: scheme) { report(palette, scheme, gradient) }
                 .onChange(of: gradient) { report(palette, scheme, gradient) }
         }
     }
@@ -222,20 +223,63 @@ final class MacSetupPresentationTests: XCTestCase {
         defer { defaults.removePersistentDomain(forName: suite) }
         let model = ThemeSettingsModel(store: ThemeSettingsStore(defaults: defaults))
         var observed: (ThemePalette, ColorScheme, Bool)?
-        let host = NSHostingView(rootView: ThemeProbe { observed = ($0, $1, $2) }
-            .macAppearance(model).environment(\.colorScheme, .light))
+        let host = NSHostingView(rootView: ThemeProbe { observed = ($0, $1, $2) }.macAppearance(model))
         let window = offscreenWindow(size: .init(width: 300, height: 180))
+        let systemScheme: ColorScheme = window.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .aqua ? .light : .dark
         window.contentView = host
         window.orderBack(nil)
         defer { window.close() }
-        for theme in [AppTheme.pureBlack, .dark, .system, .light] {
+        for theme in [AppTheme.light, .pureBlack, .dark, .system, .light, .system] {
             model.theme = theme
             for gradient in [true, false] {
                 model.gradientEnabled = gradient
-                let expected = ThemePalette.palette(for: theme, systemColorScheme: .light)
+                let expected = ThemePalette.palette(for: theme, systemColorScheme: systemScheme)
                 try await waitFor("Incorrect Mac palette for \(theme), gradient: \(gradient)") {
                     observed?.0 == expected && observed?.1 == (expected.isLight ? .light : .dark) && observed?.2 == gradient
+                        && window.appearance?.name == theme.preferredColorScheme.map { $0 == .light ? .aqua : .darkAqua }
                 }
+            }
+        }
+    }
+
+    func testProfileChooserKeepsRoundAvatarsAndPINWithoutOnboardingBranding() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let profiles = ProfileStore(defaults: defaults)
+        let locked = Profile(name: "Morgan", avatarSymbol: "moon.stars.fill", colorIndex: 23,
+                             lock: try XCTUnwrap(ProfileLock.make(pin: "1234", iterations: 10)))
+        let household = [Profile(id: ProfileStore.defaultProfileID, name: "Alex", avatarSymbol: "film.fill", colorIndex: 5),
+                         locked, Profile(name: "Sam", avatarEmoji: "🍿", avatarEmojiColorIndex: 13)]
+        profiles.saveProfiles(household)
+        profiles.setFirstRunProfileSetupComplete(true)
+        for profile in household { profiles.setActiveAccountIDs([], forProfile: profile.id) }
+        let session = MacSession(defaults: defaults, initialVolume: 0)
+        session.restore { AccountStore(secureStore: InMemorySecureStore()) }
+        XCTAssertNil(session.viewer)
+        let model = ThemeSettingsModel(store: ThemeSettingsStore(defaults: defaults))
+        model.gradientEnabled = false
+        let host = NSHostingView(rootView: MacWelcome().environment(session).defaultAppStorage(defaults)
+            .environment(\.locale, Locale(identifier: "en_US")).macAppearance(model))
+        host.sizingOptions = []
+        let window = offscreenWindow(size: .init(width: 760, height: 480))
+        window.contentView = host
+        window.orderBack(nil)
+        defer { window.close() }
+        for theme in [AppTheme.light, .dark, .pureBlack] {
+            model.theme = theme
+            try await waitFor("Chooser appearance did not change") {
+                window.appearance?.name == (theme == .light ? .aqua : .darkAqua)
+            }
+            let heading = try await renderedPoint("watching", in: host, capture: "Chooser-\(theme.rawValue)")
+            let name = try await renderedPoint(locked.name, in: host)
+            XCTAssertEqual(heading.x, host.bounds.midX, accuracy: 20)
+            XCTAssertEqual(heading.y - name.y, 168, accuracy: 15)
+            XCTAssertEqual((heading.y + name.y) / 2, host.bounds.midY, accuracy: 15)
+            if theme == .pureBlack {
+                try click(window, at: .init(x: name.x, y: name.y + 68))
+                try await waitFor("Locked avatar bypassed the PIN prompt") { session.unlockRequest?.profile.id == locked.id }
+                XCTAssertNil(session.viewer)
             }
         }
     }

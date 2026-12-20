@@ -32,15 +32,17 @@ struct MacProfilePicker: View {
 struct MacTitleRoute: Hashable {
     let item: MediaItem
     var playlistOrigin: VideoPlaylistPlaybackOrigin?
+    var opensSeries = false
     static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.item.stablePresentationID == rhs.item.stablePresentationID && lhs.item.kind == rhs.item.kind
-            && lhs.playlistOrigin == rhs.playlistOrigin
+            && lhs.playlistOrigin == rhs.playlistOrigin && lhs.opensSeries == rhs.opensSeries
     }
 
     func hash(into hasher: inout Hasher) {
         hasher.combine(item.stablePresentationID)
         hasher.combine(item.kind)
         hasher.combine(playlistOrigin)
+        hasher.combine(opensSeries)
     }
 }
 
@@ -274,7 +276,7 @@ struct MacBrowser: View {
                     case .home:
                         MacHome(library: library, obscured: paths[current]?.isEmpty == false || editingProfile != nil
                                 || addingProfile || managingProfiles || signingOut || pinAction != nil, openDetails: { item in
-                            paths[.home, default: NavigationPath()].append(MacTitleRoute(item: item))
+                            paths[.home, default: NavigationPath()].append(MacTitleRoute(item: item, opensSeries: true))
                         }) { entry in
                             page.wrappedValue = .library(entry.accountID, entry.library.id)
                         }
@@ -327,7 +329,7 @@ struct MacBrowser: View {
                                            request: .init(), mode: .titles, collectionMembers: true, clearFilters: {})
                                 .id(item.stablePresentationID)
                         } else {
-                            MacSourceDetail(root: library, owner: owner, item: item)
+                            MacSourceDetail(root: library, owner: owner, item: item, opensSeries: route.opensSeries)
                                 .environment(\.macPlaylistOrigin, route.playlistOrigin)
                                 .modifier(MacDetailEntrance())
                                 .background { MacPageBackground() }
@@ -1803,7 +1805,7 @@ struct MacHero: View {
                                 MacHeroWatchlist(owner: owner, item: item).id(item.stablePresentationID)
                                     .fixedSize()
                             }
-                            NavigationLink(value: MacTitleRoute(item: target)) { Label("Details", systemImage: "info.circle") }
+                            NavigationLink(value: MacTitleRoute(item: target, opensSeries: true)) { Label("Details", systemImage: "info.circle") }
                                 .modifier(MacHeroButton(.icon))
                                 .labelStyle(.iconOnly)
                                 .help("Details")
@@ -3440,6 +3442,7 @@ struct MacSourceDetail: View {
     let root: MacLibrary
     let owner: MacLibrary
     let item: MediaItem
+    var opensSeries = false
     @State private var selection: String?
 
     var body: some View {
@@ -3450,19 +3453,53 @@ struct MacSourceDetail: View {
         let selected = copies.first { $0.id == selection }
         let library = selected.flatMap { root.source($0.accountID) } ?? owner
         let target = selected.map { item.selectingSource($0, explicit: true) } ?? item
-        MacDetail(library: library, item: target)
-            .id(target.stablePresentationID)
-            .toolbar {
-                if copies.count > 1, let preferred {
-                    Picker("Server", selection: Binding(get: { selection ?? preferred.id }, set: { selection = $0 })) {
-                        ForEach(copies) { copy in
-                            if let source = root.source(copy.accountID) {
-                                Text(verbatim: source.sourceLabel).tag(copy.id)
-                            }
+        Group {
+            if opensSeries, target.kind == .episode {
+                MacEpisodeDestination(library: library, original: item, episode: target)
+            } else {
+                MacDetail(library: library, item: target)
+            }
+        }
+        .id(target.stablePresentationID)
+        .toolbar {
+            if copies.count > 1, let preferred {
+                Picker("Server", selection: Binding(get: { selection ?? preferred.id }, set: { selection = $0 })) {
+                    ForEach(copies) { copy in
+                        if let source = root.source(copy.accountID) {
+                            Text(verbatim: source.sourceLabel).tag(copy.id)
                         }
-                    }.frame(maxWidth: 220).help("Choose server")
+                    }
+                }.frame(maxWidth: 220).help("Choose server")
+            }
+        }
+    }
+}
+
+struct MacEpisodeDestination: View {
+    let library: MacLibrary
+    let original: MediaItem
+    let episode: MediaItem
+    @State private var resolved: MediaItem?
+    @State private var failure: LocalizedStringResource?
+
+    var body: some View {
+        let sameSource = original.sourceAccountID == episode.sourceAccountID && original.id == episode.id
+        if let child = sameSource ? episode : resolved {
+            MacDetail(library: library, item: SeriesEpisodeEntry.parent(for: child, originAccountID: library.account.id) ?? child)
+        } else if let failure {
+            Text(failure)
+        } else {
+            // A merged episode's server picker carries episode IDs, not the other server's series ID.
+            ProgressView().task {
+                do {
+                    let child = try await library.detail(for: episode)
+                    guard child.id == episode.id, child.sourceAccountID == library.account.id else { throw AppError.invalidResponse }
+                    resolved = child
+                } catch {
+                    if !Task.isCancelled { failure = (error as? AppError)?.userMessage ?? "Couldn’t load details." }
                 }
             }
+        }
     }
 }
 
@@ -3517,8 +3554,8 @@ struct MacDetailActions: View {
             .labelStyle(.iconOnly).modifier(MacHeroButton(.icon))
             .help(Text(MediaItemAction.browseFiles.title))
         }
-        if item.kind == .episode, item.watchlistSubject.kind == .series {
-            NavigationLink(value: MacTitleRoute(item: item.watchlistSubject)) {
+        if item.kind == .episode, let series = SeriesEpisodeEntry.parent(for: item) {
+            NavigationLink(value: MacTitleRoute(item: series)) {
                 Label { Text(MediaItemAction.goToSeason.title) } icon: {
                     Image(systemName: MediaItemAction.goToSeason.systemImage)
                 }

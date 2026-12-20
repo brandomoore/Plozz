@@ -119,21 +119,12 @@ struct PlozziOSItemDetailView: View {
                 settings: appModel.settings,
                 scanStatus: appModel.shareScanStatus
             )
-        } else if shouldResolveSeries {
-            canonicalDetail(for: SeriesEpisodeEntry.seriesSeed(
-                from: item, seriesID: item.seriesID ?? item.id,
-                sourceAccountID: item.sourceAccountID ?? originSourceAccountID
-            ))
+        } else if !(presentsEpisodeAsSubject && item.kind == .episode),
+                  let series = SeriesEpisodeEntry.parent(for: item, originAccountID: originSourceAccountID) {
+            canonicalDetail(for: series)
         } else {
             canonicalDetail(for: item)
         }
-    }
-
-    private var shouldResolveSeries: Bool {
-        guard !(presentsEpisodeAsSubject && item.kind == .episode) else { return false }
-        return !item.isNotInLibraryDiscovery
-            && (item.kind == .episode || item.kind == .season)
-            && item.seriesID != nil
     }
 
     @ViewBuilder

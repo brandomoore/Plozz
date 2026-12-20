@@ -35,7 +35,8 @@ struct MacLibraryRecommendations: View {
                     if row.id == "continueWatching" {
                         MacContinueWatchingRail(title: Text("Continue Watching"), items: row.items,
                             style: owner.home.continueWatchingArtworkStyle, details: owner.home.continueWatchingPlaybackDetails,
-                            action: owner.home.continueWatchingAction, openDetails: { path?.wrappedValue.append(MacTitleRoute(item: $0)) })
+                            action: owner.home.continueWatchingAction,
+                            openDetails: { path?.wrappedValue.append(MacTitleRoute(item: $0, opensSeries: true)) })
                     } else {
                         MacRail(title: row.localizedTitle ?? "Recommended", items: row.items,
                                 customTitle: row.localizedTitle == nil ? row.title : nil,

@@ -31,6 +31,8 @@ or playback takes priority. **Don’t Show Again** turns off startup notes on
 this Mac after confirmation. Re-enable them in **Settings > Help & Diagnostics**,
 where **Release Notes** keeps the Mac, iPhone & iPad and Apple TV history.
 
+The launch picker uses the same round profile grid and lock labels as iPad.
+The onboarding logo is shown during setup, not when choosing a profile.
 The server chooser starts with a default profile created silently.
 Use **Add Profile** to choose which accounts to share. New selections start
 empty. **Manage Profiles** controls server and library access, Kids profiles,
@@ -64,6 +66,9 @@ and inset preview use the same `CardGeometry` as mobile Settings. Artwork
 clips, player rollovers and selection borders use the same continuous shape.
 Profile pictures can use categorized symbols, emoji, colors or photos from
 eligible connected accounts. Account photos are stored as local thumbnails.
+
+On Continue Watching cards, **Details** opens the episode's series, just like
+**Go to Show**. **Play** and **Start Over** still target the episode.
 
 Add **Continue Watching** or **Upcoming** from **Edit Widgets** after opening
 Home. The widgets use the same layouts and card rules as iPad. Continue Watching

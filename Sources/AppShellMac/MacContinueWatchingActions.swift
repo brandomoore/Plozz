@@ -1,6 +1,7 @@
 #if os(macOS)
 import AppKit
 import CoreModels
+import HomeBrowseKit
 import SharedRendering
 import SwiftUI
 
@@ -128,8 +129,7 @@ struct MacContinueWatchingTarget {
     }
 
     var show: MediaItem? {
-        guard item.kind == .episode, let series = item.seriesID, !series.isEmpty, series != item.id else { return nil }
-        return item.watchlistSubject
+        item.kind == .episode ? SeriesEpisodeEntry.parent(for: item) : nil
     }
 
     var actions: [MediaItemAction] {

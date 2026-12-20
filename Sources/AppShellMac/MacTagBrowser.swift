@@ -127,7 +127,7 @@ struct MacRowGrid: View {
                                        itemIDs: matches.map(\.stablePresentationID)) { focus, open in
                             MacGrid(items: matches, library: library, landscape: model.style == .landscape, focus: focus) { item in
                                 guard model.scopeIsCurrent, !visible([item]).isEmpty else { return }
-                                open(MacTitleRoute(item: item))
+                                open(MacTitleRoute(item: item, opensSeries: home?.rowID == .global(.continueWatching)))
                             }
                         }
                     }

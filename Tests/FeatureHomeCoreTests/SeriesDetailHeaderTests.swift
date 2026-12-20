@@ -55,9 +55,8 @@ final class SeriesDetailHeaderTests: XCTestCase {
             item.posterURL = try XCTUnwrap(URL(string: "https://fixture.invalid/episode-still"))
             item.seriesPosterURL = try XCTUnwrap(URL(string: "https://fixture.invalid/series-poster"))
             item.fallbackArtworkURL = try XCTUnwrap(URL(string: "https://fixture.invalid/series-backdrop"))
-            let seed = SeriesEpisodeEntry.seriesSeed(
-                from: item, seriesID: "show", sourceAccountID: "account"
-            )
+            let seed = try XCTUnwrap(SeriesEpisodeEntry.parent(for: item, originAccountID: "other"))
+            XCTAssertEqual(seed.sourceAccountID, "account")
             XCTAssertEqual(seed.id, "show")
             XCTAssertEqual(seed.kind, .series)
             XCTAssertEqual(seed.title, "Village stories")
