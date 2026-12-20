@@ -370,6 +370,7 @@ struct RecentTrackCard: View {
 
 struct ArtistCard: View {
     let artist: MusicArtist
+    var slotWidth: CGFloat? = nil
     let action: () -> Void
 
     @Environment(\.plozzMetrics) private var metrics
@@ -377,7 +378,8 @@ struct ArtistCard: View {
 
     var body: some View {
         let margin = MusicTileSizing.margin(isArtist: true, metrics: metrics, borderless: false)
-        let diameter = MusicTileSizing.edge(isArtist: true, viewport: viewport, metrics: metrics, margin: margin)
+        let diameter = slotWidth.map { max(1, $0 - 2 * margin) }
+            ?? MusicTileSizing.edge(isArtist: true, viewport: viewport, metrics: metrics, margin: margin)
         #if os(iOS)
         Button(action: action) {
             VStack(spacing: 8) {
@@ -441,6 +443,87 @@ struct PlaylistCard: View {
         )
     }
 }
+
+#if os(tvOS) || os(iOS)
+/// A result retains its media kind even when an album and a song have the same name.
+public struct MusicSearchResultView: View {
+    let hit: MusicSearchHit
+    let action: () -> Void
+    @Environment(\.plozzMetrics) private var metrics
+    @Environment(\.locale) private var locale
+    #if os(tvOS)
+    @Environment(\.plozzCardStyle) private var cardStyle
+    @Environment(\.plozzCardFocusStyle) private var focusStyle
+    @State private var slotWidth: CGFloat?
+    #else
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    #endif
+
+    public init(hit: MusicSearchHit, action: @escaping () -> Void) {
+        self.hit = hit
+        self.action = action
+    }
+
+    public var body: some View {
+        let info = metadata
+        #if os(tvOS)
+        // Search uses flexible poster columns, not the fixed-width Music rail.
+        Group {
+            let slot = slotWidth ?? metrics.castTileDiameter
+            if case .artist(let artist) = hit {
+                ArtistCard(artist: artist, slotWidth: slot, action: action)
+            } else {
+                let margin = MusicTileSizing.margin(isArtist: false, metrics: metrics,
+                                                    borderless: focusStyle.usesSystemEffect || cardStyle == .borderless)
+                MusicCard(artworkURL: info.url, systemPlaceholder: info.symbol, width: max(1, slot - 2 * margin) / metrics.scale,
+                          title: hit.title, subtitle: info.caption, action: action)
+            }
+        }
+        .frame(minWidth: 0, maxWidth: .infinity)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { slotWidth = $0 }
+        #else
+        let regular = sizeClass == .regular
+        let size = (regular ? metrics.posterWidth * 0.8 : 56 * metrics.scale).rounded()
+        Button(action: action) {
+            HStack(spacing: PlozziOSPageHeaderLayout.actionSpacing) {
+                MusicArtworkImage(url: info.url, systemPlaceholder: info.symbol,
+                                  cornerRadius: info.round ? size / 2 : 8, pinIdentity: hit.id)
+                    .frame(width: size, height: size)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(verbatim: hit.title).font(regular ? .title3.weight(.semibold) : .headline)
+                    Text(verbatim: info.caption).font(regular ? .body : .subheadline).plozzForeground(.secondary)
+                }
+                Spacer()
+                Image(systemName: info.plays ? "play.fill" : "chevron.forward")
+                    .plozzForeground(.secondary).accessibilityHidden(true)
+            }
+            .multilineTextAlignment(.leading)
+            .padding(.vertical, regular ? 0 : PlozziOSPageHeaderLayout.actionSpacing)
+            .plozzForeground(.primary)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("search-music-\(hit.id)")
+        #endif
+    }
+
+    private var metadata: (url: URL?, symbol: String, caption: String, round: Bool, plays: Bool) {
+        func caption(_ label: LocalizedStringResource, artist: String? = nil) -> String {
+            var label = label
+            label.locale = locale
+            return [String(localized: label), artist].compactMap { $0 }.joined(separator: " · ")
+        }
+        switch hit {
+        case .artist(let artist): return (artist.artworkURL, "music.mic", caption("Artist"), true, false)
+        case .album(let album): return (album.artworkURL, "opticaldisc", caption("Album", artist: album.artistName), false, false)
+        case .track(let track): return (track.artworkURL, "music.note", caption("Song", artist: track.artistName), false, true)
+        case .playlist(let list): return (list.artworkURL, "music.note.list", caption("Playlist"), false, false)
+        }
+    }
+}
+
+#endif
 
 // MARK: - Display helpers
 

@@ -22,6 +22,11 @@ section spacing and scroll clearance. Album, playlist and recent-track captions
 use the shared poster typography; artist labels use the same title metrics while
 retaining their circular artwork.
 
+Browse grids request the next page within one viewport of the end, including
+when TV focus cannot reach the footer. Each source advances only after a
+successful page. A failed source can be retried without losing loaded cards
+or blocking other sources. Single-library artist grids keep the server's order.
+
 Development/TestFlight source selection also offers **Navidrome (Subsonic)**.
 It joins the same music browser and player without adding video destinations.
 Plex/Jellyfin/Emby music remains available through their normal account sign-in;

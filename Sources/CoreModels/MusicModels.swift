@@ -36,6 +36,41 @@ public enum MusicItemKind: String, Codable, Sendable, CaseIterable {
     case genre
 }
 
+/// Retain the native music identity and action instead of routing audio through video results.
+public enum MusicSearchHit: Hashable, Identifiable, Sendable {
+    case artist(MusicArtist)
+    case album(MusicAlbum)
+    case track(MusicTrack)
+    case playlist(MusicPlaylist)
+
+    public var id: String {
+        switch self {
+        case .artist(let artist): MusicIdentity.key(for: artist)
+        case .album(let album): MusicIdentity.key(for: album)
+        case .track(let track): MusicIdentity.key(for: track)
+        case .playlist(let playlist): MusicIdentity.key(for: playlist)
+        }
+    }
+
+    public var title: String {
+        switch self {
+        case .artist(let artist): artist.name
+        case .album(let album): album.title
+        case .track(let track): track.title
+        case .playlist(let playlist): playlist.title
+        }
+    }
+
+    public var accountID: String? {
+        switch self {
+        case .artist(let artist): artist.sourceAccountID
+        case .album(let album): album.sourceAccountID
+        case .track(let track): track.sourceAccountID
+        case .playlist(let playlist): playlist.sourceAccountID
+        }
+    }
+}
+
 /// A recording artist (Jellyfin `MusicArtist`, Plex grandparent `artist`).
 public struct MusicArtist: Codable, Hashable, Identifiable, Sendable {
     public var id: String

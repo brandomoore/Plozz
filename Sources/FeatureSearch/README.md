@@ -10,13 +10,20 @@ ranks them with a shared policy.
   debounced input, per-section results, and `LoadState`-driven
   loading/empty/failure rendering.
 - `SearchSection` — mixed Top Results plus type filters for movies, shows,
-  episodes, cast and crew, and other supported video items. Searching a studio
+  episodes, cast and crew, music, and other supported items. Searching a studio
   such as Pixar returns its credited movies directly in Top Results and Movies,
   even when the studio name isn't in the title. Credits come from the viewer's
   enabled libraries, not from discovery. Studio matches use the same per-account
   result limit as movie-name searches.
   Requestable discovery titles retain
   their own availability and detail route.
+- Search automatically includes enabled music libraries on Apple TV and in
+  iPhone/iPad builds with [Music](../FeatureMusic/README.md) enabled.
+  Exact music titles can lead Top Results. With mixed results,
+  the optional Music filter shows all returned music matches. Songs start
+  the audio player; artists, albums and playlists open on the Search stack.
+  Plex, Jellyfin and Emby support audio playlist search; Subsonic/Navidrome
+  `search3` returns artists, albums and songs only.
 - `SearchDeduplicator` — collapses items that appear on multiple servers
   / accounts (same title + year + content type → one card with merged
   ids) so the federated view never shows obvious duplicates.

@@ -1379,6 +1379,7 @@ struct MainTabView: View {
             let runtime = homeRuntime
             return SearchTab(
                 accounts: accounts,
+                musicAvailability: musicAvailability, audioController: audioController, showNowPlaying: $showNowPlaying,
                 isProfileAuthorized: isLiveTVProfileAuthorized,
                 profileID: activeProfile.id,
                 navigationStyleModel: navigationStyleModel,

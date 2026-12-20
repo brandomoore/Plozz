@@ -413,6 +413,11 @@ Artist browse uses `/Artists` and artist album queries use `ArtistIds`, includin
 performers on compilations whose album artist differs. Album metadata still
 retains its album artist.
 
+Global music search uses a bounded `SearchTerm` on `/Artists` and separate
+`MusicAlbum` and `Audio` item queries per visible `ParentId`. A single user-wide
+playlist query accepts only audio playlists. An empty selection skips all
+requests, including playlists. Jellyfin and Emby share this path.
+
 Track loading resolves the container type first. Playlists use
 `/Playlists/{id}/Items` directly, without album sorting or item-ID deduplication;
 both playlists and albums load bounded 500-item pages until complete. Any failed

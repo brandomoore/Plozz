@@ -119,6 +119,57 @@ final class SubsonicProviderTests: XCTestCase {
         })
         let page = try await provider.musicItems(in: "", kind: .album, page: .init(), libraryIDs: [])
         XCTAssertEqual(page.count, 0)
+        for libraries: [String] in [[], ["different"]] {
+            let result = try await provider.searchMusic(query: "song", limit: 2, libraryIDs: libraries)
+            XCTAssertEqual(result, MusicPage())
+        }
+    }
+
+    func testMusicSearchUsesBoundedSearch3WithNativeLinksAndPrivateArtwork() async throws {
+        let provider = try makeProvider(StubHTTP { endpoint in
+            XCTAssertEqual(endpoint.path, "/rest/search3.view")
+            XCTAssertEqual(endpoint.redirectPolicy, .sameOrigin)
+            XCTAssertEqual(endpoint.queryItems.first { $0.name == "query" }?.value, "A & B")
+            for name in ["artistCount", "albumCount", "songCount"] {
+                XCTAssertEqual(endpoint.queryItems.first { $0.name == name }?.value, "1")
+            }
+            return """
+            {"subsonic-response":{"status":"ok","searchResult3":{
+              "artist":[{"id":"artist","name":"A & B","coverArt":"cover"}],
+              "album":[{"id":"album","name":"Album","artistId":"artist"}],
+              "song":[{"id":"clip","isVideo":true},
+                      {"id":"song","title":"Song","album":"Album","albumId":"album","artistId":"artist"},
+                      {"id":"extra"}]
+            }}}
+            """
+        })
+        let result = try await provider.searchMusic(query: " A & B ", limit: 1, libraryIDs: ["music"])
+        XCTAssertEqual(result.artists.map(\.name), ["A & B"])
+        let artwork = try XCTUnwrap(result.artists.first?.artworkURL)
+        XCTAssertEqual(AuthenticatedArtworkReference(url: artwork)?.resourceID, "cover")
+        XCTAssertFalse(artwork.absoluteString.contains("fixture-token"))
+        XCTAssertEqual(result.albums.first?.artistID, "artist")
+        XCTAssertEqual(result.tracks.map(\.id), ["song"])
+        XCTAssertEqual(result.tracks.first?.albumID, "album")
+        XCTAssertEqual(result.totalCount, 3)
+    }
+
+    func testMusicSearchDistinguishesEmptyMissingAndCancelledResults() async throws {
+        let provider = try makeProvider(StubHTTP { endpoint in
+            switch endpoint.queryItems.first(where: { $0.name == "query" })?.value {
+            case "empty": return #"{"subsonic-response":{"status":"ok","searchResult3":{}}}"#
+            case "missing": return #"{"subsonic-response":{"status":"ok"}}"#
+            default: throw AppError.cancelled
+            }
+        })
+        let empty = try await provider.searchMusic(query: "empty", limit: 2, libraryIDs: nil)
+        XCTAssertEqual(empty, MusicPage())
+        for (query, expected) in [("missing", AppError.invalidResponse), ("cancelled", .cancelled)] {
+            do {
+                _ = try await provider.searchMusic(query: query, limit: 2, libraryIDs: nil)
+                XCTFail("An incomplete search must not return a successful empty result")
+            } catch { XCTAssertEqual(error as? AppError, expected) }
+        }
     }
 
     func testTrackCatalogueUsesAlbumWalkAndRetainsDuplicatePlaylistEntries() async throws {

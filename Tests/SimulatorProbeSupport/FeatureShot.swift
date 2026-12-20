@@ -10,6 +10,12 @@ struct FeatureShot: View {
 
     var body: some View {
         switch name {
+        #if !os(macOS)
+        case "view.music-artists":
+            ready(MusicArtistGridFixture())
+        case "view.music-search":
+            ready(MusicSearchFixture())
+        #endif
         case "view.tracker-status":
             ready(TrackerConnectedStatus(username: "Viewer"))
         default:

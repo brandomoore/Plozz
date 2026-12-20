@@ -50,7 +50,7 @@ private final class SubsonicAvatarFailure: NSObject, XMLParserDelegate {
     }
 }
 
-public final class SubsonicProvider: MediaProvider, MusicProvider, CapabilityReporting,
+public final class SubsonicProvider: MediaProvider, MusicSearchProvider, CapabilityReporting,
     MusicFeedbackProviding, ProviderHTTPResourceResolving, AuthenticatedArtworkProviding, Sendable {
     public let kind: ProviderKind = .subsonic
     public let session: UserSession
@@ -116,6 +116,32 @@ public final class SubsonicProvider: MediaProvider, MusicProvider, CapabilityRep
     public func musicLibraries() async throws -> [MediaLibrary] {
         _ = try await client.request("ping")
         return [MediaLibrary(id: "music", title: session.server.name, kind: .folder, isMusic: true)]
+    }
+
+    public func searchMusic(query: String, limit: Int, libraryIDs: [String]?) async throws -> MusicPage {
+        try Task.checkCancellation()
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let budget = min(limit, 100)
+        guard !term.isEmpty, budget > 0, libraryIDs?.contains("music") != false else { return MusicPage() }
+
+        // search3 has no playlist lane. getPlaylists would fetch the whole list on every keystroke.
+        let response = try await client.request("search3", [
+            .init(name: "query", value: term),
+            .init(name: "artistCount", value: String(budget)),
+            .init(name: "albumCount", value: String(budget)),
+            .init(name: "songCount", value: String(budget))
+        ])
+        guard let results = response.searchResult3 else { throw AppError.invalidResponse }
+        let songs = (results.song ?? []).filter {
+            !$0.id.isEmpty && $0.isVideo != true && $0.contentType?.hasPrefix("video/") != true
+        }
+        var page = MusicPage(
+            artists: (results.artist ?? []).filter { !$0.id.isEmpty }.prefix(budget).map(mapArtist),
+            albums: (results.album ?? []).filter { !$0.id.isEmpty }.prefix(budget).map(mapAlbum),
+            tracks: songs.prefix(budget).map(mapTrack)
+        )
+        page.totalCount = page.count
+        return page
     }
 
     public func musicItems(

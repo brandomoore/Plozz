@@ -21,7 +21,7 @@ import CoreNetworking
 // user's music sections (what the landing/grids want). A non-empty `containerID`
 // scopes the query: for `.album` it is an **artist** ratingKey (the artist
 // detail's "albums by this artist"); for `.track` it is the **album** ratingKey.
-extension PlexProvider: MusicProvider {
+extension PlexProvider: MusicSearchProvider {
 
     /// Plex content-`type` codes for the music hierarchy.
     private enum PlexMusicType {
@@ -43,6 +43,51 @@ extension PlexProvider: MusicProvider {
                 imageURL: client.imageURL(path: dir.thumb ?? dir.composite ?? dir.art, maxWidth: 400)
             )
         }
+    }
+
+    // MARK: Search
+
+    public func searchMusic(query: String, limit: Int, libraryIDs: [String]?) async throws -> MusicPage {
+        try Task.checkCancellation()
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let budget = min(limit, 100)
+        let allowed = libraryIDs.map { Set($0.filter { !$0.isEmpty }) }
+        guard !term.isEmpty, budget > 0, allowed?.isEmpty != true else { return MusicPage() }
+
+        let rows: [PlexMetadata]
+        if let hubs = try await client.searchHubs(query: term, limitPerHub: budget) {
+            rows = hubs.flatMap { hub in
+                (hub.Metadata ?? []) + (hub.Directory ?? []).compactMap(\.music)
+            }
+        } else {
+            rows = try await client.search(query: term, limit: budget * 4)
+        }
+        try Task.checkCancellation()
+
+        // sectionId only influences PMS ranking. Under a selection, require each
+        // hit to prove its library, except for the user's account-wide audio lists.
+        let visible = rows.filter { row in
+            guard row.ratingKey?.isEmpty == false else { return false }
+            if row.type == "playlist" { return row.playlistType == "audio" }
+            guard let allowed else { return true }
+            guard let section = row.librarySectionID, section > 0 else { return false }
+            return allowed.contains(String(section))
+        }
+        func hits<T>(_ type: String, _ map: (PlexMetadata) -> T, artwork: WritableKeyPath<T, URL?>) -> [T] {
+            visible.filter { $0.type == type }.prefix(budget).map { row in
+                var item = map(row)
+                item[keyPath: artwork] = SyncURLSanitizer.sanitize(item[keyPath: artwork])
+                return item
+            }
+        }
+        var page = MusicPage(
+            artists: hits("artist", mapArtist, artwork: \.artworkURL),
+            albums: hits("album", mapAlbum, artwork: \.artworkURL),
+            tracks: hits("track", mapTrack, artwork: \.artworkURL),
+            playlists: hits("playlist", mapPlaylist, artwork: \.artworkURL)
+        )
+        page.totalCount = page.count
+        return page
     }
 
     // MARK: Paged browse

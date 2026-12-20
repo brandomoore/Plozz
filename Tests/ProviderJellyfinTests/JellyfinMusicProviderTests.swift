@@ -42,6 +42,66 @@ final class JellyfinMusicProviderTests: XCTestCase {
         XCTAssertEqual(libraries[0].title, "Tunes")
     }
 
+    func testMusicSearchScopesEveryKindButSearchesUserAudioPlaylistsOnce() async throws {
+        for kind in [ProviderKind.jellyfin, .emby] {
+            let stub = StubHTTPClient()
+            for root in ["one", "two"] {
+                let parent = URLQueryItem(name: "ParentId", value: root)
+                stub.stub(pathSuffix: "/Artists", requiring: [parent, .init(name: "UserId", value: "u1")], json: """
+                {"Items":[{"Id":"artist-\(root)","Type":"MusicArtist","Name":"A & B","ChildCount":3}]}
+                """)
+                stub.stub(pathSuffix: "/Users/u1/Items", requiring: [parent, .init(name: "IncludeItemTypes", value: "MusicAlbum")], json: """
+                {"Items":[{"Id":"album-\(root)","Type":"MusicAlbum","AlbumArtist":"A & B"},
+                          {"Id":"extra-\(root)","Type":"MusicAlbum"}]}
+                """)
+                stub.stub(pathSuffix: "/Users/u1/Items", requiring: [parent, .init(name: "IncludeItemTypes", value: "Audio")], json: """
+                {"Items":[{"Id":"clip","Type":"MusicVideo"},
+                          {"Id":"track-\(root)","Type":"Audio","AlbumId":"album-\(root)","Artists":["A & B"]}]}
+                """)
+            }
+            stub.stub(pathSuffix: "/Users/u1/Items", requiring: [
+                .init(name: "IncludeItemTypes", value: "Playlist"), .init(name: "MediaTypes", value: "Audio")
+            ], json: """
+            {"Items":[{"Id":"video","Type":"Playlist","MediaType":"Video"},
+                      {"Id":"unknown","Type":"Playlist"},
+                      {"Id":"list","Type":"Playlist","MediaType":"Audio","ChildCount":8}]}
+            """)
+            let provider = JellyfinProvider(session: makeSession(provider: kind), http: stub)
+            let page = try await provider.searchMusic(query: " A & B ", limit: 2, libraryIDs: ["one", "", "one", "two"])
+            XCTAssertEqual(page.artists.map(\.id), ["artist-one", "artist-two"])
+            XCTAssertEqual(page.albums.map(\.id), ["album-one", "album-two"])
+            XCTAssertEqual(page.tracks.map(\.albumID), ["album-one", "album-two"])
+            XCTAssertEqual(page.playlists.map(\.id), ["list"])
+            XCTAssertEqual(page.totalCount, 7)
+            XCTAssertEqual(stub.sentPaths.count, 7)
+            for query in stub.sentQueryItems {
+                XCTAssertTrue(query.contains(.init(name: "SearchTerm", value: "A & B")))
+                XCTAssertTrue(query.contains(.init(name: "Limit", value: "2")))
+                if query.contains(.init(name: "IncludeItemTypes", value: "Playlist")) {
+                    XCTAssertFalse(query.contains { $0.name == "ParentId" })
+                }
+            }
+        }
+    }
+
+    func testMusicSearchDoesNotWidenEmptyScopeOrSwallowFailedLane() async throws {
+        let stub = StubHTTPClient()
+        let provider = JellyfinProvider(session: makeSession(), http: stub)
+        let disabled = try await provider.searchMusic(query: "music", limit: 3, libraryIDs: [])
+        XCTAssertEqual(disabled, MusicPage())
+        XCTAssertTrue(stub.sentPaths.isEmpty)
+
+        stub.stub(pathSuffix: "/Artists", json: #"{"Items":[]}"#)
+        stub.stub(pathSuffix: "/Users/u1/Items", requiring: [.init(name: "IncludeItemTypes", value: "Audio")],
+                  json: "", status: 403)
+        stub.stub(pathSuffix: "/Users/u1/Items", json: #"{"Items":[]}"#)
+        do {
+            _ = try await provider.searchMusic(query: "music", limit: 3, libraryIDs: nil)
+            XCTFail("A failed track search is not a successful empty result")
+        } catch { XCTAssertEqual(error as? AppError, .unauthorized) }
+        XCTAssertFalse(stub.sentQueryItems.flatMap { $0 }.contains { $0.name == "ParentId" })
+    }
+
     func testAlbumBrowseMapsFields() async throws {
         let stub = StubHTTPClient()
         stub.stub(pathSuffix: "/Users/u1/Items", json: """

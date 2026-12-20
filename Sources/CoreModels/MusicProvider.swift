@@ -18,6 +18,12 @@ import Foundation
 // optional with no-op defaults on `MediaProvider`. See
 // `docs/music-library-proposal.md`.
 
+/// Searches the viewer's visible music libraries without walking the browse catalog.
+/// `nil` includes all music libraries; an empty selection includes none.
+public protocol MusicSearchProvider: MusicProvider {
+    func searchMusic(query: String, limit: Int, libraryIDs: [String]?) async throws -> MusicPage
+}
+
 /// A provider that can browse and play a music library.
 ///
 /// Conformance is opt-in and detected at runtime via `as? MusicProvider`, so the

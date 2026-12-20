@@ -544,7 +544,7 @@ struct MusicGridView: View {
         // fewer, bigger tiles (and matches the larger music cards), so the music
         // grids respond to the UI-density setting like the movie/show wall.
         let columns = [GridItem(.adaptive(minimum: MusicLayout.isMobile ? MusicLayout.gridMinimum : (280 * metrics.scale).rounded()), spacing: metrics.gridSpacing)]
-        return ContentStateView(state: viewModel.state, emptyMessage: emptyMessage, onRetry: { Task { await viewModel.loadMore() } }) { _ in
+        return ContentStateView(state: viewModel.state, emptyMessage: emptyMessage, onRetry: { Task { await viewModel.retry() } }) { _ in
             ScrollView {
                 VStack(alignment: .leading, spacing: metrics.rowSpacing) {
                     MusicPageHeader(title: title, controller: controller)
@@ -554,10 +554,19 @@ struct MusicGridView: View {
                         content
                     }
                     .padding(.horizontal, MusicLayout.screenPadding)
-                    if viewModel.hasMore {
-                        ProgressView()
-                            .onAppear { Task { await viewModel.loadMore() } }
-                            .padding()
+                    if let error = viewModel.pageError {
+                        VStack {
+                            Text(error.userMessage).foregroundStyle(.secondary)
+                            Button("Try Again") { Task { await viewModel.retry() } }
+                                .plozzPageActionButton(role: .secondary)
+                                .disabled(viewModel.isLoadingMore)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.horizontal, MusicLayout.screenPadding)
+                    }
+                    if viewModel.canLoadMore {
+                        MusicGridPageBoundary(viewModel: viewModel)
+                            .id(viewModel.pageRevision)
                     }
                 }
             }
@@ -565,6 +574,31 @@ struct MusicGridView: View {
             .scrollClipDisabled()
         }
         .task { await viewModel.loadFirstPageIfNeeded() }
+    }
+
+    private struct MusicGridPageBoundary: View {
+        let viewModel: MusicGridViewModel
+        @State private var requested = false
+
+        var body: some View {
+            ProgressView()
+                .opacity(viewModel.isLoadingMore ? 1 : 0)
+                .accessibilityHidden(!viewModel.isLoadingMore)
+                .frame(maxWidth: .infinity)
+                .padding()
+                // The eager stack mounts this footer before scrolling. Measure it instead
+                // and prefetch a viewport ahead, before TV focus runs out of cards.
+                .onGeometryChange(for: Bool.self) { proxy in
+                    guard let viewport = proxy.bounds(of: .scrollView), viewport.height > 0 else { return false }
+                    return viewport.maxY >= -viewport.height
+                } action: { nearEnd in
+                    // A quick reversal must not cancel and race a second request for this page.
+                    if nearEnd { requested = true }
+                }
+                .task(id: requested) {
+                    if requested { await viewModel.loadMore() }
+                }
+        }
     }
 
     @ViewBuilder

@@ -16,12 +16,16 @@ public final class SearchViewModel {
     public var query: String = ""
     private var titleState: LoadState<[SearchSection]> = .idle
     private var loadedLibraryKeys = Set<String>()
+    private var loadedMusicLibraries: [String: [String]] = [:]
+    private let visibleMusicLibraries: @MainActor () -> [String: [String]]
+    public var musicLibraries: [String: [String]] { visibleMusicLibraries() }
     private let trackerWatchHistory: TrackerWatchHistory?
     private var loadedHistoryRevision: UInt64?
     public var watchHistoryRevision: UInt64? { trackerWatchHistory?.revision }
     public var state: LoadState<[SearchSection]> {
         if case .loaded = titleState {
             guard libraryIsCurrent(), loadedLibraryKeys == disabledLibraryKeys(), loadedHistoryRevision == watchHistoryRevision,
+                  loadedMusicLibraries == musicLibraries,
                   let loadedQuery, SearchPolicy.isCurrent(requestedQuery: loadedQuery, liveQuery: query)
             else { return .loading }
         }
@@ -71,6 +75,7 @@ public final class SearchViewModel {
         titleIndex: IdentityIndexSnapshotStore? = nil,
         spellingCorrection: (@MainActor (SearchTitleTypo) -> String?)? = nil,
         disabledLibraryKeys: @escaping () -> Set<String> = { [] },
+        musicLibraries: @escaping @MainActor () -> [String: [String]] = { [:] },
         libraryIsCurrent: @escaping @MainActor () -> Bool = { true },
         searchesStudioCredits: Bool = true,
         seerSearch: (@Sendable (String) async throws -> MediaSearchPage)? = nil,
@@ -86,6 +91,7 @@ public final class SearchViewModel {
         self.titleIndex = titleIndex
         self.spellingCorrection = spellingCorrection ?? SearchSpelling.correction
         self.disabledLibraryKeys = disabledLibraryKeys
+        self.visibleMusicLibraries = musicLibraries
         self.libraryIsCurrent = libraryIsCurrent
         self.searchesStudioCredits = searchesStudioCredits
         self.seerSearch = seerSearch
@@ -108,12 +114,13 @@ public final class SearchViewModel {
         let currentGeneration = generation
         let searchQuery = LibrarySearchQuery(query)
         let keys = disabledLibraryKeys()
+        let musicScope = musicLibraries
         let indexedTitles = titleIndex?.titleLookup()
         let requested = searchQuery.text
         let historyRevision = watchHistoryRevision
         let isCurrent: @MainActor @Sendable () -> Bool = { [self] in
             !Task.isCancelled && generation == currentGeneration && libraryIsCurrent() && keys == disabledLibraryKeys()
-                && watchHistoryRevision == historyRevision
+                && watchHistoryRevision == historyRevision && musicScope == musicLibraries
                 && SearchPolicy.isCurrent(requestedQuery: requested, liveQuery: query)
         }
 
@@ -155,7 +162,7 @@ public final class SearchViewModel {
             return try? await discoverySearch(requested)
         }()
         do {
-            (libraryHits, searchedAccounts) = try await aggregatedSearch(accounts: accounts, query: searchQuery, disabledKeys: keys, titleIndex: indexedTitles,
+            (libraryHits, searchedAccounts) = try await aggregatedSearch(accounts: accounts, query: searchQuery, disabledKeys: keys, musicScope: musicScope, titleIndex: indexedTitles,
                                                                           diagnosticSearch: diagnosticSearch, current: isCurrent)
         } catch let error as AppError {
             libraryError = error
@@ -172,7 +179,8 @@ public final class SearchViewModel {
 
         // A successful literal result anywhere (including a provider's alias or
         // metadata match) wins outright. Never retry a failed or forbidden source.
-        let typo = libraryItems.isEmpty && discoveryItems.isEmpty && people.isEmpty ? SearchTitleTypo(searchQuery) : nil
+        let typo = libraryItems.isEmpty && discoveryItems.isEmpty && people.isEmpty && libraryHits.music.isEmpty
+            ? SearchTitleTypo(searchQuery) : nil
         if let typo, !searchedAccounts.isEmpty || literalDiscovery != nil {
             let proposed = spellingCorrection(typo).flatMap { typo.accepts($0) ? $0 : nil }
             async let recoveredDiscovery: [MediaItem] = {
@@ -206,14 +214,17 @@ public final class SearchViewModel {
         }
         let sections = SearchSection.rankedSections(
             library: dedupedLibrary, discovery: discoveryItems, query: searchQuery, limit: limit,
-            totalLimit: typo == nil ? nil : SearchTitleTypo.resultLimit, people: people, knownForIDs: literalDiscovery?.knownForIDs ?? []
+            totalLimit: typo == nil ? nil : SearchTitleTypo.resultLimit, people: people, music: libraryHits.music,
+            knownForIDs: literalDiscovery?.knownForIDs ?? []
         )
         outcome = libraryError == nil ? .succeeded : .failed
-        metrics = .init(items: sections.first?.items.count ?? 0, rows: sections.count)
+        let top = sections.first
+        metrics = .init(items: (top?.items.count ?? 0) + (top?.music.count ?? 0), rows: sections.count)
 
         if !sections.isEmpty {
             loadedQuery = requested
             loadedLibraryKeys = keys
+            loadedMusicLibraries = musicScope
             loadedHistoryRevision = historyRevision
             titleState = .loaded(sections)
             scheduleAvailabilityCueEnrichment(
@@ -237,9 +248,7 @@ public final class SearchViewModel {
         guard let mutation = mutation.allowed(by: trackerWatchHistory) else { return }
         guard case let .loaded(sections) = titleState else { return }
         titleState = .loaded(sections.map { section in
-            SearchSection(kind: section.kind, items: section.items.map { item in
-                mutation.applied(to: item)
-            }, people: section.people)
+            section.updatingItems(section.items.map { mutation.applied(to: $0) })
         })
     }
 
@@ -268,13 +277,12 @@ public final class SearchViewModel {
                   case let .loaded(currentSections) = self.titleState
             else { return }
             self.titleState = .loaded(currentSections.map { section in
-                SearchSection(
-                    kind: section.kind,
-                    items: SearchSection.mergingDiscoveryAvailability(
+                section.updatingItems(
+                    SearchSection.mergingDiscoveryAvailability(
                         into: section.items,
                         discoveryResults: discoveryResults,
                         requestableSeriesKeys: requestableSeriesKeys
-                    ), people: section.people
+                    )
                 )
             })
         }
@@ -385,33 +393,42 @@ public final class SearchViewModel {
     private struct LibraryHits: Sendable {
         var items: [MediaItem] = []
         var people: [SearchPerson] = []
+        var music: [MusicSearchHit] = []
         var usedCompactLookup = false
         var deniedAccounts = Set<String>()
-        var isEmpty: Bool { items.isEmpty && people.isEmpty }
+        var isEmpty: Bool { items.isEmpty && people.isEmpty && music.isEmpty }
 
         static func combining(_ sources: [Self], keepingFirst accountID: String?) -> Self {
             var remaining = sources
             let first = accountID.flatMap { id in remaining.firstIndex { $0.people.first?.accountID == id } }
                 .map { remaining.remove(at: $0) } ?? Self()
             return Self(items: first.items + SearchViewModel.interleave(remaining.map(\.items)),
-                        people: first.people + remaining.flatMap(\.people))
+                        people: first.people + remaining.flatMap(\.people),
+                        music: SearchViewModel.interleave(sources.map(\.music)))
         }
     }
+
+    private enum SearchSource { case titles, studios, music }
 
     private struct AccountResults {
         var titles: Result<LibraryHits, AppError>?
         var studios: Result<LibraryHits, AppError>?
+        var music: Result<LibraryHits, AppError>?
 
         var failures: [AppError] {
-            [titles, studios].compactMap { if case let .failure(error) = $0 { error } else { nil } }
+            [titles, studios, music].compactMap { if case let .failure(error) = $0 { error } else { nil } }
         }
 
         var hits: LibraryHits? {
             guard !failures.contains(where: \.deniesLibraryAccess) else { return nil }
             let titles = try? titles?.get()
             let studios = try? studios?.get()
-            guard titles != nil || studios?.isEmpty == false else { return nil }
+            // A music-only provider's empty video response is not a successful search.
+            if case .failure = music, titles?.isEmpty != false, studios?.isEmpty != false { return nil }
+            let music = try? music?.get()
+            guard titles != nil || studios?.isEmpty == false || music?.isEmpty == false else { return nil }
             var result = titles ?? LibraryHits()
+            result.music = music?.music ?? []
             var seen = Set(result.items.map(\.id))
             result.items += (studios?.items ?? []).filter { seen.insert($0.id).inserted }
             return result
@@ -424,7 +441,8 @@ public final class SearchViewModel {
     /// are simply omitted; only when **every** account fails is the error
     /// surfaced, so a single server being down still shows results from the rest.
     private func aggregatedSearch(
-        accounts: [ResolvedAccount], query: LibrarySearchQuery, disabledKeys: Set<String>, titleIndex: IdentityIndexSnapshot.SearchTitles? = nil,
+        accounts: [ResolvedAccount], query: LibrarySearchQuery, disabledKeys: Set<String>,
+        musicScope: [String: [String]] = [:], titleIndex: IdentityIndexSnapshot.SearchTitles? = nil,
         diagnosticSearch: SearchDiagnosticJournal.Search?, current: @escaping @MainActor @Sendable () -> Bool,
         lookup: TypoLookup? = nil
     ) async throws -> (hits: LibraryHits, eligibleForTypo: [ResolvedAccount]) {
@@ -435,29 +453,52 @@ public final class SearchViewModel {
         let visiblePersonAccount = loadedQuery == query.text ? state.value?.first?.people.first(where: {
             $0.accountID != nil && query.matchesFullPersonName($0.person.name)
         })?.accountID : nil
-        let results = await withTaskGroup(of: (index: Int, studio: Bool, result: Result<LibraryHits, AppError>).self) { group in
+        let results = await withTaskGroup(of: (index: Int, source: SearchSource, result: Result<LibraryHits, AppError>).self) { group in
             for (index, resolved) in accounts.enumerated() {
+                let accountID = resolved.account.id
+                if let provider = resolved.provider as? any MusicSearchProvider,
+                   let libraries = musicScope[accountID]?.filter({ scope.allows(accountID: accountID, libraryID: $0) }),
+                   !libraries.isEmpty {
+                    group.addTask {
+                        do {
+                            try await Task.sleep(for: delay)
+                            guard await current() else { throw CancellationError() }
+                            let page = try await provider.searchMusic(query: query.text, limit: perAccountLimit, libraryIDs: libraries)
+                            try Task.checkCancellation()
+                            let hits = Self.interleave([
+                                page.artists.map { MusicSearchHit.artist($0.taggingSource(accountID)) },
+                                page.tracks.map { MusicSearchHit.track($0.taggingSource(accountID)) },
+                                page.albums.map { MusicSearchHit.album($0.taggingSource(accountID)) },
+                                page.playlists.map { MusicSearchHit.playlist($0.taggingSource(accountID)) }
+                            ])
+                            return (index, .music, .success(LibraryHits(music: hits)))
+                        } catch {
+                            if !Task.isCancelled { PlozzLog.networking.debug("Music search failed on one library account.") }
+                            return (index, .music, .failure(error as? AppError ?? (error is CancellationError ? .cancelled : .invalidResponse)))
+                        }
+                    }
+                }
                 if lookup == nil, searchesStudioCredits, query.canSearchCredits, let provider = resolved.provider as? any LibraryStudioProviding {
                     group.addTask {
                         do {
                             if !provider.searchesOnDevice { try await Task.sleep(for: delay) }
                             let movies = try await StudioSearch.movies(query: query, accountID: resolved.account.id,
                                 provider: provider, scope: scope, limit: perAccountLimit, current: current)
-                            return (index, true, .success(LibraryHits(items: movies)))
+                            return (index, .studios, .success(LibraryHits(items: movies)))
                         } catch {
                             if !Task.isCancelled, !(error is CancellationError) {
                                 PlozzLog.networking.debug("Studio search was unavailable on one library account.")
                             }
-                            return (index, true, .failure(error as? AppError ?? (error is CancellationError ? .cancelled : .unknown(""))))
+                            return (index, .studios, .failure(error as? AppError ?? (error is CancellationError ? .cancelled : .unknown(""))))
                         }
                     }
                 }
                 let sourceIndex = lookup == nil ? index : self.accounts.firstIndex { $0.account.id == resolved.account.id } ?? index
                 group.addTask {
                     if lookup == nil, !resolved.provider.searchesOnDevice {
-                        do { try await Task.sleep(for: delay) } catch { return (index, false, .failure(.cancelled)) }
+                        do { try await Task.sleep(for: delay) } catch { return (index, .titles, .failure(.cancelled)) }
                     }
-                    guard !Task.isCancelled, await current() else { return (index, false, .failure(.cancelled)) }
+                    guard !Task.isCancelled, await current() else { return (index, .titles, .failure(.cancelled)) }
                     let accountID = resolved.account.id
                     let disabledForAccount: [String] = disabledKeys.compactMap { key in
                         let prefix = "\(accountID):"
@@ -521,21 +562,25 @@ public final class SearchViewModel {
                             }
                         }
                         diagnostic?.finish(resultCount: hits.items.count)
-                        return (index, false, .success(LibraryHits(items: hits.items.map { $0.taggingSource(accountID) },
+                        return (index, .titles, .success(LibraryHits(items: hits.items.map { $0.taggingSource(accountID) },
                                                             people: SearchPerson.candidates(in: hits, accountID: accountID),
                                                             usedCompactLookup: usedCompactLookup)))
                     } catch let error as AppError {
                         diagnostic?.finish(error: error)
-                        return (index, false, .failure(error))
+                        return (index, .titles, .failure(error))
                     } catch {
                         diagnostic?.finish(error: error is CancellationError ? .cancelled : .unknown(""))
-                        return (index, false, .failure(.unknown("")))
+                        return (index, .titles, .failure(.unknown("")))
                     }
                 }
             }
             var byIndex = Array(repeating: AccountResults(), count: accounts.count)
-            for await (index, studio, result) in group {
-                if studio { byIndex[index].studios = result } else { byIndex[index].titles = result }
+            for await (index, source, result) in group {
+                switch source {
+                case .titles: byIndex[index].titles = result
+                case .studios: byIndex[index].studios = result
+                case .music: byIndex[index].music = result
+                }
                 // A background refresh must withdraw the old page immediately if access is revoked.
                 if case let .failure(error) = result, error.deniesLibraryAccess, current(), case .loaded = titleState {
                     titleState = .loading

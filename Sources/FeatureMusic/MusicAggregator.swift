@@ -98,6 +98,12 @@ public final class MusicAvailabilityModel {
         return accounts.filter { detected.contains(MusicContext.viewerKey($0)) }
     }
 
+    public func searchContext(accounts: [ResolvedAccount], profileID: String, visibility: HomeLibraryVisibility) -> MusicContext {
+        let current = currentDetectedAccounts(in: accounts).filter { $0.provider is MusicSearchProvider }
+        let enabled = Self.resolve(accounts: current, rawLibraries: visibleLibraryIDs, visibility: visibility)
+        return MusicContext(accounts: enabled.detected, visibleLibraryIDs: enabled.visible, profileID: profileID)
+    }
+
     private let store: MusicAvailabilityStoring
     @ObservationIgnored private var probeRevision = 0
 

@@ -3,6 +3,7 @@ import CoreModels
 import CoreNetworking
 import CoreUI
 import FeatureHomeCore
+import FeatureMusic
 import FeatureSearchCore
 import SwiftUI
 
@@ -75,6 +76,7 @@ private struct PlozziOSSearchPage: View {
     @State private var viewModel: SearchViewModel
     @State private var browseState = LazyViewState<DiscoverBrowseModel>()
     @State private var selection = SearchSection.Kind.topResults
+    @State private var selectedMusic: MusicSearchSelection?
     @State private var isVisible = false
     @State private var revision = 0
     @State private var recents: [RecentSearchResult] = []
@@ -122,6 +124,10 @@ private struct PlozziOSSearchPage: View {
             identitySources: appModel.identityIndex.identitySourcesProvider,
             titleIndex: appModel.identityIndex.identitySnapshotStore,
             disabledLibraryKeys: { [weak appModel] in appModel?.settings.homeVisibility.visibility.disabledKeys ?? [] },
+            musicLibraries: { [weak appModel] in
+                guard let appModel else { return [:] }
+                return Self.musicContext(appModel, audience: audience)?.visibleLibraryIDs ?? [:]
+            },
             libraryIsCurrent: { [weak appModel] in
                 guard let appModel else { return false }
                 return appModel.isActiveProfileAuthorized && audience == .init(appModel)
@@ -167,7 +173,7 @@ private struct PlozziOSSearchPage: View {
                             ContentUnavailableView(
                                 "Search your libraries",
                                 systemImage: "magnifyingglass",
-                                description: Text("Search by movie, show, person, or studio.")
+                                description: viewModel.musicLibraries.isEmpty ? Text("Search by movie, show, person, or studio.") : nil
                             )
                             .padding(.top, fieldBarHeight)
                         } else {
@@ -189,6 +195,7 @@ private struct PlozziOSSearchPage: View {
                 let heading = anchor.map { proxy[$0] } ?? .zero
                 let underlapsHeader = isEditing || heading.minY < -1
                 PlozziOSSearchFieldBar(query: $viewModel.query, isFocused: $isSearchFocused,
+                                       includesMusic: !viewModel.musicLibraries.isEmpty,
                                        isActive: isEditing, showsGlass: underlapsHeader, cancel: cancelSearch)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { fieldBarHeight = $0 }
                     .background(alignment: .top) {
@@ -207,6 +214,15 @@ private struct PlozziOSSearchPage: View {
             }
         }
         .modifier(SearchNavigationChrome(compact: compactHeader))
+        .navigationDestination(item: $selectedMusic) { selection in
+            if let music = appModel.music, let context = Self.musicContext(appModel, audience: audience) {
+                MusicSearchDestination(selection: selection, context: context, controller: music.player.controller,
+                                       authenticatedHTTPResolver: appModel.authenticatedHTTPResolver,
+                                       showNowPlaying: Binding(get: { music.player.isPresented }, set: { music.player.isPresented = $0 }))
+            } else {
+                Color.clear.onAppear { selectedMusic = nil }
+            }
+        }
         .navigationTitle(Text(verbatim: ""))
         .toolbarTitleDisplayMode(.inline)
         .toolbar {
@@ -237,7 +253,8 @@ private struct PlozziOSSearchPage: View {
             if isActive { isSearchFocused = true }
         }
         .onChange(of: SearchPolicy.normalized(viewModel.query)) { _, _ in selection = .topResults }
-        .task(id: SearchRequest(query: viewModel.query, revision: revision, historyRevision: viewModel.watchHistoryRevision, isActive: isActive)) {
+        .task(id: SearchRequest(query: viewModel.query, revision: revision, historyRevision: viewModel.watchHistoryRevision,
+                                musicLibraries: viewModel.musicLibraries, isActive: isActive)) {
             guard isActive else { return }
             await viewModel.search()
         }
@@ -264,6 +281,7 @@ private struct PlozziOSSearchPage: View {
         let query: String
         let revision: Int
         let historyRevision: UInt64?
+        let musicLibraries: [String: [String]]
         let isActive: Bool
     }
 
@@ -327,6 +345,27 @@ private struct PlozziOSSearchPage: View {
         openPerson(person)
     }
 
+    private static func musicContext(_ app: PlozziOSAppModel, audience: PlozziOSSearchAudience) -> MusicContext? {
+        guard audience.online, app.isActiveProfileAuthorized, audience == .init(app),
+              let music = app.music, let authorization = music.authorizationID,
+              authorization == PlozziOSMusicRuntime.authorizationID(appModel: app) else { return nil }
+        return music.availability.searchContext(accounts: app.accountsProviders.homeAccounts,
+                                                profileID: app.profiles.activeProfileID, visibility: app.settings.homeVisibility.visibility)
+    }
+
+    private func openMusic(_ hit: MusicSearchHit) {
+        guard let music = appModel.music, let context = Self.musicContext(appModel, audience: audience) else { return }
+        isSearchFocused = false
+        let scope = context.landingCacheKey
+        MusicSearchSelection.open(
+            hit, context: context, controller: music.player.controller, authenticatedHTTPResolver: appModel.authenticatedHTTPResolver,
+            isAuthorized: { [weak appModel, audience] in
+                guard let appModel else { return false }
+                return Self.musicContext(appModel, audience: audience)?.landingCacheKey == scope
+            }, showNowPlaying: { music.player.isPresented = true }, push: { selectedMusic = $0 }
+        )
+    }
+
     private func record(_ result: RecentSearchResult) {
         guard appModel.isActiveProfileAuthorized, audience == .init(appModel) else { return }
         do {
@@ -359,7 +398,7 @@ private struct PlozziOSSearchPage: View {
             .padding(.top, fieldBarHeight)
         case let .loaded(sections):
             PlozziOSSearchResults(sections: sections, selection: selection, headerHeight: fieldBarHeight,
-                                  recordItem: { record(.item($0)) }, openPerson: open) { scope in
+                                  recordItem: { record(.item($0)) }, openPerson: open, openMusic: openMusic) { scope in
                 selection = scope
                 isSearchFocused = false
             }
@@ -392,7 +431,7 @@ private struct SearchNavigationChrome: ViewModifier {
     }
 }
 
-private struct PlozziOSSearchResults: View {
+struct PlozziOSSearchResults: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.plozzMetrics) private var metrics
@@ -401,13 +440,16 @@ private struct PlozziOSSearchResults: View {
     let headerHeight: CGFloat
     let recordItem: (MediaItem) -> Void
     let openPerson: (SearchPerson) -> Void
+    let openMusic: (MusicSearchHit) -> Void
     let onSelect: (SearchSection.Kind) -> Void
 
     var body: some View {
         let scopes = SearchSection.scopes(in: sections).filter { $0 != .notInLibrary }
         let scope = scopes.contains(selection) ? selection : .topResults
-        let items = SearchSection.results(in: sections, scope: scope)
-        let people = sections.first { $0.kind == scope }?.people ?? []
+        let section = sections.first { $0.kind == scope }
+        let items = section?.items ?? []
+        let people = section?.people ?? []
+        let insertion = section?.musicInsertionIndex ?? items.count
         let outside = Set(sections.first { $0.kind == .notInLibrary }?.items.map(\.stablePresentationID) ?? [])
         ScrollView {
             VStack(alignment: .leading, spacing: metrics.sectionTitleSpacing) {
@@ -420,12 +462,11 @@ private struct PlozziOSSearchResults: View {
                 let peopleList = scope == .castAndCrew
                 LazyVGrid(columns: peopleList ? [GridItem(.flexible())] : columns, alignment: .leading,
                           spacing: sizeClass == .regular && !peopleList ? metrics.gridSpacing : 0) {
-                    ForEach(items, id: \.stablePresentationID) { item in
-                        PlozziOSSearchResultRow(item: item, outsideLibrary: outside.contains(item.stablePresentationID),
-                                               hasFollowingRow: !people.isEmpty || item.stablePresentationID != items.last?.stablePresentationID) {
-                            recordItem(item)
-                        }
+                    rows(items.prefix(insertion), outside: outside, more: !people.isEmpty || section?.music.isEmpty == false)
+                    ForEach(section?.music ?? []) { hit in
+                        MusicSearchResultView(hit: hit) { openMusic(hit) }
                     }
+                    rows(items.dropFirst(insertion), outside: outside, more: !people.isEmpty)
                     ForEach(people) { hit in
                         PlozziOSSearchPersonRow(hit: hit, listStyle: peopleList,
                                                showsDivider: peopleList && hit.id != people.last?.id) { openPerson(hit) }
@@ -439,6 +480,15 @@ private struct PlozziOSSearchResults: View {
         .scrollDismissesKeyboard(.interactively)
         .scrollClipDisabled()
         .accessibilityIdentifier("search-matches")
+    }
+
+    private func rows(_ items: ArraySlice<MediaItem>, outside: Set<String>, more: Bool) -> some View {
+        ForEach(items, id: \.stablePresentationID) { item in
+            PlozziOSSearchResultRow(item: item, outsideLibrary: outside.contains(item.stablePresentationID),
+                                   hasFollowingRow: more || item.stablePresentationID != items.last?.stablePresentationID) {
+                recordItem(item)
+            }
+        }
     }
 
     private var columns: [GridItem] {
@@ -518,6 +568,7 @@ private struct PlozziOSSearchFieldBar: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Binding var query: String
     @FocusState.Binding var isFocused: Bool
+    let includesMusic: Bool
     let isActive: Bool
     let showsGlass: Bool
     let cancel: () -> Void
@@ -525,7 +576,8 @@ private struct PlozziOSSearchFieldBar: View {
     var body: some View {
         ZStack(alignment: .trailing) {
             PlozziOSSearchField(
-                Text("Movies, shows, people, and studios"), query: $query, isFocused: $isFocused,
+                includesMusic ? Text("Search your libraries") : Text("Movies, shows, people, and studios"),
+                query: $query, isFocused: $isFocused,
                 label: Text("Search your libraries"), showsGlass: showsGlass
             )
             .padding(.trailing, isActive ? PlozziOSPageHeaderLayout.actionDiameter + PlozziOSPageHeaderLayout.actionSpacing : 0)

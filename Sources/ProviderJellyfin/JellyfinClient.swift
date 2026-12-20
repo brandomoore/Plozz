@@ -1990,7 +1990,8 @@ public struct JellyfinClient: Sendable {
         sortBy: String,
         sortOrder: String,
         artistID: String? = nil,
-        filters: [String] = []
+        filters: [String] = [],
+        searchTerm: String? = nil
     ) async throws -> ItemsResponse {
         var queryItems = [
             URLQueryItem(name: "StartIndex", value: String(startIndex)),
@@ -1999,8 +2000,14 @@ public struct JellyfinClient: Sendable {
             URLQueryItem(name: "SortOrder", value: sortOrder),
             URLQueryItem(name: "Fields", value: "Genres,ChildCount,PrimaryImageAspectRatio"),
             URLQueryItem(name: "ImageTypeLimit", value: "1"),
-            URLQueryItem(name: "EnableTotalRecordCount", value: "true")
+            URLQueryItem(name: "EnableTotalRecordCount", value: searchTerm == nil ? "true" : "false")
         ]
+        if let searchTerm {
+            queryItems.append(URLQueryItem(name: "SearchTerm", value: searchTerm))
+            if includeItemTypes == ["Playlist"] {
+                queryItems.append(URLQueryItem(name: "MediaTypes", value: "Audio"))
+            }
+        }
         if let parentID, !parentID.isEmpty {
             queryItems.append(URLQueryItem(name: "ParentId", value: parentID))
         }
@@ -2026,7 +2033,8 @@ public struct JellyfinClient: Sendable {
         parentID: String?,
         startIndex: Int,
         limit: Int,
-        sortOrder: String = "Ascending"
+        sortOrder: String = "Ascending",
+        searchTerm: String? = nil
     ) async throws -> ItemsResponse {
         var queryItems = [
             URLQueryItem(name: "UserId", value: userID),
@@ -2036,8 +2044,11 @@ public struct JellyfinClient: Sendable {
             URLQueryItem(name: "SortOrder", value: sortOrder),
             URLQueryItem(name: "Fields", value: "Genres,ChildCount"),
             URLQueryItem(name: "ImageTypeLimit", value: "1"),
-            URLQueryItem(name: "EnableTotalRecordCount", value: "true")
+            URLQueryItem(name: "EnableTotalRecordCount", value: searchTerm == nil ? "true" : "false")
         ]
+        if let searchTerm {
+            queryItems.append(URLQueryItem(name: "SearchTerm", value: searchTerm))
+        }
         if let parentID, !parentID.isEmpty {
             queryItems.append(URLQueryItem(name: "ParentId", value: parentID))
         }

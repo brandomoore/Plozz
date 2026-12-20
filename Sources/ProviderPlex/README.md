@@ -513,6 +513,12 @@ See [MediaDownloads](../MediaDownloads/README.md#download-quality-and-tracks).
 
 ## Standalone music
 
+Global music search uses local PMS `/hubs/search` and the bounded mixed
+`/search` page when hubs are unavailable. Scoped results must identify a
+visible section; account-wide playlists must identify themselves as audio.
+Search artwork is stripped of both outer and nested Plex tokens for the
+active provider to reauthorize at display time.
+
 Music uses the original authenticated part for FLAC and native E-AC-3
 carriers (MP4 family or elementary EC3/EAC3). The audio stream's codec,
 channels, sample rate and FLAC bit depth describe the source, not receiver

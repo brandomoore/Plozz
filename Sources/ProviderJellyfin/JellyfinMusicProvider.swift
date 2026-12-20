@@ -29,7 +29,7 @@ extension JellyfinProvider: MusicFeedbackProviding {
 // `containerID` for a global, recursive query. A non-empty `containerID` scopes
 // the query: for `.album` it is treated as a **performing-artist id** (the artist
 // detail screen's "albums by this artist"); for `.track` it is the **album id**.
-extension JellyfinProvider: MusicProvider {
+extension JellyfinProvider: MusicSearchProvider {
 
     // MARK: Libraries
 
@@ -44,6 +44,57 @@ extension JellyfinProvider: MusicProvider {
                     imageURL: client.imageURL(itemID: dto.Id, kind: .primary, maxWidth: 400)
                 )
             }
+    }
+
+    // MARK: Search
+
+    public func searchMusic(query: String, limit: Int, libraryIDs: [String]?) async throws -> MusicPage {
+        try Task.checkCancellation()
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let budget = min(limit, 100)
+        let parents: [String?]
+        if let libraryIDs {
+            var seen = Set<String>()
+            parents = libraryIDs.filter { !$0.isEmpty && seen.insert($0).inserted }
+        } else {
+            parents = [nil]
+        }
+        guard !term.isEmpty, budget > 0, !parents.isEmpty else { return MusicPage() }
+
+        @Sendable func items(_ type: String, parent: String?) async throws -> [BaseItemDto] {
+            let response = try await client.musicItems(
+                userID: session.userID, parentID: parent, includeItemTypes: [type], recursive: true,
+                startIndex: 0, limit: budget, sortBy: "SortName", sortOrder: "Ascending", searchTerm: term
+            )
+            return response.Items.filter { !$0.Id.isEmpty && $0.Type == type }
+        }
+
+        // Playlists belong to the user, not to a music view. Search them only once.
+        async let playlists = items("Playlist", parent: nil)
+        var artists: [[BaseItemDto]] = []
+        var albums: [[BaseItemDto]] = []
+        var tracks: [[BaseItemDto]] = []
+        for parent in parents {
+            try Task.checkCancellation()
+            async let artistPage = client.artists(
+                userID: session.userID, parentID: parent, startIndex: 0, limit: budget, searchTerm: term
+            )
+            async let albumPage = items("MusicAlbum", parent: parent)
+            async let trackPage = items("Audio", parent: parent)
+            artists.append(try await artistPage.Items.filter { !$0.Id.isEmpty && $0.Type == "MusicArtist" })
+            albums.append(try await albumPage)
+            tracks.append(try await trackPage)
+        }
+        let audioLists = try await playlists.filter { $0.MediaType?.caseInsensitiveCompare("Audio") == .orderedSame }
+        try Task.checkCancellation()
+        var page = MusicPage(
+            artists: HomeContentPager.interleave(artists).prefix(budget).map(mapArtist),
+            albums: HomeContentPager.interleave(albums).prefix(budget).map(mapAlbum),
+            tracks: HomeContentPager.interleave(tracks).prefix(budget).map(mapTrack),
+            playlists: audioLists.prefix(budget).map(mapPlaylist)
+        )
+        page.totalCount = page.count
+        return page
     }
 
     // MARK: Paged browse

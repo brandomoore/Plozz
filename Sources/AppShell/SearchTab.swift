@@ -35,6 +35,9 @@ struct SearchTab: View {
     @Environment(NavigationChromeModel.self) private var navigationChrome: NavigationChromeModel?
     @Environment(\.detailPlaybackPreparationAllowed) private var playbackPreparationAllowed
     let accounts: [ResolvedAccount]
+    let musicAvailability: MusicAvailabilityModel
+    let audioController: AudioPlaybackController
+    @Binding var showNowPlaying: Bool
     var isProfileAuthorized: @MainActor () -> Bool = { false }
     let profileID: String
     let navigationStyleModel: NavigationStyleSettingsModel
@@ -154,6 +157,23 @@ struct SearchTab: View {
         )
     }
 
+    private var musicContext: MusicContext {
+        musicAvailability.searchContext(accounts: accounts, profileID: profileID, visibility: homeVisibility.visibility)
+    }
+
+    private func openMusic(_ hit: MusicSearchHit) {
+        let context = musicContext
+        let scope = context.landingCacheKey
+        MusicSearchSelection.open(
+            hit, context: context, controller: audioController, authenticatedHTTPResolver: authenticatedHTTPResolver,
+            isAuthorized: { [weak profilesModel, weak musicAvailability, homeVisibility, profileID, isProfileAuthorized, accounts] in
+                isProfileAuthorized() && profilesModel?.activeProfileID == profileID
+                    && musicAvailability?.searchContext(accounts: accounts, profileID: profileID,
+                                                        visibility: homeVisibility.visibility).landingCacheKey == scope
+            }, showNowPlaying: { showNowPlaying = true }, push: { path.append($0) }
+        )
+    }
+
     @ViewBuilder private func searchRoot(_ access: SearchDiscoveryAccess) -> some View {
         if isProfileAuthorized(), profilesModel?.activeProfileID == profileID {
             let allowed = allowsDiscovery
@@ -165,6 +185,7 @@ struct SearchTab: View {
                 identitySources: identitySources,
                 titleIndex: searchTitleIndex,
                 disabledLibraryKeys: { homeVisibility.visibility.disabledKeys },
+                musicLibraries: { musicContext.visibleLibraryIDs ?? [:] },
                 libraryIsCurrent: {
                     isProfileAuthorized() && profilesModel?.activeProfileID == profileID && discoveryScope == scope
                 },
@@ -173,6 +194,8 @@ struct SearchTab: View {
             ), spoilerSettings: spoilerSettings, isActive: isActiveTab && path.isEmpty, hasBrowse: allowed,
                submittedTerm: $dictatedTerm, onSelectPerson: { hit in
                    path.append(PersonRoute(person: hit.person, sourceAccountID: hit.accountID, searchSources: hit.sources))
+               }, musicCard: { hit in
+                   AnyView(MusicSearchResultView(hit: hit) { openMusic(hit) })
                }) { browsing in
                 DiscoverBrowseView(model: DiscoverRuntime.makeModel(
                     namespace: libraryPreferencesNamespace, accounts: accounts, identitySources: identitySources,
@@ -206,6 +229,12 @@ struct SearchTab: View {
             searchRoot(access)
             .modifier(NavigationRailSearchRootInset())
             .youTubeTrailerOpeningFailures(trailerOpening)
+            .navigationDestination(for: MusicSearchSelection.self) { selection in
+                if isProfileAuthorized(), profilesModel?.activeProfileID == profileID {
+                    MusicSearchDestination(selection: selection, context: musicContext, controller: audioController,
+                                           authenticatedHTTPResolver: authenticatedHTTPResolver, showNowPlaying: $showNowPlaying)
+                }
+            }
             .navigationDestination(for: HomeRowBrowseModel.self) { browser in
                 TVRowBrowser(browser: browser, spoilerSettings: spoilerSettings, depth: detailStackDepth, onSelect: open)
                     .toolbar(.hidden, for: .tabBar)
