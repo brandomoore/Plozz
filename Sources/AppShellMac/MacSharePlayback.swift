@@ -35,7 +35,7 @@ struct MacShareResolver: MediaTransportNetworkFileResolving {
 }
 
 extension MacSession {
-    func sharePlayer(for video: PlaybackRequest, title: String, owner: MacLibrary) throws -> MacPlayer {
+    func sharePlayer(for video: PlaybackRequest, title: String, owner: MacLibrary) throws -> MacPlayer { // l10n:content — media title
         guard let root = library, let shares = owner.shares, owner.provider.kind == .mediaShare,
               video.sourceProvider == .mediaShare, video.item.sourceAccountID == nil || video.item.sourceAccountID == owner.account.id
         else { throw AppError.accessRestricted }

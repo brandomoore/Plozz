@@ -63,7 +63,7 @@ struct MacSettingsCatalog {
         if viewer.discovery?.authorized == true {
             add(.navigation, ["discover-in-search"])
             add(.seerr, ["mac-seerr"])
-            nativeEntries.append(.init("mac-seerr", page: .seerr, title: "Seerr",
+            nativeEntries.append(.init("mac-seerr", page: .seerr, title: .verbatim("Seerr"),
                                        keywords: "requests account connections quality server"))
         }
         if !profile.isKids, let sources = library?.downloadSources, !sources.isEmpty {
@@ -216,9 +216,9 @@ struct MacSettingsCatalog {
                   !(profile.isKids && entry.requiresAdultProfile),
                   !entry.page.requiresParentalAuthorization || (!profile.isKids && !session.needsUnlock) else { return nil }
             guard let title = titles[entry.id] else { return entry }
-            let queries = entry.id == "home-row-arrangement"
-                ? [Page.editHome.title, HomeRowCustomization.Defaults.matchServer.title,
-                   HomeRowCustomization.Defaults.combined.title, "Preset"]
+            let queries: [LocalizedStringResource] = entry.id == "home-row-arrangement"
+                ? [ProfileSettingsCategory.editHome.localizedTitle, HomeRowCustomization.Defaults.matchServer.title,
+                   HomeRowCustomization.Defaults.combined.title, "Preset"].compactMap { $0 }
                 : entry.preferredQueries
             return SettingsSearchEntry(entry.id, page: entry.page, title: title, keywords: entry.keywords,
                                        minimumOSVersion: entry.minimumOSVersion, requiresAdultProfile: entry.requiresAdultProfile,
@@ -229,8 +229,8 @@ struct MacSettingsCatalog {
 
     func location(for entry: SettingsSearchEntry) -> Text {
         guard let page = pages[entry.id] else { return Text(verbatim: "") }
-        if let account = entry.page.trackerAccount { return Text(page.title) + Text(verbatim: " › \(account.name)") }
-        let base = Text(page.title)
+        if let account = entry.page.trackerAccount { return page.title + Text(verbatim: " › \(account.name)") }
+        let base = page.title
         let section: LocalizedStringResource?
         switch entry.page {
         case .allScreens: section = nil
@@ -426,7 +426,7 @@ struct MacSettingsNavigation<Destination: View>: View {
                 .labelStyle(.iconOnly).controlSize(.large).buttonBorderShape(.capsule).fixedSize()
                 Group {
                     if let account { Text(verbatim: account) }
-                    else if let page { Text(page.title) }
+                    else if let page { page.title }
                     else { Text("Search results") }
                 }
                 .font(.title2.bold()).accessibilityAddTraits(.isHeader)
@@ -502,7 +502,7 @@ private struct MacSettingsSidebar: View {
                                 .foregroundStyle(palette.primaryText)
                                 .frame(width: 21, height: 21)
                                 .accessibilityHidden(true)
-                            Text(page.title).fixedSize(horizontal: false, vertical: true)
+                            page.title.fixedSize(horizontal: false, vertical: true)
                         }
                         .padding(.vertical, 2)
                         .listRowSeparator(.hidden)

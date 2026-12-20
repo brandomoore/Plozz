@@ -82,9 +82,7 @@ def phase_paths(repo: Path, scope: str) -> tuple[set[str], set[str]]:
         "puts JSON.generate(YAML.safe_load(File.read(ARGV.fetch(0)), aliases: true))",
         "project.yml",
     ))
-    if spec.get("include") or spec.get("targetTemplates") or any(
-        target.get("templates") for target in spec["targets"].values()
-    ):
+    if spec.get("include"):
         raise FreshnessError("Validation scoping requires an expanded XcodeGen target graph")
     targets = manifest["targets"]
     products = {p["name"]: p["targets"] for p in manifest["products"]}
@@ -101,6 +99,10 @@ def phase_paths(repo: Path, scope: str) -> tuple[set[str], set[str]]:
             and value and any(t["name"] == value[0] for t in targets)
         }
     for name, target in spec["targets"].items():
+        # Leave unexpanded targets out of the ownership graph. Their otherwise
+        # unowned files remain inputs, and reaching one below fails closed.
+        if target.get("templates"):
+            continue
         owner = "project:" + name
         paths[owner] = {
             source if isinstance(source, str) else source["path"]

@@ -8,6 +8,8 @@ files for playback without contacting the source server.
 managed HTTP and HLS transfers, audio packaging and text subtitle retrieval for
 iOS/iPadOS and macOS. Both use `DownloadLibrary` for movie, show and season
 grouping, and `PlaybackSelectionKit.EpisodeDownloadSelection` for file choices.
+`DownloadRuntime` also supplies the quality presets, their localized menu
+labels, and the count-aware confirmation for removing selected downloads.
 See [Mac behavior](../AppShellMac/README.md) for desktop access and recovery.
 
 ## Downloaded-only browsing

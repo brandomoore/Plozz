@@ -446,11 +446,13 @@ struct MacMusicOutput: View {
             switch player.musicOutput {
             case .native(let native):
                 MusicRoutePicker(player: native)
-                    .help("AirPlay")
+                    .help(Text(verbatim: "AirPlay"))
             case .system:
-                Button("AirPlay", systemImage: "airplayaudio") { showingHelp = true }
+                Button { showingHelp = true } label: {
+                    Label { Text(verbatim: "AirPlay") } icon: { Image(systemName: "airplayaudio") }
+                }
                     .buttonStyle(MacVideoButtonStyle()).labelStyle(.iconOnly)
-                    .help("AirPlay")
+                    .help(Text(verbatim: "AirPlay"))
                     .popover(isPresented: $showingHelp) {
                         Text("Choose an AirPlay speaker in Control Center > Sound.")
                             .frame(width: 220).padding()
@@ -474,7 +476,7 @@ private struct MusicRoutePicker: NSViewRepresentable {
     }
 
     func updateNSView(_ picker: AVRoutePickerView, context: Context) {
-        picker.setAccessibilityLabel(LocalizedStringResource("AirPlay").macString(locale: context.environment.locale))
+        picker.setAccessibilityLabel("AirPlay")
         if picker.player !== player { picker.player = player }
     }
 
@@ -1195,7 +1197,7 @@ private struct MacMusicLink: View {
     var subtitle: String? // l10n:content — artist and year
     @State private var hovered = false
 
-    init(scope: MacMusicScope, target: MacMusicRoute.Target, compact: Bool, subtitle: String? = nil) {
+    init(scope: MacMusicScope, target: MacMusicRoute.Target, compact: Bool, subtitle: String? = nil) { // l10n:content — album artist and year
         route = MacMusicRoute(accountID: scope.accountID, sectionID: scope.section.id, target: target)
         self.compact = compact
         self.subtitle = subtitle

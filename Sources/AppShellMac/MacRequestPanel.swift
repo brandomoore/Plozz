@@ -222,7 +222,8 @@ private struct MacSeasonRequests: View {
                         Spacer()
                         Text(row.statusTitle).foregroundStyle(.secondary)
                         if row.canRequest, let number = row.number {
-                            Button("Request") { request([number]) }.accessibilityLabel("Request Season \(number)")
+                            Button("Request") { request([number]) }
+                                .accessibilityLabel("Request Season \(number, format: .number.grouping(.never))")
                         }
                     }
                 }

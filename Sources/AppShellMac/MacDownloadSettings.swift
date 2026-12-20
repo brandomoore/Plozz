@@ -37,7 +37,7 @@ final class MacDownloadSettings {
     }
 
     var qualities: [DownloadQuality] {
-        var choices: [DownloadQuality] = [.original, .hd1080, .hd720, .sd480]
+        var choices = DownloadQuality.presets
         if !choices.contains(policy.quality) { choices.append(policy.quality) }
         return choices
     }
@@ -69,15 +69,6 @@ final class MacDownloadSettings {
     }
 }
 
-extension DownloadQuality {
-    var macTitle: LocalizedStringResource {
-        switch self {
-        case .original: "Original"
-        case .constrained(let cap): "\(cap.maximumHeight)p · \(Double(cap.maximumVideoBitrateBps) / 1_000_000, format: .number) Mbps"
-        }
-    }
-}
-
 struct MacDownloadPreferences: View {
     @Bindable var settings: MacDownloadSettings
     let session: MacSession
@@ -95,14 +86,14 @@ struct MacDownloadPreferences: View {
                 Toggle("Ask Each Time", isOn: $settings.preferences.asksBeforeDownloading).macSetting("downloads-confirm")
                 if session.library?.downloadSources.contains(where: { $0.account.server.provider != .mediaShare }) == true {
                     Picker("Default Quality", selection: $settings.policy.quality) {
-                        ForEach(settings.qualities, id: \.self) { Text($0.macTitle).tag($0) }
+                        ForEach(settings.qualities, id: \.self) { Text($0.menuTitle).tag($0) }
                     }.macSetting("downloads-quality")
                     if case .constrained(let cap) = settings.policy.quality {
                         Picker("Maximum resolution", selection: Binding(get: { cap.maximumHeight }, set: {
                             settings.policy.quality = .constrained(.init(maximumHeight: $0,
                                                                        maximumVideoBitrateBps: cap.maximumVideoBitrateBps))
                         })) {
-                            ForEach([480, 720, 1080, 2160], id: \.self) { Text("\($0)p").tag($0) }
+                            ForEach([480, 720, 1080, 2160], id: \.self) { Text(verbatim: "\($0)p").tag($0) }
                         }.macSetting("downloads-resolution")
                         Stepper("Video bitrate: \(Double(cap.maximumVideoBitrateBps) / 1_000_000, format: .number) Mbps",
                                 value: Binding(get: { cap.maximumVideoBitrateBps }, set: {
@@ -119,7 +110,7 @@ struct MacDownloadPreferences: View {
                     set: { settings.policy.maximumBytesPerSecond = $0 ? Int64(speed) * 125_000 : nil }
                 )).macSetting("downloads-speed")
                 if let bytes = settings.policy.maximumBytesPerSecond {
-                    Stepper("Download speed: \(bytes / 125_000) Mbps", value: Binding(
+                    Stepper("Download speed: \(bytes / 125_000, format: .number) Mbps", value: Binding(
                         get: { Int(bytes / 125_000) },
                         set: { speed = $0; settings.policy.maximumBytesPerSecond = Int64($0) * 125_000 }
                     ), in: 1...1000).macSetting("downloads-custom-speed")

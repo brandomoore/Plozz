@@ -144,7 +144,7 @@ struct MacPreferredArtwork<Content: View>: View {
         let locale: String
         let area: ArtworkArea
         let identifiers: [String: String]
-        let title: String
+        let title: String // l10n:content — provider title used for artwork matching
         let year: Int?
         let kind: MediaItemKind
     }

@@ -11,7 +11,7 @@ import CoreModels
 import Foundation
 
 private func audioLabel(_ item: SpokenMusicSelection) -> DisplayRepresentation {
-    .init(title: "\(item.title)", subtitle: "\(item.subtitle)")
+    .init(title: mediaValue(item.title), subtitle: mediaValue(item.subtitle))
 }
 
 @available(macOS 27.0, iOS 27.0, *)

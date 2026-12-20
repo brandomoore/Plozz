@@ -286,9 +286,9 @@ private struct MacReleaseNotes: View {
                 ContentUnavailableView("Couldn’t load release notes.", systemImage: "doc.text")
             } else if let archive {
                 Picker("Platform", selection: $platform) {
-                    if !archive.mac.isEmpty { Text("Mac").tag(ReleaseNotesPlatform.macOS) }
-                    Text("iPhone & iPad").tag(ReleaseNotesPlatform.iOS)
-                    Text("Apple TV").tag(ReleaseNotesPlatform.tvOS)
+                    if !archive.mac.isEmpty { Text(verbatim: "Mac").tag(ReleaseNotesPlatform.macOS) }
+                    Text(verbatim: "iPhone & iPad").tag(ReleaseNotesPlatform.iOS)
+                    Text(verbatim: "Apple TV").tag(ReleaseNotesPlatform.tvOS)
                 }
                 .pickerStyle(.segmented)
                 let groups = switch platform {

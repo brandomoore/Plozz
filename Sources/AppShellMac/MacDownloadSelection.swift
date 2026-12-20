@@ -40,7 +40,7 @@ extension MacDownloads {
     }
 
     func save(_ choices: [(MediaItem, MediaVersion?)], quality: DownloadQuality,
-              batch: DownloadBatchKind? = nil, title: String? = nil) async {
+              batch: DownloadBatchKind? = nil, title: String? = nil) async { // l10n:content — provider title for the batch
         do {
             guard let library = owner, canSave, !choices.isEmpty else { throw AppError.accessRestricted }
             let activation = generation
@@ -283,7 +283,7 @@ private struct MacDownloadPicker: View {
                 }
             }
             Picker("Quality", selection: $quality) {
-                ForEach(qualities, id: \.self) { Text($0.macTitle).tag($0) }
+                ForEach(qualities, id: \.self) { Text($0.menuTitle).tag($0) }
             }.disabled(qualities.count == 1)
             Text(quality == .original ? "Keeps embedded tracks and saves available text subtitles." :
                     "Converted files may include fewer audio or subtitle tracks.")
@@ -295,7 +295,7 @@ private struct MacDownloadPicker: View {
                     Toggle(isOn: Binding(get: { selection.selectedIDs.contains(option.id) },
                                          set: { selection.setSelected($0, optionID: option.id) })) {
                         if let label = option.version.displayLabel { Text(verbatim: label) }
-                        else { Text("Original") }
+                        else { Text(DownloadQuality.original.menuTitle) }
                     }
                 }
             }

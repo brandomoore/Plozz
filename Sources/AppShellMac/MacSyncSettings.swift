@@ -447,7 +447,7 @@ private struct MacSetupSender: View {
                         VStack {
                             ForEach(model.nearbyDevices) { device in
                                 Button { send(to: device) } label: {
-                                    Text("\(device.displayName) · \(SyncPairingCode.grouped(device.serviceName))")
+                                    Text(verbatim: "\(device.displayName) · \(SyncPairingCode.grouped(device.serviceName))")
                                 }
                             }
                         }

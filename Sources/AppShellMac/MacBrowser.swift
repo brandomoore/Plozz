@@ -481,15 +481,13 @@ private struct MacAllLibraries: View {
     @State private var model: HomeRowBrowseModel?
 
     var body: some View {
-        let name = library.viewer.navigation.libraryLayout.customNames[NavigationLibraryLayout.allLibrariesKey]
+        let heading = library.viewer.navigation.libraryLayout.customNames[NavigationLibraryLayout.allLibrariesKey]
+            ?? AllLibrariesBrowse.title.macString(locale: locale)
         Group {
             if let model { MacRowGrid(library: library, model: model).id(model.id) }
             else { MacPosterGridLoading() }
         }
-        .task(id: name) {
-            var title = AllLibrariesBrowse.title
-            title.locale = locale
-            let heading = name ?? String(localized: title)
+        .task(id: heading) {
             if let model, model.scopeIsCurrent, model.title == heading { return }
             let accounts = library.customRowAccounts
             let ids = Set(entries.map(\.accountID))
@@ -2915,9 +2913,10 @@ struct MacGrid: View {
     var captionView: CardCaptionView = .browse
     var focus: FocusState<String?>.Binding?
     var open: ((MediaItem) -> Void)?
+    @Environment(\.locale) private var locale
 
     private func caption(for item: MediaItem) -> String? {
-        if captionView == .search, let status = item.macDiscoveryStatus { return String(localized: status) }
+        if captionView == .search, let status = item.macDiscoveryStatus { return status.macString(locale: locale) }
         if let library, !library.additional.isEmpty, let id = item.sourceAccountID,
            let owner = library.source(id) {
             return owner.sourceLabel

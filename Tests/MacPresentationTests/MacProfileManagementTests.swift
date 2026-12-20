@@ -65,14 +65,21 @@ final class MacProfileManagementTests: XCTestCase {
         let point = try await renderedPoint(label, in: content)
         let table = try XCTUnwrap(controls(NSTableView.self, in: content).first)
         let row = table.row(at: table.convert(point, from: nil))
-        let control = try XCTUnwrap(controls(NSSwitch.self, in: table).first { table.row(for: $0) == row })
+        func mountedSwitch() -> NSSwitch? {
+            guard let view = table.rowView(atRow: row, makeIfNecessary: false) else { return nil }
+            return controls(NSSwitch.self, in: view).first
+        }
+        let control = try XCTUnwrap(mountedSwitch())
         XCTAssertEqual(control.state, .on)
+        XCTAssertTrue(control.isEnabled)
         XCTAssertTrue(window.makeFirstResponder(control))
         XCTAssertTrue(window.firstResponder === control)
         try press(" ", code: 49, in: window)
         let deadline = ContinuousClock.now + .seconds(2)
-        while control.state != .off, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(10)) }
-        XCTAssertEqual(control.state, .off)
+        while mountedSwitch()?.state != .off, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(mountedSwitch()?.state, .off, "\(label) row \(row); original still mounted: \(mountedSwitch() === control)")
     }
 
     func testKeyboardDiscardsOrSavesServerAndLibraryAfterRowReuse() async throws {

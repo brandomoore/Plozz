@@ -114,17 +114,20 @@ struct MacDownloadRemovalConfirmation: ViewModifier {
         content
             .confirmationDialog(title, isPresented: Binding(get: { !removal.isEmpty }, set: { if !$0 { removal = [] } }),
                                 titleVisibility: .visible, presenting: removal) { items in
-                Button("Remove", role: .destructive) {
+                Button(role: .destructive) {
                     guard let owner = downloads.owner, session.library?.source(owner.account.id) === owner,
                           session.viewer === owner.viewer, !session.switchingProfile else { return }
                     onConfirm()
                     Task { for item in items { await downloads.remove(item) } }
+                } label: {
+                    if items.count == 1 { Text("Remove") }
+                    else { Text(DownloadRemovalCopy.confirmSelection(items.count)) }
                 }
                 Button("Cancel", role: .cancel) {}
             } message: { items in
                 if items.count == 1, let record = items.first {
                     Text(verbatim: MacDownloadLabel(record, spoilers: session.spoilers).summary)
-                } else { Text("\(items.count) downloads will be removed from this Mac.") }
+                } else { Text(DownloadRemovalCopy.selectionMessage) }
             }
             .onChange(of: downloads.generation) { removal = [] }
     }
@@ -299,7 +302,7 @@ struct MacDownloadRow: View {
             VStack(alignment: .leading, spacing: DownloadLayout.statusSpacing) {
                 VStack(alignment: .leading, spacing: 0) {
                     Text(verbatim: label.title).font(.headline).lineLimit(2)
-                    if record.quality != .original { Text(record.quality.macTitle).font(.caption) }
+                    if record.quality != .original { Text(record.quality.menuTitle).font(.caption) }
                     if let detail = label.detail {
                         Text(verbatim: detail).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
                     }

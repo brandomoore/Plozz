@@ -140,6 +140,7 @@ struct MacDiscoverRail: View {
     let model: DiscoverBrowseModel
     let row: DiscoverRow
     @Environment(\.macBrowserPath) private var path
+    @Environment(\.locale) private var locale
 
     private var loadMore: (@MainActor () async -> Void)? {
         guard row.canContinue else { return nil }
@@ -155,7 +156,7 @@ struct MacDiscoverRail: View {
                         loadingCard: row.isLoading || items.isEmpty ? .init(captionView: .search, showsSubtitle: true) : nil,
                         loadMore: loadMore) { width in
                 ForEach(items, id: \.stablePresentationID) { item in
-                    MacPoster(item: item, source: String(localized: item.macDiscoveryStatus ?? "In Library"),
+                    MacPoster(item: item, source: (item.macDiscoveryStatus ?? "In Library").macString(locale: locale),
                               captionView: .search, catalog: catalog) { selected in
                         guard let path, library.searchDiscovery?.permits(scope) == true else { return }
                         library.openSearchItem(selected, path: path)

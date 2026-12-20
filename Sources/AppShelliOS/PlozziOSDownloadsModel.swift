@@ -568,23 +568,11 @@ final class PlozziOSDownloadsModel {
     }
 
     var customDownloadQuality: DownloadQuality? {
-        guard case .constrained = downloadQuality,
-              ![
-                  DownloadQuality.hd1080,
-                  .hd720,
-                  .sd480
-              ].contains(downloadQuality) else {
-            return nil
-        }
-        return downloadQuality
+        DownloadQuality.presets.contains(downloadQuality) ? nil : downloadQuality
     }
 
     var customDownloadQualityTitle: LocalizedStringResource? {
-        guard case .constrained(let constraint) = customDownloadQuality else {
-            return nil
-        }
-        let megabits = Double(constraint.maximumVideoBitrateBps) / 1_000_000
-        return "Custom • \(constraint.maximumHeight)p • \(megabits.formatted(.number.precision(.fractionLength(1)))) Mbps"
+        customDownloadQuality?.menuTitle
     }
 
     func refreshReducedQualitySupport(

@@ -112,10 +112,21 @@ class ValidationScopeTests(unittest.TestCase):
         self.spec["schemes"]["PlozzFocusTests"]["test"] = {"targets": [{"name": "Additional"}]}
         self.assertEqual(self.changed("Tests/Additional/New.swift"), {"tvos-hosted"})
 
-    def test_unexpanded_target_templates_fail_closed(self):
+    def test_unexpanded_includes_fail_closed(self):
         self.spec["include"] = "extra-targets.yml"
         with self.assertRaises(freshness.FreshnessError):
             self.fingerprints()
+
+    def test_unrelated_probe_template_does_not_block_app_extraction(self):
+        self.spec["targetTemplates"] = {"Probe": {"dependencies": [{"target": "${host}"}]}}
+        self.spec["targets"]["ProbeTests"] = {
+            "templates": ["Probe"], "templateAttributes": {"host": "Plozz"},
+            "sources": [{"path": "Tests/Probe"}],
+        }
+        self.assertEqual(self.changed("Tests/Probe/Test.swift"), set(self.fingerprints()))
+        self.spec["targets"]["Plozz"]["dependencies"].append({"target": "ProbeTests"})
+        with self.assertRaisesRegex(freshness.FreshnessError, "Unresolved validation target: project:ProbeTests"):
+            freshness.phase_paths(self.root, "extraction")
 
     def test_docs_and_completed_snapshot_do_not_repeat_compilation(self):
         for name in ("README.md", "docs/testing-policy.md", "tools/l10n-source-snapshot.json"):

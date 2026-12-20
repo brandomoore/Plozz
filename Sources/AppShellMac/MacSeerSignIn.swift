@@ -30,7 +30,7 @@ struct MacSeerSignIn: View {
         let seer = discovery.seer
         let setup = seer.setupDiscovery
         VStack(alignment: .leading) {
-            Text("Seerr").font(.title.bold())
+            Text(verbatim: "Seerr").font(.title.bold())
             Form {
                 if let verified {
                     Section("Account") {
@@ -42,7 +42,7 @@ struct MacSeerSignIn: View {
                 } else {
                     Section("Server") {
                         if methods == nil {
-                            TextField("Server address", text: $address, prompt: Text("https://server:5055"))
+                            TextField("Server address", text: $address, prompt: Text(verbatim: "https://server:5055"))
                                 .onSubmit { start(.check) }
                             HStack {
                                 Button("Continue") { start(.check) }.disabled(address.isEmpty)
@@ -127,8 +127,8 @@ struct MacSeerSignIn: View {
             Section {
                 if credentials && methods.localLogin == true {
                     Picker("Sign in with", selection: $local) {
-                        Text(methods.mediaServerType == 3 ? "Emby" : "Jellyfin").tag(false)
-                        Text("Seerr").tag(true)
+                        Text(verbatim: methods.mediaServerType == 3 ? "Emby" : "Jellyfin").tag(false)
+                        Text(verbatim: "Seerr").tag(true)
                     }.onChange(of: local) { username = ""; password = "" }
                 }
                 TextField(local ? "Email" : "Username", text: $username)

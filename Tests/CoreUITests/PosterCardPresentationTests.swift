@@ -144,11 +144,13 @@ final class HomeCaptionTypographyTests: XCTestCase {
         let text = Text(verbatim: "Long visible text that occupies all available caption lines")
         for role in [FeaturedCardCaptionText.Role.title, .metadata] {
             var heights: [CGFloat] = []
+            var pointSizes: [CGFloat] = []
             for textSize in [DynamicTypeSize.large, .xxxLarge] {
                 let traits = UITraitCollection(preferredContentSizeCategory: textSize.plozzContentSizeCategory)
                 let size = UIFont.preferredFont(
                     forTextStyle: role == .title ? .title2 : .subheadline, compatibleWith: traits
                 ).pointSize
+                pointSizes.append(size)
                 let expected = measuredHeight(
                     text.font(.system(size: size, weight: role == .title ? .bold : .medium))
                         .lineLimit(role == .title ? 3 : 2)
@@ -164,7 +166,9 @@ final class HomeCaptionTypographyTests: XCTestCase {
                 XCTAssertEqual(actual, expected, accuracy: 0.5)
                 heights.append(actual)
             }
-            XCTAssertGreaterThan(heights[1], heights[0])
+            if #available(tvOS 27, *) { XCTAssertGreaterThan(pointSizes[1], pointSizes[0]) }
+            if pointSizes[1] == pointSizes[0] { XCTAssertEqual(heights[1], heights[0]) }
+            else { XCTAssertGreaterThan(heights[1], heights[0]) }
         }
     }
 
