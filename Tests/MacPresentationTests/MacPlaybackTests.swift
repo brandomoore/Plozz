@@ -2270,10 +2270,14 @@ final class MacPlaybackTests: XCTestCase {
         session.open(url)
         let player = try XCTUnwrap(session.player)
         player.volume = 0
-        let host = NSHostingController(rootView: MacRootView(session: session))
-        let window = NSWindow(contentViewController: host)
+        let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 960, height: 540),
+                              styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
+        let content = try XCTUnwrap(window.contentView)
+        let host = NSHostingView(rootView: MacRootView(session: session))
+        host.frame = content.bounds
+        host.autoresizingMask = [.width, .height]
+        content.addSubview(host)
         window.isReleasedWhenClosed = false
-        window.setContentSize(.init(width: 960, height: 540))
         window.collectionBehavior = .fullScreenPrimary
         window.tabbingMode = .disallowed
         window.center()
@@ -2298,7 +2302,7 @@ final class MacPlaybackTests: XCTestCase {
             }
             return nil
         }
-        let monitor = try XCTUnwrap(trackingView(in: host.view))
+        let monitor = try XCTUnwrap(trackingView(in: host))
         XCTAssertTrue(monitor.visibleRect.contains(CGPoint(x: 480, y: 270)))
         let movement = try XCTUnwrap(NSEvent.mouseEvent(with: .mouseMoved, location: .init(x: 480, y: 270),
             modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
@@ -2306,7 +2310,7 @@ final class MacPlaybackTests: XCTestCase {
         monitor.mouseMoved(with: movement)
         XCTAssertTrue(player.controls, "Moving over the picture should reveal the controls immediately")
         let editor = NSTextView(frame: .init(x: 0, y: 0, width: 200, height: 40))
-        host.view.addSubview(editor)
+        content.addSubview(editor)
         XCTAssertTrue(window.makeFirstResponder(editor))
         try key("f", code: 3, in: window)
         XCTAssertFalse(window.styleMask.contains(.fullScreen))

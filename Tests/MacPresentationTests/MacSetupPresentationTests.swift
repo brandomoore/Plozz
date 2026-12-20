@@ -547,26 +547,13 @@ final class MacSetupPresentationTests: XCTestCase {
         let up = try mouse(.leftMouseUp, end, 0.2)
         let hit = host.hitTest(try XCTUnwrap(host.superview).convert(start, from: nil))
         XCTAssertTrue(hit === slider, "\(String(describing: hit))")
-        // AppKit must dequeue the initial press to establish the tracking session.
-        NSApp.postEvent(down, atStart: true)
-        let press = try XCTUnwrap(window.nextEvent(matching: .leftMouseDown, until: .distantPast, inMode: .default, dequeue: true))
-        // Post the drag only once the slider owns the AppKit event-tracking loop.
-        let continueDrag: @MainActor @Sendable () -> Void = {
-            NSApp.postEvent(up, atStart: true)
-            NSApp.postEvent(drag, atStart: true)
-        }
-        RunLoop.main.perform(inModes: [.eventTracking]) {
-            MainActor.assumeIsolated { continueDrag() }
-        }
-        // A runner without key-window ownership consumes a dispatched first
-        // click for activation. Deliver it to the hit-tested native slider.
-        slider.mouseDown(with: press)
-        XCTAssertFalse(player.scrubbing)
-        let dragged = try XCTUnwrap(player.pendingPosition, "Slider \(slider.bounds), knob \(knob), \(start) to \(end), value \(slider.doubleValue)")
-        XCTAssertEqual(dragged, slider.maxValue / 2, accuracy: 0.5)
+        // Let AppKit dispatch the press and drain drag/up inside its native tracking loop.
+        for event in [down, drag, up] { NSApp.postEvent(event, atStart: false) }
         try await waitFor("Paused drag did not seek to the midpoint") {
-            player.pendingPosition == nil && abs(player.engine.currentTime - slider.maxValue / 2) < 0.5 && player.state == .paused
+            !player.scrubbing && player.pendingPosition == nil &&
+                abs(player.engine.currentTime - slider.maxValue / 2) < 0.5 && player.state == .paused
         }
+        XCTAssertEqual(slider.doubleValue, slider.maxValue / 2, accuracy: 0.5)
         XCTAssertTrue(window.makeFirstResponder(slider))
         let previous = slider.doubleValue
         XCTAssertTrue(window.firstResponder === slider)
@@ -1006,15 +993,13 @@ final class MacSetupPresentationTests: XCTestCase {
             }
         }
         func filledHeight() -> CGFloat {
-            guard let image = try? renderedShelf(host) else { return -1 }
-            let scale = CGFloat(image.pixelsHigh) / host.bounds.height
-            let x = Int((frame.minX + frame.width * 0.2) * scale)
-            let bottom = Int((host.bounds.height - frame.minY) * scale)
+            guard let image = try? renderedShelf(slider) else { return -1 }
+            let scale = CGFloat(image.pixelsHigh) / slider.bounds.height
+            let x = image.pixelsWide / 5
             var pixels = 0
-            for offset in (Int(4 * scale) + 1)...Int(24 * scale) {
-                guard let color = image.colorAt(x: x, y: bottom - offset)?.usingColorSpace(.sRGB) else { return -1 }
-                if color.brightnessComponent < 0.4 { pixels += 1 }
-                else if pixels > 0 { break }
+            for y in 0..<image.pixelsHigh {
+                guard let color = image.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { return -1 }
+                if color.alphaComponent > 0.5 && color.brightnessComponent < 0.4 { pixels += 1 }
             }
             return CGFloat(pixels) / scale
         }
@@ -1348,7 +1333,7 @@ final class MacSetupPresentationTests: XCTestCase {
                 try await waitFor("Missing player artwork") {
                     session.library?.artwork.cachedBitmap(art, maxPixels: 112, blurred: false) != nil
                 }
-                XCTAssertEqual(slider.bounds.height, 32, accuracy: 1)
+                XCTAssertEqual(slider.alignmentRect(forFrame: slider.frame).height, 32, accuracy: 1)
                 XCTAssertEqual(slider.accessibilityIdentifier(), "playback-position")
                 XCTAssertGreaterThan(slider.bounds.width, 360)
                 XCTAssertLessThan(slider.bounds.width, 400)
@@ -1934,7 +1919,7 @@ final class MacSetupPresentationTests: XCTestCase {
             }
         }
         try await captureArtwork("NowPlaying-Centered", centered: true)
-        try click(window, at: CGPoint(x: host.bounds.width - 30, y: 28))
+        try queueClick(window, at: CGPoint(x: host.bounds.width - 30, y: 28))
         try await waitFor("Queue didn't open") { session.musicPanel == .queue }
         try await captureArtwork("NowPlaying-Queue")
         try key(" ", code: 49)
@@ -1944,9 +1929,9 @@ final class MacSetupPresentationTests: XCTestCase {
         try key(" ", code: 49)
         try await waitFor("Space didn't resume") { player.state == .playing }
         try await captureArtwork("NowPlaying-Resumed")
-        try click(window, at: CGPoint(x: host.bounds.width - 30, y: 28))
+        try queueClick(window, at: CGPoint(x: host.bounds.width - 30, y: 28))
         try await waitFor("Clicking Queue again didn't center the artwork") { session.musicPanel == .artwork }
-        try click(window, at: CGPoint(x: host.bounds.width - 68, y: 28))
+        try queueClick(window, at: CGPoint(x: host.bounds.width - 68, y: 28))
         try await waitFor("Lyrics didn't open") { session.musicPanel == .lyrics }
         let deadline = ContinuousClock.now + .seconds(5)
         while !(await server.requests.contains { $0.target.hasPrefix("/Audio/1/Lyrics") }) {
@@ -1990,7 +1975,7 @@ final class MacSetupPresentationTests: XCTestCase {
         }
         try await captureLyrics("NowPlaying-Lyrics", activeY: 306)
         func swapPanel(to panel: MacSession.MusicPanel) async throws {
-            try click(window, at: CGPoint(x: host.bounds.width - (panel == .queue ? 30 : 68), y: 28))
+            try queueClick(window, at: CGPoint(x: host.bounds.width - (panel == .queue ? 30 : 68), y: 28))
             try await waitFor("Panel did not switch") { session.musicPanel == panel }
             let deadline = ContinuousClock.now + .seconds(2)
             var sawDissolve = false
@@ -2047,7 +2032,7 @@ final class MacSetupPresentationTests: XCTestCase {
             player.pendingPosition == nil && !player.engine.isSeeking && player.state == .paused &&
                 abs(player.engine.currentTime - 8) < 0.5
         }
-        try player.setPlaying(true)
+        player.toggle()
         try await waitFor("Playback did not resume from the selected lyric") {
             player.state == .playing && player.engine.currentTime > 8.25
         }
@@ -3025,8 +3010,8 @@ final class MacSetupPresentationTests: XCTestCase {
                     guard ContinuousClock.now < deadline else { return XCTFail("Detail never requested extras") }
                     try await Task.sleep(for: .milliseconds(20))
                 }
-                // Wait for the opening zoom to reach the trailing edge, not just the center of the artwork.
-                let detail = try await rendered("Detail", x: Int(size.width) - 3, y: 70) { color in
+                // Stay inside the artwork when macOS reserves a gutter for the vertical scrollbar.
+                let detail = try await rendered("Detail", x: Int(size.width) - 24, y: 70) { color in
                     color.blueComponent > color.redComponent + 0.25 && color.alphaComponent > 0.99
                 }
                 try assertHeroBlendsIntoPage(detail, size: size, detail: true)

@@ -256,15 +256,20 @@ final class MacSeriesTests: XCTestCase {
         let orange: (NSColor) -> Bool = { $0.redComponent > $0.blueComponent + 0.45 }
         _ = try await rendered("Series-Resume", expectsPlaceholder: true, matching: orange)
         window.setContentSize(CGSize(width: 1140, height: 1000))
+        window.center()
         let target = try await rendered("Series-Resume", expectsPlaceholder: true, matching: orange)
         let requests = await listener.requests
         XCTAssertEqual(requests.filter { $0.target.hasPrefix("/Shows/show/Episodes") }.count, 2)
         XCTAssertFalse(requests.contains { $0.target.contains("/future/Images/") || $0.target.contains("PlaybackInfo") })
         XCTAssertNil(session.player)
         func openMenu(at point: CGPoint) throws {
-            window.sendEvent(try XCTUnwrap(NSEvent.mouseEvent(
-                with: .rightMouseDown, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
-                windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1)))
+            for type in [NSEvent.EventType.rightMouseDown, .rightMouseUp] {
+                let event = try XCTUnwrap(NSEvent.mouseEvent(
+                    with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                    windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1,
+                    pressure: type == .rightMouseUp ? 0 : 1))
+                NSApp.postEvent(event, atStart: false)
+            }
         }
         try await choose("Refresh Metadata", inspect: { menu in
             XCTAssertNil(menu.item(withTitle: "Mark Watched Up to Here"))
