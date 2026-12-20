@@ -164,6 +164,7 @@ targets:
     sources:
       - path: Tests/UIProbe
       - path: Tests/MacPresentationSupport
+      - path: Tests/SimulatorProbeSupport/FeatureShot.swift
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.thatcube.Plozz.MacOffscreenTests

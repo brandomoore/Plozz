@@ -1,6 +1,8 @@
 #if os(macOS)
 import AppKit
 import CoreModels
+import CoreSecureStore
+import FeatureAuthCore
 import SwiftUI
 import XCTest
 @testable import AppShellMac
@@ -12,6 +14,11 @@ final class OffscreenProbe {
     private let host: NSView
     private let suite = "Plozz.OffscreenProbe.\(UUID().uuidString)"
     private let defaults: UserDefaults
+    private var playbackSession: MacSession?
+    private final class Mount {
+        var name: String?
+    }
+    private let mount = Mount()
 
     init(test: XCTestCase, fixture: String = "settings") throws {
         let application = NSApplication.shared
@@ -23,22 +30,55 @@ final class OffscreenProbe {
         }
         let storage = try XCTUnwrap(UserDefaults(suiteName: suite))
         defaults = storage
+        let size: CGSize
+        if fixture.hasPrefix("view.") {
+            size = CGSize(width: 960, height: 780)
+            host = NSHostingView(rootView: FeatureShot(name: fixture) { [mount] in mount.name = fixture }
+                .frame(width: size.width, height: size.height)
+                .background(.background)
+                .defaultAppStorage(storage)
+                .environment(\.accessibilityEnabled, true)
+                .environment(\.locale, Locale(identifier: "en_US")))
+        } else if fixture == "playback" {
+            let session = MacSession(defaults: storage, initialVolume: 0,
+                                     localState: try DurableLocalStateStore(secureStore: InMemorySecureStore()))
+            session.restore { AccountStore(secureStore: InMemorySecureStore()) }
+            session.choosingServer = true
+            let server = MediaServer(id: "fixture", name: "Cinema",
+                                     baseURL: try XCTUnwrap(URL(string: "https://example.invalid")), provider: .jellyfin)
+            try session.connect(UserSession(server: server, userID: "u", userName: "Viewer", deviceID: "test", accessToken: "fixture"))
+            playbackSession = session
+            let viewer = try XCTUnwrap(session.viewer)
+            viewer.appearance.theme = .dark
+            let view = NSHostingView(rootView: MacPlaybackSettings(session: session, page: .playback)
+                .defaultAppStorage(storage)
+                .transaction { $0.disablesAnimations = true }
+                .environment(\.accessibilityEnabled, true)
+                .environment(\.locale, Locale(identifier: "en_US")))
+            view.sizingOptions = []
+            host = view
+            size = CGSize(width: 960, height: 780)
+        } else {
+            switch fixture {
+            case "settings": size = CGSize(width: 540, height: 240)
+            case "cards": size = CGSize(width: 650, height: 530)
+            case "appearance": size = CGSize(width: 650, height: 300)
+            default: throw ProbeError("Unsupported fixture: \(fixture)")
+            }
+            host = Self.appearanceHost(fixture: fixture, size: size, storage: storage)
+        }
+        panel = test.offscreenWindow(size: size)
+        panel.appearance = NSAppearance(named: .darkAqua)
+        panel.ignoresMouseEvents = true
+        panel.contentView = host
+    }
+
+    private static func appearanceHost(fixture: String, size: CGSize, storage: UserDefaults) -> NSView {
         let viewer = MacViewer(profileID: "guest", defaults: storage)
         let model = viewer.appearance
         model.theme = .dark
         model.gradientEnabled = true
-        let size: CGSize
-        switch fixture {
-        case "settings":
-            size = CGSize(width: 540, height: 240)
-        case "cards":
-            size = CGSize(width: 650, height: 530)
-        case "appearance":
-            size = CGSize(width: 650, height: 300)
-        default:
-            throw ProbeError("Unsupported fixture: \(fixture)")
-        }
-        host = NSHostingView(rootView: VStack(spacing: 12) {
+        return NSHostingView(rootView: VStack(spacing: 12) {
             if fixture == "cards" {
                 MacCardAppearanceControls(watch: viewer.watchStatus, density: viewer.density)
                 MacCardStyleControl(cards: viewer.cards, watchStatus: viewer.watchStatus)
@@ -57,13 +97,11 @@ final class OffscreenProbe {
         .transaction { $0.disablesAnimations = true }
         .environment(\.accessibilityEnabled, true)
         .environment(\.locale, Locale(identifier: "en_US")))
-        panel = test.offscreenWindow(size: size)
-        panel.ignoresMouseEvents = true
-        panel.contentView = host
     }
 
     func close() {
         panel.close()
+        playbackSession?.library?.deactivate()
         defaults.removePersistentDomain(forName: suite)
     }
 
@@ -84,6 +122,7 @@ final class OffscreenProbe {
         repeat {
             host.layoutSubtreeIfNeeded()
             panel.displayIfNeeded()
+            if let name = mount.name, command == "wait \(name)" { return ["found": name] }
             let controls = elements(host)
             if command == "tree" { return ["tree": controls.map(describe)] }
             guard parts.count == 2, ["wait", "press", "toggle", "read", "tile"].contains(parts[0]) else {

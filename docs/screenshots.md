@@ -18,16 +18,35 @@ The demonstration library is not bundled with Plozz.
 
 ## Feature review
 
-At the end of a visible change, capture the same feature on Apple TV, iPhone,
-iPad, iPhone Duo and Mac wherever supported. Review the labeled comparison
-and open the original frames to check clipping, focus, text and controls.
-Include the comparison in the handoff, noting any gaps. This is a local
-development step, not an upload, an App Store capture or a replacement for
-behavior tests.
+**Agents:** run this as part of the handoff, not on every edit or build.
+It applies to UI bug fixes as well as new features. PR contributors are
+welcome to include a sanitized screenshot or clip, but it is optional.
+
+- **Ready for feedback:** capture the changed state. Inspect the originals
+  for clipping, focus, text and controls. Attach the actual image or labeled
+  sheet inline, not just a path. For navigation, animation or interaction
+  changes, include a short clip showing the behavior. Call out gaps.
+- **Revisions:** batch related edits and refresh only the affected views and
+  sizes. Show the latest result, using before/after when helpful. Don't rerun
+  the full matrix for each critique.
+- **Before review:** cover the final design on all affected targets (Apple TV,
+  iPhone, iPad, iPhone Duo and Mac for shared UI). Reuse current evidence
+  through review and merge unless the UI changes again. Don't reattach
+  unchanged media. This is not a CI or merge gate.
+- **Skip** nonvisual work. For a copy-only change with no wrapping or layout
+  risk, use a current warm capture if it costs about five seconds or less;
+  don't start a cold build for it. If text might clip, check the tightest
+  affected size. A warm *capture* is not a rebuild: source changes require
+  a fresh host and cold setup can take minutes.
+
+This is local review evidence, not an upload, App Store artwork or a
+replacement for behavioral tests. Use the smallest applicable command:
 
 ```sh
-tools/feature-shots.py appearance --regen
-tools/feature-shots.py cards
+tools/feature-shots.py playback --regen
+tools/feature-shots.py cards --only tv
+tools/feature-shots.py Artwork --route iphone appearance 'tap appearance-artwork' 'wait artwork-preset-library'
+tools/feature-shots.py tracker-status --view --only mac
 tools/feature-shots.py appearance --only iphone ipad --device iphone="$PHONE" --device ipad="$PAD"
 ```
 
@@ -36,8 +55,10 @@ plus Pillow. Select Xcode with `DEVELOPER_DIR`; Duo requires the iOS 27.1+
 SDK and a compatible Duo runtime. Use `--regen` the first time after adding
 fixture files. Without `--device`, each missing destination gets a fresh
 owned simulator that is shut down and deleted on exit. Provide explicitly
-owned, booted simulator UUIDs to avoid repeated boots. The three mobile
-targets share one build and the runner limits concurrent launches. Mac
+owned, booted simulator UUIDs to avoid repeated boots. Direct mobile
+targets share one build. Mobile swipes and Duo taps/toggles select XCTest
+up front; these cost more and can miss intermediate animation frames
+while XCTest waits for an action to finish. Mac
 renders actual controls offscreen, not an active desktop window. Duo
 captures the active portrait panel matching the fixture's viewport; this
 doesn't exercise folding or landscape.
@@ -53,23 +74,55 @@ tools/feature-shots.py appearance --live tv="$TV_RUN" --live iphone="$PHONE_RUN"
   --live ipad="$PAD_RUN" --live duo="$DUO_RUN" --live mac="$MAC_RUN"
 ```
 
-Register a state in [feature-shots.json](../tools/feature-shots.json). Each
-target array is an allowlisted probe fixture, optional input commands, then
-a required `focus NAME` (TV) or `wait NAME` (mobile/Mac). The `mobile`
-route covers `iphone`, `ipad` and `duo`; individual routes override it.
-For new screens, expose the production view in the appropriate synthetic
-host and add its named route to the probe. Do not use real libraries,
-credentials, system screenshots, audible playback, blind delays or a
-lookalike view. Use `--only` for genuinely platform-specific changes and
-identify what wasn't captured. A missing route or failed assertion is an
-error, not a placeholder.
+### Targeting a new view
+
+If the view is reachable from a [probe fixture](agent-device-debugging.md#warm-ui-sessions),
+use `--route PLATFORM FIXTURE [COMMAND ...] 'wait NAME'`. On TV use
+`focus NAME` when focus matters. Repeat `--route` for additional targets.
+Only declared targets run; `mobile` covers `iphone`, `ipad` and `duo`, with
+individual routes taking precedence. Save recurring routes as arrays in
+[feature-shots.json](../tools/feature-shots.json); no preset is necessary
+for a one-off. Missing routes requested by `--only` are errors.
+
+For a standalone component, even one with no focus or accessibility target,
+add one case in [FeatureShot.swift](../Tests/SimulatorProbeSupport/FeatureShot.swift):
+`case "view.my-feature": ready(MyFeature(...))`. Supply synthetic inputs and
+the real environment. Use `#if os(...)` for platform-specific views. Then run
+`tools/feature-shots.py my-feature --view --only iphone` or omit `--only` for
+all five. No shipping route, JSON entry or driver changes are needed. This
+mounts compiled Swift, not an arbitrary type name. The mount signal confirms
+nonzero layout, not async loading: for a loaded state, use
+`--route iphone view.my-feature 'wait loaded-control'` with a unique marker.
+Use `--fixture view.my-feature` for the corresponding direct warm session.
+
+Never use real libraries, credentials, desktop recordings, audible playback,
+blind delays or a lookalike view. If a transition can't be verified,
+capture the target view directly and report the unverified transition.
+
+### Short interaction clips
+
+Add `--video` when motion matters. FFmpeg with `libx264` is needed only for
+clips. Each target gets a silent H.264 MP4 and a settled final screenshot
+from the same run. For example:
+
+```sh
+tools/feature-shots.py Artwork --video --route iphone appearance 'tap appearance-artwork' 'wait artwork-preset-library'
+tools/feature-shots.py Playback --video --route tv playback down 'focus Autoplay next playlist item'
+tools/feature-shots.py Gradient --video --route mac appearance 'toggle gradient-backgrounds' 'wait gradient-backgrounds'
+```
+
+Use a short route that finishes at rest. The recorder samples the fixture
+before, between and after actions (up to 15 samples/s, 12 seconds, 180 samples)
+and preserves elapsed time. Slow captures or blocking commands can leave gaps;
+don't use these clips for frame timing. `--live` observes the current state
+without replaying any route actions. Inspect the clip before sharing it;
+don't send static movies for still views.
 
 Each successful run prints the location of a private
 `.build/feature-shots/review-*/` directory with the full-size JPEGs,
 `comparison.jpg` and `manifest.json` (revision, local input digest, routes,
 dimensions, hashes and timings). The runner rejects blank or unstable
-frames and source changes during capture. Treat animation and video
-separately: use a reproducible static fixture for this comparison.
+final frames and source changes during capture.
 
 ## Provenance
 

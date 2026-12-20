@@ -42,9 +42,10 @@ findings. No specific tool/model is required. Agent review does not replace
 tests or author responsibility. See [agent guidance](../AGENTS.md).
 
 Complete the [PR template](pull_request_template.md): explain the outcome,
-affected sources/platforms, [verification](#tests), and review status. Include
-screenshots or recordings for visible changes. Keep evidence current and
-address CI failures before requesting merge.
+affected sources/platforms, [verification](#tests), and review status. For UI
+changes, a screenshot or short recording is a helpful courtesy, not a PR
+requirement. See [visual review](../docs/screenshots.md#feature-review).
+Keep evidence current and address CI failures before requesting merge.
 
 Keep defects from active, unreleased work in its current task or existing issue.
 Do not open a new bug issue merely to fix or commit them. A branch push, main
@@ -312,9 +313,9 @@ from hardware, and compilation from behavior. Docs-only changes need no app buil
 
 ### Screenshots
 
-For each visible feature, finish with the [feature review](../docs/screenshots.md#feature-review)
-on the affected platforms. This is private review evidence, separate from
-public README and App Store artwork.
+For a visible fix or feature, the [visual review tools](../docs/screenshots.md#feature-review)
+can capture a single view or compare affected platforms. Share only sanitized
+media you have permission to publish; ordinary manual screenshots are welcome too.
 
 ### Performance debugging
 

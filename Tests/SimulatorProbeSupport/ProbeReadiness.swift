@@ -1,9 +1,11 @@
 import UIKit
 
 @MainActor
-func signalProbeReadiness() {
+func signalProbeReadiness(mounted: String? = nil) {
     #if targetEnvironment(simulator)
-    guard let token = ProcessInfo.processInfo.environment["PLOZZ_PROBE_READY"].flatMap(UUID.init(uuidString:)) else {
+    let environment = ProcessInfo.processInfo.environment
+    guard environment["PLOZZ_FEATURE_SHOT"] == mounted,
+          let token = environment["PLOZZ_PROBE_READY"].flatMap(UUID.init(uuidString:)) else {
         return
     }
     Task { @MainActor in
@@ -14,7 +16,7 @@ func signalProbeReadiness() {
                 .first(where: { $0.activationState == .foregroundActive })?.keyWindow,
                window.rootViewController?.viewIfLoaded?.window === window {
                 #if os(tvOS)
-                let ready = UIFocusSystem.focusSystem(for: window)?.focusedItem != nil
+                let ready = mounted != nil || UIFocusSystem.focusSystem(for: window)?.focusedItem != nil
                 #else
                 let ready = !window.bounds.isEmpty
                 #endif
@@ -24,7 +26,8 @@ func signalProbeReadiness() {
                         #if os(iOS)
                         try ProbeNavigation.observe(window: window, marker: file)
                         #endif
-                        try String(ProcessInfo.processInfo.processIdentifier).write(to: file, atomically: true, encoding: .utf8)
+                        let pid = String(ProcessInfo.processInfo.processIdentifier)
+                        try (mounted.map { "\(pid):\($0)" } ?? pid).write(to: file, atomically: true, encoding: .utf8)
                     } catch {
                         preconditionFailure("Could not signal probe readiness: \(error)")
                     }

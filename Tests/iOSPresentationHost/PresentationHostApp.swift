@@ -361,7 +361,9 @@ struct PresentationHostApp: App {
 
     var body: some Scene {
         WindowGroup {
-            if ProcessInfo.processInfo.arguments.contains("--mdblist-link-fixture") {
+            if let name = ProcessInfo.processInfo.environment["PLOZZ_FEATURE_SHOT"] {
+                FeatureShot(name: name) { signalProbeReadiness(mounted: name) }
+            } else if ProcessInfo.processInfo.arguments.contains("--mdblist-link-fixture") {
                 MDBListLinkFixture()
             } else if ProcessInfo.processInfo.arguments.contains("--mdblist-watchlist-fixture") {
                 MDBListWatchlistFixture()

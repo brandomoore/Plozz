@@ -1,6 +1,9 @@
 #if targetEnvironment(simulator) || os(macOS)
 import Network
 import XCTest
+#if os(iOS)
+import UIKit
+#endif
 
 /// One opt-in XCTest session, scoped to a synthetic host. Never accept a
 /// bundle identifier, arbitrary launch arguments or a screen-wide capture.
@@ -25,12 +28,27 @@ final class UIProbeTests: XCTestCase {
         #if os(macOS)
         let app = try OffscreenProbe(test: self, fixture: fixture)
         defer { app.close() }
-        let ready = fixture == "cards" ? "watch-indicator-watched" : "gradient-backgrounds"
+        let ready = switch fixture {
+        case "cards": "watch-indicator-watched"
+        case "playback": "Playback"
+        case let name where name.hasPrefix("view."): name
+        default: "gradient-backgrounds"
+        }
         _ = try await app.execute("wait \(ready)")
         #else
         let app = XCUIApplication()
         let ready: String
         switch fixture {
+        case let name where name.hasPrefix("view."):
+            app.launchEnvironment["PLOZZ_FEATURE_SHOT"] = name
+            ready = name
+        case "playback":
+            #if os(tvOS)
+            app.launchArguments = ["--read-ahead-settings-fixture", "--playback-settings-workspace", "--probe-playback-fixture"]
+            #else
+            app.launchArguments = ["--playback-settings-fixture"]
+            #endif
+            ready = "Autoplay next episode"
         #if os(tvOS)
         case "navigation":
             app.launchArguments = ["--navigation-handoff-fixture", "--navigation-card-row"]
@@ -63,7 +81,11 @@ final class UIProbeTests: XCTestCase {
         app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
         defer { app.terminate() }
-        try require(element(ready, in: app), named: ready, timeout: 20)
+        if fixture.hasPrefix("view.") {
+            guard app.wait(for: .runningForeground, timeout: 20) else { throw ProbeError("Fixture did not launch") }
+        } else {
+            try require(element(ready, in: app), named: ready, timeout: 20)
+        }
         #endif
         let launchMS = Int((ProcessInfo.processInfo.systemUptime - start) * 1000)
         try await reply(["ready": ready, "launch_ms": launchMS], to: connection)
@@ -128,6 +150,15 @@ final class UIProbeTests: XCTestCase {
         if command == "shot" {
             return ["image": app.screenshot().pngRepresentation.base64EncodedString()]
         }
+        #if os(iOS)
+        if command == "jpeg" {
+            let screenshot = app.screenshot().image
+            guard let pixels = screenshot.cgImage, let data = screenshot.jpegData(compressionQuality: 0.85),
+                  app.state == .runningForeground else { throw ProbeError("Cannot capture the foreground fixture") }
+            return ["image": data.base64EncodedString(), "format": "jpeg",
+                    "width": pixels.width, "height": pixels.height]
+        }
+        #endif
         if command == "tree" {
             return ["tree": app.debugDescription]
         }
@@ -173,9 +204,20 @@ final class UIProbeTests: XCTestCase {
             }
             return ["gesture": command]
         }
-        guard parts.count == 2, parts[0] == "tap" else { throw ProbeError("Unsupported action: \(command)") }
+        guard parts.count == 2, ["tap", "toggle"].contains(parts[0]) else { throw ProbeError("Unsupported action: \(command)") }
         let target = element(parts[1], in: app)
         guard target.exists, target.isHittable else { throw ProbeError("Not hittable: \(parts[1])") }
+        if parts[0] == "toggle" {
+            guard target.elementType == .switch, let previous = target.value as? String, ["0", "1"].contains(previous) else {
+                throw ProbeError("Expected a binary switch: \(parts[1])")
+            }
+            target.tap()
+            let expected = previous == "1" ? "0" : "1"
+            guard target.value as? String == expected else {
+                throw ProbeError("Switch did not change: \(parts[1])")
+            }
+            return ["target": parts[1], "previous": previous, "value": expected]
+        }
         target.tap()
         return ["target": parts[1]]
         #endif

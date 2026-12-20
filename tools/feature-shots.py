@@ -2,7 +2,7 @@
 """Capture a feature across isolated Plozz hosts, or reuse active probe sessions."""
 
 import argparse
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, wait
 from contextlib import ExitStack, contextmanager
 import hashlib
 import importlib.util
@@ -21,6 +21,7 @@ import uuid
 from PIL import Image, ImageChops, ImageStat
 
 from lib.feature_sheet import render_sheet
+from lib.feature_video import record
 
 ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location("probe", ROOT / "tools/ui-probe.py")
@@ -40,13 +41,34 @@ def routes(recipe, selected):
     for platform in selected:
         steps = recipe.get(platform, recipe.get("mobile") if platform in ("iphone", "ipad", "duo") else None)
         if (not isinstance(steps, list) or not 2 <= len(steps) <= 100
-                or any(not isinstance(s, str) or not s.strip() or "\n" in s or "\r" in s for s in steps)
-                or steps[0] not in probe.PLATFORMS[platform][2]
-                or not steps[-1].startswith("focus " if platform == "tv" else "wait ")
+                or any(not isinstance(s, str) or not s.strip() or s != s.strip() or len(s.encode()) > 4096
+                       or any(c in s for c in "\n\r\0") for s in steps)
+                or not probe.supported_fixture(platform, steps[0])
+                or not steps[-1].startswith(("focus ", "wait ") if platform == "tv" else "wait ")
                 or "quit" in steps):
             raise ValueError(f"{platform} requires a supported fixture and a final named readiness check")
         result[platform] = steps
     return result
+
+
+def resolve_routes(feature, recipes, selected, inline, view):
+    if inline:
+        recipe = {"title": feature}
+        for platform, *steps in inline:
+            if platform not in (*PLATFORMS, "mobile") or platform in recipe:
+                raise ValueError(f"Expected a unique platform or mobile, got {platform!r}")
+            recipe[platform] = steps
+    elif view:
+        fixture = f"view.{feature}"
+        recipe = {"title": feature, **dict.fromkeys(("tv", "mobile", "mac"), [fixture, f"wait {fixture}"])}
+    elif feature in recipes:
+        recipe = recipes[feature]
+    else:
+        raise ValueError(f"Choose {', '.join(recipes)}, --view or --route")
+    available = [p for p in PLATFORMS if p in recipe or (p in ("iphone", "ipad", "duo") and "mobile" in recipe)]
+    if not available:
+        raise ValueError("No capture routes")
+    return recipe["title"], routes(recipe, selected or available)
 
 
 def bindings(items, valid):
@@ -85,7 +107,9 @@ def owned(platform, runtimes, pool):
             yield device, boot
         finally:
             if not boot.cancel():
-                boot.result()
+                # The consumer checks the result. Don't mask an earlier capture
+                # error with a secondary boot failure during teardown.
+                wait([boot])
     finally:
         try:
             devices = json.loads(simctl("list", "devices", "-j"))["devices"]
@@ -99,18 +123,29 @@ def sample(path):
     with Image.open(path, formats=["JPEG"]) as image:
         dimensions = image.size
         image.draft("L", (128, 128))
-        preview = image.convert("L").resize((128, 128), Image.Resampling.BILINEAR)
-    if ImageStat.Stat(preview).stddev[0] < 2:
-        raise ValueError("Blank fixture capture")
+        reduced = image.convert("L")
+        low, high = reduced.getextrema()
+        if high - low < 8:
+            raise ValueError("Blank fixture capture")
+        preview = reduced.resize((128, 128), Image.Resampling.BILINEAR)
     return dimensions, preview
 
 
-def capture(directory, platform, steps, execute):
+def capture(directory, platform, steps, execute, video_run=None):
     started = time.monotonic()
-    for command in steps:
+
+    def checked(command):
         result = execute(command)
         if "error" in result:
             raise ValueError(result["error"])
+        return result
+
+    clip = {}
+    if video_run is not None:
+        clip["video"] = record(directory / f"{platform}.mp4", checked, steps, video_run)
+        steps = steps[-1:]
+    for command in steps:
+        result = checked(command)
     expected = steps[-1].split(" ", 1)[1]
     if expected not in (result.get("found"), result.get("focus"), result.get("label")):
         raise ValueError(f"{platform}: did not confirm {expected}")
@@ -118,17 +153,17 @@ def capture(directory, platform, steps, execute):
     # check above and two matching frames, not a fixed navigation delay.
     previous = None
     for _ in range(12):
-        result = execute("jpeg")
+        result = checked("jpeg")
         path = Path(result["jpeg"])
         size, preview = sample(path)
         if size != (result["width"], result["height"]):
             raise ValueError(f"{platform}: inconsistent capture dimensions")
         if previous is not None:
             diff = ImageChops.difference(previous, preview)
-            if ImageStat.Stat(diff).mean[0] < 0.5:
+            if ImageStat.Stat(diff).mean[0] < 0.5 and diff.getextrema()[1] < 16:
                 output = directory / f"{platform}.jpg"
                 shutil.copyfile(path, output)
-                return {"file": output.name, "pixels": size,
+                return {"file": output.name, "pixels": size, **clip,
                         "sha256": hashlib.sha256(output.read_bytes()).hexdigest(),
                         "capture_ms": round((time.monotonic() - started) * 1000, 1)}
         previous = preview
@@ -136,7 +171,7 @@ def capture(directory, platform, steps, execute):
     raise ValueError(f"{platform}: frames did not settle")
 
 
-def live_capture(directory, platform, steps, session, source):
+def live_capture(directory, platform, steps, session, source, video=False):
     if not re.fullmatch(r"run-[a-z0-9_]+", session):
         raise ValueError("Invalid session ID")
     run = probe.RUNS / session
@@ -156,10 +191,10 @@ def live_capture(directory, platform, steps, session, source):
         return replies[0]
 
     # Do not replay setup actions in a session already positioned by its owner.
-    return capture(directory, platform, steps[-1:], execute)
+    return capture(directory, platform, steps[-1:], execute, run if video else None)
 
 
-def simulator_group(directory, targets, devices, regen, pool):
+def simulator_group(directory, targets, devices, regen, pool, video):
     env = os.environ.copy()
     probe.RUNS.mkdir(parents=True, exist_ok=True)
     prepared = Path(tempfile.mkdtemp(dir=probe.RUNS, prefix="run-"))
@@ -174,8 +209,8 @@ def simulator_group(directory, targets, devices, regen, pool):
         os.link(prepared / "bridge", run / "bridge")
         shot = {}
 
-        def collect(execute):
-            shot.update(capture(directory, key, steps, execute))
+        def collect(execute, session):
+            shot.update(capture(directory, key, steps, execute, session if video else None))
 
         try:
             with probe.simulator_accessibility(devices[key]), (run / "build.log").open("w") as log:
@@ -184,53 +219,73 @@ def simulator_group(directory, targets, devices, regen, pool):
             (run / "finished").touch()
         return key, shot
 
-    return dict(pool.map(take, devices))
+    jobs = [pool.submit(take, key) for key in devices]
+    wait(jobs)
+    return dict(job.result() for job in jobs)
 
 
-def fresh(directory, targets, supplied, regen):
+def needs_xctest(platform, steps):
+    # The legacy simulator digitizer can target the inactive Duo panel.
+    return platform in ("iphone", "ipad", "duo") and any(
+        s.startswith("swipe ") or (platform == "duo" and s.startswith(("tap ", "toggle "))) for s in steps)
+
+
+def fresh(directory, targets, supplied, regen, video):
     results = {}
-    pending = {}
-    # Boot simulators alongside Mac preparation, but never overlap project
-    # writers. Join all workers before releasing a lock or retiring a device.
-    with ExitStack() as stack, ThreadPoolExecutor(max_workers=2) as pool:
-        if targets.keys() - supplied.keys() - {"mac"}:
-            runtimes = json.loads(simctl("list", "runtimes", "available", "-j"))["runtimes"]
-            for key in DEVICES:
-                if key in targets and key not in supplied:
-                    pending[key] = stack.enter_context(owned(key, runtimes, pool))
-        if "mac" in targets:
-            fixture, *steps = targets["mac"]
-            shot = {}
+    runtimes = []
+    if targets.keys() - supplied.keys() - {"mac"}:
+        runtimes = json.loads(simctl("list", "runtimes", "available", "-j"))["runtimes"]
 
-            def collect(execute):
-                shot.update(capture(directory, "mac", steps, execute))
+    def test_host(key, device):
+        fixture, *steps = targets[key]
+        shot = {}
 
-            probe.start(argparse.Namespace(platform="mac", sim_id=None, fixture=fixture, commands=collect,
-                                           xctest=False, regen=regen))
-            results["mac"] = shot
-            regen = False
-        for cohort in (("tv",), ("iphone", "ipad", "duo")):
+        def collect(execute, session):
+            shot.update(capture(directory, key, steps, execute, session if video else None))
+
+        probe.start(argparse.Namespace(platform=key, sim_id=device, fixture=fixture, commands=collect,
+                                       xctest=key != "mac", regen=regen))
+        results[key] = shot
+
+    # Each XCTest run owns a build lane. Retire its simulator before the next
+    # build, but keep direct mobile targets together for a single shared build.
+    separate = [key for key in targets if needs_xctest(key, targets[key])]
+    mobile = [key for key in DEVICES if key != "tv" and key in targets and key not in separate]
+    cohorts = ([["tv"]] if "tv" in targets else []) + [[key] for key in separate] + [mobile]
+    for cohort in cohorts:
+        with ExitStack() as stack, ThreadPoolExecutor(max_workers=2) as pool:
+            pending = {key: stack.enter_context(owned(key, runtimes, pool)) for key in cohort if key not in supplied}
+            if "mac" in targets and "mac" not in results:
+                test_host("mac", None)
+                regen = False
             devices = {}
             for key in cohort:
-                if key not in targets:
-                    continue
                 if key in pending:
                     device, boot = pending[key]
                     boot.result()
                 else:
                     device = supplied[key]
+                if key in separate:
+                    test_host(key, device)
+                    regen = False
+                    continue
                 devices[key] = probe.destination(key, device)
                 stack.enter_context(probe.reserve(devices[key]))
             if devices:
-                results.update(simulator_group(directory, targets, devices, regen, pool))
+                results.update(simulator_group(directory, targets, devices, regen, pool, video))
                 regen = False
     return results
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("feature", help="Recipe key in tools/feature-shots.json")
-    parser.add_argument("--only", nargs="+", choices=PLATFORMS, default=PLATFORMS)
+    parser.add_argument("feature", help="Recipe key, standalone view name or ad hoc capture title")
+    parser.add_argument("--only", nargs="+", choices=PLATFORMS, help="Default: all targets in the recipe or routes")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--route", action="append", nargs="+", metavar="STEP",
+                      help="PLATFORM FIXTURE [COMMAND ...] 'wait NAME' (or TV 'focus NAME'); repeat for other targets")
+    mode.add_argument("--view", action="store_true", help="Mount a standalone view from FeatureShot.swift")
+    parser.add_argument("--video", action="store_true", help="Also record a short, silent MP4 per target (requires FFmpeg)")
     parser.add_argument("--regen", action="store_true")
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--device", action="append", default=[], help="Use an owned, booted platform=UUID")
@@ -240,14 +295,13 @@ def main():
     signal.signal(signal.SIGTERM, signal.default_int_handler)
     signal.signal(signal.SIGHUP, signal.default_int_handler)
     recipes = json.loads((ROOT / "tools/feature-shots.json").read_text())
-    if args.feature not in recipes:
-        parser.error(f"Unknown feature. Choose: {', '.join(recipes)}")
-    recipe = recipes[args.feature]
-    targets = routes(recipe, args.only)
+    title, targets = resolve_routes(args.feature, recipes, args.only, args.route, args.view)
     live = bindings(args.live, targets)
     devices = bindings(args.device, targets.keys() - {"mac"})
     if live and (set(live) != set(targets) or args.regen):
         parser.error("--live requires a matching session for each selected target, without --regen")
+    if args.video and not shutil.which("ffmpeg"):
+        parser.error("--video requires FFmpeg with libx264")
     output = ROOT / ".build/feature-shots"
     if output.resolve() != output or probe.RUNS.resolve() != probe.RUNS:
         raise ValueError("Refusing redirected comparison storage")
@@ -258,18 +312,19 @@ def main():
     if live:
         with ThreadPoolExecutor(max_workers=3) as pool:
             results = dict(zip(targets, pool.map(
-                lambda key: live_capture(directory, key, targets[key], live[key], source), targets)))
+                lambda key: live_capture(directory, key, targets[key], live[key], source, args.video), targets)))
     else:
-        results = fresh(directory, targets, devices, args.regen)
+        results = fresh(directory, targets, devices, args.regen, args.video)
     if set(results) != set(targets) or not all(results.values()):
         raise ValueError("Not all requested captures completed")
     if probe.source_identity() != source:
         raise ValueError("Source changed during capture; not publishing a mixed comparison")
     images = {key: directory / result["file"] for key, result in results.items()}
-    sheet = render_sheet(directory, recipe["title"], [("Platform comparison", images)])
+    sheet = render_sheet(directory, title, [("Platform comparison" if len(images) > 1 else "Single view", images)])
+    executed = {key: [steps[0], steps[-1]] for key, steps in targets.items()} if live else targets
     record = {"feature": args.feature, "mode": "live" if live else "fresh",
               "source": source,
-              "routes": targets, "images": results, "sessions": live,
+              "routes": executed, "images": results, "sessions": live,
               "elapsed_seconds": round(time.monotonic() - started, 3)}
     probe.publish(directory / "manifest.json", json.dumps(record, indent=2))
     probe.report(comparison=str(sheet), seconds=record["elapsed_seconds"], images=results)

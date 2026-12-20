@@ -1,4 +1,10 @@
 {
+  "playback": {
+    "title": "Playback settings",
+    "tv": ["playback", "focus Autoplay next episode"],
+    "mobile": ["playback", "wait Autoplay next episode"],
+    "mac": ["playback", "wait Playback"]
+  },
   "appearance": {
     "title": "Appearance",
     "tv": ["appearance", "focus Black"],

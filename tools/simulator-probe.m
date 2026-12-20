@@ -62,6 +62,7 @@ static void require(BOOL valid, NSString *reason) {
 @property KeyboardMessage key;
 @property TouchMessage touch;
 @property BOOL mobile;
+@property(copy) NSString *mountedView;
 @property(strong) NSURL *marker;
 @property(strong) NSMutableDictionary<NSString *, NSValue *> *locations;
 @property tjhandle encoder;
@@ -109,14 +110,21 @@ static void require(BOOL valid, NSString *reason) {
     _mobile = ![platform isEqual:@"tv"];
     NSDictionary *scenarios = _mobile
         ? @{@"settings":@[@"--settings-interaction-fixture"],
+            @"playback":@[@"--playback-settings-fixture"],
             @"appearance":@[@"--appearance-interaction-fixture"],
             @"cards":@[@"--appearance-interaction-fixture", @"--probe-cards-fixture"],
             @"navigation":@[@"--navigation-interaction-fixture", @"--navigation-scroll-fixture"],
             @"detail":@[@"--detail-selection-fixture"]}
         : @{@"navigation":@[@"--navigation-handoff-fixture", @"--navigation-card-row"],
+            @"playback":@[@"--read-ahead-settings-fixture", @"--playback-settings-workspace", @"--probe-playback-fixture"],
             @"appearance":@[@"--probe-appearance-fixture"], @"cards":@[@"--probe-cards-fixture"],
             @"rails":@[@"--focus-navigation-fixture"], @"detail":@[@"--detail-selection-fixture"]};
+    NSMutableDictionary *environment = [NSMutableDictionary dictionary];
     NSArray *arguments = scenarios[fixture];
+    if ([fixture hasPrefix:@"view."]) {
+        environment[@"PLOZZ_FEATURE_SHOT"] = fixture;
+        arguments = @[];
+    }
     require(family && arguments && uuid, @"Expected a supported fixture and simulator UUID");
     NSString *bundle = _mobile ? @"com.thatcube.Plozz.PresentationHost" : @"com.thatcube.Plozz.FocusHost";
     NSString *suffix = _mobile ? @"/PlozziOSPresentationHost.app/PlozziOSPresentationHost" : @"/PlozzFocusHost.app/FocusHost";
@@ -144,7 +152,8 @@ static void require(BOOL valid, NSString *reason) {
                 @"Duo requires an iOS 27.1 or newer simulator SDK");
     }
     NSString *token = NSUUID.UUID.UUIDString;
-    NSDictionary *options = @{@"environment":@{@"PLOZZ_PROBE_READY":token},
+    environment[@"PLOZZ_PROBE_READY"] = token;
+    NSDictionary *options = @{@"environment":environment,
                               @"arguments":[arguments arrayByAddingObjectsFromArray:
         @[@"-AppleLanguages", @"(en)", @"-AppleLocale", @"en_US"]], @"terminate_running_process":@NO};
     int pid = [_device launchApplicationWithID:bundle options:options error:&error];
@@ -304,7 +313,7 @@ static BOOL named(id node, NSString *name) {
     return [attributes[@"AXIdentifier"] isEqual:name] || [attributes[@"AXDescription"] isEqual:name];
 }
 
-- (id)mobileTarget:(NSString *)name app:(id)app {
+- (id)target:(NSString *)name app:(id)app {
     // Only cache a lookup hint. Resolve the current AX element every time;
     // a navigation or scroll may have replaced the control at that point.
     NSValue *hint = _locations[name];
@@ -342,7 +351,7 @@ static BOOL named(id node, NSString *name) {
     require([NSFileManager.defaultManager removeItemAtURL:settled error:nil], @"Cannot retire navigation signal");
 }
 
-- (NSDictionary *)mobileCommand:(NSString *)line index:(int)index {
+- (NSDictionary *)targetCommand:(NSString *)line index:(int)index {
     NSRange split = [line rangeOfString:@" "];
     require(split.length && NSMaxRange(split) < line.length, @"Expected read/wait/tap/toggle/tile NAME");
     NSString *action = [line substringToIndex:split.location], *name = [line substringFromIndex:NSMaxRange(split)];
@@ -350,18 +359,18 @@ static BOOL named(id node, NSString *name) {
     BOOL wait = [action isEqual:@"wait"];
     // Let UIKit finish the push before walking AX. Querying every row of
     // both navigation stacks mid-transition competes with the main thread.
-    if (wait) [self waitForNavigation];
+    if (wait && _mobile) [self waitForNavigation];
     double end = now() + 10;
     do {
         app = wait ? [self foregroundIfReady] : [self foreground];
-        if (app) node = [self mobileTarget:name app:app];
+        if (app) node = [self target:name app:app];
         if (node) break;
         usleep(16000);
     } while (now() < end);
     require(node != nil, [@"Missing: " stringByAppendingString:name]);
     if (wait) {
-        [self waitForNavigation];
-        require([self mobileTarget:name app:[self foreground]] != nil, @"Target disappeared during navigation");
+        if (_mobile) [self waitForNavigation];
+        require([self target:name app:[self foreground]] != nil, @"Target disappeared during navigation");
         return @{@"found":name};
     }
     if ([action isEqual:@"tile"]) return [self capture:node app:app index:index];
@@ -416,7 +425,11 @@ static BOOL named(id node, NSString *name) {
 - (NSDictionary *)command:(NSString *)line index:(int)index {
     if ([line isEqual:@"quit"]) return @{@"closed":@YES};
     if ([line isEqual:@"jpeg"]) return [self capture:nil app:[self foreground] index:index];
-    if (_mobile) return [self mobileCommand:line index:index];
+    if (_mountedView && [line isEqual:[@"wait " stringByAppendingString:_mountedView]]) {
+        [self foreground];
+        return @{@"found":_mountedView};
+    }
+    if (_mobile || [line hasPrefix:@"wait "]) return [self targetCommand:line index:index];
     if ([line isEqual:@"tile"]) {
         id app = [self foreground];
         id node = [app accessibilityAttributeValue:@"AXFocusedUIElement"];
@@ -494,7 +507,12 @@ int main(int argc, char **argv) {
                 usleep(10000);
             }
             NSString *process = [NSString stringWithContentsOfURL:marker encoding:NSUTF8StringEncoding error:nil];
-            require([process isEqual:@(probe.pid).stringValue], @"Wrong fixture readiness signal");
+            NSString *expected = @(probe.pid).stringValue;
+            if ([@(argv[3]) hasPrefix:@"view."]) {
+                probe.mountedView = @(argv[3]);
+                expected = [expected stringByAppendingFormat:@":%@", probe.mountedView];
+            }
+            require([process isEqual:expected], @"Wrong fixture readiness signal");
             require([NSFileManager.defaultManager removeItemAtURL:marker error:nil], @"Cannot retire readiness signal");
             respond(@{@"prepared":@YES});
             for (int i = 0; i <= 500; i++) {
@@ -510,12 +528,15 @@ int main(int argc, char **argv) {
                         NSDictionary *ready = nil;
                         do {
                             id app = [probe foregroundIfReady];
-                            if (probe.mobile && app) {
+                            if (app && probe.mountedView) {
+                                ready = @{@"found":probe.mountedView};
+                            } else if (probe.mobile && app) {
                                 NSString *name = @{@"settings":@"settings-category-appearance",
+                                                   @"playback":@"Autoplay next episode",
                                                    @"appearance":@"appearance-cards",
                                                    @"cards":@"card-label-customization",
                                                    @"navigation":@"Search", @"detail":@"detail-hero-play"}[@(argv[3])];
-                                if ([probe mobileTarget:name app:app]) ready = @{@"found":name};
+                                if ([probe target:name app:app]) ready = @{@"found":name};
                             } else {
                                 ready = [probe focusIn:app];
                             }

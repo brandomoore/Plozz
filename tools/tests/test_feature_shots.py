@@ -1,5 +1,6 @@
 import importlib.util
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 import sys
 import tempfile
 import unittest
@@ -16,6 +17,123 @@ with patch.object(sys, "path", [str(TOOLS), *sys.path]):
 
 
 class FeatureShotsTests(unittest.TestCase):
+    def test_five_target_review_retires_serial_hosts_and_shares_direct_mobile_build(self):
+        active = set()
+        builds = []
+
+        @contextmanager
+        def owned(key, runtimes, pool):
+            active.add(key)
+            try:
+                yield key, pool.submit(lambda: None)
+            finally:
+                active.remove(key)
+
+        def group(directory, targets, devices, regen, pool, video):
+            self.assertEqual(active, set(devices))
+            builds.append(list(devices))
+            return {key: {"file": key} for key in devices}
+
+        def start(args):
+            builds.append([args.platform])
+            self.assertEqual(active, {"tv" if args.platform == "mac" else args.platform})
+            args.commands(Mock(), Path("run"))
+
+        targets = shots.routes({"tv": ["playback", "focus Autoplay next episode"],
+                                "mobile": ["appearance", "tap appearance-artwork", "wait artwork-preset-library"],
+                                "mac": ["appearance", "wait gradient-backgrounds"]}, shots.PLATFORMS)
+        with patch.object(shots, "owned", owned), patch.object(shots, "simctl", return_value='{"runtimes":[]}'), \
+                patch.object(shots, "simulator_group", group), patch.object(shots.probe, "start", start), \
+                patch.object(shots.probe, "destination", side_effect=lambda key, device: device), \
+                patch.object(shots.probe, "reserve"), patch.object(shots, "capture", return_value={"file": "image"}):
+            result = shots.fresh(Path("review"), targets, {}, False, True)
+        self.assertEqual(set(result), set(shots.PLATFORMS))
+        self.assertEqual(builds, [["mac"], ["tv"], ["duo"], ["iphone", "ipad"]])
+        self.assertFalse(active)
+
+    def test_choose_xctest_for_duo_input_but_not_simple_captures(self):
+        route = ["appearance", "tap appearance-artwork", "wait artwork-preset-library"]
+        self.assertTrue(shots.needs_xctest("duo", route))
+        self.assertTrue(shots.needs_xctest("ipad", ["settings", "swipe up", "wait Support"]))
+        self.assertFalse(shots.needs_xctest("duo", ["playback", "wait Autoplay next episode"]))
+        self.assertFalse(shots.needs_xctest("iphone", route))
+
+    def test_video_does_not_replay_input_and_cleans_up_temporary_frames(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            run = root / "run-test"
+            run.mkdir()
+            commands = []
+
+            def execute(command):
+                commands.append(command)
+                if command != "jpeg":
+                    return {"found": "Artwork"}
+                frame = run / f"{len(commands)}.jpg"
+                image = Image.new("RGB", (128, 128))
+                ImageDraw.Draw(image).rectangle((30, 30, 60, 90), fill="white")
+                image.save(frame)
+                return {"jpeg": str(frame), "width": 128, "height": 128}
+
+            def encode(args, **kwargs):
+                self.assertIn("-an", args)
+                timeline = args[args.index("-i") + 1].read_text()
+                self.assertIn("duration", timeline)
+                args[-1].write_bytes(b"encoded")
+
+            with patch.object(shots.time, "monotonic", side_effect=(i * 0.05 for i in range(500))), \
+                    patch.object(shots.time, "sleep"), patch.object(shots.subprocess, "run", side_effect=encode):
+                result = shots.capture(root, "iphone", ["tap Artwork", "wait Artwork"], execute, run)
+            self.assertEqual(commands.count("tap Artwork"), 1)
+            self.assertGreater(result["video"]["samples"], 2)
+            self.assertFalse(list(root.glob("frames-*")))
+            self.assertEqual(len(list(run.glob("*.jpg"))), 2)
+
+    def test_video_rejects_a_frame_from_another_session_without_moving_it(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            other = root / "1.jpg"
+            other.write_bytes(b"not our frame")
+            with self.assertRaisesRegex(ValueError, "frame path"):
+                shots.capture(root, "mac", ["wait Cards"], Mock(return_value={"jpeg": str(other)}), root / "run-a")
+            self.assertEqual(other.read_bytes(), b"not our frame")
+            self.assertFalse(list(root.glob("frames-*")))
+
+    def test_one_off_routes_select_only_declared_targets(self):
+        route = ["iphone", "appearance", "tap appearance-artwork", "wait artwork-preset-library"]
+        title, targets = shots.resolve_routes("Artwork", {}, None, [route], False)
+        self.assertEqual(title, "Artwork")
+        self.assertEqual(targets, {"iphone": route[1:]})
+        recipe = {"Artwork": {"title": title, "mobile": route[1:]}}
+        self.assertEqual(set(shots.resolve_routes(title, recipe, None, None, False)[1]), {"iphone", "ipad", "duo"})
+        with self.assertRaisesRegex(ValueError, "mac"):
+            shots.resolve_routes(title, recipe, ["iphone", "mac"], None, False)
+        with self.assertRaisesRegex(ValueError, "unique"):
+            shots.resolve_routes(title, {}, None, [route, route], False)
+
+    def test_standalone_view_needs_neither_a_saved_recipe_nor_tv_focus(self):
+        _, targets = shots.resolve_routes("tracker-status", {}, ["tv", "mac"], None, True)
+        self.assertEqual(targets, {"tv": ["view.tracker-status", "wait view.tracker-status"],
+                                   "mac": ["view.tracker-status", "wait view.tracker-status"]})
+        for name in ("", "--other-fixture", "../app", "foo:bar", "foo\nquit"):
+            with self.assertRaises(ValueError):
+                shots.resolve_routes(name, {}, ["mac"], None, True)
+
+    def test_small_isolated_view_is_not_blank_or_stable_while_changing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            frames = []
+            for index, offset in enumerate((0, 60)):
+                path = root / f"{index}.jpg"
+                image = Image.new("RGB", (1920, 1080), "black")
+                ImageDraw.Draw(image).rectangle((900 + offset, 540, 925 + offset, 547), fill="white")
+                image.save(path)
+                frames.append({"width": 1920, "height": 1080, "jpeg": str(path)})
+            execute = Mock(side_effect=[{"found": "badge"}, *frames, frames[1]])
+            with patch.object(shots.time, "sleep"):
+                shots.capture(root, "tv", ["wait badge"], execute)
+            self.assertEqual((root / "tv.jpg").read_bytes(), (root / "1.jpg").read_bytes())
+
     def test_named_routes_require_a_real_postcondition_on_each_selected_platform(self):
         recipe = {"tv": ["navigation", "focus Home"], "mobile": ["settings", "tap Appearance", "wait Cards"],
                   "duo": ["cards", "wait card-label-customization"]}

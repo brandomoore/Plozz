@@ -11,6 +11,7 @@ import os
 from pathlib import Path
 import plistlib
 import re
+import runpy
 import select
 import signal
 import socket
@@ -24,13 +25,18 @@ ROOT = Path(__file__).resolve().parents[1]
 RUNS = ROOT / ".build/ui-probes"
 # SDK, probe scheme/target, fixtures (default first)
 PLATFORMS = {
-    "tv": ("tvos", "PlozzTVProbeTests", ("navigation", "rails", "detail", "appearance", "cards")),
+    "tv": ("tvos", "PlozzTVProbeTests", ("navigation", "rails", "detail", "appearance", "cards", "playback")),
     **dict.fromkeys(("iphone", "ipad", "duo"),
-                    ("ios", "PlozziOSProbeTests", ("settings", "navigation", "detail", "appearance", "cards"))),
-    "mac": ("macos", "PlozzMacOffscreenTests", ("settings", "appearance", "cards")),
+                    ("ios", "PlozziOSProbeTests", ("settings", "navigation", "detail", "appearance", "cards", "playback"))),
+    "mac": ("macos", "PlozzMacOffscreenTests", ("settings", "appearance", "cards", "playback")),
 }
 TV_HOST = "com.thatcube.Plozz.FocusHost"
 MOBILE_HOST = "com.thatcube.Plozz.PresentationHost"
+inherited_lease_fds = runpy.run_path(str(ROOT / "tools/run-bounded.py"))["inherited_lease_fds"]
+
+
+def supported_fixture(platform, fixture):
+    return fixture in PLATFORMS[platform][2] or bool(re.fullmatch(r"view\.[a-z][a-z0-9-]{0,63}", fixture))
 
 
 def destination(platform, simulator):
@@ -198,10 +204,13 @@ def drive(run, connection, stream, commands):
 def use_direct_simulator(args, env):
     if args.platform == "mac":
         return False
+    if callable(args.commands):
+        return not args.xctest
     tv = args.platform == "tv"
-    native = any(c in ("jpeg", "tile") or c.startswith(("tile ", "toggle ")) or re.match(r"(up|down|left|right) until ", c)
-                 for c in args.commands)
-    legacy = ("read", "wait", "tree", "shot") if tv else ("swipe", "tree", "shot")
+    native = (getattr(args, "fixture", None) or "").startswith("view.") or any(
+        c in ("jpeg", "tile") or c.startswith(("tile ", "toggle ")) or re.match(r"(up|down|left|right) until ", c)
+        for c in args.commands)
+    legacy = ("read", "tree", "shot") if tv else ("swipe", "tree", "shot")
     # Choose once before launch. Never replay a command on another backend.
     if args.xctest or any(c.split()[0] in legacy for c in args.commands if c.strip()):
         if native:
@@ -265,7 +274,7 @@ def prepare_simulator(run, platform, devices, regen, env, log):
         build.extend(["--probe-install", device])
     if regen:
         build.append("--regen")
-    subprocess.run(build, env=env, stdout=log, stderr=subprocess.STDOUT, check=True)
+    subprocess.run(build, env=env, stdout=log, stderr=subprocess.STDOUT, check=True, pass_fds=inherited_lease_fds())
 
 
 def direct_session(run, device, fixture, args, env, log):
@@ -371,7 +380,7 @@ def serve_commands(server, run, commands, execute):
         return result
 
     if callable(commands):
-        commands(lambda command: exchange(command.encode()))
+        commands(lambda command: exchange(command.encode()), run)
         exchange(b"quit")
         return
     if commands:
@@ -399,8 +408,8 @@ def serve_commands(server, run, commands, execute):
 def start(args):
     platform, scheme, fixtures = PLATFORMS[args.platform]
     fixture = args.fixture or fixtures[0]
-    if fixture not in fixtures:
-        raise ValueError(f"Choose a {args.platform} fixture: {', '.join(fixtures)}")
+    if not supported_fixture(args.platform, fixture):
+        raise ValueError(f"Choose a {args.platform} fixture: {', '.join(fixtures)}, view.NAME")
     device = destination(args.platform, args.sim_id)
     if RUNS.is_symlink() or RUNS.parent.is_symlink():
         raise ValueError("Refusing redirected probe storage")
@@ -437,7 +446,7 @@ def start(args):
             # Let the bounded build wrapper retain its lease and reap Xcode
             # even when the controlling terminal is interrupted.
             process = subprocess.Popen(command, cwd=ROOT, env=env, stdout=log, stderr=subprocess.STDOUT,
-                                       start_new_session=True)
+                                       start_new_session=True, pass_fds=inherited_lease_fds())
             try:
                 while True:
                     if process.poll() is not None:
@@ -460,19 +469,21 @@ def start(args):
                     if not ready.get("ready"):
                         raise ValueError(f"Fixture did not start; see {log.name}")
                     startup = round((time.monotonic() - started) * 1000)
-                    if fast_mac:
+                    if fast_mac or callable(args.commands):
                         connection.settimeout(30)
                         connection.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
 
-                        def offscreen(index, data):
+                        def exchange(index, data):
                             if data == b"attach":
                                 if index != 1:
                                     raise ValueError("Already attached")
-                                data = f"read {ready['ready']}".encode()
+                                action = "wait" if fixture.startswith("view.") else "read"
+                                data = f"{action} {ready['ready']}".encode()
                             return test_command(run, connection, stream, index, data)
 
-                        with command_server(run, platform="mac", backend="offscreen", preparation_ms=startup, **ready) as local:
-                            serve_commands(local, run, args.commands, offscreen)
+                        backend = "offscreen" if fast_mac else "xctest"
+                        with command_server(run, platform=args.platform, backend=backend, preparation_ms=startup, **ready) as local:
+                            serve_commands(local, run, args.commands, exchange)
                     else:
                         publish(run / "ready.json" if not args.commands else run / "batch.json", json.dumps(ready))
                         report(session=run.name, startup_ms=startup, **ready)

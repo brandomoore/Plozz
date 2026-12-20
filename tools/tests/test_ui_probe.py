@@ -65,7 +65,9 @@ class UIProbeTests(unittest.TestCase):
             args.commands.append("tree")
             with self.assertRaisesRegex(ValueError, "Cannot mix"):
                 probe.use_direct_simulator(args, env)
-            for operation in ("shot", "tree", "read Home", "wait Home"):
+            args.commands = ["wait view.tracker-status", "jpeg"]
+            self.assertTrue(probe.use_direct_simulator(args, env))
+            for operation in ("shot", "tree", "read Home"):
                 args.commands = ["left", operation]
                 self.assertFalse(probe.use_direct_simulator(args, env))
             args.commands = []

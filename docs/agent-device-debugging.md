@@ -54,12 +54,15 @@ Supply `--fixture NAME` before the platform to switch scenarios:
 
 | Platform | Fixtures (default first) | Input and focus |
 | --- | --- | --- |
-| `tv` | `navigation`, `rails`, `detail`, `appearance`, `cards` | `left`, `right`, `up`, `down`, `select`, `menu`, `focus`, `focus NAME` |
-| `iphone`, `ipad`, `duo` | `settings`, `navigation`, `detail`, `appearance`, `cards` | `tap NAME`, `toggle NAME`, `read NAME`, `wait NAME`, `tile NAME`, `jpeg` |
-| `mac` | `settings` (theme controls), `appearance`, `cards` | `press NAME`, `toggle NAME`, `read NAME`, `wait NAME`, `tile NAME`, `jpeg`, `tree`, `shot` |
+| `tv` | `navigation`, `rails`, `detail`, `appearance`, `cards`, `playback` | `left`, `right`, `up`, `down`, `select`, `menu`, `focus`, `focus NAME`, `wait NAME` |
+| `iphone`, `ipad`, `duo` | `settings`, `navigation`, `detail`, `appearance`, `cards`, `playback` | `tap NAME`, `toggle NAME`, `read NAME`, `wait NAME`, `tile NAME`, `jpeg` |
+| `mac` | `settings` (theme controls), `appearance`, `cards`, `playback` | `press NAME`, `toggle NAME`, `read NAME`, `wait NAME`, `tile NAME`, `jpeg`, `tree`, `shot` |
 
-See [feature review](screenshots.md#feature-review) for a comparison across
-these targets. Use `duo`, not `iphone`, for the iPhone Duo simulator.
+See [feature review](screenshots.md#feature-review) for standalone `view.NAME`
+fixtures, one-off routes and silent video. Use `duo`, not `iphone`, for the
+iPhone Duo simulator. Direct touches can miss on Duo. Use `--xctest` for
+Duo taps; feature review selects XCTest for those routes before launch.
+Always confirm the destination, not just the input.
 
 ### Fast commands
 
@@ -119,7 +122,7 @@ Direct TV mode uses simulator keyboard HID (arrows, Return, Escape), not a
 physical remote. Use `--xctest` for `XCUIRemote` semantics or if the selected
 Xcode cannot expose the required interfaces. Keep the existing hosted
 regressions for held buttons and focus bounce.
-TV batches containing `tree`, `read`, `wait` or `shot`, and mobile batches
+TV batches containing `tree`, `read` or `shot`, and mobile batches
 containing `tree`, `swipe` or `shot`, select XCTest **before** launch.
 Use `--xctest` for those commands in interactive sessions, for rotated or
 windowed mobile fixtures, or for the original Mac transport. Do not mix
