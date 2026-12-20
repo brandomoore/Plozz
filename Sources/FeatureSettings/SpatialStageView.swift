@@ -12,7 +12,7 @@ struct SpatialStageState: Equatable {
     let audioLevel: Float
     let mode: DisplayMode
     var previewYaw: Float = 0
-    var ensemble: SIMD16<Float>?
+    var channelLevels: SIMD16<Float>?
 
     static let frontAngle = Float.pi / 6
     static let sideFive = Float.pi * 110 / 180
@@ -40,12 +40,14 @@ struct SpatialStageState: Equatable {
     var illumination: SIMD16<Float> {
         var lights = SIMD16<Float>.zero
         guard audioLevel.isFinite, audioLevel > 0 else { return lights }
-        if let ensemble {
-            for i in Self.columns.indices where isPresent(i) {
-                lights[i] = min(1, sqrt(max(0, ensemble[i])) * 1.65)
+        if let activeChannel {
+            if let index = Self.columns.firstIndex(of: activeChannel), isPresent(index) {
+                lights[index] = 1
             }
-        } else if let activeChannel, let index = Self.columns.firstIndex(of: activeChannel), isPresent(index) {
-            lights[index] = 1
+        } else if let channelLevels {
+            for i in Self.columns.indices where isPresent(i) {
+                lights[i] = min(1, sqrt(max(0, channelLevels[i])) * 1.65)
+            }
         }
         return lights
     }
@@ -201,6 +203,9 @@ struct SpatialStageMotion {
         var channelB: SIMD4<Float>
         var heights: SIMD4<Float>
         var overhead: SIMD4<Float>
+        var pulseA: SIMD4<Float>
+        var pulseB: SIMD4<Float>
+        var pulseHeights: SIMD4<Float>
     }
 
     private var layout: Float
@@ -218,6 +223,8 @@ struct SpatialStageMotion {
     private var level: Float = 0
     private var ensemble: Float = 0
     private var channels = SIMD16<Float>.zero
+    private var attack = SIMD16<Float>.zero
+    private var sustain = SIMD16<Float>.zero
     private var destination: Float?
     private var origin: Float = 0
     private var travel: Float = 0
@@ -238,14 +245,26 @@ struct SpatialStageMotion {
         let ease: Float = still ? 1 : 1 - exp(-dt * 9)
         let target = state.activeChannel.flatMap(state.angle)
         let lfe = state.activeChannel == .subwoofer
-        let all = state.ensemble != nil
+        let all = state.activeChannel == nil && state.channelLevels != nil
         ensemble += ((all ? 1 : 0) - ensemble) * ease
-        channels += (state.illumination - channels) * ease
+        let illumination = state.illumination
+        channels += (illumination - channels) * ease
         layout += ((state.layout == .sevenOne ? 1 : 0) - layout) * ease
         heightPresence += ((state.layout == .fiveOneFour ? 1 : 0) - heightPresence) * ease
         yaw += ((state.mode == .sidebarPreview ? state.previewYaw : 0) - yaw) * ease
         let playing = all || lfe || target != nil
         let targetLevel = playing && state.audioLevel.isFinite ? min(1, max(0, state.audioLevel)) : 0
+        // Brightness saturates early. Follow the RMS levels separately
+        // so a fresh note can swell even when its lens is already fully lit.
+        if still {
+            attack = .zero
+            sustain = .zero
+        } else {
+            let levels = targetLevel > 0 ? (state.channelLevels ?? .zero) : .zero
+            let notes = all ? levels : levels * illumination
+            attack += (notes - attack) * (1 - exp(-dt * 32))
+            sustain += (notes - sustain) * (1 - exp(-dt * 5))
+        }
         let response: Float = targetLevel > level ? 12 : 6
         level += (targetLevel - level) * (still ? 1 : 1 - exp(-dt * response))
         if level < 0.001 { level = 0 }
@@ -288,13 +307,15 @@ struct SpatialStageMotion {
     }
 
     func uniforms(size: CGSize, opaque: Bool, isLight: Bool = false) -> Uniforms {
-        .init(viewport: .init(Float(size.width), Float(size.height), clock, layout),
-              light: .init(angle + yaw, lit, max(-0.75, min(0.75, trail)), level),
-              effects: .init(yaw, bass, wave, opaque ? 1 : 0),
-              front: .init(front.x, front.y, front.z, ensemble), sides: sides,
-              channelA: channels.lowHalf.lowHalf, channelB: channels.lowHalf.highHalf,
-              heights: channels.highHalf.lowHalf,
-              overhead: .init(heightPresence, elevation, SpatialStageState.heightAngle, isLight ? 1 : 0))
+        let pulse = simd_clamp(attack * 0.4 + (attack - sustain) * 2.9, .zero, .one)
+        return .init(viewport: .init(Float(size.width), Float(size.height), clock, layout),
+                     light: .init(angle + yaw, lit, max(-0.75, min(0.75, trail)), level),
+                     effects: .init(yaw, bass, wave, opaque ? 1 : 0),
+                     front: .init(front.x, front.y, front.z, ensemble), sides: sides,
+                     channelA: channels.lowHalf.lowHalf, channelB: channels.lowHalf.highHalf,
+                     heights: channels.highHalf.lowHalf,
+                     overhead: .init(heightPresence, elevation, SpatialStageState.heightAngle, isLight ? 1 : 0),
+                     pulseA: pulse.lowHalf.lowHalf, pulseB: pulse.lowHalf.highHalf, pulseHeights: pulse.highHalf.lowHalf)
     }
 }
 #endif

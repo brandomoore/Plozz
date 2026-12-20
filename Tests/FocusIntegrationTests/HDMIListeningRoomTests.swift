@@ -64,7 +64,7 @@ final class HDMIListeningRoomTests: XCTestCase {
         // Hold level constant and measure red minus blue inside the center
         // speaker's glass edge, not its white highlight or the surrounding halo.
         let ensemble = SpatialStageState(layout: .fiveOneFour, activeChannel: nil, audioLevel: 1,
-                                         mode: .fullScreenTest, ensemble: .init(repeating: 1))
+                                         mode: .fullScreenTest, channelLevels: .init(repeating: 1))
         var motion = SpatialStageMotion(ensemble)
         motion.update(ensemble, dt: 0, still: true)
         var tints: [Int] = []
@@ -75,6 +75,41 @@ final class HDMIListeningRoomTests: XCTestCase {
             for _ in 0..<60 { motion.update(ensemble, dt: 1 / 60, still: false) }
         }
         XCTAssertGreaterThan(try XCTUnwrap(tints.max()) - XCTUnwrap(tints.min()), 40, "\(tints)")
+    }
+
+    func testOrbAccentsFollowIndividualChannelsEvenAtFullBrightness() {
+        let size = CGSize(width: 788, height: 584)
+        var state = SpatialStageState(layout: .fiveOneFour, activeChannel: nil, audioLevel: 1,
+                                      mode: .fullScreenTest, channelLevels: .init(repeating: 0.4))
+        var motion = SpatialStageMotion(state)
+        for _ in 0..<60 { motion.update(state, dt: 1 / 60, still: false) }
+        state.channelLevels?[8] = 1
+        for _ in 0..<5 { motion.update(state, dt: 1 / 60, still: false) }
+        let accent = motion.uniforms(size: size, opaque: false)
+        XCTAssertEqual(accent.heights.x, accent.heights.y)
+        XCTAssertGreaterThan(accent.pulseHeights.x, accent.pulseHeights.y + 0.3)
+        XCTAssertEqual(accent.pulseA.x, accent.pulseHeights.y)
+        for _ in 0..<60 { motion.update(state, dt: 1 / 60, still: false) }
+        XCTAssertLessThan(motion.uniforms(size: size, opaque: false).pulseHeights.x, accent.pulseHeights.x)
+        motion.update(state, dt: 1 / 60, still: true)
+        XCTAssertEqual(motion.uniforms(size: size, opaque: false).pulseHeights, .zero)
+    }
+
+    func testSoloOrbFollowsItsOwnNotesWithoutLightingOtherChannels() {
+        let size = CGSize(width: 788, height: 584)
+        var state = SpatialStageState(layout: .fiveOneFour, activeChannel: .center, audioLevel: 0.7,
+                                      mode: .fullScreenTest, channelLevels: .init(repeating: 0.2))
+        var motion = SpatialStageMotion(state)
+        for _ in 0..<30 { motion.update(state, dt: 1 / 60, still: false) }
+        let quiet = motion.uniforms(size: size, opaque: false)
+        state.channelLevels?[1] = 0.8
+        motion.update(state, dt: 0.05, still: false)
+        let note = motion.uniforms(size: size, opaque: false)
+        XCTAssertGreaterThan(note.pulseA.y, quiet.pulseA.y)
+        XCTAssertEqual(note.pulseA.x, 0)
+        XCTAssertEqual(note.pulseHeights, .zero)
+        XCTAssertEqual(note.heights, .zero)
+        XCTAssertEqual(note.front.w, 0)
     }
 
     func testBundledSamplesMatchSpeakerCuesAndEnvelopes() throws {
@@ -123,8 +158,8 @@ final class HDMIListeningRoomTests: XCTestCase {
         for layout in [ChannelLayout.fiveOne, .sevenOne, .fiveOneFour] {
             var state = SpatialStageState(layout: layout, activeChannel: nil, audioLevel: 0.7, mode: .fullScreenTest)
             XCTAssertEqual(state.illumination, .zero)
-            state.ensemble = SIMD16<Float>(repeating: 0.2)
-            state.ensemble?[2] = 0.8
+            state.channelLevels = SIMD16<Float>(repeating: 0.2)
+            state.channelLevels?[2] = 0.8
             let lights = state.illumination
             XCTAssertLessThan(lights[0], lights[2])
             for i in 0..<8 {
@@ -140,8 +175,8 @@ final class HDMIListeningRoomTests: XCTestCase {
                               audioLevel: level, mode: .fullScreenTest)
         }
         var group = SpatialStageState(layout: .fiveOneFour, activeChannel: nil, audioLevel: 0.7,
-                                      mode: .fullScreenTest, ensemble: .zero)
-        group.ensemble?[8] = 0.6
+                                      mode: .fullScreenTest, channelLevels: .zero)
+        group.channelLevels?[8] = 0.6
         XCTAssertGreaterThan(group.illumination[8], 0)
         XCTAssertEqual(group.illumination[9], 0)
         XCTAssertEqual(state(0).illumination, .zero)

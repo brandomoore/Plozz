@@ -25,9 +25,8 @@ final class HDMIListeningTest {
         phase == .playing && envelope.indices.contains(frame) ? Float(envelope[frame]) / 255 : 0
     }
 
-    // A silent frame in a tutti phrase still has a layout; nil means no ensemble.
-    var ensemble: SIMD16<Float>? {
-        guard phase == .playing, sample.solo(at: time) == nil else { return nil }
+    var channelLevels: SIMD16<Float>? {
+        guard phase == .playing else { return nil }
         let start = frame + 1
         guard frame + stride <= envelope.count else { return .zero }
         var levels = SIMD16<Float>.zero
@@ -124,7 +123,7 @@ struct HDMIListeningRoom: View {
                                  audioLevel: test?.level ?? 0,
                                  mode: test == nil ? .sidebarPreview : .fullScreenTest,
                                  previewYaw: (Float(index) - 2.5) * 0.026,
-                                 ensemble: test?.ensemble)
+                                 channelLevels: test?.channelLevels)
     }
 
     var body: some View {

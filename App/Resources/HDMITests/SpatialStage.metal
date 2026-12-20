@@ -11,6 +11,7 @@ struct Stage {
     float4 channelB; // SR, RL, RR, LFE
     float4 heights;  // front left/right, rear left/right
     float4 overhead; // ring presence, light elevation, front azimuth, light theme
+    float4 pulse[3]; // same column order as channelA, channelB and heights
 };
 
 vertex float4 stageVertex(uint index [[vertex_id]]) {
@@ -89,7 +90,8 @@ float4 rail(float4 base, float2 q, float2 radii, float3 hue, float visibility,
     return over(base, mix(ink, float3(1), focus * 0.56), visibility * line * (face + 0.52 * edge));
 }
 
-float4 bead(float4 base, float2 delta, float size, float energy, float presence, float3 hue, float day, float aa) {
+float4 bead(float4 base, float2 delta, float size, float energy, float presence, float3 hue,
+            float day, float aa, float phase, float pulse) {
     float r = length(delta);
     if (r > size + aa) return base;
     float2 uv = delta / size;
@@ -99,8 +101,14 @@ float4 bead(float4 base, float2 delta, float size, float energy, float presence,
     float3 glass = mix(float3(0.09,0.10,0.12), float3(0.38,0.41,0.48), day);
     glass += 0.27 * edge + 0.075 * soft(uv.y - 0.78, 0.25) + mix(0.44, 0.19, day) * shine;
     glass += 0.10 * soft(r - size + 1, 0.68) + 0.07 * soft(uv.y + 0.16 * z, 0.12) * abs(uv.x);
-    float3 pearl = mix(hue, float3(1), 0.16 + 0.84 * soft(length(uv - 0.12), 0.55));
-    pearl = mix(pearl, hue * hue * 0.48, day * smoothstep(0.61, 1.0, length(uv)));
+    float2 axis = float2(cos(phase), sin(phase));
+    float core = soft(length(uv - (0.36 - 0.24 * pulse) * axis), 0.34 + 0.54 * pulse);
+    float crescent = soft(length(uv + 0.32 * axis) - 0.48, 0.14) * saturate(-dot(uv, axis));
+    float rim = soft(length(uv) - 0.90, 0.065);
+    float3 pearl = hue * hue * (0.61 + 0.23 * z + 0.16 * pulse);
+    pearl = mix(pearl, hue, 0.48 * z);
+    pearl = mix(pearl, float3(1), saturate(core + 0.65 * crescent + 0.72 * shine + 0.52 * rim));
+    pearl = mix(pearl, hue * hue * 0.48, day * smoothstep(0.72, 1.0, length(uv)));
     float mask = 1 - smoothstep(size - aa, size + aa, r);
     return over(base, mix(glass, pearl, sqrt(energy)), presence * mask * (0.77 + 0.23 * energy));
 }
@@ -143,6 +151,7 @@ fragment float4 stageFragment(float4 position [[position]], constant Stage &s [[
     color = over(color, ink, shell * energy * (0.12 * soft(radius - 0.99, 0.027) + veil * (0.35 + current)));
     color = over(color, mix(float3(0.56), float3(0.31,0.34,0.40), day), foot * (0.10 + 0.07 * day));
 
+    bass *= 1 + 0.9 * s.pulse[1].w;
     float wave = bass * soft(r - fmod(s.effects.z, 1.22), 0.115);
     color = over(color, ink, foot * (0.46 * wave + 0.25 * bass * soft(r, 0.18)));
     for (int j = 1; j <= 2; ++j) {
@@ -178,11 +187,14 @@ fragment float4 stageFragment(float4 position [[position]], constant Stage &s [[
         float d = length(delta);
         if (d > 200) continue;
         float light = lights[i] * audible;
-        float bloom = light * energy * mix(1.36, 1.04, day);
-        float halo = 0.67 * soft(d, 23) + 0.35 * soft(d, 48) + 0.14 * soft(d, 87);
+        int column = i < 7 ? i : i + 1;
+        float pulse = s.pulse[column / 4][column % 4] * audible;
+        float bloom = (light * energy * 0.72 + pulse * 0.75) * mix(1.36, 1.04, day);
+        float halo = 0.67 * soft(d, 20 + 15 * pulse) + 0.35 * soft(d, 43 + 17 * pulse) + 0.14 * soft(d, 87);
         color = over(color, ink, presence * bloom * halo);
-        float size = 11.65 - 1.62 * cos(angle) + light * 1.92;
-        color = bead(color, delta, size, light, presence, hue, day, aa);
+        float size = 11.65 - 1.62 * cos(angle) + light * 2.0 + 10 * pulse;
+        float phase = 2.4 * i + 0.55 * s.viewport.z + 1.35 * pulse;
+        color = bead(color, delta, size, saturate(light + pulse), presence, hue, day, aa, phase, pulse);
     }
 
     float2 listener = p + float2(0, 16.5);
