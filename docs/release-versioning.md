@@ -131,9 +131,11 @@ and machine-local service keys. Integrations requiring those keys are
 unavailable. Preview and Store identities and entitlements are unchanged.
 
 [Intel Mac compatibility](../.github/workflows/mac-intel.yml) builds with
-Xcode 27 on Apple silicon and checks the DMG on Intel macOS 15 and 26 runners.
-It checks app launch and software decodes a silent VP9 fixture through the
-bundled engine. This is not a hardware decode, HDR, display or audio test.
+Xcode 27 on Apple silicon. On Intel macOS 15 and 26 runners it checks the
+actual DMG for launch and silent VP9 software decoding. A separate
+`--build-tests` job cross-compiles the Debug app and its existing Mac XCTest
+bundle once for both runners. These test products never go in the DMG.
+See [Mac functional coverage](../Sources/AppShellMac/README.md#intel-functional-checks).
 
 For a separately authorized direct release, start with a clean, committed
 candidate, approved Mac notes and matching `PLOZZ_RELEASE_ID` and

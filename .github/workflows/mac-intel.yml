@@ -7,11 +7,14 @@ on:
       - .github/workflows/mac-intel.yml
       - tools/build-mac-intel.sh
       - tools/tests/MacIntelSmoke.swift
+      - tools/tests/mac_intel_functional.py
   pull_request:
     paths:
       - App/PlozzMac/**
       - Sources/AppShellMac/**
       - Sources/EnginePlozzigenMac/**
+      - Tests/MacPresentationTests/**
+      - Tests/PerformancePresentationSupport/PlaybackComparisonTests.swift
       - Package.resolved
       - tools/validate-mac-package.py
 
@@ -23,6 +26,55 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  build-tests:
+    runs-on: xcode-27
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - run: command -v xcodegen || brew install xcodegen
+      - name: Cross-build the app-hosted Intel XCTest bundle
+        id: build
+        run: tools/build-mac-intel.sh --build-tests
+      - uses: actions/upload-artifact@v7
+        with:
+          name: intel-hosted-tests
+          path: ${{ steps.build.outputs.tests }}
+          retention-days: 1
+          if-no-files-found: error
+          compression-level: 0
+
+  functional:
+    needs: build-tests
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15-intel, macos-26-intel]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          sparse-checkout: tools
+      - uses: actions/download-artifact@v8
+        with:
+          name: intel-hosted-tests
+      - name: Run native Mac workflows without rebuilding
+        run: |
+          ditto -x -k tests.zip "$RUNNER_TEMP"
+          python3 tools/tests/mac_intel_functional.py "$RUNNER_TEMP/suite"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: functional-${{ matrix.runner }}
+          path: |
+            ${{ runner.temp }}/suite/summary.json
+            ${{ runner.temp }}/suite/tests.json
+          if-no-files-found: warn
+          retention-days: 7
+
   build:
     runs-on: xcode-27
     timeout-minutes: 90

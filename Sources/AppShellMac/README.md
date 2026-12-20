@@ -872,6 +872,23 @@ at a custom limit, then checks that a fresh request uses the profile limit.
 `MacSetupPresentationTests` changes quality while paused and checks that
 canceling an invalid bitrate or applying a valid one preserves the saved defaults.
 
+#### Intel functional checks
+
+The [Intel workflow](../../.github/workflows/mac-intel.yml) runs the same
+[selected Mac tests](../../tools/tests/mac_intel_functional.py) on native Intel
+macOS 15 and 26 VMs using `test-without-building`. The machines share a single
+x86_64 app-hosted test build, not a translated ARM app. This covers local
+setup, profile isolation, browsing, settings, playback, audio and subtitle
+selection, music, guide, resume and offline workflows. Tests use synthetic
+accounts, local files and loopback servers; no real credentials are required.
+The result check verifies the source revision, architecture and each named
+case, rejecting missing, duplicated, failed or skipped tests. The test archive
+is retained for one day for reruns; per-OS result summaries last seven days.
+
+The separate Release smoke check exercises the actual disk image. Neither
+job verifies a physical Intel GPU, HDR output, audible quality, live services
+or the public download's Gatekeeper experience.
+
 `MacPlaybackTests` mounts the player in an AppKit window and sends key events,
 waiting for actual fullscreen notifications. Its five-cycle workload uses the
 silent 1080p fixture, zero volume, engine first-frame readiness, clock advance,

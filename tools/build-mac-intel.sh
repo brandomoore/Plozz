@@ -10,10 +10,12 @@ source tools/lib/local-build.sh
 source tools/lib/swift-package-storage.sh
 lock_plozz_build mac-intel write
 
-if [[ $# == 0 ]]; then
+configuration=Release
+if [[ $# == 0 || ( $# == 1 && "$1" == --build-tests ) ]]; then
     unset PLOZZ_RELEASE_ID PLOZZ_RELEASE_CHANNEL PLOZZ_BUILD_NUMBER PLOZZ_MARKETING_VERSION
     identity=-
     name=Plozz-Intel-testing
+    if [[ $# == 1 ]]; then configuration=Debug; fi
 elif [[ $# == 1 && "$1" == --distribution ]]; then
     : "${PLOZZ_RELEASE_ID:?Select an approved Mac release}"
     : "${PLOZZ_BUILD_NUMBER:?Select the approved build number}"
@@ -25,18 +27,18 @@ elif [[ $# == 1 && "$1" == --distribution ]]; then
     identity="Developer ID Application"
     name=Plozz-Intel
 else
-    echo "Usage: $0 [--distribution]" >&2
+    echo "Usage: $0 [--build-tests | --distribution]" >&2
     exit 2
 fi
 
 derived="$PWD/.build/mac-intel"
 configure_plozz_package_resolution "$PWD/.build/package-workspaces/mac-intel"
 tools/generate-project.sh
-settings=(-project Plozz.xcodeproj -scheme PlozzMac -configuration Release
+settings=(-project Plozz.xcodeproj -scheme PlozzMac -configuration "$configuration"
           -destination 'generic/platform=macOS' -derivedDataPath "$derived"
           "${PACKAGE_RESOLUTION_ARGS[@]}" ARCHS=x86_64 ONLY_ACTIVE_ARCH=NO
-          COMPILER_INDEX_STORE_ENABLE=NO DEAD_CODE_STRIPPING=YES ENABLE_HARDENED_RUNTIME=YES
-          CODE_SIGN_STYLE=Manual "CODE_SIGN_IDENTITY=$identity" CODE_SIGN_INJECT_BASE_ENTITLEMENTS=NO
+          COMPILER_INDEX_STORE_ENABLE=NO DEAD_CODE_STRIPPING=YES
+          CODE_SIGN_STYLE=Manual "CODE_SIGN_IDENTITY=$identity"
           PLOZZ_MAC_APP_ID=com.thatcube.Plozz.Direct
           PLOZZ_MAC_APP_ENTITLEMENTS=Widgets/PlozzMacWidgets.entitlements)
 # Keep local service credentials out of every downloadable image, including CI.
@@ -44,6 +46,31 @@ settings+=(PLOZZ_SENTRY_DSN= OMDB_API_KEY= TMDB_BEARER_TOKEN= TMDB_PROXY_BASE_UR
            TRAKT_CLIENT_ID= WETRAKR_CLIENT_ID= MDBLIST_DEVICE_CLIENT_ID= MDBLIST_PKCE_CLIENT_ID=
            MAL_CLIENT_ID= SIMKL_CLIENT_ID= ANILIST_CLIENT_ID= ANILIST_CLIENT_SECRET=
            LASTFM_API_KEY= LASTFM_SHARED_SECRET=)
+if [[ "$configuration" == Debug ]]; then
+    python3 tools/run-bounded.py 3000 'Intel Mac hosted tests' -- \
+        xcodebuild -quiet "${settings[@]}" build-for-testing
+    products="$derived/Build/Products"
+    manifest=("$products"/PlozzMac_macosx*-x86_64.xctestrun)
+    if [[ ${#manifest[@]} != 1 || ! -f "${manifest[0]}" ]]; then
+        echo "Expected one Intel Mac XCTest manifest" >&2
+        exit 1
+    fi
+    out="$(mktemp -d "$derived/tests-XXXXXXXX")"
+    mkdir -p "$out/suite/Debug"
+    cp "${manifest[0]}" "$out/suite/PlozzMac.xctestrun"
+    for bundle in PlozzMac.app PlozzMacWidgets.appex; do
+        ditto "$products/Debug/$bundle" "$out/suite/Debug/$bundle"
+    done
+    app="$out/suite/Debug/PlozzMac.app"
+    lipo -verify_arch x86_64 "$app/Contents/MacOS/PlozzMac"
+    lipo -verify_arch x86_64 "$app/Contents/PlugIns/PlozzMacTests.xctest/Contents/MacOS/PlozzMacTests"
+    git rev-parse HEAD > "$out/suite/revision"
+    ditto -c -k --keepParent "$out/suite" "$out/tests.zip"
+    echo "Intel Mac test products: $out/tests.zip"
+    if [[ -n "${GITHUB_OUTPUT:-}" ]]; then printf 'tests=%s\n' "$out/tests.zip" >> "$GITHUB_OUTPUT"; fi
+    exit 0
+fi
+settings+=(ENABLE_HARDENED_RUNTIME=YES CODE_SIGN_INJECT_BASE_ENTITLEMENTS=NO)
 if [[ "$identity" != - ]]; then
     settings+=(OTHER_CODE_SIGN_FLAGS=--timestamp)
 fi
