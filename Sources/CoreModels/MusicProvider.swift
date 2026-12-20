@@ -214,6 +214,15 @@ package enum NativeMusicFormat {
 /// Provider prediction of the delivered stream, refined from the playing asset
 /// when available. Neither source nor delivery format measures physical output.
 public struct PlaybackQuality: Hashable, Sendable {
+    /// Identified on the playing audio track, never inferred from a filename or output route.
+    public enum DetectedFormat: Hashable, Sendable {
+        case atmos
+        case lossless
+        case codec(String)
+    }
+
+    public package(set) var detectedFormat: DetectedFormat?
+
     /// `true` when the server streams the original file untouched (highest
     /// quality available); `false` when it's transcoding to a lossy target.
     public var isDirectPlay: Bool

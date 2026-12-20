@@ -38,11 +38,6 @@ struct Track: Equatable {
         if case let .rating(value) = feedback { return value }
         return nil
     }
-    var format: FormatLabel { FormatLabel(nowPlayingLabel: quality?.detail) }
-
-    struct FormatLabel {
-        let nowPlayingLabel: String?
-    }
 }
 
 @MainActor

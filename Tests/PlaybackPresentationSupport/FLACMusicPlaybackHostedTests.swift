@@ -45,7 +45,32 @@ final class FLACMusicPlaybackHostedTests: XCTestCase {
             try await waitUntil("The player must identify the delivered FLAC without server hints") {
                 controller.currentQuality?.isLossless == true && controller.currentQuality?.channels == Int(channels)
             }
+            XCTAssertEqual(controller.currentQuality?.detectedFormat, .lossless)
         }
+    }
+
+    func testLateArrivingMultichannelEAC3IsNotAtmos() async throws {
+        let url = try XCTUnwrap(Bundle(for: Self.self).url(
+            forResource: "music-eac3-51", withExtension: "m4a", subdirectory: "Fixtures"
+        ))
+        let size = try XCTUnwrap(url.resourceValues(forKeys: [.fileSizeKey]).fileSize)
+        let ready = ContinuousClock.now + .seconds(6)
+        let server = try IPTVTestHTTPServer { request in
+            var response = IPTVTestHTTPServer.Response.rangedFile(url, size: size, type: "audio/mp4", request: request)
+            response.delay = max(.zero, ContinuousClock.now.duration(to: ready))
+            return response
+        }
+        let base = try await server.start()
+        addTeardownBlock { await server.stop() }
+        let publisher = SilentPublisher()
+        let controller = AudioPlaybackController(nowPlayingPublisher: publisher)
+        defer { controller.stop() }
+        controller.play(tracks: [MusicTrack(id: "music-eac3-51", title: "Surround")], startIndex: 0,
+                        resolveStreamURL: { _ in .init(url: base.appendingPathComponent(url.lastPathComponent)) })
+        try await waitUntil("Plain E-AC-3 must play and identify its six channels") {
+            self.hasStarted(publisher, trackID: "music-eac3-51") && controller.currentQuality?.channels == 6
+        }
+        XCTAssertEqual(controller.currentQuality?.detectedFormat, .codec("E-AC-3"))
     }
 
     func testMultichannelFLACToSpatialMusicAndServerFallback() async throws {
@@ -87,10 +112,12 @@ final class FLACMusicPlaybackHostedTests: XCTestCase {
             self.hasStarted(publisher, trackID: "surround") && controller.currentQuality?.channels == 6
         }
         try await assertFLAC(publisher, sampleRate: 96_000, channels: 6)
+        XCTAssertEqual(controller.currentQuality?.detectedFormat, .lossless)
         XCTAssertTrue(AVAudioSession.sharedInstance().supportsMultichannelContent)
         let player = try XCTUnwrap(publisher.player)
         XCTAssertTrue(player.isMuted)
         controller.next()
+        XCTAssertNil(controller.currentQuality?.detectedFormat)
         try await waitUntil("The next item must retain its E-AC-3 carrier") {
             self.hasStarted(publisher, trackID: "spatial") && controller.currentQuality?.codec == "eac3"
         }
@@ -110,6 +137,7 @@ final class FLACMusicPlaybackHostedTests: XCTestCase {
         XCTAssertEqual(controller.currentQuality?.isDirectPlay, true)
         XCTAssertNil(controller.currentQuality?.transcodeCodec)
         XCTAssertEqual(controller.currentQuality?.isLossless, false)
+        XCTAssertEqual(controller.currentQuality?.detectedFormat, .atmos)
         await controller.seek(to: 6.5)
         try await waitUntil("Seek must land on the spatial item") { player.currentItem === item && player.currentTime().seconds > 6 }
         try await waitUntil("A server AAC fallback must not retain a predicted lossless badge") {
@@ -117,6 +145,7 @@ final class FLACMusicPlaybackHostedTests: XCTestCase {
         }
         XCTAssertEqual(controller.currentQuality?.isLossless, false)
         XCTAssertEqual(controller.currentQuality?.channels, 1)
+        XCTAssertEqual(controller.currentQuality?.detectedFormat, .codec("AAC"))
         XCTAssertTrue(publisher.player === player)
     }
 

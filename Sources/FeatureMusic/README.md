@@ -281,7 +281,12 @@ playback and AirPlay recovery. It leaves layout, resampling, spatial rendering
 and head tracking to the system and the listener's settings. A stereo route is
 not a reason to request a lossy server conversion. The quality display describes
 delivery, not bit-perfect output: provider predictions are refined from the
-playing track when available. E-AC-3 alone does not identify object audio.
+playing track when available. The Now Playing badge below the scrubber uses
+only the detected stream: Atmos requires an explicit Atmos layout on E-AC-3;
+ordinary E-AC-3 shows its codec instead. FLAC, ALAC and linear PCM show
+Lossless. AAC, MP3, AC-3 and Opus show their codec, including after a server
+fallback. The badge clears on track changes. On Apple TV, track details
+separately show technical metadata when enabled.
 
 Protocol references: [Amperfy's original vs. MP3 requests](https://github.com/BLeeEZ/amperfy/blob/dd74c681e812caa73802b6092f4b786b1bb38b3c/AmperfyKit/Api/Subsonic/SubsonicServerApi.swift#L357-L380),
 [Jellyfin Web's native audio profiles](https://github.com/jellyfin/jellyfin-web/blob/23b757caa784e28d195e3bed3e48c40e6075ee72/src/scripts/browserDeviceProfile.js#L812-L860)
@@ -300,10 +305,11 @@ or AirPlay output fidelity. For a hardware check, play an album with stereo
 and 5.1 FLAC followed by a known JOC song, skip and seek, then change from
 speakers to AirPlay and back. Check route output independently of the badge.
 
-The shared `Tests/SubtitlePresentationSupport/Fixtures/music-flac-*.flac` tones
-contain no music or third-party recordings. Regenerate them with:
+The shared FLAC tones and silent 5.1 E-AC-3 control contain no music or
+third-party recordings. Regenerate them with:
 
 ```sh
+ffmpeg -f lavfi -i 'anullsrc=r=48000:cl=5.1' -t 2 -c:a eac3 -b:a 96k -f mp4 Tests/SubtitlePresentationSupport/Fixtures/music-eac3-51.m4a
 ffmpeg -f lavfi -i 'sine=frequency=440:sample_rate=44100:duration=8' -ac 2 -c:a flac -sample_fmt s16 -map_metadata -1 Tests/SubtitlePresentationSupport/Fixtures/music-flac-16-44100.flac
 ffmpeg -f lavfi -i 'sine=frequency=660:sample_rate=96000:duration=8' -ac 2 -c:a flac -sample_fmt s32 -bits_per_raw_sample 24 -map_metadata -1 Tests/SubtitlePresentationSupport/Fixtures/music-flac-24-96000.flac
 ffmpeg -f lavfi -i 'aevalsrc=0.03125*sin(2*PI*100*t)|0.03125*sin(2*PI*120*t)|0.03125*sin(2*PI*125*t)|0.03125*sin(2*PI*50*t)|0.03125*sin(2*PI*150*t)|0.03125*sin(2*PI*160*t):s=96000:d=8:c=5.1' -af 'volume=enable=gt(t\,0.1):volume=0' -c:a flac -sample_fmt s32 -bits_per_raw_sample 24 -map_metadata -1 Tests/SubtitlePresentationSupport/Fixtures/music-flac-51-24-96000.flac

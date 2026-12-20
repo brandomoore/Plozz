@@ -245,6 +245,7 @@ public final class AudioPlaybackController {
     // MARK: Private
 
     private let player = AVQueuePlayer()
+    @ObservationIgnored private var formatObservation: NSKeyValueObservation?
     private var resolver: StreamURLResolver?
     private var lyricsResolver: LyricsResolver?
     private var lyricsRefresher: LyricsRefresher?
@@ -790,6 +791,7 @@ public final class AudioPlaybackController {
         index = 0
         currentTime = 0
         duration = 0
+        formatObservation = nil
         currentQuality = nil
         lyricsLoadTask?.cancel()
         lyricsRefreshTask?.cancel()
@@ -920,11 +922,12 @@ public final class AudioPlaybackController {
         isWaitingForData = true
         isResolving = true
         playbackFailed = false
+        formatObservation = nil
+        currentQuality = nil
         if !bufferedRoute {
             reportStopIfNeeded(position: currentTime)
             player.pause()
             isPlaying = true
-            currentQuality = nil
         }
         if debounced || !bufferedRoute {
             startPending = true
@@ -1194,11 +1197,7 @@ public final class AudioPlaybackController {
         updateNowPlayingInfo()
         #endif
         loadArtwork(for: track)
-        await refreshPlayingAsset()
-        guard !Task.isCancelled, generation == trackTransitionGeneration else { return }
-        #if canImport(MediaPlayer)
-        updateNowPlayingInfo()
-        #endif
+        observePlayingFormat()
     }
 
     /// The track a natural end or a Next would advance to — the one worth
@@ -1470,41 +1469,78 @@ public final class AudioPlaybackController {
         }
     }
 
-    private func refreshPlayingAsset() async {
+    private func observePlayingFormat() {
         guard let item = player.currentItem else { return }
         let generation = trackTransitionGeneration
-        let deadline = Date().addingTimeInterval(5)
-        while !Task.isCancelled, item.status != .readyToPlay, Date() < deadline {
-            if item.status == .failed { return }
-            try? await Task.sleep(nanoseconds: 50_000_000)
+        // A remote item can become ready well after the transport starts.
+        formatObservation = item.observe(\.status, options: [.initial, .new]) { [weak self] item, _ in
+            Task { @MainActor [weak self, weak item] in
+                guard let self, let item, generation == self.trackTransitionGeneration,
+                      self.formatObservation != nil, self.player.currentItem === item, item.status != .unknown else { return }
+                self.formatObservation = nil
+                guard item.status == .readyToPlay else { return }
+                await self.refreshPlayingAsset(item, generation: generation)
+            }
         }
-        guard !Task.isCancelled, generation == trackTransitionGeneration, player.currentItem === item else { return }
+    }
+
+    private func refreshPlayingAsset(_ item: AVPlayerItem, generation: Int) async {
         let seconds = item.duration.seconds
         if seconds.isFinite, seconds > 0 {
             duration = seconds
+            #if canImport(MediaPlayer)
+            updateNowPlayingInfo()
+            #endif
         }
         // Universal Audio can negotiate a different format than predicted. Inspect
         // the playing item, not a second request or the output route's channel count.
-        guard item.status == .readyToPlay else { return }
         do {
             let enabled = item.tracks.filter(\.isEnabled).compactMap(\.assetTrack).filter { $0.mediaType == .audio }
             let tracks = enabled.isEmpty ? try await item.asset.loadTracks(withMediaType: .audio) : enabled
             guard tracks.count == 1, let track = tracks.first,
-                  let format = try await track.load(.formatDescriptions).first?.audioStreamBasicDescription,
+                  let description = try await track.load(.formatDescriptions).first,
+                  let format = description.audioStreamBasicDescription,
                   !Task.isCancelled, generation == trackTransitionGeneration, player.currentItem === item else { return }
-            // The music providers only request AAC or MP3 when transcoding.
-            var quality = currentQuality.flatMap { $0.isDirectPlay ? $0 : nil } ?? PlaybackQuality(isDirectPlay: true)
+            let codec: String
             switch format.mFormatID {
-            case kAudioFormatFLAC:
-                quality.codec = "flac"
-            case kAudioFormatEnhancedAC3:
-                quality.codec = "eac3"
-                quality.bitDepth = nil
-            case kAudioFormatMPEG4AAC, kAudioFormatMPEG4AAC_HE, kAudioFormatMPEG4AAC_HE_V2, kAudioFormatMPEGLayer3:
-                guard quality.codec == "flac" || quality.codec == "eac3" else { return }
-                quality = PlaybackQuality(isDirectPlay: false,
-                                          transcodeCodec: format.mFormatID == kAudioFormatMPEGLayer3 ? "mp3" : "aac")
+            case kAudioFormatFLAC: codec = "flac"
+            case kAudioFormatAppleLossless: codec = "alac"
+            case kAudioFormatLinearPCM: codec = "pcm"
+            case kAudioFormatEnhancedAC3: codec = "eac3"
+            case kAudioFormatAC3: codec = "ac3"
+            case kAudioFormatOpus: codec = "opus"
+            case kAudioFormatMPEGLayer3: codec = "mp3"
+            case kAudioFormatMPEG4AAC, kAudioFormatMPEG4AAC_HE, kAudioFormatMPEG4AAC_HE_V2,
+                 kAudioFormatMPEG4AAC_LD, kAudioFormatMPEG4AAC_ELD, kAudioFormatMPEG4AAC_ELD_SBR,
+                 kAudioFormatMPEG4AAC_ELD_V2, kAudioFormatMPEG4AAC_Spatial: codec = "aac"
             default: return
+            }
+            // Only AAC and MP3 are requested as server conversion targets.
+            var quality = currentQuality ?? PlaybackQuality(isDirectPlay: true)
+            if (codec == "aac" || codec == "mp3") && (!quality.isDirectPlay || quality.isLossless || quality.codec == "eac3") {
+                quality = PlaybackQuality(isDirectPlay: false,
+                                          bitrate: quality.transcodeCodec == codec ? quality.bitrate : nil,
+                                          transcodeCodec: codec)
+            } else if !quality.isDirectPlay || (quality.codec != nil && quality.codec != codec) {
+                quality = PlaybackQuality(isDirectPlay: true, codec: codec)
+            } else {
+                quality.codec = codec
+            }
+            if !quality.isLossless { quality.bitDepth = nil }
+            if quality.isLossless {
+                quality.detectedFormat = .lossless
+            } else if codec == "eac3" {
+                let hasAtmos = description.audioFormatList.contains { entry in
+                    switch entry.mChannelLayoutTag {
+                    case kAudioChannelLayoutTag_Atmos_5_1_2, kAudioChannelLayoutTag_Atmos_5_1_4,
+                         kAudioChannelLayoutTag_Atmos_7_1_2, kAudioChannelLayoutTag_Atmos_7_1_4,
+                         kAudioChannelLayoutTag_Atmos_9_1_6: true
+                    default: false
+                    }
+                }
+                quality.detectedFormat = hasAtmos ? .atmos : .codec("E-AC-3")
+            } else {
+                quality.detectedFormat = .codec(codec == "ac3" ? "AC-3" : codec.uppercased())
             }
             if let rate = Int(exactly: format.mSampleRate), rate > 0 { quality.sampleRate = rate }
             if format.mChannelsPerFrame > 0 { quality.channels = Int(format.mChannelsPerFrame) }
