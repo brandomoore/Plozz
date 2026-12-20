@@ -34,10 +34,11 @@ where **Release Notes** keeps the Mac, iPhone & iPad and Apple TV history.
 The server chooser starts with a default profile created silently.
 Use **Add Profile** to choose which accounts to share. New selections start
 empty. **Manage Profiles** controls server and library access, Kids profiles,
-the household PIN and adding Plex Home viewers. Server and library changes
-stay in the profile draft until **Save**, even as rows scroll out of view.
-Connect a server and choose
-libraries, or choose **Not Now** to use local files, then select an appearance
+the household PIN and adding Plex Home viewers. **Save** (Command-S) applies
+the draft even when edited rows are out of view. Escape or choosing a different
+profile discards unsaved changes.
+
+Connect a server and choose libraries, or choose **Not Now** to use local files, then select an appearance
 and optionally set a profile PIN. Local files and all connected servers share
 the current profile's playback and subtitle preferences.
 Back keeps the connected source. When available, Close returns to profile selection. Reopening

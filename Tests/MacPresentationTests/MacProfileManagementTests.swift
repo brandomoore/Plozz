@@ -24,7 +24,7 @@ final class MacProfileManagementTests: XCTestCase {
                                                             deviceID: "test", accessToken: "fixture")).account
     }
 
-    func testLargeProfileKeepsDraftAcrossRecycledRowsUntilSave() async throws {
+    private func largeProfile() throws -> (MacSession, ProfileStore, [String], Profile, Profile) {
         let (session, store, profiles) = try household()
         let names = ["North", "South"] + (2..<20).map { "Server \($0)" }
         let ids = try names.map { try account($0, provider: .jellyfin, in: store).id }
@@ -35,11 +35,126 @@ final class MacProfileManagementTests: XCTestCase {
         profiles.setActiveAccountIDs(ids, forProfile: profile.id)
         profiles.setActiveProfileID(profile.id)
         session.restore { store }
-        defer { session.library?.deactivate() }
         let root = try XCTUnwrap(session.library)
         for owner in [root] + root.additional {
             owner.libraries = (0..<6).map { .init(id: "films-\($0)", title: "Films \($0)", kind: .movie) }
         }
+        return (session, profiles, ids, profile, peer)
+    }
+
+    private func controls<T: NSView>(_ type: T.Type, in view: NSView) -> [T] {
+        if let control = view as? T { return [control] }
+        return view.subviews.flatMap { controls(type, in: $0) }
+    }
+
+    private func press(_ text: String, code: UInt16, modifiers: NSEvent.ModifierFlags = [], in window: NSWindow) throws {
+        for type in [NSEvent.EventType.keyDown, .keyUp] {
+            let event = try XCTUnwrap(NSEvent.keyEvent(with: type, location: .zero, modifierFlags: modifiers,
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+                characters: text, charactersIgnoringModifiers: text, isARepeat: false, keyCode: code))
+            if modifiers.contains(.command) || code == 53 {
+                XCTAssertTrue(window.performKeyEquivalent(with: event))
+                return
+            }
+            window.sendEvent(event)
+        }
+    }
+
+    private func toggle(_ label: String, in content: NSView) async throws {
+        let window = try XCTUnwrap(content.window)
+        let point = try await renderedPoint(label, in: content)
+        let table = try XCTUnwrap(controls(NSTableView.self, in: content).first)
+        let row = table.row(at: table.convert(point, from: nil))
+        let control = try XCTUnwrap(controls(NSSwitch.self, in: table).first { table.row(for: $0) == row })
+        XCTAssertEqual(control.state, .on)
+        XCTAssertTrue(window.makeFirstResponder(control))
+        XCTAssertTrue(window.firstResponder === control)
+        try press(" ", code: 49, in: window)
+        let deadline = ContinuousClock.now + .seconds(2)
+        while control.state != .off, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(control.state, .off)
+    }
+
+    func testKeyboardDiscardsOrSavesServerAndLibraryAfterRowReuse() async throws {
+        let (session, profiles, ids, profile, peer) = try largeProfile()
+        defer { session.library?.deactivate() }
+        let host = NSHostingView(rootView: MacProfilesSettings(session: session)
+            .environment(session).environment(\.locale, Locale(identifier: "en_US")))
+        host.sizingOptions = []
+        let window = offscreenWindow(size: .init(width: 650, height: 580))
+        window.contentView = host
+        window.orderBack(nil)
+        defer { window.close() }
+        let saved = HomeLibraryVisibilityStore(defaults: session.cloud.defaults, namespace: profile.id)
+        let lastLibrary = "\(try XCTUnwrap(ids.last)):films-5"
+        for save in [false, true] {
+            try click(window, at: await renderedPoint("Manage Profiles", in: host))
+            try await waitForSheet(window, open: true)
+            let sheet = try XCTUnwrap(window.attachedSheet)
+            let content = try XCTUnwrap(sheet.contentView)
+            try await toggle("North", in: content)
+            let table = try XCTUnwrap(controls(NSTableView.self, in: content).first)
+            XCTAssertTrue(sheet.makeFirstResponder(table))
+            try press("\u{f72b}", code: 119, modifiers: [.function, .numericPad], in: sheet)
+            try await toggle("Films 5", in: content)
+            XCTAssertGreaterThan(table.rows(in: table.visibleRect).location, 120)
+            XCTAssertEqual(try profiles.readActiveAccountIDs(forProfile: profile.id), ids)
+            XCTAssertTrue(saved.load().disabledKeys.isEmpty)
+            if save {
+                XCTAssertTrue(sheet.makeFirstResponder(table))
+                try press("\u{f729}", code: 115, modifiers: [.function, .numericPad], in: sheet)
+                _ = try await renderedPoint("North", in: content)
+                try press("s", code: 1, modifiers: .command, in: sheet)
+            } else {
+                try press("\u{1b}", code: 53, in: sheet)
+            }
+            try await waitForSheet(window, open: false)
+            XCTAssertEqual(try profiles.readActiveAccountIDs(forProfile: profile.id), save ? Array(ids.dropFirst()) : ids)
+            XCTAssertEqual(saved.load().disabledKeys, save ? [lastLibrary] : [])
+            XCTAssertEqual(try profiles.readActiveAccountIDs(forProfile: peer.id), [ids[1]])
+        }
+    }
+
+    func testSwitchingEditorsDiscardsUnsavedDraftsWithoutSwitchingViewers() async throws {
+        let (session, profiles, ids, profile, peer) = try largeProfile()
+        defer { session.library?.deactivate() }
+        // Use the same Picker binding without opening a system menu over the desktop.
+        let window = offscreenWindow(size: .init(width: 650, height: 580))
+        window.contentView = NSHostingView(rootView: Color.clear.sheet(isPresented: .constant(true)) {
+            MacProfileManagement(session: session) { _, _ in XCTFail() }
+                .pickerStyle(.segmented).environment(session).environment(\.locale, Locale(identifier: "en_US"))
+        })
+        window.orderBack(nil)
+        defer { window.close() }
+        try await waitForSheet(window, open: true)
+        let host = try XCTUnwrap(window.attachedSheet?.contentView)
+
+        func select(_ name: String) async throws {
+            let picker = try XCTUnwrap(controls(NSSegmentedControl.self, in: host).first)
+            picker.selectedSegment = try XCTUnwrap((0..<picker.segmentCount).first { picker.label(forSegment: $0) == name })
+            XCTAssertTrue(picker.sendAction(picker.action, to: picker.target))
+            let deadline = ContinuousClock.now + .seconds(3)
+            while !controls(NSTextField.self, in: host).contains(where: { $0.stringValue == name }) {
+                guard ContinuousClock.now < deadline else { return XCTFail("Missing draft for \(name)") }
+                try await Task.sleep(for: .milliseconds(10))
+            }
+        }
+        try await toggle("North", in: host)
+        try await select(peer.name)
+        try await toggle("South", in: host)
+        try await select(profile.name)
+        try await toggle("North", in: host)
+        try await select(peer.name)
+        try await toggle("South", in: host)
+        XCTAssertEqual(session.profileID, profile.id)
+        XCTAssertEqual(try profiles.readActiveAccountIDs(forProfile: profile.id), ids)
+        XCTAssertEqual(try profiles.readActiveAccountIDs(forProfile: peer.id), [ids[1]])
+    }
+
+    func testLargeProfileKeepsDraftAcrossRecycledRowsUntilSave() async throws {
+        let (session, profiles, ids, profile, peer) = try largeProfile()
+        defer { session.library?.deactivate() }
+        let root = try XCTUnwrap(session.library)
         let host = NSHostingView(rootView: MacProfileManagement(session: session) { _, _ in XCTFail("Unexpected Plex selection") }
             .environment(session).environment(\.locale, Locale(identifier: "en_US")))
         host.sizingOptions = []
@@ -48,10 +163,6 @@ final class MacProfileManagementTests: XCTestCase {
         window.orderBack(nil)
         defer { window.close() }
 
-        func controls<T: NSView>(_ type: T.Type, in view: NSView) -> [T] {
-            if let control = view as? T { return [control] }
-            return view.subviews.flatMap { controls(type, in: $0) }
-        }
         let north = try await renderedPoint("North", in: host)
         XCTAssertLessThan(controls(NSSwitch.self, in: host).count, ids.count,
                           "The editor should not mount the entire inventory at once.")
@@ -125,6 +236,8 @@ final class MacProfileManagementTests: XCTestCase {
         let editor = try XCTUnwrap(sheet.firstResponder as? NSTextView)
         XCTAssertEqual(editor.string, "Cinema")
         editor.insertText("  Harbor  ", replacementRange: .init(location: 0, length: editor.string.utf16.count))
+        // End the synthetic edit before yielding with a live field editor.
+        XCTAssertTrue(sheet.makeFirstResponder(nil))
         await Task.yield()
         try click(sheet, at: .init(x: 340, y: 30))
         await Task.yield()
