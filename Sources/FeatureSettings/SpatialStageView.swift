@@ -18,9 +18,8 @@ struct SpatialStageState: Equatable {
     static let sideFive = Float.pi * 110 / 180
     static let sideSeven = Float.pi / 2
     static let rearAngle = Float.pi * 145 / 180
-    static let heightAngle = Float.pi * 26 / 180
-    static let rearHeightAngle = Float.pi * 130 / 180
-    static let elevation = Float.pi * 48 / 180
+    static let heightAngle = Float.pi * 36 / 180
+    static let rearHeightAngle = Float.pi * 137 / 180
 
     // Stage order follows the RMS columns, not the order in which cues play.
     private static let columns: [SpeakerChannel] = [
@@ -76,6 +75,7 @@ struct SpatialStageState: Equatable {
 
 struct SpatialStageView: UIViewRepresentable {
     let state: SpatialStageState
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.scenePhase) private var scenePhase
@@ -86,8 +86,10 @@ struct SpatialStageView: UIViewRepresentable {
         let view = MTKView(frame: .zero, device: MTLCreateSystemDefaultDevice())
         view.isUserInteractionEnabled = false
         view.isAccessibilityElement = false
-        view.backgroundColor = .black
-        view.clearColor = MTLClearColorMake(0, 0, 0, 1)
+        view.isOpaque = false
+        view.layer.isOpaque = false
+        view.backgroundColor = .clear
+        view.clearColor = MTLClearColorMake(0, 0, 0, 0)
         view.colorPixelFormat = .bgra8Unorm
         view.isPaused = true
         view.delegate = context.coordinator
@@ -100,6 +102,7 @@ struct SpatialStageView: UIViewRepresentable {
         renderer.state = state
         renderer.still = reduceMotion
         renderer.opaque = reduceTransparency
+        renderer.isLight = colorScheme == .light
         renderer.active = scenePhase == .active
         renderer.refresh(view)
     }
@@ -115,6 +118,7 @@ struct SpatialStageView: UIViewRepresentable {
         var state: SpatialStageState
         var still = false
         var opaque = false
+        var isLight = false
         var active = false
         var setup: Task<Void, Never>?
         private var queue: MTLCommandQueue?
@@ -127,23 +131,27 @@ struct SpatialStageView: UIViewRepresentable {
             animation = SpatialStageMotion(state)
         }
 
+        static func makePipeline(device: MTLDevice) async throws -> MTLRenderPipelineState {
+            guard let url = Bundle.main.url(forResource: "SpatialStage", withExtension: "metal", subdirectory: "HDMITests")
+            else { throw CocoaError(.fileNoSuchFile) }
+            let source = try String(contentsOf: url, encoding: .utf8)
+            let library = try await device.makeLibrary(source: source, options: nil)
+            let descriptor = MTLRenderPipelineDescriptor()
+            descriptor.vertexFunction = library.makeFunction(name: "stageVertex")
+            descriptor.fragmentFunction = library.makeFunction(name: "stageFragment")
+            descriptor.colorAttachments[0].pixelFormat = .bgra8Unorm
+            return try await device.makeRenderPipelineState(descriptor: descriptor)
+        }
+
         func prepare(_ view: MTKView) {
-            guard let device = view.device, let queue = device.makeCommandQueue(),
-                  let url = Bundle.main.url(forResource: "SpatialStage", withExtension: "metal", subdirectory: "HDMITests")
-            else {
-                PlozzLog.app.error("Spatial stage: Metal device or shader unavailable")
+            guard let device = view.device, let queue = device.makeCommandQueue() else {
+                PlozzLog.app.error("Spatial stage: Metal device or queue unavailable")
                 return
             }
             self.queue = queue
             setup = Task { [weak self, weak view] in
                 do {
-                    let source = try String(contentsOf: url, encoding: .utf8)
-                    let library = try await device.makeLibrary(source: source, options: nil)
-                    let descriptor = MTLRenderPipelineDescriptor()
-                    descriptor.vertexFunction = library.makeFunction(name: "stageVertex")
-                    descriptor.fragmentFunction = library.makeFunction(name: "stageFragment")
-                    descriptor.colorAttachments[0].pixelFormat = .bgra8Unorm
-                    let pipeline = try await device.makeRenderPipelineState(descriptor: descriptor)
+                    let pipeline = try await Self.makePipeline(device: device)
                     guard let self, let view, !Task.isCancelled else { return }
                     self.pipeline = pipeline
                     self.refresh(view)
@@ -170,7 +178,7 @@ struct SpatialStageView: UIViewRepresentable {
             let dt = Float(min(now - previous, 0.1))
             previous = now
             animation.update(state, dt: dt, still: still)
-            var uniforms = animation.uniforms(size: view.drawableSize, opaque: opaque)
+            var uniforms = animation.uniforms(size: view.drawableSize, opaque: opaque, isLight: isLight)
             encoder.setRenderPipelineState(pipeline)
             encoder.setFragmentBytes(&uniforms, length: MemoryLayout<SpatialStageMotion.Uniforms>.stride, index: 0)
             encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
@@ -237,7 +245,7 @@ struct SpatialStageMotion {
         yaw += ((state.mode == .sidebarPreview ? state.previewYaw : 0) - yaw) * ease
         let targetLevel = state.audioLevel.isFinite ? min(1, max(0, state.audioLevel)) : 0
         level += (targetLevel - level) * (still ? 1 : 1 - exp(-dt * 22))
-        let targetElevation: Float = state.elevated ? SpatialStageState.elevation : 0
+        let targetElevation: Float = state.elevated ? 1 : 0
         if destination != target, let target {
             origin = destination == nil ? target : angle
             startElevation = destination == nil ? targetElevation : elevation
@@ -273,14 +281,14 @@ struct SpatialStageMotion {
         return t * t * t * (10 + t * (-15 + 6 * t))
     }
 
-    func uniforms(size: CGSize, opaque: Bool) -> Uniforms {
+    func uniforms(size: CGSize, opaque: Bool, isLight: Bool = false) -> Uniforms {
         .init(viewport: .init(Float(size.width), Float(size.height), clock, layout),
               light: .init(angle + yaw, lit, max(-0.75, min(0.75, trail)), level),
               effects: .init(yaw, bass, wave, opaque ? 1 : 0),
               front: .init(front.x, front.y, front.z, ensemble), sides: sides,
               channelA: channels.lowHalf.lowHalf, channelB: channels.lowHalf.highHalf,
               heights: channels.highHalf.lowHalf,
-              overhead: .init(heightPresence, elevation, SpatialStageState.heightAngle, SpatialStageState.elevation))
+              overhead: .init(heightPresence, elevation, SpatialStageState.heightAngle, isLight ? 1 : 0))
     }
 }
 #endif

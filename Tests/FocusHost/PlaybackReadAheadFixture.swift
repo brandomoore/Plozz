@@ -56,6 +56,9 @@ struct PlaybackReadAheadFixture: View {
     }
 
     var body: some View {
+        let arguments = ProcessInfo.processInfo.arguments
+        let palette: ThemePalette = arguments.contains("--theme-light") ? .light :
+            (arguments.contains("--gradient-black") ? .pureBlack : .dark)
         NavigationStack {
             let page = PlaybackDetailView(
                 playback: models.playbackModel,
@@ -86,8 +89,8 @@ struct PlaybackReadAheadFixture: View {
         .environment(\.makeHDMIAudioTestPlayer, { HDMIAudioTestPlayer() })
         .environment(models.uiDensityModel)
         .environment(models.transparencyModel)
-        .environment(\.themePalette, .dark)
-        .environment(\.colorScheme, .dark)
+        .environment(\.themePalette, palette)
+        .environment(\.colorScheme, palette.isLight ? .light : .dark)
         .environment(\.locale, Locale(identifier: "en_US"))
         .overlay(alignment: .bottomLeading) {
             if !ProcessInfo.processInfo.arguments.contains("--zoom-settings-fixture")

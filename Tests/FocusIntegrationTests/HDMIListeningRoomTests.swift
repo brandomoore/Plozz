@@ -1,10 +1,61 @@
 import AVFoundation
 import CoreModels
 @testable import FeatureSettings
+import Metal
 import XCTest
 
 @MainActor
 final class HDMIListeningRoomTests: XCTestCase {
+    func testDomeCompositesOverTheThemeAndSeparatesHeightFromSurround() async throws {
+        let device = try XCTUnwrap(MTLCreateSystemDefaultDevice())
+        let pipeline = try await SpatialStageView.Renderer.makePipeline(device: device)
+        let queue = try XCTUnwrap(device.makeCommandQueue())
+        let width = 788, height = 584
+        let descriptor = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: .bgra8Unorm, width: width, height: height, mipmapped: false
+        )
+        descriptor.usage = .renderTarget
+        descriptor.storageMode = .shared
+        let texture = try XCTUnwrap(device.makeTexture(descriptor: descriptor))
+        let pass = MTLRenderPassDescriptor()
+        pass.colorAttachments[0].texture = texture
+        pass.colorAttachments[0].storeAction = .store
+
+        for channel in [SpeakerChannel.surroundRight, .heightRearRight] {
+            var darkGlass: UInt32?
+            for light in [false, true] {
+                let state = SpatialStageState(layout: .fiveOneFour, activeChannel: channel, audioLevel: 1, mode: .fullScreenTest)
+                var motion = SpatialStageMotion(state)
+                motion.update(state, dt: 0, still: true)
+                var uniforms = motion.uniforms(size: CGSize(width: width, height: height), opaque: false, isLight: light)
+                let command = try XCTUnwrap(queue.makeCommandBuffer())
+                let encoder = try XCTUnwrap(command.makeRenderCommandEncoder(descriptor: pass))
+                encoder.setRenderPipelineState(pipeline)
+                encoder.setFragmentBytes(&uniforms, length: MemoryLayout<SpatialStageMotion.Uniforms>.stride, index: 0)
+                encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+                encoder.endEncoding()
+                let completed = expectation(description: "Rendered \(channel)")
+                command.addCompletedHandler { _ in completed.fulfill() }
+                command.commit()
+                await fulfillment(of: [completed], timeout: 5)
+                XCTAssertEqual(command.status, .completed)
+                var pixels = [UInt32](repeating: 0, count: width * height)
+                texture.getBytes(&pixels, bytesPerRow: width * 4, from: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0)
+                XCTAssertEqual(pixels[30 * width + 30], 0, "No rectangular background behind the dome")
+                let glass = pixels[height / 2 * width + width / 2]
+                if light {
+                    XCTAssertGreaterThan(glass & 255, try XCTUnwrap(darkGlass) & 255)
+                } else {
+                    darkGlass = glass
+                }
+                let bright = pixels.indices.filter { pixels[$0] >> 24 > 240 && pixels[$0] & 255 > 190 }
+                let right = bright.filter { $0 % width > width / 2 + 50 }
+                XCTAssertGreaterThan(right.count, 50)
+                XCTAssertTrue(right.allSatisfy { ($0 / width < height / 2) == (channel == .heightRearRight) })
+            }
+        }
+    }
+
     func testBundledSamplesMatchSpeakerCuesAndEnvelopes() throws {
         let samples = HDMIAudioFormat.allCases.map(HDMIAudioSample.encoded) + [.lpcm, .height]
         for sample in samples {

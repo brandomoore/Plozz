@@ -93,6 +93,7 @@ final class HDMIListeningTest {
 
 struct HDMIListeningRoom: View {
     @Binding var selection: HDMIAudioPassthrough
+    @Environment(\.themePalette) private var palette
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dismiss) private var dismiss
@@ -149,7 +150,7 @@ struct HDMIListeningRoom: View {
                         VStack(alignment: .leading, spacing: 24) {
                             Text("Audio passthrough").font(.title2.bold())
                             Text("Choose which formats your receiver decodes.")
-                                .foregroundStyle(ThemePalette.dark.secondaryText)
+                                .foregroundStyle(palette.secondaryText)
                             choices
                             actions.padding(.top, 14)
                         }
@@ -167,10 +168,9 @@ struct HDMIListeningRoom: View {
             .frame(width: width, height: height)
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.24), value: full)
         }
-        .environment(\.themePalette, .dark)
-        .environment(\.colorScheme, .dark)
-        .tint(.white)
-        .background { Color.black.ignoresSafeArea() }
+        .environment(\.colorScheme, palette.isLight ? .light : .dark)
+        .tint(palette.accent)
+        .background { AppBackground(palette: palette) }
         .onChange(of: focused) { _, control in
             if case .choice(let sample) = control { selectedSample = sample }
         }
@@ -266,7 +266,7 @@ struct HDMIListeningRoom: View {
                     if direction == .right { focused = .listen }
                 }
                 .padding(.horizontal, 16)
-                .background(ThemePalette.dark.cardSurface, in: RoundedRectangle(cornerRadius: SettingsFormMetrics.groupCornerRadius))
+                .settingsGroupSurface(cornerRadius: SettingsFormMetrics.groupCornerRadius)
             }
         }
     }
@@ -288,12 +288,13 @@ private struct HDMITrialControls: View {
     let selection: HDMIAudioPassthrough
     let finish: (Bool?) -> Void
     @Environment(\.makeHDMIAudioTestPlayer) private var makePlayer
+    @Environment(\.themePalette) private var palette
 
     var body: some View {
         VStack(spacing: 18) {
             Text(verbatim: "\(test.sample.name) · \(test.sample.layout.rawValue)")
                 .font(.body)
-                .foregroundStyle(ThemePalette.dark.secondaryText)
+                .foregroundStyle(palette.secondaryText)
             Spacer()
             switch test.phase {
             case .ready:

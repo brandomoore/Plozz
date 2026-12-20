@@ -43,7 +43,7 @@ struct HDMIAudioPassthroughControl: View {
         .accessibilityLabel(Text("HDMI audio passthrough") + Text(verbatim: ", ") + Text("Experimental"))
         .accessibilityValue(value)
         .accessibilityIdentifier("hdmi-audio-passthrough")
-        .fullScreenCover(isPresented: $showsRoom) { HDMIListeningRoom(selection: $mode) }
+        .plozzFullScreenCover(isPresented: $showsRoom) { HDMIListeningRoom(selection: $mode) }
     }
 }
 #endif
