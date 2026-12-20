@@ -39,9 +39,10 @@ struct SpatialStageState: Equatable {
 
     var illumination: SIMD16<Float> {
         var lights = SIMD16<Float>.zero
+        guard audioLevel.isFinite, audioLevel > 0 else { return lights }
         if let ensemble {
             for i in Self.columns.indices where isPresent(i) {
-                lights[i] = 0.52 + ensemble[i] * 0.48
+                lights[i] = min(1, sqrt(max(0, ensemble[i])) * 1.65)
             }
         } else if let activeChannel, let index = Self.columns.firstIndex(of: activeChannel), isPresent(index) {
             lights[index] = 1
@@ -243,8 +244,11 @@ struct SpatialStageMotion {
         layout += ((state.layout == .sevenOne ? 1 : 0) - layout) * ease
         heightPresence += ((state.layout == .fiveOneFour ? 1 : 0) - heightPresence) * ease
         yaw += ((state.mode == .sidebarPreview ? state.previewYaw : 0) - yaw) * ease
-        let targetLevel = state.audioLevel.isFinite ? min(1, max(0, state.audioLevel)) : 0
-        level += (targetLevel - level) * (still ? 1 : 1 - exp(-dt * 22))
+        let playing = all || lfe || target != nil
+        let targetLevel = playing && state.audioLevel.isFinite ? min(1, max(0, state.audioLevel)) : 0
+        let response: Float = targetLevel > level ? 12 : 6
+        level += (targetLevel - level) * (still ? 1 : 1 - exp(-dt * response))
+        if level < 0.001 { level = 0 }
         let targetElevation: Float = state.elevated ? 1 : 0
         if destination != target, let target {
             origin = destination == nil ? target : angle
@@ -271,8 +275,10 @@ struct SpatialStageMotion {
         if still {
             wave = 0.5
         } else {
-            clock += dt
-            if lfe || all { wave += dt * 0.55 }
+            if level > 0 {
+                clock += dt * (0.65 + 0.55 * level)
+                if lfe || all { wave += dt * 0.55 }
+            }
         }
     }
 

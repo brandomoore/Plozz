@@ -18,19 +18,24 @@ vertex float4 stageVertex(uint index [[vertex_id]]) {
     return float4(xy * 2.0 - 1.0, 0, 1);
 }
 
-// The horizontal spectrum under the devices in the Plozz homepage hero.
-float3 spectrum(float x) {
-    float3 c = mix(float3(217,173,238), float3(174,184,242), saturate(x / 0.19));
-    c = mix(c, float3(162,223,236), saturate((x - 0.19) / 0.17));
-    c = mix(c, float3(184,230,206), saturate((x - 0.36) / 0.16));
-    c = mix(c, float3(255,227,169), saturate((x - 0.52) / 0.16));
-    c = mix(c, float3(240,176,204), saturate((x - 0.68) / 0.15));
-    return mix(c, float3(183,181,243), saturate((x - 0.83) / 0.17)) / 255.0;
-}
-
 float soft(float d, float width) {
     float t = d / width;
     return exp(-t * t);
+}
+
+// Overlap the homepage pastels in broad pools rather than assigning a
+// stripe of color to each speaker. Only the light field moves.
+float3 spectrum(float2 p, float clock) {
+    float phase = 1.48 * p.x + 0.60 * p.y - clock * 0.31;
+    float x = 0.50 + 0.43 * sin(phase + 0.38 * sin(p.y * 2.3 + clock * 0.21));
+    float4 cool = float4(soft(x, 0.20), soft(x - 0.19, 0.20),
+                         soft(x - 0.36, 0.20), soft(x - 0.52, 0.20));
+    float3 warm = float3(soft(x - 0.68, 0.20), soft(x - 0.83, 0.20), soft(x - 1, 0.20));
+    float3 tint = cool.x * float3(217,173,238) + cool.y * float3(174,184,242)
+                + cool.z * float3(162,223,236) + cool.w * float3(184,230,206)
+                + warm.x * float3(255,227,169) + warm.y * float3(240,176,204)
+                + warm.z * float3(183,181,243);
+    return tint / (255 * (dot(cool, float4(1)) + dot(warm, float3(1))));
 }
 
 // Composite in premultiplied space so the actual page gradient shows through.
@@ -56,7 +61,7 @@ float ellipse(float2 q, float2 radii, float radius) {
 float4 rail(float4 base, float2 q, float2 radii, float3 hue, float visibility,
             float solo, float group, float aa, constant Stage &s) {
     float d = abs(ellipse(q, radii, 1));
-    if (d > 45 || visibility < 0.001) return base;
+    if (d > 90 || visibility < 0.001) return base;
     float day = s.overhead.w;
     float width = 1.45 - 0.54 * saturate(abs(q.y));
     float face = 1 - smoothstep(width - aa, width + aa, d);
@@ -64,16 +69,18 @@ float4 rail(float4 base, float2 q, float2 radii, float3 hue, float visibility,
     float3 silver = mix(float3(0.92,0.94,1), float3(0.14,0.15,0.20), day);
     base = over(base, silver, visibility * (0.08 * face + 0.18 * edge + 0.04 * soft(d, 2.2)));
 
-    float a = atan2(q.x, -q.y) - s.light.x;
+    float angle = atan2(q.x, -q.y);
+    float a = angle - s.light.x;
     float delta = atan2(sin(a), cos(a));
     float trail = s.light.z;
-    float sweep = soft(delta + 0.6 * trail, 0.39 + 0.7 * abs(trail));
-    float focus = solo * (0.79 * sweep + 0.25 * soft(delta, 0.17));
-    float line = 0.22 + 0.16 * saturate(q.y) + group * 0.31 + focus * 0.72;
-    float glow = 0.045 + group * 0.12 + focus * 0.38;
+    float sweep = soft(delta + 0.6 * trail, 0.63 + 0.65 * abs(trail));
+    float focus = solo * (0.75 * sweep + 0.32 * soft(delta, 0.20));
+    float wash = s.light.w * (0.78 + 0.22 * sin(angle - s.viewport.z * 0.45));
+    float line = wash * 0.46 + group * 0.42 + focus * 0.85;
+    float glow = wash * 0.11 + group * 0.15 + focus * 0.47;
     float3 ink = mix(hue, hue * hue * 0.77, day);
-    base = over(base, ink, visibility * glow * (soft(d, 5) + 0.4 * soft(d, 17)));
-    return over(base, mix(ink, float3(1), focus * 0.42), visibility * line * (face + 0.52 * edge));
+    base = over(base, ink, visibility * glow * (0.75 * soft(d, 6) + 0.52 * soft(d, 19) + 0.16 * soft(d, 42)));
+    return over(base, mix(ink, float3(1), focus * 0.56), visibility * line * (face + 0.52 * edge));
 }
 
 float4 bead(float4 base, float2 delta, float size, float energy, float presence, float3 hue, float day, float aa) {
@@ -84,9 +91,9 @@ float4 bead(float4 base, float2 delta, float size, float energy, float presence,
     float edge = pow(1 - z, 1.45);
     float shine = soft(length((uv - float2(-0.2,-0.59)) * float2(0.69,1.3)), 0.19);
     float3 glass = mix(float3(0.09,0.10,0.12), float3(0.38,0.41,0.48), day);
-    glass += 0.27 * edge + 0.075 * soft(uv.y - 0.78, 0.25) + 0.44 * shine;
+    glass += 0.27 * edge + 0.075 * soft(uv.y - 0.78, 0.25) + mix(0.44, 0.19, day) * shine;
     glass += 0.10 * soft(r - size + 1, 0.68) + 0.07 * soft(uv.y + 0.16 * z, 0.12) * abs(uv.x);
-    float3 pearl = mix(hue, float3(1), 0.58 + 0.34 * soft(length(uv - 0.16), 0.65));
+    float3 pearl = mix(hue, float3(1), 0.66 + 0.34 * soft(length(uv - 0.16), 0.73));
     pearl = mix(pearl, hue * hue * 0.48, day * smoothstep(0.61, 1.0, length(uv)));
     float mask = 1 - smoothstep(size - aa, size + aa, r);
     return over(base, mix(glass, pearl, sqrt(energy)), presence * mask * (0.77 + 0.23 * energy));
@@ -104,10 +111,12 @@ fragment float4 stageFragment(float4 position [[position]], constant Stage &s [[
     float shell = mix(1 - smoothstep(-aa, aa, (radius - 1) * 327), foot, smoothstep(-6.0, 0.0, p.y));
     float day = s.overhead.w;
     float yaw = s.effects.x;
-    float group = s.front.w * (0.52 + 0.48 * s.light.w);
-    float power = s.light.y * (0.62 + 0.48 * s.light.w);
-    float bass = s.effects.y * (0.30 + s.light.w) + group * s.channelB.w * 0.55;
-    float3 hue = spectrum(0.5 + p.x / (2 * baseRadii.x));
+    float energy = smoothstep(0.0, 0.16, s.light.w) * sqrt(s.light.w);
+    float group = s.front.w * energy;
+    float power = s.light.y * energy * 1.24;
+    float bass = s.effects.y * energy * 1.55 + group * s.channelB.w * 0.55;
+    float audible = smoothstep(0.0, 0.18, s.light.w);
+    float3 hue = mix(float3(0.91), spectrum(u, s.viewport.z), audible);
     float3 ink = mix(hue, hue * hue * 0.72, day);
 
     float drift = 0.014 * sin(s.viewport.z * 0.62) + yaw * 0.16;
@@ -123,7 +132,9 @@ fragment float4 stageFragment(float4 position [[position]], constant Stage &s [[
     float4 color = float4(smoke, 1) * shell * mix(0.38 + day * 0.22, 1.0, s.effects.w);
     float sheen = 0.017 + 0.052 * u.x * u.x + 0.105 * top + shine + lip;
     color = over(color, mix(float3(1), hue, 0.34), shell * sheen * (1 + 0.8 * day));
-    color = over(color, ink, shell * soft(radius - 0.99, 0.027) * (0.11 + 0.08 * group));
+    float current = 0.5 + 0.5 * sin(2.7 * u.x - 1.8 * u.y + s.viewport.z * 0.38);
+    float veil = 0.16 * soft(radius - 0.96, 0.115) + 0.10 * soft(inner - 0.78, 0.29);
+    color = over(color, ink, shell * energy * (0.12 * soft(radius - 0.99, 0.027) + veil * (0.35 + current)));
     color = over(color, mix(float3(0.56), float3(0.31,0.34,0.40), day), foot * (0.10 + 0.07 * day));
 
     float wave = bass * soft(r - fmod(s.effects.z, 1.22), 0.115);
@@ -142,8 +153,8 @@ fragment float4 stageFragment(float4 position [[position]], constant Stage &s [[
     float2 offset = p - anchor;
     float bend = offset.x - (anchor.x / 148) * (0.52 * offset.y - 0.0028 * offset.y * offset.y);
     float arc = soft(bend, 2.4 + abs(offset.y) * 0.052) * soft(offset.y, 47);
-    float wash = soft(bend, 14 + abs(offset.y) * 0.15) * soft(offset.y, 65);
-    color = over(color, ink, shell * power * (0.19 * arc + 0.15 * wash + 0.10 * soft(length(offset), 105)));
+    float wash = soft(bend, 31 + abs(offset.y) * 0.18) * soft(offset.y, 95);
+    color = over(color, ink, shell * power * (0.18 * arc + 0.18 * wash + 0.16 * soft(length(offset), 132)));
 
     float wide = s.viewport.w;
     float sideAngle = mix(s.sides.x, s.sides.y, wide);
@@ -159,10 +170,10 @@ fragment float4 stageFragment(float4 position [[position]], constant Stage &s [[
         float angle = angles[i] + yaw;
         float2 delta = p - marker(angle, i >= 7 ? 1 : 0);
         float d = length(delta);
-        if (d > 128) continue;
-        float light = lights[i];
-        float bloom = light * (0.64 + 0.55 * mix(s.light.w, light, s.front.w));
-        float halo = 0.54 * soft(d, 20) + 0.28 * soft(d, 38) + 0.095 * soft(d, 62);
+        if (d > 200) continue;
+        float light = lights[i] * audible;
+        float bloom = light * energy * mix(1.36, 1.04, day);
+        float halo = 0.67 * soft(d, 23) + 0.35 * soft(d, 48) + 0.14 * soft(d, 87);
         color = over(color, ink, presence * bloom * halo);
         float size = 11.65 - 1.62 * cos(angle) + light * 1.92;
         color = bead(color, delta, size, light, presence, hue, day, aa);

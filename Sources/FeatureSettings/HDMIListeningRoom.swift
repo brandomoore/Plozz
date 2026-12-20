@@ -22,7 +22,7 @@ final class HDMIListeningTest {
     private let stride: Int
     private var frame: Int { Int(min(time, sample.duration) * 50) * stride }
     var level: Float {
-        envelope.indices.contains(frame) ? Float(envelope[frame]) / 255 : 0
+        phase == .playing && envelope.indices.contains(frame) ? Float(envelope[frame]) / 255 : 0
     }
 
     // A silent frame in a tutti phrase still has a layout; nil means no ensemble.

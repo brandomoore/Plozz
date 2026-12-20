@@ -51,7 +51,8 @@ final class HDMIListeningRoomTests: XCTestCase {
                 let bright = pixels.indices.filter { pixels[$0] >> 24 > 240 && pixels[$0] & 255 > 190 }
                 let right = bright.filter { $0 % width > width / 2 + 50 }
                 XCTAssertGreaterThan(right.count, 50)
-                XCTAssertTrue(right.allSatisfy { ($0 / width < height / 2) == (channel == .heightRearRight) })
+                let spill = right.filter { ($0 / width < height / 2) != (channel == .heightRearRight) }
+                XCTAssertTrue(spill.isEmpty, "\(channel), light theme: \(light), \(spill.count) bright pixels on the other level: \(spill.prefix(3))")
             }
         }
     }
@@ -111,6 +112,34 @@ final class HDMIListeningRoomTests: XCTestCase {
             }
             for i in 8...11 { XCTAssertEqual(lights[i] > 0, layout == .fiveOneFour) }
         }
+    }
+
+    func testSilentChannelsStayDarkAndColorDriftStopsWithTheMusic() {
+        func state(_ level: Float) -> SpatialStageState {
+            SpatialStageState(layout: .fiveOneFour, activeChannel: .frontLeft,
+                              audioLevel: level, mode: .fullScreenTest)
+        }
+        var group = SpatialStageState(layout: .fiveOneFour, activeChannel: nil, audioLevel: 0.7,
+                                      mode: .fullScreenTest, ensemble: .zero)
+        group.ensemble?[8] = 0.6
+        XCTAssertGreaterThan(group.illumination[8], 0)
+        XCTAssertEqual(group.illumination[9], 0)
+        XCTAssertEqual(state(0).illumination, .zero)
+
+        let size = CGSize(width: 788, height: 584)
+        var motion = SpatialStageMotion(state(0))
+        motion.update(state(0), dt: 0.1, still: false)
+        XCTAssertEqual(motion.uniforms(size: size, opaque: false).viewport.z, 0)
+        motion.update(state(0.8), dt: 0.1, still: false)
+        let playing = motion.uniforms(size: size, opaque: false)
+        XCTAssertGreaterThan(playing.viewport.z, 0)
+        motion.update(state(0.8), dt: 0.1, still: true)
+        XCTAssertEqual(motion.uniforms(size: size, opaque: false).viewport.z, playing.viewport.z)
+        for _ in 0..<20 { motion.update(state(0), dt: 0.1, still: false) }
+        let quiet = motion.uniforms(size: size, opaque: false)
+        XCTAssertEqual(quiet.light.w, 0)
+        motion.update(state(0), dt: 0.1, still: false)
+        XCTAssertEqual(motion.uniforms(size: size, opaque: false).viewport.z, quiet.viewport.z)
     }
 
     func testHeightCuesSendDTSHDAndLightOnlyTheirOwnLens() {
