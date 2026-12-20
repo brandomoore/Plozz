@@ -98,7 +98,7 @@ ditto "$packages/FFmpegBuild/LICENSES" "$licenses/FFmpegBuild"
 git rev-parse HEAD > "$out/volume/Source-revision.txt"
 ln -s /Applications "$out/volume/Applications"
 dmg="$out/$name.dmg"
-hdiutil create -quiet -volname 'Plozz for Intel Mac' -srcfolder "$out/volume" -format UDZO "$dmg"
+hdiutil create -volname 'Plozz for Intel Mac' -srcfolder "$out/volume" -format UDZO "$dmg"
 if [[ "$identity" != - ]]; then
     codesign --sign "$identity" --timestamp "$dmg"
     xcrun notarytool submit "$dmg" --keychain-profile "$PLOZZ_NOTARY_PROFILE" --wait --timeout 30m

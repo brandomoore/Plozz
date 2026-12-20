@@ -616,8 +616,13 @@ final class MacSetupPresentationTests: XCTestCase {
             try attach(XCTUnwrap(snapshot), name: "Player-dark-\(width)")
             XCTAssertGreaterThan(slider.bounds.width, 280)
         }
-        let timeline = slider.convert(slider.bounds, to: nil)
-        let captionsButton = CGPoint(x: host.bounds.midX + 250, y: timeline.midY)
+        func openCaptions() throws {
+            host.layoutSubtreeIfNeeded()
+            let timeline = try XCTUnwrap(firstView(NSSlider.self, in: host))
+            let frame = timeline.convert(timeline.bounds, to: nil)
+            let point = CGPoint(x: host.bounds.midX + 242, y: frame.midY)
+            try queueClick(window, at: point)
+        }
         func primaryWidth(center: CGFloat) throws -> Int {
             host.layoutSubtreeIfNeeded()
             window.displayIfNeeded()
@@ -639,7 +644,7 @@ final class MacSetupPresentationTests: XCTestCase {
         }
         let originalWidth = try primaryWidth(center: host.bounds.midX)
         XCTAssertGreaterThan(originalWidth, 0)
-        try await choose("Customize subtitle style") { try queueClick(window, at: captionsButton) }
+        try await choose("Customize subtitle style", open: openCaptions)
         try await waitFor("The subtitle inspector did not open inside the player") {
             player.editingSubtitleStyle && firstView(NSScrollView.self, in: host)?.documentView != nil
         }
@@ -684,7 +689,7 @@ final class MacSetupPresentationTests: XCTestCase {
                 && firstView(NSSlider.self, in: host)?.accessibilityIdentifier() == "playback-position"
         }
         XCTAssertTrue(session.player === player && player.controls)
-        try await choose("Customize subtitle style") { try queueClick(window, at: captionsButton) }
+        try await choose("Customize subtitle style", open: openCaptions)
         window.setContentSize(.init(width: 760, height: 480))
         try await waitFor("The compact inspector did not expose scrollable controls") {
             guard let form = firstView(NSScrollView.self, in: host), let document = form.documentView else { return false }
@@ -709,16 +714,16 @@ final class MacSetupPresentationTests: XCTestCase {
         try await waitFor("The timeline did not return") {
             host.bounds.width == 1240 && firstView(NSSlider.self, in: host)?.accessibilityIdentifier() == "playback-position"
         }
-        try await choose("Later", in: "Subtitle Timing") { try queueClick(window, at: captionsButton) }
+        try await choose("Later", in: "Subtitle Timing", open: openCaptions)
         try await waitFor("Direct subtitle timing action failed") { player.subtitleDelay == 0.25 }
-        try await choose("Off", in: "Secondary Subtitles") { try queueClick(window, at: captionsButton) }
+        try await choose("Off", in: "Secondary Subtitles", open: openCaptions)
         try await waitFor("Secondary Off did not preserve the primary") {
             player.engine.activeSubtitleTrackIndex != nil && player.engine.activeSecondarySubtitleTrackIndex == nil
         }
-        try await choose("Off") { try queueClick(window, at: captionsButton) }
+        try await choose("Off", open: openCaptions)
         try await waitFor("Primary Off did not clear the selection") { player.engine.activeSubtitleTrackIndex == nil }
         try await waitFor("The old caption was not cleared") { player.engine.subtitleCues.isEmpty }
-        try await choose("Customize subtitle style") { try queueClick(window, at: captionsButton) }
+        try await choose("Customize subtitle style", open: openCaptions)
         try await waitFor("The sample was not rendered on the paused picture with subtitles off") {
             player.editingSubtitleStyle && ((try? primaryWidth(center: previewCenter)) ?? 0) > originalWidth
         }
@@ -1836,6 +1841,7 @@ final class MacSetupPresentationTests: XCTestCase {
         let host = try XCTUnwrap(window.contentView)
         let originalFrame = window.frame
         defer {
+            if fixtureSpaceStalls && window.styleMask.contains(.fullScreen) { window.orderOut(nil) }
             window.alphaValue = 0
             window.ignoresMouseEvents = true
             window.setFrame(originalFrame, display: false)
