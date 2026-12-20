@@ -435,6 +435,7 @@ struct PlozziOSSearchResults: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.plozzMetrics) private var metrics
+    @State private var gridWidth: CGFloat = 0
     let sections: [SearchSection]
     let selection: SearchSection.Kind
     let headerHeight: CGFloat
@@ -448,30 +449,41 @@ struct PlozziOSSearchResults: View {
         let scope = scopes.contains(selection) ? selection : .topResults
         let section = sections.first { $0.kind == scope }
         let items = section?.items ?? []
-        let people = section?.people ?? []
-        let insertion = section?.musicInsertionIndex ?? items.count
         let outside = Set(sections.first { $0.kind == .notInLibrary }?.items.map(\.stablePresentationID) ?? [])
         ScrollView {
             VStack(alignment: .leading, spacing: metrics.sectionTitleSpacing) {
                 PlozzContentTabs(
                     options: scopes, id: \.self, selection: scope,
                     horizontalInset: PlozziOSPageHeaderLayout.horizontalInset,
+                    tabPadding: sizeClass == .compact && scopes.contains(.music) ? 12 : 20,
                     title: { Text($0.title) }, tabIdentifier: { "search-scope-\($0.rawValue)" },
                     onSelect: onSelect
                 )
                 let peopleList = scope == .castAndCrew
                 LazyVGrid(columns: peopleList ? [GridItem(.flexible())] : columns, alignment: .leading,
                           spacing: sizeClass == .regular && !peopleList ? metrics.gridSpacing : 0) {
-                    rows(items.prefix(insertion), outside: outside, more: !people.isEmpty || section?.music.isEmpty == false)
-                    ForEach(section?.music ?? []) { hit in
-                        MusicSearchResultView(hit: hit) { openMusic(hit) }
-                    }
-                    rows(items.dropFirst(insertion), outside: outside, more: !people.isEmpty)
-                    ForEach(people) { hit in
-                        PlozziOSSearchPersonRow(hit: hit, listStyle: peopleList,
-                                               showsDivider: peopleList && hit.id != people.last?.id) { openPerson(hit) }
+                    ForEach(section?.resultGroups(columns: columnCount) ?? []) { group in
+                        Section {
+                            rows(items[group.itemRange], outside: outside, more: !group.people.isEmpty)
+                            ForEach(group.music) { hit in
+                                MusicSearchResultView(hit: hit) { openMusic(hit) }
+                            }
+                            ForEach(group.people) { hit in
+                                PlozziOSSearchPersonRow(hit: hit, listStyle: peopleList,
+                                                       showsDivider: peopleList && hit.id != group.people.last?.id) { openPerson(hit) }
+                            }
+                        } header: {
+                            if let title = group.title {
+                                Text(title)
+                                    .font(PlozzRailTitle.font(sectionHeaderFontSize: metrics.sectionHeaderFontSize))
+                                    .plozzForeground(.primary)
+                                    .padding(.top, sizeClass == .regular ? 0 : PlozziOSPageHeaderLayout.actionSpacing)
+                                    .accessibilityAddTraits(.isHeader)
+                            }
+                        }
                     }
                 }
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { gridWidth = $0 }
                 .padding(.horizontal, peopleList && sizeClass == .regular ? 32 : PlozziOSPageHeaderLayout.horizontalInset)
             }
             .padding(.vertical)
@@ -491,11 +503,14 @@ struct PlozziOSSearchResults: View {
         }
     }
 
+    private var columnCount: Int {
+        guard sizeClass == .regular, !dynamicTypeSize.isAccessibilitySize else { return 1 }
+        let minimum = max(metrics.posterWidth * 2.5, metrics.cardTitleFontSize * 19)
+        return max(1, Int((gridWidth + metrics.gridSpacing) / (minimum + metrics.gridSpacing)))
+    }
+
     private var columns: [GridItem] {
-        let size: GridItem.Size = sizeClass == .regular && !dynamicTypeSize.isAccessibilitySize
-            ? .adaptive(minimum: max(metrics.posterWidth * 2.5, metrics.cardTitleFontSize * 19))
-            : .flexible()
-        return [GridItem(size, spacing: metrics.gridSpacing, alignment: .leading)]
+        Array(repeating: GridItem(.flexible(), spacing: metrics.gridSpacing, alignment: .leading), count: columnCount)
     }
 }
 

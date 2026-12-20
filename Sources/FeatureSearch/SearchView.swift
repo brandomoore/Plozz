@@ -238,33 +238,42 @@ private struct SearchCards: View {
     @State private var focusedOrder: [String] = []
 
     var body: some View {
+        let ordered = presentedItems
         LazyVGrid(columns: metrics.posterColumns, alignment: .leading, spacing: metrics.gridSpacing) {
-            let ordered = presentedItems
-            posters(ordered.prefix(section.musicInsertionIndex))
-            if let musicCard {
-                ForEach(section.music) { hit in
-                    musicCard(hit).focused(focusedID, equals: "music:\(hit.id)")
-                }
-            }
-            posters(ordered.dropFirst(section.musicInsertionIndex))
-            if let onSelectPerson {
-                ForEach(section.people) { hit in
-                    CircularFocusTile(
-                        diameter: metrics.castTileDiameter, focusPadding: metrics.circleFocusPadding,
-                        action: { onSelectPerson(hit) }, nativeName: hit.person.name,
-                        avatar: { PersonSearchPortrait(person: hit.person) },
-                        caption: { _ in
-                            VStack {
-                                Text(verbatim: hit.person.name)
-                                if let credit = hit.distinguishingCredit {
-                                    Text(verbatim: credit).font(.caption).plozzForeground(.secondary)
-                                }
-                            }
-                            .multilineTextAlignment(.center)
+            ForEach(section.resultGroups(columns: metrics.posterGridColumns)) { group in
+                Section {
+                    posters(ordered[group.itemRange])
+                    if let musicCard {
+                        ForEach(group.music) { hit in
+                            musicCard(hit).focused(focusedID, equals: "music:\(hit.id)")
                         }
-                    )
-                    .plozzCircularFocusStyle()
-                    .focused(focusedID, equals: "person:\(hit.id)")
+                    }
+                    if let onSelectPerson {
+                        ForEach(group.people) { hit in
+                            CircularFocusTile(
+                                diameter: metrics.castTileDiameter, focusPadding: metrics.circleFocusPadding,
+                                action: { onSelectPerson(hit) }, nativeName: hit.person.name,
+                                avatar: { PersonSearchPortrait(person: hit.person) },
+                                caption: { _ in
+                                    VStack {
+                                        Text(verbatim: hit.person.name)
+                                        if let credit = hit.distinguishingCredit {
+                                            Text(verbatim: credit).font(.caption).plozzForeground(.secondary)
+                                        }
+                                    }
+                                    .multilineTextAlignment(.center)
+                                }
+                            )
+                            .plozzCircularFocusStyle()
+                            .focused(focusedID, equals: "person:\(hit.id)")
+                        }
+                    }
+                } header: {
+                    if let title = group.title {
+                        Text(title)
+                            .font(PlozzRailTitle.font(sectionHeaderFontSize: metrics.sectionHeaderFontSize))
+                            .accessibilityAddTraits(.isHeader)
+                    }
                 }
             }
         }

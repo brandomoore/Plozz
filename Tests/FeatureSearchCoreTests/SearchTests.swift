@@ -16,8 +16,40 @@ final class SearchPolicyTests: XCTestCase {
             query: .init("blue sky"), limit: 40, music: music
         )
         let expected = ["Blue Sky", "Blue Sky Tonight", "Under a Blue Sky", "The Blue Skylarks"]
-        XCTAssertEqual(sections.first?.music.map(\.title), expected)
+        XCTAssertEqual(sections.first?.resultGroups(columns: 4).first?.music.map(\.title), expected)
         XCTAssertEqual(sections.first { $0.kind == .music }?.music.map(\.title), expected + ["Daybreak"])
+    }
+
+    func testMixedSearchUsesWholeRowsAndKeepsMusicNextToTitleFilters() throws {
+        let videos = [
+            MediaItem(id: "film", title: "Blue", kind: .movie),
+            MediaItem(id: "show", title: "Blue Skies", kind: .series),
+            MediaItem(id: "episode", title: "A Blue Moon", kind: .episode)
+        ]
+        let music = ["Blue", "Blue Sky", "Blue Moon", "Blue River"].map { MusicSearchHit.artist(.init(id: $0, name: $0)) }
+        let sections = SearchSection.rankedSections(library: videos, discovery: [], query: .init("Blue"),
+                                                    limit: 40, music: music)
+        XCTAssertEqual(SearchSection.scopes(in: sections), [.topResults, .movies, .tvShows, .music, .episodes])
+        let top = try XCTUnwrap(sections.first)
+        let groups = top.resultGroups(columns: 2)
+        XCTAssertEqual(groups.map(\.id), [.video, .music, .more])
+        XCTAssertEqual(groups.flatMap { top.items[$0.itemRange] }.map(\.id), videos.map(\.id))
+        XCTAssertEqual(groups.first?.itemRange, 0..<2)
+        XCTAssertEqual(groups.flatMap(\.music), Array(music.prefix(2)))
+        XCTAssertEqual(top.resultGroups(columns: 7).map(\.id), [.video, .music])
+        XCTAssertEqual(top.resultGroups(columns: 1).flatMap(\.music).count, 3)
+        let filter = try XCTUnwrap(sections.first { $0.kind == .music })
+        XCTAssertEqual(filter.resultGroups(columns: 2).flatMap(\.music), music)
+    }
+
+    func testMusicPrefixBeatsLaterTitleMentionsButNotMatchingVideoPrefixes() {
+        for (title, leads) in [("The Northern Lights", true), ("Northern Lights", false)] {
+            let sections = SearchSection.rankedSections(
+                library: [.init(id: "1", title: title, kind: .series)], discovery: [], query: .init("North"),
+                limit: 40, music: [.artist(.init(id: "2", name: "Northbound"))]
+            )
+            XCTAssertEqual(sections.first?.resultGroups(columns: 3).first?.id, leads ? .music : .video)
+        }
     }
 
     func testSurnameRanksPlayableAndKnownForCreditsBeforeTitleMentionsWithoutHidingExactTitles() {
@@ -447,7 +479,7 @@ final class SearchViewModelTests: XCTestCase {
         let top = try XCTUnwrap(sections.first)
         XCTAssertEqual(top.kind, .topResults)
         XCTAssertEqual(top.items.map(\.id), ["film"])
-        XCTAssertEqual(top.musicInsertionIndex, 0)
+        XCTAssertEqual(top.resultGroups(columns: 5).map(\.id), [.music, .video])
         XCTAssertEqual(top.music.map(\.title), ["Aurora", "Runaway", "Infections", "Favorites"])
         XCTAssertEqual(top.music.compactMap(\.accountID), Array(repeating: "acct-1", count: 4))
         XCTAssertEqual(first.librariesSearched, ["music"])

@@ -494,10 +494,8 @@ public struct MusicSearchResultView: View {
                     Text(verbatim: hit.title).font(regular ? .title3.weight(.semibold) : .headline)
                     Text(verbatim: info.caption).font(regular ? .body : .subheadline).plozzForeground(.secondary)
                 }
-                Spacer()
-                Image(systemName: info.plays ? "play.fill" : "chevron.forward")
-                    .plozzForeground(.secondary).accessibilityHidden(true)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             .multilineTextAlignment(.leading)
             .padding(.vertical, regular ? 0 : PlozziOSPageHeaderLayout.actionSpacing)
             .plozzForeground(.primary)
@@ -508,17 +506,17 @@ public struct MusicSearchResultView: View {
         #endif
     }
 
-    private var metadata: (url: URL?, symbol: String, caption: String, round: Bool, plays: Bool) {
+    private var metadata: (url: URL?, symbol: String, caption: String, round: Bool) {
         func caption(_ label: LocalizedStringResource, artist: String? = nil) -> String {
             var label = label
             label.locale = locale
             return [String(localized: label), artist].compactMap { $0 }.joined(separator: " · ")
         }
         switch hit {
-        case .artist(let artist): return (artist.artworkURL, "music.mic", caption("Artist"), true, false)
-        case .album(let album): return (album.artworkURL, "opticaldisc", caption("Album", artist: album.artistName), false, false)
-        case .track(let track): return (track.artworkURL, "music.note", caption("Song", artist: track.artistName), false, true)
-        case .playlist(let list): return (list.artworkURL, "music.note.list", caption("Playlist"), false, false)
+        case .artist(let artist): return (artist.artworkURL, "music.mic", caption("Artist"), true)
+        case .album(let album): return (album.artworkURL, "opticaldisc", caption("Album", artist: album.artistName), false)
+        case .track(let track): return (track.artworkURL, "music.note", caption("Song", artist: track.artistName), false)
+        case .playlist(let list): return (list.artworkURL, "music.note.list", caption("Playlist"), false)
         }
     }
 }

@@ -21,8 +21,11 @@ ranks them with a shared policy.
   iPhone/iPad builds with [Music](../FeatureMusic/README.md) enabled.
   Music ranks exact names and titles first, then prefixes, whole phrases,
   substrings, and related results such as songs from a matching album.
-  Exact music matches can lead Top Results. With mixed results,
-  the optional Music filter shows all returned music matches. Songs start
+  In mixed Top Results, Music gets its own row. It leads when its best title
+  match is stronger than the best video match; otherwise it follows the first
+  video row. Single-column layouts preview up to three music hits. The Music
+  filter follows Movies and TV Shows and shows all returned music matches.
+  Music-only results show the full list directly. Songs start
   the audio player; artists, albums and playlists open on the Search stack.
   Plex, Jellyfin and Emby support audio playlist search; Subsonic/Navidrome
   `search3` returns artists, albums and songs only.

@@ -40,13 +40,13 @@ struct MusicSearchFixture: View {
     @State private var scope = SearchSection.Kind.topResults
     private let context: MusicContext
 
-    init() {
+    init(query: String = "Aurora") {
         let provider = ArtistProvider()
         let account = ResolvedAccount(account: Account(id: "music", from: provider.session), provider: provider)
         let libraries = ["music": ["records"]]
         context = MusicContext(accounts: [account], visibleLibraryIDs: libraries)
         let search = SearchViewModel(accounts: [account], debounceMilliseconds: 0, musicLibraries: { libraries })
-        search.query = "Aurora"
+        search.query = query
         _model = State(initialValue: search)
     }
 
@@ -116,25 +116,29 @@ private struct ArtistProvider: MediaProvider, MusicSearchProvider {
     }
 
     func searchMusic(query: String, limit: Int, libraryIDs: [String]?) async throws -> MusicPage {
-        guard query == "Aurora", libraryIDs == ["records"] else { return MusicPage() }
+        guard query.hasPrefix("Aurora"), libraryIDs == ["records"] else { return MusicPage() }
         return MusicPage(artists: [.init(id: "artist", name: "Aurora", artworkURL: Self.artwork)],
                          albums: [album], tracks: try await tracks(in: "album"),
                          playlists: [.init(id: "list", title: "Aurora Essentials", artworkURL: Self.artwork)])
     }
 
-    private static let artwork: URL = {
-        let url = URL.temporaryDirectory.appendingPathComponent("artist-grid.png")
-        let image = UIGraphicsImageRenderer(size: CGSize(width: 180, height: 180)).image { context in
-            UIColor.systemIndigo.setFill()
-            context.fill(CGRect(x: 0, y: 0, width: 180, height: 180))
-            UIImage(systemName: "music.mic")?.withTintColor(.white, renderingMode: .alwaysOriginal)
-                .draw(in: CGRect(x: 50, y: 50, width: 80, height: 80))
+    private static let artwork = image(symbol: "music.mic", color: .systemIndigo, height: 180)
+    private static let movie = image(symbol: "film", color: .systemTeal, height: 270)
+    private static let show = image(symbol: "tv", color: .systemPurple, height: 270)
+
+    private static func image(symbol: String, color: UIColor, height: CGFloat) -> URL {
+        let url = URL.temporaryDirectory.appendingPathComponent("search-\(symbol).png")
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 180, height: height)).image { context in
+            color.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 180, height: height))
+            UIImage(systemName: symbol)?.withTintColor(.white, renderingMode: .alwaysOriginal)
+                .draw(in: CGRect(x: 50, y: height / 2 - 40, width: 80, height: 80))
         }
         guard let bytes = image.pngData() else { preconditionFailure("Missing artist artwork") }
         do { try bytes.write(to: url) }
         catch { preconditionFailure("Unable to prepare artist artwork: \(error)") }
         return url
-    }()
+    }
 
     func musicLibraries() async throws -> [MediaLibrary] { [] }
     func audioPlaybackInfo(for trackID: String, queueContext: [String]?) async throws -> AudioPlaybackRequest { throw AppError.notFound }
@@ -145,7 +149,13 @@ private struct ArtistProvider: MediaProvider, MusicSearchProvider {
     func children(of itemID: String) async throws -> [MediaItem] { [] }
     func items(in containerID: String, kind: MediaItemKind, page: PageRequest) async throws -> MediaPage { throw AppError.notFound }
     func search(query: String, limit: Int) async throws -> [MediaItem] {
-        [.init(id: "film", title: "Aurora Borealis", kind: .movie, posterURL: Self.artwork, libraryID: "films")]
+        let titles = ["Aurora Borealis", "Aurora Nights", "Chasing Aurora", "Northern Lights", "Polar Skies",
+                      "After Midnight", "Winter Light", "The Expedition", "Over the Horizon", "Arctic Dawn"]
+        return titles.enumerated().map { index, title in
+            let movie = index.isMultiple(of: 2)
+            return MediaItem(id: "video-\(index)", title: title, kind: movie ? .movie : .series,
+                             posterURL: movie ? Self.movie : Self.show, libraryID: "films")
+        }
     }
     func playbackInfo(for itemID: String) async throws -> PlaybackRequest { throw AppError.notFound }
     func reportPlayback(_ progress: PlaybackProgress, event: PlaybackEvent) async throws {}

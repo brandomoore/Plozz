@@ -15,6 +15,8 @@ struct FeatureShot: View {
             ready(MusicArtistGridFixture())
         case "view.music-search":
             ready(MusicSearchFixture())
+        case "view.music-search-video":
+            ready(MusicSearchFixture(query: "Aurora Borealis"))
         #endif
         case "view.tracker-status":
             ready(TrackerConnectedStatus(username: "Viewer"))
