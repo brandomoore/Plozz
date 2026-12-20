@@ -254,14 +254,15 @@ def fresh(directory, targets, supplied, regen, video):
     cohorts = ([["tv"]] if "tv" in targets else []) + [[key] for key in separate] + [mobile]
     for cohort in cohorts:
         with ExitStack() as stack, ThreadPoolExecutor(max_workers=2) as pool:
-            pending = {key: stack.enter_context(owned(key, runtimes, pool)) for key in cohort if key not in supplied}
-            if "mac" in targets and "mac" not in results:
-                test_host("mac", None)
-                regen = False
             devices = {}
             for key in cohort:
-                if key in pending:
-                    device, boot = pending[key]
+                if key not in supplied:
+                    # Simultaneous first boots can starve CoreSimulator on a busy
+                    # host. Overlap the first with Mac, not another first boot.
+                    device, boot = stack.enter_context(owned(key, runtimes, pool))
+                    if "mac" in targets and "mac" not in results:
+                        test_host("mac", None)
+                        regen = False
                     boot.result()
                 else:
                     device = supplied[key]
@@ -271,6 +272,9 @@ def fresh(directory, targets, supplied, regen, video):
                     continue
                 devices[key] = probe.destination(key, device)
                 stack.enter_context(probe.reserve(devices[key]))
+            if "mac" in targets and "mac" not in results:
+                test_host("mac", None)
+                regen = False
             if devices:
                 results.update(simulator_group(directory, targets, devices, regen, pool, video))
                 regen = False

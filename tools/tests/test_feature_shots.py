@@ -20,12 +20,15 @@ class FeatureShotsTests(unittest.TestCase):
     def test_five_target_review_retires_serial_hosts_and_shares_direct_mobile_build(self):
         active = set()
         builds = []
+        booting = set()
 
         @contextmanager
         def owned(key, runtimes, pool):
+            self.assertFalse(booting, "Wait for readiness before creating another simulator")
             active.add(key)
+            booting.add(key)
             try:
-                yield key, pool.submit(lambda: None)
+                yield key, Mock(result=lambda: booting.remove(key))
             finally:
                 active.remove(key)
 
@@ -50,6 +53,7 @@ class FeatureShotsTests(unittest.TestCase):
         self.assertEqual(set(result), set(shots.PLATFORMS))
         self.assertEqual(builds, [["mac"], ["tv"], ["duo"], ["iphone", "ipad"]])
         self.assertFalse(active)
+        self.assertFalse(booting)
 
     def test_choose_xctest_for_duo_input_but_not_simple_captures(self):
         route = ["appearance", "tap appearance-artwork", "wait artwork-preset-library"]

@@ -55,8 +55,9 @@ plus Pillow. Select Xcode with `DEVELOPER_DIR`; Duo requires the iOS 27.1+
 SDK and a compatible Duo runtime. Use `--regen` the first time after adding
 fixture files. Without `--device`, each missing destination gets a fresh
 owned simulator that is shut down and deleted on exit. Provide explicitly
-owned, booted simulator UUIDs to avoid repeated boots. Direct mobile
-targets share one build. Mobile swipes and Duo taps/toggles select XCTest
+owned, booted simulator UUIDs to avoid repeated boots. Fresh simulators boot
+one at a time to limit contention. Direct mobile targets still share one
+build and can capture in parallel. Mobile swipes and Duo taps/toggles select XCTest
 up front; these cost more and can miss intermediate animation frames
 while XCTest waits for an action to finish. Mac
 renders actual controls offscreen, not an active desktop window. Duo
