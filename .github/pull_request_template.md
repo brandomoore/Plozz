@@ -16,8 +16,9 @@ sources. Include shared and mixed-source effects, or explain why not applicable.
 ## Verification
 
 <!-- Give exact commands and pass/fail/skip results, plus a short manual recipe:
-setup, actions, expected and actual behavior. Include regression coverage,
-screenshots/recordings for visible changes, and any untested combinations.
+setup, actions, expected and actual behavior. Include regression coverage
+and any untested combinations. For UI changes, a sanitized screenshot or
+short clip is appreciated but optional (docs/screenshots.md#feature-review).
 Distinguish fixtures/live servers and simulators/physical devices. -->
 
 ## Review

@@ -62,7 +62,8 @@ struct PlaybackReadAheadFixture: View {
         .environment(\.colorScheme, .dark)
         .environment(\.locale, Locale(identifier: "en_US"))
         .overlay(alignment: .bottomLeading) {
-            if !ProcessInfo.processInfo.arguments.contains("--zoom-settings-fixture") {
+            if !ProcessInfo.processInfo.arguments.contains("--zoom-settings-fixture"),
+               !ProcessInfo.processInfo.arguments.contains("--probe-playback-fixture") {
                 VStack(alignment: .leading) {
                     Text(verbatim: selection.rawValue)
                         .accessibilityIdentifier("read-ahead-saved")

@@ -76,6 +76,7 @@ struct FocusHostApp: App {
 
     init() {
         firstFrame = SignInFirstFrameRun.requested()
+        signalProbeReadiness()
         if let delay = ProcessInfo.processInfo.environment["PLOZZ_TEST_CONTROLS_DELAY"].flatMap(Double.init) {
             UserDefaults.standard.register(defaults: [PlaybackControlsDelay.storageKey: delay])
         }
@@ -95,7 +96,9 @@ struct FocusHostApp: App {
 
     @ViewBuilder
     private var fixture: some View {
-            if let firstFrame {
+            if let name = ProcessInfo.processInfo.environment["PLOZZ_FEATURE_SHOT"] {
+                FeatureShot(name: name) { signalProbeReadiness(mounted: name) }
+            } else if let firstFrame {
                 SignInFirstFrameFixture(run: firstFrame)
             } else if ProcessInfo.processInfo.arguments.contains("--tracker-history-import-fixture") {
                 TrackerHistoryImportFixture()
@@ -157,6 +160,10 @@ struct FocusHostApp: App {
                 DeepLinkResumeFixture()
             } else if ProcessInfo.processInfo.arguments.contains("--server-address-fixture") {
                 ServerAddressNavigationFixture()
+            } else if ProcessInfo.processInfo.arguments.contains("--probe-appearance-fixture") {
+                ProbeAppearanceFixture(page: .theme)
+            } else if ProcessInfo.processInfo.arguments.contains("--probe-cards-fixture") {
+                ProbeAppearanceFixture(page: .cards)
             } else if ProcessInfo.processInfo.arguments.contains("--read-ahead-settings-fixture") {
                 PlaybackReadAheadFixture()
             } else if ProcessInfo.processInfo.arguments.contains("--external-player-settings-fixture") {

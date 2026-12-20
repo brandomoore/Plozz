@@ -377,7 +377,7 @@ class HostedRunnerTests(unittest.TestCase):
         (self.root / "tools/lib").mkdir(parents=True)
         (self.root / "Plozz.xcodeproj").mkdir()
         (self.root / "Plozz.xcodeproj/project.pbxproj").touch()
-        for name in ("run-focus-tests.sh", "run-bounded.py", "xcresult-summary.py"):
+        for name in ("run-focus-tests.sh", "run-bounded.py", "xcresult-summary.py", "lib/local-build.sh"):
             shutil.copyfile(ROOT / "tools" / name, self.root / "tools" / name)
         (self.root / "tools/lib/apple-build-lease.sh").write_text(
             "acquire_apple_build_shared_lease() { :; }\ninstall_apple_build_lease_traps() { :; }\n"
@@ -698,7 +698,7 @@ class CacheKeyTests(unittest.TestCase):
         before = self.keys()
         names = (
             "project.yml", "tools/generate-project.sh", ".github/workflows/ci.yml",
-            "tools/run-tests.sh", "tools/run-focus-tests.sh", "tools/lib/swift-package-storage.sh",
+            "tools/run-tests.sh", "tools/run-focus-tests.sh", "tools/lib/swift-package-storage.sh", "tools/lib/local-build.sh",
             "Plozz.xcodeproj/project.pbxproj", "Plozz.xcodeproj/Plozz.xcscheme",
         )
         for name in names:

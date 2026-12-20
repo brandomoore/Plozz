@@ -62,6 +62,19 @@ packages:
   Plozz:
     path: .
 
+targetTemplates:
+  UIProbe:
+    type: bundle.ui-testing
+    sources:
+      - path: Tests/UIProbe
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.thatcube.Plozz.${target_name}
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: ${host}
+    dependencies:
+      - target: ${host}
+
 targets:
   PlozzMac:
     type: application
@@ -742,6 +755,7 @@ targets:
         basedOnDependencyAnalysis: false
     sources:
       - path: Tests/FocusHost
+      - path: Tests/SimulatorProbeSupport
       - path: Tests/TrackingPresentationSupport/TrackerHistoryImportFixture.swift
       - path: Tests/HomePresentationSupport/UpcomingCaptureFixture.swift
       - path: Tests/HomePresentationSupport/DetailSelectionFixture.swift
@@ -787,6 +801,7 @@ targets:
         basedOnDependencyAnalysis: false
     sources:
       - path: Tests/iOSPresentationHost
+      - path: Tests/SimulatorProbeSupport
       - path: Tests/DiscoverPresentationSupport/SearchStudioFixture.swift
       - path: Tests/TrackingPresentationSupport/TrackerHistoryImportFixture.swift
       - path: Tests/HomePresentationSupport/UpcomingCaptureFixture.swift
@@ -954,6 +969,39 @@ targets:
     dependencies:
       - target: PlozziOSPresentationHost
 
+  PlozzMacOffscreenTests:
+    type: bundle.unit-test
+    platform: macOS
+    deploymentTarget: "15.0"
+    sources:
+      - path: Tests/UIProbe
+      - path: Tests/MacPresentationSupport
+      - path: Tests/SimulatorProbeSupport/FeatureShot.swift
+      - path: Sources
+        includes:
+          - "**/TrackerConnectedStatus.swift"
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.thatcube.Plozz.MacOffscreenTests
+        TARGETED_DEVICE_FAMILY: ""
+        GENERATE_INFOPLIST_FILE: YES
+        LD_RUNPATH_SEARCH_PATHS: "$(inherited) @loader_path/../Frameworks"
+
+  PlozzTVProbeTests:
+    templates: [UIProbe]
+    templateAttributes:
+      host: PlozzFocusHost
+    platform: tvOS
+
+  PlozziOSProbeTests:
+    templates: [UIProbe]
+    templateAttributes:
+      host: PlozziOSPresentationHost
+    platform: iOS
+    settings:
+      base:
+        TARGETED_DEVICE_FAMILY: "1,2"
+
   PlozzTrackerConnectionTests:
     type: bundle.ui-testing
     platform: tvOS
@@ -1091,6 +1139,37 @@ schemes:
       preferredScreenCaptureFormat: screenshots
       targets:
         - PlozzTrackerConnectionTests
+
+  PlozzMacOffscreenTests:
+    build:
+      targets:
+        PlozzMacOffscreenTests: [test]
+    test:
+      config: Debug
+      targets:
+        - PlozzMacOffscreenTests
+
+  PlozzTVProbeTests:
+    build:
+      targets:
+        PlozzFocusHost: all
+        PlozzTVProbeTests: [test]
+    test:
+      config: Debug
+      captureScreenshotsAutomatically: false
+      targets:
+        - PlozzTVProbeTests
+
+  PlozziOSProbeTests:
+    build:
+      targets:
+        PlozziOSPresentationHost: all
+        PlozziOSProbeTests: [test]
+    test:
+      config: Debug
+      captureScreenshotsAutomatically: false
+      targets:
+        - PlozziOSProbeTests
 
   PlozziOSTrackerConnectionTests:
     build:

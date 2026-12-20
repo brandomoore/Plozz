@@ -77,6 +77,12 @@ behavior, check affected platforms and providers, and expand coverage when the
 evidence requires it. Do not describe a focused run, skipped test, or missing
 result as a full pass.
 
+At each meaningful UI handoff (feature, fix or revision), run the
+[visual review workflow](docs/screenshots.md#feature-review) and **show the
+result inline**. Scope feedback rounds to what changed, include motion when
+it matters, and follow the small-change and reuse rules there. Never substitute
+another screen or present stale evidence as current.
+
 For observing real behaviour on a simulator or a physical device — log capture,
 frame recording, in-app presentation diagnostics, and which paths need a human —
 follow [agent device debugging](docs/agent-device-debugging.md). It records the
