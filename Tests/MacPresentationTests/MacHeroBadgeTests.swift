@@ -7,6 +7,30 @@ import Vision
 import XCTest
 @testable import AppShellMac
 
+@MainActor
+func settledHero(in host: NSView, scheme: ColorScheme, playOrigin: CGPoint) async throws -> NSBitmapImageRep {
+    // Selection commits before the foreground finishes fading in. In the opaque
+    // fixture, the leading end of Play reaches the neutral tint in both themes.
+    let deadline = ContinuousClock.now + .seconds(5)
+    repeat {
+        let image = try renderedShelf(host)
+        let scale = CGFloat(image.pixelsWide) / host.bounds.width
+        let x = Int((playOrigin.x + 18) * scale)
+        let y = Int(playOrigin.y * scale)
+        let ink = try (0..<Int(42 * scale)).filter { offset in
+            let color = try XCTUnwrap(image.colorAt(x: x, y: y + offset)?.usingColorSpace(.sRGB))
+            return scheme == .dark ? color.brightnessComponent > 0.92 : color.brightnessComponent < 0.15
+        }
+        if CGFloat(ink.count) >= 34 * scale {
+            XCTAssertEqual(CGFloat(ink.count) / scale, 36, accuracy: 2)
+            return image
+        }
+        try await Task.sleep(for: .milliseconds(20))
+    } while ContinuousClock.now < deadline
+    XCTFail("Play did not settle at \(playOrigin) in \(host.bounds.size), \(scheme)")
+    throw AppError.invalidResponse
+}
+
 final class MacHeroBadgeTests: XCTestCase {
     @MainActor
     func testHeroMenuAndWatchActionsUseMatchingNativeCircles() async throws {
@@ -125,19 +149,26 @@ final class MacHeroBadgeTests: XCTestCase {
                                      textSize: .init(rawValue: 5), facts: "2025  ·  1h 30m")
         let wrapped = NSHostingView(rootView: enlarged.frame(width: 360).fixedSize(horizontal: false, vertical: true))
         XCTAssertGreaterThan(wrapped.fittingSize.height, 2 * bounds.height, "Wrap enlarged metadata instead of clipping")
-        for size in [CGSize(width: 540, height: 480), .init(width: 1240, height: 800), .init(width: 1440, height: 600)] {
+        let actions = MacDetailActions(library: library, item: movie, downloadVersion: nil, trailer: nil, versions: [],
+                                       checkedVersions: true, versionID: .constant(nil), quality: .constant(.original),
+                                       loadingVersions: .constant(false)) { _, _ in }
+        let sizes = [CGSize(width: 540, height: 480), .init(width: 760, height: 480), .init(width: 1240, height: 800),
+                     .init(width: 1440, height: 600), .init(width: 2300, height: 900)]
+        func check(_ size: CGSize, scheme: ColorScheme) async throws {
             library.viewer.detailPage.settings.textSize = size.width == 540 ? .init(rawValue: 5) : .default
             let window = offscreenWindow(size: size)
+            window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
             defer { window.close() }
             var height: CGFloat = 0
             let host = NSHostingView(rootView: ScrollView {
-                MacHero(item: movie, detail: true, detailWidth: size.width)
+                MacHero(item: movie, detail: true, detailWidth: size.width, detailActions: actions)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
                 Color.clear.frame(height: 240)
             }
             .background { MacPageBackground() }
             .macAppearance(library.viewer.appearance)
-            .environment(session).environment(\._accessibilityReduceTransparency, true))
+            .environment(session).environment(\.appearsActive, true)
+            .environment(\._accessibilityReduceTransparency, true))
             host.sizingOptions = []
             window.contentView = host
             window.orderBack(nil)
@@ -148,14 +179,17 @@ final class MacHeroBadgeTests: XCTestCase {
             }
             XCTAssertGreaterThanOrEqual(height, size.height * 0.78)
             XCTAssertLessThan(height, size.height)
-            let bitmap = try renderedShelf(host)
-            let pixel = try XCTUnwrap(bitmap.colorAt(x: bitmap.pixelsWide / 2, y: 6)?.usingColorSpace(.sRGB))
-            XCTAssertGreaterThan(pixel.greenComponent - pixel.redComponent, 0.2, "Lost the top of the image at \(size)")
-            let shot = XCTAttachment(data: try XCTUnwrap(bitmap.representation(using: .png, properties: [:])),
-                                     uniformTypeIdentifier: "public.png")
-            shot.name = "Detail-hero-\(Int(size.width))"
-            shot.lifetime = .keepAlways
-            add(shot)
+            let bitmap = try await settledHero(in: host, scheme: scheme, playOrigin: .init(x: 28, y: height - 24 - 36))
+            let scale = bitmap.pixelsWide / Int(size.width)
+            for x in [8, Int(size.width / 2), Int(size.width) - 8] {
+                let pixel = try XCTUnwrap(bitmap.colorAt(x: x * scale, y: 5 * scale)?.usingColorSpace(.sRGB))
+                XCTAssertGreaterThan(pixel.greenComponent - pixel.redComponent, 0.2, "Lost the top at \(x), \(size)")
+            }
+            try captureControl(bitmap, name: "Detail-hero-\(scheme == .dark ? "dark" : "light")-\(Int(size.width))")
+        }
+        for scheme in [ColorScheme.light, .dark] {
+            library.viewer.appearance.theme = scheme == .dark ? .dark : .light
+            for size in sizes { try await check(size, scheme: scheme) }
         }
     }
 

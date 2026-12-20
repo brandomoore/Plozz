@@ -5620,9 +5620,12 @@ final class MacSetupPresentationTests: XCTestCase {
         try XCTUnwrap(ImageRenderer(content: art).nsImage?.tiffRepresentation).write(to: url)
         _ = try await library.artwork.image(url: url, maxPixels: 2560, library: library)
         let titles = ["Daybreak", "The mountain trail", "Coastline"].map { name in
-            var item = MediaItem(id: name, title: name, kind: .movie, backdropURL: url)
-            item.overview = "A journey through the mountains to the ocean."
-            item.productionYear = 2026
+            var item = MediaItem(id: name, title: name, kind: .movie,
+                                 overview: "A journey through the mountains to the ocean.",
+                                 productionYear: 2026, officialRating: "PG-13", genres: ["Adventure", "Drama"],
+                                 runtime: 5_400, backdropURL: url)
+            item.mediaInfo = .init(video: .init(width: 3840, videoRangeType: "DOVIWithHDR10"),
+                                   audio: .init(codec: "eac3", channels: 6))
             return item.taggingSource(library.account.id)
         }
         var settings = HeroSettings.default
@@ -5640,7 +5643,8 @@ final class MacSetupPresentationTests: XCTestCase {
                 }
                 .background { MacPageBackground() }
             }
-            .environment(session).macAppearance(viewer.appearance)
+            .environment(session).macAppearance(viewer.appearance).environment(\.appearsActive, true)
+            .environment(\._accessibilityReduceTransparency, true)
         }
         let host = NSHostingView(rootView: home(titles))
         host.sizingOptions = []
@@ -5654,11 +5658,9 @@ final class MacSetupPresentationTests: XCTestCase {
             window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
             for size in [CGSize(width: 760, height: 480), CGSize(width: 1240, height: 800), CGSize(width: 2300, height: 900)] {
                 window.setContentSize(size)
-                await Task.yield()
-                host.layoutSubtreeIfNeeded()
-                window.displayIfNeeded()
-                let image = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
-                host.cacheDisplay(in: host.bounds, to: image)
+                let height = DesktopHomeHero.height(in: size.height)
+                let image = try await settledHero(in: host, scheme: scheme, playOrigin: .init(
+                    x: DesktopMediaRailLayout.pageInset, y: height - 40 - 36))
                 try attach(image, name: "HeroTop-\(scheme == .dark ? "dark" : "light")-\(Int(size.width))")
                 let scale = image.pixelsWide / Int(size.width)
                 for x in [8, Int(size.width / 2), Int(size.width) - 8] {
@@ -5667,7 +5669,7 @@ final class MacSetupPresentationTests: XCTestCase {
                 }
                 let peek = try XCTUnwrap(image.colorAt(x: 90 * scale, y: image.pixelsHigh - 12 * scale)?.usingColorSpace(.sRGB))
                 XCTAssertGreaterThan(peek.blueComponent - peek.redComponent, 0.3, "Missing first row at \(size)")
-                let y = size.height - DesktopHomeHero.height(in: size.height) / 2
+                let y = size.height - height / 2
                 for (x, target) in [(CGFloat(12), 2), (size.width - 12, 0)] {
                     try click(window, at: CGPoint(x: x, y: y))
                     try await waitFor("Edge \(x) did not wrap the carousel at \(size)") {

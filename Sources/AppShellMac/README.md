@@ -818,8 +818,10 @@ of each rail style and checks the hero fade, pointer pause and automatic paging.
 XCTest image attachments for layout and contrast. The tests decode the
 fixture QR and measure the combined action bounds. Never use genuine pairing
 data, server addresses or account details in these attachments.
-Home and Detail use composited fixture captures because AppKit's cached
-bitmaps can omit Liquid Glass and its backdrop. For additional player
+The Home and Detail hero geometry checks use Reduce Transparency and wait
+for the rendered Play button at 760×480, 1240×800 and 2300×900 in both
+appearances. Separate window and menu checks use composited captures because
+AppKit's cached bitmaps can omit Liquid Glass and its backdrop. For additional player
 captures set `PLOZZ_CAPTURE_PLAYER_GLASS=1` in the `MacPlayerChromeTests`
 host. Only the test process's own synthetic fixture windows are captured.
 `MacHomeBrowseTests/testCompositedMultiviewDisplaysEveryPictureThroughLayoutChangesAndExit`
