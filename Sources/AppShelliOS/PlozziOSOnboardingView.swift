@@ -46,7 +46,8 @@ struct PlozziOSOnboardingView: View {
 
     private var header: some View {
         VStack(spacing: 14) {
-            PlozzSetupWordmark()
+            PlozzOnboardingLogo()
+                .frame(width: 184, height: 88)
             Text("Free forever and open source.")
                 .font(.subheadline)
                 .foregroundStyle(palette.secondaryText)

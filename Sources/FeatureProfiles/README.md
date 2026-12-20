@@ -291,5 +291,5 @@ household multi-user UI on top of `CoreModels.ProfileStore`.
 
 - `ProfilePickerView.swift` + `ProfileEditorView.swift` — the two UI
   surfaces.
-- `ProfileTileColor.swift` — color palette resolution.
+- `ProfileRendering.swift` — exposes the shared `SharedRendering` profile palette.
 - `CoreModels/ProfileStore.swift` — the persistence layer this UI edits.

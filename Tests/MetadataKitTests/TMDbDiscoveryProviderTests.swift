@@ -6,6 +6,24 @@ import XCTest
 final class TMDbDiscoveryProviderTests: XCTestCase {
     private let now = Date(timeIntervalSince1970: 1_779_494_400) // 2026-05-23 UTC
 
+    func testPromotionRequiresOneExactTitleAndYearWithoutGrantingOwnership() async throws {
+        let movie = #"{"id":42,"title":"Future","release_date":"2027-01-01"}"#
+        for (rows, expected) in [(movie, 42), (movie + "," + movie, nil),
+                                 (movie.replacingOccurrences(of: "2027", with: "2026"), nil),
+                                 (movie.replacingOccurrences(of: "Future", with: "Future II"), nil)] {
+            let fixture = TMDbTVDBDiscoveryFixture { request, _ in
+                XCTAssertEqual(request.url?.path, "/3/search/movie")
+                return .init(json: #"{"page":1,"total_pages":1,"results":[\#(rows)]}"#)
+            }
+            let item = try await TMDbDiscoveryProvider(
+                access: .proxy(baseURL: URL(string: "https://metadata.example")!), http: fixture.http
+            ).promotedMovie(title: "Future", year: 2027)
+            XCTAssertEqual(item?.requestTMDbID, expected)
+            XCTAssertNil(item?.sourceAccountID)
+            XCTAssertNotEqual(item?.locallyValidatedPlayableSource, true)
+        }
+    }
+
     func testExactLookupPreservesProxyLocaleIdentityAndUnprovenAvailability() async throws {
         let fixture = TMDbTVDBDiscoveryFixture { request, _ in
             XCTAssertEqual(request.url?.path, "/proxy/3/tv/42")

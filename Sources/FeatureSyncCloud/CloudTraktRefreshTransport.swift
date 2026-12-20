@@ -35,6 +35,9 @@ public actor CloudTraktRefreshTransport: TraktSharedRefreshTransport {
         guard !isTestHost else { return false }
         #if os(macOS)
         guard let task = SecTaskCreateFromSelf(nil),
+              let services = SecTaskCopyValueForEntitlement(
+                task, "com.apple.developer.icloud-services" as CFString, nil
+              ) as? [String], services.contains("CloudKit"),
               let values = SecTaskCopyValueForEntitlement(
                 task, "com.apple.developer.icloud-container-identifiers" as CFString, nil
               ) as? [String] else { return false }

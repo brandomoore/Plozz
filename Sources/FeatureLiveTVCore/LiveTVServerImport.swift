@@ -4,21 +4,41 @@ import Foundation
 
 extension LiveTVPrototypeImportModel {
     public func restoreCachedServerCatalogs(into model: LiveTVPrototypeModel) async {
+        _ = await restoreCachedServerCatalogs(into: model, replacing: nil)
+    }
+
+    /// Accept an already fetched lineup through the same authorization and budget
+    /// checks as a local restore, without starting another discovery or guide load.
+    package func restoreCachedServerCatalogs(
+        into model: LiveTVPrototypeModel,
+        replacing replacement: (source: LiveTVServerSource, authorizationID: String, snapshot: ServerLiveTVCatalogSnapshot)?
+    ) async -> Bool {
         let request = serverRevision
         for source in configuration.servers where source.isEnabled {
+            if let replacement, replacement.source != source { continue }
             guard request == serverRevision, !Task.isCancelled,
-                  ensureCatalogAuthorization(into: model) else { return }
-            let sourceRevision = serverSourceRevisions[source.id, default: 0]
+                  ensureCatalogAuthorization(into: model) else { return false }
             guard let context = authorizedContext(for: source) else {
                 discardUnauthorizedSource(source.id, into: model)
                 continue
             }
             if serverSources.first(where: { $0.id == source.id })?.phase == .loading { continue }
-            if let cached = cachedServerCatalogs[source.id],
+            if let replacement {
+                guard replacement.authorizationID == context.authorizationID else { return false }
+                serverSourceRevisions[source.id, default: 0] &+= 1
+            }
+            let sourceRevision = serverSourceRevisions[source.id, default: 0]
+            if replacement == nil, let cached = cachedServerCatalogs[source.id],
                cached.authorizationID == context.authorizationID, cached.kind == context.kind,
                serverSources.first(where: { $0.id == source.id })?.phase == .loaded { continue }
             do {
-                guard let snapshot = try await context.provider.cachedLiveTVCatalog() else { continue }
+                let snapshot: ServerLiveTVCatalogSnapshot
+                if let replacement {
+                    snapshot = replacement.snapshot
+                } else {
+                    guard let saved = try await context.provider.cachedLiveTVCatalog() else { continue }
+                    snapshot = saved
+                }
                 try Task.checkCancellation()
                 guard acceptServerResult(
                     source, context: context, request: request, sourceRevision: sourceRevision, into: model
@@ -30,6 +50,10 @@ extension LiveTVPrototypeImportModel {
                     try await mapping.value
                 } onCancel: { mapping.cancel() }
                 try Task.checkCancellation()
+                if replacement != nil {
+                    await preparePublication(replacing: source.id, with: restored, into: model)
+                    try Task.checkCancellation()
+                }
                 guard acceptServerResult(
                     source, context: context, request: request, sourceRevision: sourceRevision, into: model
                 ) else { continue }
@@ -42,8 +66,10 @@ extension LiveTVPrototypeImportModel {
                     cachedServerCatalogs[source.id] = previous
                     throw error
                 }
+                if replacement != nil { removeServerGuideWindows(source.id) }
                 updateServerStatus(source.id) {
                     $0.phase = .loaded
+                    if replacement != nil { $0.guidePhase = .idle }
                     $0.failure = nil
                     $0.channelCount = snapshot.channels.count
                     $0.programCount = restored.programs.count
@@ -53,6 +79,7 @@ extension LiveTVPrototypeImportModel {
                     )
                     $0.guideFailure = restored.inlineGuideFailure
                 }
+                if replacement != nil { return true }
             } catch {
                 guard currentServerRequest(source, request: request, sourceRevision: sourceRevision),
                       !isCancellation(error) else { continue }
@@ -66,6 +93,7 @@ extension LiveTVPrototypeImportModel {
                 }
             }
         }
+        return replacement == nil
     }
 
     public func setServerEnabled(
@@ -167,8 +195,8 @@ extension LiveTVPrototypeImportModel {
             }
             do {
                 let started = Date()
-                let availability = try await forceRefresh
-                    ? context.provider.refreshLiveTVAvailability() : context.provider.liveTVAvailability()
+                let discovery = try await context.provider.discoverLiveTV(forceRefresh: forceRefresh)
+                let availability = discovery.availability
                 let availabilityElapsed = HandoffDiagnostics.ms(started)
                 try Task.checkCancellation()
                 guard acceptServerResult(
@@ -200,7 +228,7 @@ extension LiveTVPrototypeImportModel {
                 case .available, .unsupportedPlaybackMode:
                     break
                 }
-                let channels = try await context.provider.liveTVChannels()
+                let channels = try await discovery.lineup(from: context.provider)
                 let lineupElapsed = HandoffDiagnostics.ms(started)
                 try Task.checkCancellation()
                 guard acceptServerResult(

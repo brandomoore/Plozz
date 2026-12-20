@@ -38,6 +38,10 @@ public enum SettingsSearchQualityNetwork: String, CaseIterable, Sendable {
 public enum SettingsSearchSubtitlePage: String, CaseIterable, Sendable {
     case appearance, outline, background, formatting, dual
 
+    package func availablePage(isLiveTV: Bool) -> Self {
+        isLiveTV && self == .dual ? .appearance : self
+    }
+
     public var title: LocalizedStringResource {
         switch self {
         case .appearance: "Appearance"
@@ -61,6 +65,14 @@ public enum SettingsSearchPage: String, CaseIterable, Sendable {
     case releaseNotes, publicMetaDB
     case trakt, simkl, wetrakr, anilist, myanimelist, lastfm
     case mdbList = "mdblist"
+
+    package static func trackerPages(weTrakr: Bool, music: Bool, publicMetaDB: Bool = true, mdbList: Bool = false) -> [Self] {
+        let pages: [Self] = [.trakt, .simkl, .wetrakr, .anilist, .myanimelist, .lastfm, .mdbList, .publicMetaDB]
+        return pages.filter {
+            ($0 != .wetrakr || weTrakr) && ($0 != .lastfm || music) && ($0 != .publicMetaDB || publicMetaDB)
+                && ($0 != .mdbList || mdbList)
+        }
+    }
 
     public var trackerAccount: (rowID: String, name: String)? {
         switch self {

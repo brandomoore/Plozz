@@ -3,6 +3,7 @@ import CoreModels
 import CoreUI
 import Foundation
 import MediaDownloads
+import DownloadRuntime
 import MetadataKit
 import MediaTransportCore
 import Observation
@@ -20,10 +21,7 @@ final class PlozziOSDownloadSubtitleState {
 @MainActor
 @Observable
 final class PlozziOSDownloadsModel {
-    struct TransferMetrics: Equatable {
-        let bytesPerSecond: Int64
-        let estimatedTimeRemaining: TimeInterval?
-    }
+    typealias TransferMetrics = DownloadTransferSampler.Metrics
 
     struct BatchGroup {
         let season: MediaItem
@@ -120,9 +118,9 @@ final class PlozziOSDownloadsModel {
         }
         await reload()
     }
-    private var artworkFiles: [String: PlozziOSDownloadArtworkIndex.Entry] = [:]
+    private var artworkFiles: [String: DownloadArtworkIndex.Entry] = [:]
     @ObservationIgnored
-    private let artworkIndex = PlozziOSDownloadArtworkIndex()
+    private let artworkIndex = DownloadArtworkIndex()
     @ObservationIgnored
     private var artworkNeedsRefresh = true
     @ObservationIgnored
@@ -203,8 +201,7 @@ final class PlozziOSDownloadsModel {
     private var renditionCapabilities: [String: RenditionCapability]
     private var renditionCapabilityTasks:
         [String: Task<Bool, any Error>] = [:]
-    private var speedSample: (date: Date, bytes: Int64)?
-    private var speedSamplesByKey: [String: (date: Date, bytes: Int64)] = [:]
+    @ObservationIgnored private var speedSampler = DownloadTransferSampler()
     private var drainingManagedRemovals = false
     private var lastManagedRemovalAttempt = Date.distantPast
     private var managedRemoval: (@Sendable (ManagedHTTPDownloadSource) async throws -> Void)?
@@ -571,23 +568,11 @@ final class PlozziOSDownloadsModel {
     }
 
     var customDownloadQuality: DownloadQuality? {
-        guard case .constrained = downloadQuality,
-              ![
-                  DownloadQuality.hd1080,
-                  .hd720,
-                  .sd480
-              ].contains(downloadQuality) else {
-            return nil
-        }
-        return downloadQuality
+        DownloadQuality.presets.contains(downloadQuality) ? nil : downloadQuality
     }
 
     var customDownloadQualityTitle: LocalizedStringResource? {
-        guard case .constrained(let constraint) = customDownloadQuality else {
-            return nil
-        }
-        let megabits = Double(constraint.maximumVideoBitrateBps) / 1_000_000
-        return "Custom • \(constraint.maximumHeight)p • \(megabits.formatted(.number.precision(.fractionLength(1)))) Mbps"
+        customDownloadQuality?.menuTitle
     }
 
     func refreshReducedQualitySupport(
@@ -774,11 +759,7 @@ final class PlozziOSDownloadsModel {
 
     func artworkURL(for record: DownloadedMediaRecord, role: PinnedMediaSnapshot.ArtworkRole) -> URL? {
         guard let entry = artworkFiles[record.identityKey], entry.matches(record) else { return nil }
-        return switch role {
-        case .landscape: entry.url
-        case .poster: entry.posterURL
-        case .logo: entry.logoURL
-        }
+        return entry.url(for: role)
     }
 
     func detailItem(for record: DownloadedMediaRecord) -> MediaItem? {
@@ -916,129 +897,15 @@ final class PlozziOSDownloadsModel {
                 "This item does not have a stable offline identity."
             )
         }
-        if let silo = provider as? SiloProvider {
-            let quality = requestedQuality ?? policy.quality
-            let preset = try SiloOfflineDownload.preset(quality)
-            let capability = try await silo.downloadCapability()
-            guard capability.quality_presets.contains(preset.name) else {
-                throw PlozziOSDownloadError.nativeServer("This Silo account cannot prepare the selected download quality.")
-            }
-            let detail = try await silo.item(id: item.id)
-            let selected = item.selectedVersionID.flatMap { id in detail.versions.first { $0.id == id } }
-                ?? detail.versions.first
-            guard let selected, item.selectedVersionID == nil || selected.id == item.selectedVersionID else {
-                throw AppError.notFound
-            }
-            return DownloadRequest.managedHTTP(
-                identity: identity,
-                source: ManagedHTTPDownloadSource(
-                    provider: .silo, accountID: silo.accountID, itemID: item.id, mediaSourceID: selected.id,
-                    quality: quality,
-                    includesAllAudioTracks: quality != .original,
-                    preferredAudioLanguages: preferredAudioLanguages(item)),
-                snapshot: snapshot(for: detail.taggingSource(item.sourceAccountID ?? silo.accountID)),
-                versionID: selected.id, versionLabel: selected.displayLabel,
-                groupID: groupID, batchID: batchID, batchKind: batchKind,
-                batchTitle: batchTitle, batchExpectedCount: batchExpectedCount,
-                expectedBytes: quality == .original ? selected.sizeBytes : nil,
-                fileExtension: quality == .original ? selected.container : "mp4", quality: quality)
+        return try await DownloadRequestBuilder.make(
+            item: item, provider: provider, kind: item.sourceAccountID.flatMap(providerKind),
+            identity: identity, snapshot: snapshot(for: item), versionID: item.selectedVersionID,
+            mediaSourceID: item.selectedVersionID, groupID: groupID, batchID: batchID, batchKind: batchKind,
+            batchTitle: batchTitle, batchExpectedCount: batchExpectedCount, quality: requestedQuality ?? policy.quality,
+            policy: policy, languages: preferredAudioLanguages(item)
+        ) {
+            _ = try await confirmReducedQualitySupport(for: item, provider: provider)
         }
-        let playback = try await provider.playbackInfo(
-            for: item.id,
-            mediaSourceID: item.selectedVersionID,
-            forceTranscode: false
-        )
-        // Scope the download to the version being downloaded so a title's 4K and
-        // 1080p copies are separate records — and so playback can tell which one
-        // is actually on disk instead of playing whichever exists.
-        let versionID = item.selectedVersionID
-        let versionLabel = item.versions
-            .first { $0.id == versionID }?
-            .displayLabel
-        let request: DownloadRequest
-        let quality = requestedQuality ?? policy.quality
-        switch playback.downloadableOriginalSource {
-        case .networkFile(let locator):
-            guard quality == .original else {
-                throw PlozziOSDownloadError.unavailable(
-                    "Network shares support Original quality only."
-                )
-            }
-            request = DownloadRequest.directShare(
-                identity: identity,
-                locator: locator,
-                snapshot: snapshot(for: item),
-                versionID: versionID,
-                versionLabel: versionLabel,
-                groupID: groupID,
-                batchID: batchID,
-                batchKind: batchKind,
-                batchTitle: batchTitle,
-                batchExpectedCount: batchExpectedCount,
-                expectedBytes: locator.representation.size,
-                quality: .original
-            )
-        case .authenticatedHTTP(let locator):
-            guard locator.deliveryMode == .directFile,
-                  let accountID = item.sourceAccountID,
-                  let kind = providerKind(accountID),
-                  kind != .mediaShare else {
-                throw PlozziOSDownloadError.unavailable(
-                    "This server did not provide a downloadable original file."
-                )
-            }
-            if quality != .original {
-                _ = try await confirmReducedQualitySupport(
-                    for: item,
-                    provider: provider
-                )
-            }
-            let source = ManagedHTTPDownloadSource(
-                provider: kind,
-                accountID: accountID,
-                itemID: item.id,
-                mediaSourceID: locator.mediaSourceID ?? item.selectedVersionID,
-                quality: quality,
-                includesAllAudioTracks: quality != .original
-                    && (kind == .plex || (kind == .emby && !playback.audioTracks.isEmpty)),
-                preferredAudioLanguages: preferredAudioLanguages(item)
-            )
-            if policy.maximumBytesPerSecond != nil, source.requiresUncappedRenditionTransfer {
-                throw PlozziOSDownloadError.unavailable(
-                    "This converted download cannot be speed-limited. Choose Original or set Download Speed to Full Speed."
-                )
-            }
-            let fileExtension = playback.sourceFileName.map {
-                ($0 as NSString).pathExtension
-            }
-            request = DownloadRequest.managedHTTP(
-                identity: identity,
-                source: source,
-                snapshot: snapshot(for: item),
-                versionID: versionID,
-                versionLabel: versionLabel,
-                groupID: groupID,
-                batchID: batchID,
-                batchKind: batchKind,
-                batchTitle: batchTitle,
-                batchExpectedCount: batchExpectedCount,
-                expectedBytes: quality == .original
-                    ? playback.sourceMetadata?.fileSizeBytes
-                    : Self.estimatedRenditionBytes(
-                        runtime: item.runtime,
-                        quality: quality
-                    ),
-                fileExtension: quality == .original
-                    ? fileExtension
-                    : (source.requiresUncappedRenditionTransfer ? "movpkg" : "mp4"),
-                quality: quality
-            )
-        case .publicURL, .networkDisc, .dlnaResource, nil:
-            throw PlozziOSDownloadError.unavailable(
-                "This playback source cannot be downloaded for offline use."
-            )
-        }
-        return request
     }
 
     private func confirmReducedQualitySupport(
@@ -1227,7 +1094,7 @@ final class PlozziOSDownloadsModel {
             var unattachedFile: URL?
             do {
                 try Task.checkCancellation()
-                if let localURL, await PlozziOSDownloadArtwork.isValidFile(at: localURL) { continue }
+                if localURL != nil { continue }
                 guard acceptsNewWork, applicationIsActive, !OfflineMode.shared.isEnabled,
                       artworkNetworkConditions.map(policy.allows) == true,
                       let current = await registry.record(forKey: identityKey),
@@ -1534,18 +1401,8 @@ final class PlozziOSDownloadsModel {
         )
     }
 
-    static func estimatedRenditionBytes(
-        runtime: TimeInterval?,
-        quality: DownloadQuality
-    ) -> Int64? {
-        guard let runtime, runtime > 0,
-              case .constrained(let constraint) = quality else {
-            return nil
-        }
-        let audioAndContainerBitsPerSecond = 256_000.0
-        let estimatedBits = runtime
-            * (Double(constraint.maximumVideoBitrateBps) + audioAndContainerBitsPerSecond)
-        return Int64((estimatedBits / 8).rounded(.up))
+    static func estimatedRenditionBytes(runtime: TimeInterval?, quality: DownloadQuality) -> Int64? {
+        DownloadRequestBuilder.estimatedRenditionBytes(runtime: runtime, quality: quality)
     }
 
     private static func invalidateLegacyPlexRenditions(
@@ -2047,7 +1904,7 @@ final class PlozziOSDownloadsModel {
         guard generation == reloadGeneration else { return }
         if let storage {
             let artworkRevision = artworkRefreshRevision
-            let files: [String: PlozziOSDownloadArtworkIndex.Entry]
+            let files: [String: DownloadArtworkIndex.Entry]
             do {
                 files = try await artworkIndex.snapshot(
                     records: refreshed, storage: storage, refreshing: artworkNeedsRefresh
@@ -2224,68 +2081,17 @@ final class PlozziOSDownloadsModel {
     private func sampleTransferSpeed(
         _ refreshed: [DownloadedMediaRecord]
     ) {
-        let active = refreshed.filter { $0.status == .downloading }
-        guard !active.isEmpty else {
-            metricsExpiryTask?.cancel()
-            metricsExpiryTask = nil
-            speedSample = nil
-            speedSamplesByKey = [:]
-            transferMetricsByKey = [:]
-            aggregateBytesPerSecond = 0
-            return
-        }
-        let now = Date()
-        let activeKeys = Set(active.map(\.identityKey))
-        speedSamplesByKey = speedSamplesByKey.filter {
-            activeKeys.contains($0.key)
-        }
-        var metrics = transferMetricsByKey.filter {
-            activeKeys.contains($0.key)
-        }
-        for record in active {
-            if let sample = speedSamplesByKey[record.identityKey] {
-                let interval = now.timeIntervalSince(sample.date)
-                if interval >= 0.4 {
-                    let speed = max(
-                        0,
-                        Int64(
-                            Double(record.bytesDownloaded - sample.bytes)
-                                / interval
-                        )
-                    )
-                    let eta: TimeInterval?
-                    if speed > 0,
-                       let total = record.totalBytes,
-                       total > record.bytesDownloaded {
-                        eta = TimeInterval(total - record.bytesDownloaded)
-                            / TimeInterval(speed)
-                    } else {
-                        eta = nil
-                    }
-                    metrics[record.identityKey] = TransferMetrics(
-                        bytesPerSecond: speed,
-                        estimatedTimeRemaining: eta
-                    )
-                    speedSamplesByKey[record.identityKey] = (
-                        now,
-                        record.bytesDownloaded
-                    )
-                }
-            } else {
-                speedSamplesByKey[record.identityKey] = (
-                    now,
-                    record.bytesDownloaded
-                )
-            }
-        }
-        transferMetricsByKey = metrics
-        aggregateBytesPerSecond = metrics.values.reduce(0) {
+        speedSampler.update(refreshed)
+        transferMetricsByKey = speedSampler.metrics
+        aggregateBytesPerSecond = transferMetricsByKey.values.reduce(0) {
             $0 + $1.bytesPerSecond
         }
         metricsExpiryTask?.cancel()
+        guard !transferMetricsByKey.isEmpty else { metricsExpiryTask = nil; return }
         metricsExpiryTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: 5_000_000_000)
             guard !Task.isCancelled else { return }
+            self?.speedSampler = DownloadTransferSampler()
             self?.transferMetricsByKey = [:]
             self?.aggregateBytesPerSecond = 0
             if let self {
@@ -2293,15 +2099,6 @@ final class PlozziOSDownloadsModel {
             }
         }
 
-        let bytes = active.reduce(0) { $0 + $1.bytesDownloaded }
-        if let speedSample {
-            let interval = now.timeIntervalSince(speedSample.date)
-            if interval >= 0.4 {
-                self.speedSample = (now, bytes)
-            }
-        } else {
-            speedSample = (now, bytes)
-        }
     }
 
     private static func loadPolicy(key: String) -> DownloadNetworkPolicy {
@@ -2326,18 +2123,6 @@ final class PlozziOSDownloadsModel {
             return [:]
         }
         return capabilities
-    }
-}
-
-enum PlozziOSDownloadError: LocalizedError {
-    case unavailable(String)
-    case nativeServer(LocalizedStringResource)
-
-    var errorDescription: String? {
-        switch self {
-        case .unavailable(let message): message
-        case .nativeServer(let message): String(localized: message) // l10n:content — LocalizedError requires resolved text.
-        }
     }
 }
 #endif

@@ -6,7 +6,7 @@ Plozz has three distinct version values:
 | --- | --- | --- |
 | Public release `version` | `2026.9.29` | Release date shown in About and update history |
 | Apple `marketingVersion` | `2026.9.25` | `CFBundleShortVersionString` and App Store Connect's version series |
-| `build` | `51` or `"51.1"` | `CFBundleVersion`, selected above existing TestFlight builds on either platform |
+| `build` | `51` or `"51.1"` | `CFBundleVersion`, selected above existing TestFlight builds across all platforms |
 
 Keep the familiar date-and-build identity: **2026.9.29 (45)**. About retains
 its separate Version and Build fields; tester notes and GitHub release titles
@@ -20,7 +20,7 @@ Use no leading zeros in build values. The first component is 1–9999 and later
 components are 0–99. Trailing zero components are numerically equivalent, so
 `51.1` and `51.1.0` cannot identify separate releases.
 
-Keep Apple's existing version series only while it is open on **both** platforms.
+For paired iOS/tvOS delivery, keep Apple's existing version series only while it is open on **both** platforms.
 Compare the proposed Apple version with each platform's approved App Store
 versions before choosing an incremental release. An available TestFlight build
 does not mean Apple still accepts uploads for that version. If either platform
@@ -74,11 +74,12 @@ Each intended distribution gets its own entry, notes, and build number. Retries
 reuse that exact identity; Git pushes and local builds do not allocate releases.
 Do not add a new entry merely to compile or merge code.
 The distribution lane uses the selected catalog build verbatim and rejects
-collisions or older values on either platform within the Apple version series.
+collisions or older values on iOS, tvOS or macOS within the Apple version series.
 An archive without a selected release defaults to the next whole-number build.
 
-Platform-specific notes use `{"text": "...", "platforms": ["tvOS"]}` or `["iOS"]`;
-plain strings apply to both. New-format rendered notes begin with the public
+Platform-specific notes use `{"text": "...", "platforms": ["tvOS"]}`, `["iOS"]` or
+`["macOS"]`. Unscoped items apply to iOS and tvOS, not to native Mac.
+New-format rendered notes begin with the public
 Plozz date and build so testers can identify the release even while TestFlight's
 Apple version is unchanged. For an empty platform, review the beta lane's exact fallback:
 
@@ -116,6 +117,32 @@ PLOZZ_RELEASE_ID=release/045 fastlane beta --env fastlane
 # Separate App Store upload; does not automatically submit App Store review.
 PLOZZ_RELEASE_ID=release/045 fastlane release --env fastlane
 ```
+
+### Native Mac TestFlight
+
+Use the existing `com.thatcube.Plozz` app record. Before the first Mac beta,
+add the macOS platform with the approved Apple version in App Store Connect.
+The lane reads that version history before archiving and again before upload;
+it stops if history is missing and never creates or edits a store version.
+The public external group must already exist. No App Store submission is involved.
+
+Use a separate catalog entry with `["macOS"]` on every item. The Mac beta and
+paired beta reject each other's entries. Review the Mac rendering for the exact
+candidate before archiving. The pinned engine uses `Float16` on Mac, so this
+path targets Apple silicon only. It does not distribute an Intel build.
+
+```sh
+python3 tools/release-notes.py render --release-id "$PLOZZ_RELEASE_ID" --platform macOS
+# Only for an approved Mac-only candidate:
+fastlane beta platform:macos --env fastlane
+```
+
+This selects only `PlozzMac`, exports `build/Plozz-macOS.pkg`, checks the
+installer and embedded app/widget signatures, release identity, sandbox,
+App Group, production push and CloudKit, and verifies archive symbols.
+The same upload worker targets `Plozz External` and checks the returned
+`MAC_OS` build before distribution. Verify processing, beta review and
+external availability separately. Do not rerun an uncertain upload.
 
 ### Queued App Store screenshots
 
@@ -177,7 +204,7 @@ Release configurations and selected distribution identities always suppress it.
 `CFBundleVersion`, extension parity, crash/protocol identifiers and release
 number allocation remain numeric and unchanged.
 
-Before uploading, both distribution lanes check both exported IPAs' platform, identifier,
+Before uploading, the paired distribution lanes check both exported IPAs' platform, identifier,
 Apple version/build, and public release version/ID. A mismatch stops both uploads.
 
 The canonical iOS archive embeds `PlugIns/PlozzWidgets.appex`

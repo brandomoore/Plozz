@@ -1415,15 +1415,38 @@ rendered frame pacing or physical-device network latency.
 
 `mobile-profile-library-selection` mounts the production mobile Libraries page
 for a new profile with twenty synthetic servers and 120 libraries. Each sample
-performs four native switch changes at 400 ms intervals and twelve library
-visibility changes through the production model at 30 ms intervals, requiring
-the final account/library choices and discovered inventory to remain correct.
+performs four server changes at 400 ms intervals and twelve library visibility
+changes through the production model at 30 ms intervals. As in the shell
+workload, disabling the first server uses its native switch; restoring it uses
+its account ID because the excluded server's row disappears. Each change must
+preserve the other memberships, and the final library choice must persist.
 It counts provider constructions, library requests, and the maximum scheduling
 gap of a 2 ms main-actor heartbeat. The separate rapid-switch regression checks
 immediate persistence, retained library choices, and isolation after switching
 profiles without waiting for each switch animation.
 
-On the same iPhone 17 Pro / iOS 26.2 simulator workload, baseline run
+The native Mac comparison mounts **Manage Profiles** offscreen with the same
+20 sources, 120 movie libraries and input cadence. Use the first server's
+switch for all four changes, scroll to its first library and alternate that
+switch twelve times. Mac stages edits, so measure **Save** separately. Check
+that the saved membership and hidden library survive reopening without changing
+the other viewer. `MacProfileManagementTests.testLargeProfileKeepsDraftAcrossRecycledRowsUntilSave`
+covers row reuse and a changed membership without a machine-specific timing limit.
+
+In five optimized passes after warmup, replacing the grouped form (`8a4742087`)
+with a native list reduced the median worst main-actor gap during server changes
+from 342 to 15 ms and median editing CPU time from 1,827 to 342 ms. Scrolling
+to the first library and changing it took more work up front: the library
+phase's median worst gap rose from 41 to 51 ms. Across all edits the median
+worst gap was 51 ms, compared with 63 ms for the isolated iPad Simulator page
+and 80 ms for the iPad shell (13-inch iPad Pro, iOS 26.2,
+`7170bf722b1c4e6299c3f4c62c8b523c`). Both iPad scenarios requested library
+names 78 times per pass (19 + 20 + 19 + 20). Mac made no further requests
+after inventory loading, including during Save. Median Save time went from
+129 to 113 ms and still included replacing all 20 library owners. These are
+scheduling and model measurements, not frame timings or subsequent Home loads.
+
+On the earlier iPhone 17 Pro / iOS 26.2 simulator workload, baseline run
 `4f640e9e798f4016a152d0618e1223b2` and candidate
 `6f2cadd6d0284bcba79c038108c1a3c8` reduced provider constructions per sample from
 78 to 2, median app-process CPU from 791.870 to 442.337 ms, and the median

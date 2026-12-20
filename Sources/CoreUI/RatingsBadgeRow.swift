@@ -1,6 +1,7 @@
 #if canImport(SwiftUI)
 import SwiftUI
 import CoreModels
+import SharedRendering
 
 /// A horizontal row of external rating badges (IMDb, Rotten Tomatoes, …) for
 /// the item detail screen, sized to sit inline beside the year/runtime facts.
@@ -47,7 +48,6 @@ public struct RatingsBadgeRow: View {
 /// An age recommendation, deliberately separate from a review score or certification.
 public struct FamilyGuidanceAgeBadge: View {
     private let age: Double
-    @Environment(\.locale) private var locale
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.mediaBadgeScale) private var containerScale
     @Environment(\.metadataTextScale) private var textScale
@@ -58,21 +58,13 @@ public struct FamilyGuidanceAgeBadge: View {
     }
 
     public var body: some View {
-        HStack(spacing: iconToAgeSpacing) {
-            FamilyGuidanceIcon(size: iconSize)
-            Text(verbatim: age.formatted(.number.locale(locale).precision(.fractionLength(0...1))) + "+")
-                .font(valueFont)
-                .monospacedDigit()
-                .plozzForeground(.primary)
-        }
-        .fixedSize(horizontal: true, vertical: false)
-        .layoutValue(
-            key: WrappingHStackLayout.AdjacentSpacing.self,
-            value: MetadataBadgeSpacing.ratingGap(for: dynamicTypeSize) * containerScale * textScale
-        )
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Common Sense Media, recommended age \(age, format: .number.precision(.fractionLength(0...1))) and older")
-        .accessibilityIdentifier("family-guidance-age-badge")
+        FamilyGuidanceAgeLabel(age: age, size: iconSize, spacing: iconToAgeSpacing, assets: .module)
+            .font(valueFont)
+            .plozzForeground(.primary)
+            .layoutValue(
+                key: WrappingHStackLayout.AdjacentSpacing.self,
+                value: MetadataBadgeSpacing.ratingGap(for: dynamicTypeSize) * containerScale * textScale
+            )
     }
 
     private var iconToAgeSpacing: CGFloat {
@@ -136,7 +128,7 @@ public struct RatingBadge: View {
 
     private var iconSize: CGFloat {
         #if os(iOS)
-        return horizontalSizeClass == .compact ? 18 : 20
+        return horizontalSizeClass == .compact ? 18 : RatingSourceMetrics.regularSize
         #else
         return 24
         #endif
@@ -155,7 +147,7 @@ public struct RatingBadge: View {
     }
 
     public var body: some View {
-        HStack(spacing: MetadataBadgeSpacing.iconToValue * badgeScale) {
+        HStack(spacing: RatingSourceMetrics.iconToValue * badgeScale) {
             icon
             Text(rating.displayValue)
                 .font(valueFont)
@@ -191,7 +183,6 @@ public struct RatingBadge: View {
 public struct RatingSourceIcon: View {
     private let rating: ExternalRating
     private let size: CGFloat
-    @Environment(\.themePalette) private var palette
 
     public init(rating: ExternalRating, size: CGFloat) {
         self.rating = rating
@@ -199,117 +190,10 @@ public struct RatingSourceIcon: View {
     }
 
     public var body: some View {
-        if let display = rating.providerDisplay, rating.source != .tmdb, rating.source != .letterboxd {
-            Text(verbatim: display.name)
-                .font(.system(size: size * 0.65, weight: .semibold))
-                .lineLimit(1)
-                .minimumScaleFactor(0.5)
-        } else {
-            brandedIcon
+        RatingSourceMark(rating: rating, size: size, assets: .module) {
+            $0.plozzForeground(.secondary)
         }
     }
-
-    @ViewBuilder
-    private var brandedIcon: some View {
-        switch rating.source.icon {
-        case .star:
-            Image(systemName: "star.fill")
-                .font(.system(size: size * 0.8, weight: .semibold))
-                .foregroundStyle(Self.starGold)
-        case .letterboxd:
-            ratingArtwork("LetterboxdDots", aspect: 2.7)
-        case .anilist:
-            // AniList ships two lock-ups: the "A" is white on one and near-black
-            // on the other, and only the blue bar is constant. Pick by the theme's
-            // own luminance rather than the system colour scheme, because the tile
-            // sits on the palette's surface — which a user can set independently of
-            // the device appearance. tvOS focus keeps that surface (it deliberately
-            // never inverts to a white plate), so the same choice holds focused.
-            ratingArtwork(
-                palette.isLight ? "AniListLogoOnLight" : "AniListLogoOnDark",
-                aspect: 1.309
-            )
-        case .imdb:
-            Image("IMDbLogo", bundle: .module)
-                .resizable()
-                .scaledToFit()
-                .frame(width: size * 1.83, height: size * 0.92)
-        case .tmdb:
-            Image("TMDBPrimaryShortBlue", bundle: .module)
-                .resizable()
-                .scaledToFit()
-                .frame(width: size * 1.75, height: size * 0.75)
-        case .tomato:
-            // The Tomatometer's two states. `freshness` already applies the
-            // standard 60% cutoff (and defers to an explicit verdict when the
-            // source supplied one) — it just had nothing rendering it until now,
-            // so a 24% film wore the same cheerful tomato as a 98% one.
-            rating.freshness == .rotten
-                ? ratingArtwork("RatingTomatoRotten", aspect: 1.029)
-                : ratingArtwork("RatingTomatoFresh", aspect: 0.967)
-        case .popcorn:
-            // The audience pair carries white inside the tub, and the light
-            // theme's card surface is pure white — so unlike the solid-colour
-            // tomato and splat, these need the light/dark variant treatment.
-            rating.freshness == .rotten
-                ? ratingArtwork(popcornAsset(rotten: true), aspect: 1.331)
-                : ratingArtwork(popcornAsset(rotten: false), aspect: 0.754)
-        case .metacritic:
-            metacriticChip
-        case .critic:
-            Image(systemName: "quote.bubble.fill")
-                .font(.system(size: size * 0.78, weight: .semibold))
-                .plozzForeground(.secondary)
-        }
-    }
-
-    /// A branded rating mark, sized so every source carries the same optical
-    /// weight beside its score.
-    ///
-    /// Height alone is the wrong yardstick here: these marks run from a tall
-    /// narrow tub (0.75) to a wide tipped one (1.33), and matching their heights
-    /// would leave the tall one towering over the wide one. Holding the geometric
-    /// mean constant instead keeps them looking the same size whatever their
-    /// proportions.
-    ///
-    /// Each asset's canvas is cropped to its artwork, so the frame *is* the mark.
-    /// A square frame around a centred mark keeps the canvas margin as dead space
-    /// between the icon and its number — which is why the tomato and popcorn used
-    /// to sit noticeably further from their scores than the tight-cropped IMDb and
-    /// TMDB lock-ups did.
-    private func ratingArtwork(_ name: String, aspect: CGFloat) -> some View {
-        let mass = size * 0.95
-        return Image(name, bundle: .module)
-            .resizable()
-            .scaledToFit()
-            .frame(width: mass * sqrt(aspect), height: mass / sqrt(aspect))
-    }
-
-    private func popcornAsset(rotten: Bool) -> String {
-        let base = rotten ? "RatingPopcornRotten" : "RatingPopcornFresh"
-        return palette.isLight ? base + "OnLight" : base
-    }
-
-    private var metacriticChip: some View {
-        Text(String(Int(rating.value.rounded())))
-            .font(.system(size: size * 0.75, weight: .bold))
-            .monospacedDigit()
-            .foregroundStyle(.white)
-            .frame(width: size * 1.42, height: size * 1.42)
-            .background(metacriticColor, in: RoundedRectangle(cornerRadius: size / 4, style: .continuous))
-    }
-
-    private var metacriticColor: Color {
-        let score = rating.value
-        if score >= 61 { return Self.metacriticGreen }
-        if score >= 40 { return Self.metacriticYellow }
-        return Self.metacriticRed
-    }
-
-    static let starGold = Color(red: 0.96, green: 0.77, blue: 0.13)
-    static let metacriticGreen = Color(red: 0.40, green: 0.73, blue: 0.27)
-    static let metacriticYellow = Color(red: 1.0, green: 0.80, blue: 0.0)
-    static let metacriticRed = Color(red: 0.98, green: 0.27, blue: 0.20)
 }
 
 /// A score and its source, optionally content-sized for a compact detail strip.

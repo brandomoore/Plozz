@@ -2,40 +2,8 @@ import AetherEngine
 import CoreModels
 import FeaturePlayback
 import Foundation
-import MediaTransportCore
 
 enum PlozzigenPlaybackFailure {
-    static func networkFileReason(_ error: Error) -> NetworkFilePlaybackEvidence.Reason {
-        if error is CancellationError { return .cancelled }
-        guard let error = error as? MediaTransportError else { return .other }
-        switch error {
-        case .invalidInput: return .invalidInput
-        case .unsupportedCapability: return .unsupportedCapability
-        case .unsupportedRange: return .unsupportedRange
-        case .authentication: return .authentication
-        case .trust: return .trust
-        case .permissionDenied: return .permissionDenied
-        case .protocolViolation: return .protocolViolation
-        case .timeout: return .timeout
-        case .resourceBusy: return .resourceBusy
-        case .sourceChanged: return .sourceChanged
-        case .cancelled: return .cancelled
-        case .transport: return .transport
-        }
-    }
-
-    static func networkFileError(_ error: Error, stage: NetworkFilePlaybackEvidence.Stage) -> NetworkFilePlaybackEvidence {
-        var evidence = NetworkFilePlaybackEvidence(stage: stage)
-        evidence.reason = networkFileReason(error)
-        if case .transport(let code) = error as? MediaTransportError {
-            evidence.transportCode = Int32(exactly: code)
-        } else if let error = error as? URLError {
-            evidence.reason = error.code == .cancelled ? .cancelled : .transport
-            evidence.transportCode = Int32(exactly: error.code.rawValue)
-        }
-        return evidence
-    }
-
     static func addDecoderEvidence(to evidence: inout NetworkFilePlaybackEvidence, info: PlaybackErrorInfo?, error: Error?) {
         if let code = info?.ffmpegErrorCode, code < 0 { evidence.ffmpegCode = Int32(exactly: code) }
         guard let error else { return }

@@ -2,6 +2,18 @@ import XCTest
 @testable import CoreModels
 
 final class SubtitleSelectionTests: XCTestCase {
+    func testRenewedSidecarDoesNotFollowAReassignedStreamPath() {
+        let saved = MediaTrack(id: 4, kind: .subtitle, displayTitle: "English", sourceTitle: "Signs", language: "eng",
+                               deliverySource: .localFile(URL(fileURLWithPath: "/subtitles/4.srt")), isExternal: true)
+        var other = saved
+        other.sourceTitle = "Full"
+        var renewed = saved
+        renewed.id = 9
+        renewed.deliverySource = .localFile(URL(fileURLWithPath: "/subtitles/9.srt"))
+        XCTAssertEqual(saved.matchingDeliveredSubtitle(in: [other, renewed]), renewed)
+        XCTAssertNil(saved.matchingDeliveredSubtitle(in: [other]))
+    }
+
     func testCallersWithoutSDHPreferencePreserveExistingStreamOrder() {
         let sdh = MediaTrack(id: 1, kind: .subtitle, displayTitle: "English SDH", language: "en")
         let regular = MediaTrack(id: 2, kind: .subtitle, displayTitle: "English", language: "en")

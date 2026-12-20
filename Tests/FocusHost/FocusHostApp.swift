@@ -76,6 +76,7 @@ struct FocusHostApp: App {
 
     init() {
         firstFrame = SignInFirstFrameRun.requested()
+        signalProbeReadiness()
         if let delay = ProcessInfo.processInfo.environment["PLOZZ_TEST_CONTROLS_DELAY"].flatMap(Double.init) {
             UserDefaults.standard.register(defaults: [PlaybackControlsDelay.storageKey: delay])
         }
@@ -95,12 +96,16 @@ struct FocusHostApp: App {
 
     @ViewBuilder
     private var fixture: some View {
-            if let firstFrame {
+            if let name = ProcessInfo.processInfo.environment["PLOZZ_FEATURE_SHOT"] {
+                FeatureShot(name: name) { signalProbeReadiness(mounted: name) }
+            } else if let firstFrame {
                 SignInFirstFrameFixture(run: firstFrame)
             } else if ProcessInfo.processInfo.arguments.contains("--tracker-history-import-fixture") {
                 TrackerHistoryImportFixture()
             } else if ProcessInfo.processInfo.arguments.contains("--publicmetadb-pairing-fixture") {
                 PublicMetaDBPairingFixture()
+            } else if ProcessInfo.processInfo.arguments.contains("--stream-sync-probe") {
+                StreamSyncProbe().ignoresSafeArea()
             } else if ProcessInfo.processInfo.arguments.contains("--ass-sync-capture") {
                 ASSSyncCapture().ignoresSafeArea()
             } else if ProcessInfo.processInfo.arguments.contains("--upcoming-capture-fixture") {
@@ -119,6 +124,8 @@ struct FocusHostApp: App {
                 LiveTVRootFixture()
             } else if ProcessInfo.processInfo.arguments.contains("--multiview-fixture") {
                 MultiviewFixture()
+            } else if ProcessInfo.processInfo.arguments.contains("--trailer-folder-fixture") {
+                TrailerFolderFixture()
             } else if ProcessInfo.processInfo.arguments.contains("--disc-review-fixture") {
                 DiscReviewFixture()
             } else if ProcessInfo.processInfo.arguments.contains("--detail-information-fixture") {
@@ -157,6 +164,10 @@ struct FocusHostApp: App {
                 DeepLinkResumeFixture()
             } else if ProcessInfo.processInfo.arguments.contains("--server-address-fixture") {
                 ServerAddressNavigationFixture()
+            } else if ProcessInfo.processInfo.arguments.contains("--probe-appearance-fixture") {
+                ProbeAppearanceFixture(page: .theme)
+            } else if ProcessInfo.processInfo.arguments.contains("--probe-cards-fixture") {
+                ProbeAppearanceFixture(page: .cards)
             } else if ProcessInfo.processInfo.arguments.contains("--read-ahead-settings-fixture") {
                 PlaybackReadAheadFixture()
             } else if ProcessInfo.processInfo.arguments.contains("--external-player-settings-fixture") {

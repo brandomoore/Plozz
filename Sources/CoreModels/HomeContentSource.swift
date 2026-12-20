@@ -78,6 +78,21 @@ public struct HomeContentSource: Codable, Hashable, Sendable, Identifiable {
         self.init(feed: .home(home), title: home.rawValue)
     }
 
+    public init?(choice: HomeRowChoice, accounts: [ResolvedAccount]) {
+        let owner = choice.serverRow?.accountID ?? choice.library?.accountID
+        guard let account = accounts.first(where: { $0.account.id == owner }) else { return nil }
+        let feed: Feed
+        if let server = choice.serverRow {
+            guard ![.libraries, .liveTV].contains(server.section.kind) else { return nil }
+            feed = .server(server.section)
+        } else if let library = choice.library, case let .library(_, section) = choice.id {
+            feed = .recommendation(sectionID: section, kind: library.library.kind)
+        } else { return nil }
+        self.init(feed: feed, accountID: account.account.id,
+                  serverUserID: account.plexHomeUserID ?? account.provider.session.userID,
+                  libraryID: choice.serverRow?.section.libraryID ?? choice.library?.library.id, title: choice.title)
+    }
+
     public init(mdbList: MDBListReference) {
         switch mdbList.id {
         case let .list(id): self.init(feed: .mdbList(id), title: mdbList.title)

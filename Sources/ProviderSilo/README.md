@@ -20,11 +20,20 @@ require server verification. Each connection retains that server profile's
 library restrictions and watch history; Plozz profiles choose which connections
 they use.
 
+Pairing and synced enrollment send the same device label and platform, for
+example **Plozz for Mac** and **macOS**. Silo controls the rest of the
+[approval page](https://github.com/Silo-Server/silo-server/blob/06d028e8dfd2412ddc17ac2557e14c5d78919309/web/src/pages/ActivateDevice.tsx),
+which may still refer to a TV. The sign-in poll and playback start identify
+the same installation. The server's `installation_id` and selected profile
+remain separate from the client's `X-Silo-Device-Id`.
+
 Silo's [native item detail](https://github.com/Silo-Server/silo-server/blob/66b836f82a32de2fb3e5dfae6c285c19eea1096d/contracts/api/v2/openapi.json)
 lists local trailer and teaser files in `extras`. Plozz plays the extra's own
 `content_id`, not the parent title or `file_id`. YouTube trailers and teasers
 in `videos` are external links; they never autoplay. Browsing a title does
-not trigger a server metadata refresh.
+not trigger a server metadata refresh. The trailers capability describes
+per-item refresh, not a feed of upcoming movies. Discover can use another
+connected Plex server's queue for a verified copy of the same movie.
 
 Nearby-server search probes Silo's standard HTTP port 8090 on directly connected
 private IPv4 LANs. It validates the native v2 system identity and pairing

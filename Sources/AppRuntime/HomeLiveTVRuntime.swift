@@ -209,6 +209,14 @@ private struct HomeLiveTVScope: ViewModifier {
                 }
                 refresh()
             }
+            .onChange(of: model.spokenRequest?.id, initial: true) { _, id in
+                guard let id, let request = model.spokenRequest, request.id == id else { return }
+                guard identity.approval != nil, request.authorization == accounts.liveTVAuthorizationID,
+                      isAuthorized(), navigate() else {
+                    model.finishChannel(id, error: AppError.accessRestricted)
+                    return
+                }
+            }
             .onDisappear { model.cancelRequest() }
             .onChange(of: model.snapshot, initial: true) { _, _ in refresh() }
             .onReceive(NotificationCenter.default.publisher(for: .plozzLiveTVPreferencesDidChange)

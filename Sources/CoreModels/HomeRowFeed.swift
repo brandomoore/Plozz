@@ -83,6 +83,33 @@ public struct HomeRowPage: Sendable {
 }
 
 public extension MediaProvider {
+    package func homeRecentSection(
+        in library: MediaLibrary, limit: Int, hideWatched: Bool
+    ) async throws -> [LibrarySection] {
+        let page = try await libraryRecentlyAddedPage(
+            in: library.id, kind: library.kind, startIndex: 0,
+            limit: HomeRecentlyAddedPolicy.requestLimit(limit, hideWatched: hideWatched)
+        )
+        let items = hideWatched ? try await recentlyAddedWatchState(page.items) : page.items
+        return items.isEmpty ? [] : [LibrarySection(
+            id: "recentlyAdded", title: "Recently Added in \(library.title)",
+            localizedTitle: "Recently Added in \(library.title)", style: .poster, items: items
+        )]
+    }
+
+    package func homeRecommendations(
+        in library: AggregatedLibrary, limit: Int, customization: HomeRowCustomization?, discovering: Bool = false
+    ) async throws -> [LibrarySection] {
+        if customization == nil && !discovering {
+            return try await libraryHubs(libraryID: library.library.id, kind: library.library.kind, limit: limit)
+        }
+        let includeOptional = discovering || customization?.defaults == .legacy || customization?.shown.contains {
+            $0.libraryKey == library.key && $0.libraryKind == .hubs
+        } == true
+        return try await homeHubs(libraryID: library.library.id, kind: library.library.kind,
+                                  limit: limit, includeUnpromoted: includeOptional)
+    }
+
     func libraryRecentlyAddedPage(in libraryID: String, kind: MediaItemKind, startIndex: Int, limit: Int) async throws -> HomeRowPage {
         try await catalogRecentlyAddedPage(in: libraryID, kind: kind, startIndex: startIndex, limit: limit)
     }

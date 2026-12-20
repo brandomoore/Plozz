@@ -1,8 +1,16 @@
 # Seerr connections
 
 `SeerService` owns the active profile's saved connections, selected browsing
-server, request destination, and credential lifecycle. Both app shells use the
-same `SeerConnectionsView` and authentication implementation.
+server, request destination, and credential lifecycle. Apple TV and mobile use
+`SeerConnectionsView`. The [native Mac app](../AppShellMac/README.md) uses
+`MacSeerSettings` and `MacSeerSignIn` with the same authentication, permission
+checks, request choices and profile-bound storage. Mac starts server discovery
+when the user opens setup and retires the service when the viewer changes.
+
+`CinemaPreviewActionModel` is shared by the Mac, mobile and TV players. Only
+the movie advertised by a verified trailer can supply an action. The model
+rechecks identity, ownership and request availability; the active player owns
+the presentation and pauses while a request needs a decision.
 
 ## Sign-in
 

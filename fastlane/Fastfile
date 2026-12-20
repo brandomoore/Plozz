@@ -1,4 +1,4 @@
-# Fastfile — App Store Connect automation for Plozz (tvOS + iOS/iPadOS)
+# Fastfile — App Store Connect automation for Plozz
 #
 # Authentication uses an App Store Connect API key (no Apple ID / 2FA needed),
 # which is required for unattended runs and CI. Provide these via env vars
@@ -10,12 +10,14 @@
 #
 # Usage (Fastlane installed via Homebrew):
 #   PLOZZ_RELEASE_ID=release/NNN fastlane beta
-#                       # validate catalog entry + build + upload to TestFlight
+#                       # tvOS and iOS/iPadOS TestFlight
+#   PLOZZ_RELEASE_ID=release/NNN fastlane beta platform:macos
+#                       # native Mac TestFlight only
 #   fastlane build      # archive an .ipa locally, no upload
 #   PLOZZ_RELEASE_ID=release/NNN fastlane release
 #                       # validate catalog entry + build + upload to App Store
 #
-# Both platform binaries use the existing Plozz App Store Connect record and
+# All platform binaries use the existing Plozz App Store Connect record and
 # bundle ID. Distribution signing is handled automatically by `build` via
 # -allowProvisioningUpdates + the API key.
 
@@ -53,6 +55,23 @@ RELEASE_TARGETS = [
     archive_path: File.join(OUTPUT_DIR, "Plozz-iOS.xcarchive")
   }
 ].freeze
+MAC_BETA_TARGET = {
+  name: "macOS",
+  scheme: "PlozzMac",
+  platform: "osx",
+  notes_platform: "macOS",
+  asc_platform: "MAC_OS",
+  output_name: "Plozz-macOS.pkg",
+  archive_path: File.join(OUTPUT_DIR, "Plozz-macOS.xcarchive")
+}.freeze
+
+def beta_targets(options)
+  return RELEASE_TARGETS if options.nil? || options.empty?
+  return [MAC_BETA_TARGET] if options.keys == [:platform] && options[:platform] == "macos"
+
+  UI.user_error!("Use platform:macos for Mac only, or omit options for tvOS and iOS/iPadOS.")
+end
+
 # External TestFlight beta group builds are distributed to (created once in the
 # App Store Connect web UI). The internal group already has access to all builds
 # automatically, so `beta` only has to add + submit for this external one.
@@ -157,7 +176,7 @@ def release_build_tag(value)
 end
 
 # Query unmodified ASC strings: latest_testflight_build_number truncates dotted
-# values. Check every page and both platforms before accepting the catalog's build.
+# values. All platforms share one catalog and release tag namespace.
 def next_build_number
   asc_api_key
   app = Spaceship::ConnectAPI::App.find(APP_IDENTIFIER)
@@ -166,7 +185,7 @@ def next_build_number
     filter: { app: app.id, "preReleaseVersion.version" => marketing_version },
     includes: "preReleaseVersion", limit: 200
   ).all_pages.flat_map(&:to_models)
-  platforms = RELEASE_TARGETS.map { |target| target.fetch(:asc_platform) }
+  platforms = (RELEASE_TARGETS + [MAC_BETA_TARGET]).map { |target| target.fetch(:asc_platform) }
   latest = builds.select { |build| platforms.include?(build.platform) }
                  .map { |build| release_build_components(build.version) }.max || [0, 0, 0]
   selected = if ENV["PLOZZ_RELEASE_ID"].to_s.strip.empty?
@@ -175,7 +194,7 @@ def next_build_number
                release_notes_entry.fetch("build").to_s
              end
   unless (release_build_components(selected) <=> latest) == 1
-    UI.user_error!("Selected build #{selected} must be newer than the existing TestFlight builds on both platforms.")
+    UI.user_error!("Selected build #{selected} must be newer than the existing TestFlight builds on all platforms.")
   end
   selected
 end
@@ -238,8 +257,8 @@ def require_sentry_symbols
   sh("cd .. && python3 tools/upload-sentry-symbols.py --check")
 end
 
-def upload_sentry_symbols
-  RELEASE_TARGETS.each do |target|
+def upload_sentry_symbols(targets = RELEASE_TARGETS)
+  targets.each do |target|
     archive = File.join(REPO_ROOT, target[:archive_path])
     sh("cd .. && python3 tools/upload-sentry-symbols.py #{archive.shellescape}")
   end
@@ -276,14 +295,17 @@ UNAPPROVED_VERSION_STATES = (EDITABLE_VERSION_STATES + %w[
   READY_FOR_REVIEW WAITING_FOR_REVIEW IN_REVIEW
 ]).freeze
 
-def require_open_testflight_version
+def require_open_testflight_version(targets)
   app = Spaceship::ConnectAPI::App.find(APP_IDENTIFIER)
   UI.user_error!("Plozz App Store Connect record not found") unless app
   versions = app.get_app_store_versions(includes: nil)
   selected = Gem::Version.new(marketing_version)
-  RELEASE_TARGETS.each do |target|
+  targets.each do |target|
     records = versions.select { |record| record.platform == target.fetch(:asc_platform) }
     name = target.fetch(:name)
+    if records.empty? && target == MAC_BETA_TARGET
+      UI.user_error!("Add macOS to the existing Plozz record in App Store Connect before the first Mac beta.")
+    end
     UI.user_error!("#{name}: cannot verify App Store version history.") if records.empty?
     records.each do |record|
       version = record.version_string
@@ -297,7 +319,7 @@ def require_open_testflight_version
 
       UI.user_error!(
         "#{name}: cannot use TestFlight version #{marketing_version}; App Store version #{version} " \
-        "is #{state || 'unknown'}. Verify both platforms and approve a newer Apple version before uploading."
+        "is #{state || 'unknown'}. Verify the intended platforms and approve a newer Apple version before uploading."
       )
     end
   end
@@ -429,10 +451,10 @@ def release_notes_text(entry, platform, empty_text: nil)
   blocks = entry.fetch("sections").filter_map do |section|
     visible = section.fetch("items").filter_map do |item|
       if item.is_a?(String)
-        item
+        item unless platform == "macOS"
       elsif item.is_a?(Hash)
         platforms = item["platforms"]
-        item.fetch("text") if platforms.nil? || platforms.include?(platform)
+        item.fetch("text") if (platforms || %w[tvOS iOS]).include?(platform)
       end
     end
     next if visible.empty?
@@ -445,8 +467,8 @@ def release_notes_text(entry, platform, empty_text: nil)
   "Plozz #{entry.fetch('version')} (#{entry.fetch('build')})\n\n#{text}"
 end
 
-def github_release_notes(entry)
-  notes = RELEASE_TARGETS.to_h do |target|
+def github_release_notes(entry, targets = RELEASE_TARGETS)
+  notes = targets.to_h do |target|
     [
       target[:name],
       release_notes_text(
@@ -472,13 +494,14 @@ def validate_release_notes_build(entry, build_number)
   )
 end
 
-def release_artifact_jobs(entry, notes_by_target)
-  RELEASE_TARGETS.map do |target|
+def release_artifact_jobs(entry, notes_by_target, targets = RELEASE_TARGETS)
+  targets.map do |target|
+    artifact = target == MAC_BETA_TARGET ? :pkg : :ipa
     PlozzTestflightPipeline.job(
       name: target[:name],
       app_identifier: APP_IDENTIFIER,
       platform: target[:platform],
-      ipa: File.join(REPO_ROOT, OUTPUT_DIR, target[:output_name]),
+      **{ artifact => File.join(REPO_ROOT, OUTPUT_DIR, target[:output_name]) },
       version: marketing_version,
       release_version: entry.fetch("version"),
       release_id: entry.fetch("id"),
@@ -624,9 +647,10 @@ lane :generate_project do
   end
 end
 
-desc "Archive signed tvOS and universal iOS/iPadOS App Store .ipa files"
+desc "Archive tvOS and iOS/iPadOS IPAs, or only the Mac PKG with platform:macos"
 lane :build do |options|
   AppleBuildLease.with_shared("plozz/fastlane/build") do
+  targets = beta_targets(options)
   # App Store Connect rejects beta-SDK builds, and this machine's active toolchain
   # is the Xcode beta — force a release Xcode before anything compiles.
   select_release_xcode
@@ -638,7 +662,7 @@ lane :build do |options|
   require_crash_reporting_dsn
 
   # Validate the selected build against TestFlight before baking the same exact
-  # identity into both apps and Top Shelf. Unselected archives use the next integer.
+  # identity into the selected apps and extensions. Unselected archives use the next integer.
   # Apple version stays on the catalog's selected series unless deliberately
   # changed; the selected entry separately owns the displayed Plozz version.
   build_number = next_build_number
@@ -648,7 +672,7 @@ lane :build do |options|
     validate_release_notes_build(release_notes_entry, build_number)
   end
 
-  # Pin the Apple version across both archives and their extensions.
+  # Pin the Apple version across the selected archives and their extensions.
   ENV["PLOZZ_MARKETING_VERSION"] = marketing_version
   UI.message("Using marketing version #{marketing_version} (CFBundleShortVersionString)")
 
@@ -660,21 +684,27 @@ lane :build do |options|
                  " -authenticationKeyID #{ENV['ASC_KEY_ID'].shellescape}" \
                  " -authenticationKeyIssuerID #{ENV['ASC_ISSUER_ID'].shellescape}"
   end
-  RELEASE_TARGETS.each do |target|
+  targets.each do |target|
     UI.header("Archiving #{target[:name]}")
     generate_project
-    build_app(
+    mac = target == MAC_BETA_TARGET
+    exported = build_app(
       project: XCODEPROJ,
       scheme: target[:scheme],
       configuration: "Release",
       export_method: "app-store",
       output_directory: OUTPUT_DIR,
-      output_name: target[:output_name],
+      output_name: target[:output_name].delete_suffix(".pkg"),
       archive_path: target[:archive_path],
       clean: false,
-      xcargs: prov_args,
+      # The pinned playback engine requires native Float16 support on Mac.
+      xcargs: mac ? "#{prov_args} ARCHS=arm64 DEAD_CODE_STRIPPING=YES" : prov_args,
+      **(mac ? { destination: "generic/platform=macOS", export_options: { manageAppVersionAndBuildNumber: false } } : {}),
       **swift_package_build_options(target)
     )
+    if mac && File.expand_path(exported.to_s) != File.join(REPO_ROOT, OUTPUT_DIR, target[:output_name])
+      UI.user_error!("Expected a freshly exported macOS installer package.")
+    end
     apps = Dir[File.join(REPO_ROOT, target[:archive_path], "Products", "Applications", "*.app")]
     UI.user_error!("Expected one archived app for #{target[:name]}") unless apps.length == 1
     sh("cd .. && python3 tools/validate-disc-runtime.py --app #{apps.first.shellescape}")
@@ -682,17 +712,25 @@ lane :build do |options|
   end
 end
 
-desc "Build and upload tvOS plus iOS/iPadOS to TestFlight"
-lane :beta do
+desc "Upload tvOS and iOS/iPadOS to TestFlight, or only Mac with platform:macos"
+lane :beta do |options|
   AppleBuildLease.with_shared("plozz/fastlane/beta") do
+  targets = beta_targets(options)
   require_sentry_symbols
   api_key = asc_api_key
   # Archive provenance only: the same binary may later ship on the App Store.
   ENV["PLOZZ_RELEASE_CHANNEL"] = "testflight"
   entry = release_notes_entry
   ENV["PLOZZ_RELEASE_ID"] = entry.fetch("id")
-  require_open_testflight_version
-  notes_by_target = RELEASE_TARGETS.to_h do |target|
+  has_mac = !release_notes_text(entry, "macOS").nil?
+  unless has_mac == (targets == [MAC_BETA_TARGET])
+    UI.user_error!("The selected release notes do not match the requested TestFlight platforms.")
+  end
+  if has_mac && RELEASE_TARGETS.any? { |target| release_notes_text(entry, target[:notes_platform]) }
+    UI.user_error!("Use a dedicated macOS-only release entry for a Mac beta.")
+  end
+  require_open_testflight_version(targets)
+  notes_by_target = targets.to_h do |target|
     authored = release_notes_text(entry, target[:notes_platform])
     if authored.nil?
       UI.important(
@@ -708,13 +746,12 @@ lane :beta do
       )
     ]
   end
-  build
-  jobs = release_artifact_jobs(entry, notes_by_target)
-  # Check BOTH exported binaries before starting either irreversible upload.
+  build(options || {})
+  jobs = release_artifact_jobs(entry, notes_by_target, targets)
+  # Check every selected binary before starting any irreversible upload.
   PlozzTestflightPipeline.validate_jobs!(jobs)
-  upload_sentry_symbols
-  # Approval can land during the two archives. Recheck before starting either worker.
-  require_open_testflight_version
+  upload_sentry_symbols(targets)
+  require_open_testflight_version(targets)
   begin
     outcomes = PlozzTestflightPipeline.upload_all(
       jobs: jobs,
@@ -730,7 +767,7 @@ lane :beta do
   # changelog + tester notes.
   tag_github_release(
     ENV["PLOZZ_BUILD_NUMBER"],
-    github_release_notes(entry),
+    github_release_notes(entry, targets),
     true,
     entry.fetch("version")
   )

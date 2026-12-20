@@ -435,7 +435,10 @@ final class NextEpisodeCoordinator {
         let thumbnailURLs: [URL]
         let blur: Bool
         if hideThumb, spoilerSettings.mode == .placeholder {
-            thumbnailURLs = [next.fallbackArtworkURL, next.seriesPosterURL].compactMap { $0 }
+            thumbnailURLs = next.protectedSeriesArtworkReferences().compactMap {
+                guard case .remote(let url) = $0 else { return nil }
+                return url
+            }
             blur = false
         } else {
             thumbnailURLs = [next.backdropURL, next.fallbackArtworkURL].compactMap { $0 }

@@ -2,6 +2,7 @@ import AVFoundation
 import CoreModels
 @testable import EnginePlozzigen
 @testable import FeaturePlayback
+@testable import SongRecognitionKit
 import ShazamKit
 import UIKit
 import XCTest

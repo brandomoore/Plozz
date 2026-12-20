@@ -118,7 +118,7 @@ write:
 - Fastlane `generate_project`, `build`, `beta`, and `release`; outer
   `beta`/`release` ownership spans both platform archives, uploads, processing,
   external distribution, and GitHub tagging;
-- `tools/generate-project.sh`;
+- `tools/generate-project.sh` and `tools/xcbuild.sh`;
 - `tools/deploy-tv.sh` and `tools/deploy-ios.sh`;
 - `tools/run-tests.sh` and `tools/test-fast.sh`;
 - `tools/l10n-sync.py`, `tools/l10n-guard.sh`, and

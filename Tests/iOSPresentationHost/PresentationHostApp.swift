@@ -7,6 +7,7 @@ import MDBListService
 import CoreUI
 import FeatureAuth
 @testable import FeatureHomeCore
+@testable import SharedRendering
 @testable import FeatureLiveTV
 import FeatureLiveTVCore
 @testable import FeatureSettings
@@ -106,13 +107,14 @@ private struct MDBListWatchlistFixture: View {
 
     var body: some View {
         NavigationStack {
-            GroupedSettingsPage(title: "MDBList") {
+            SettingsPageScroll {
                 MDBListWatchlistSettings(isEnabled: Binding(
                     get: { enabled },
                     set: { enabled = $0; writes += 1 }
                 ))
                 Text(verbatim: "Writes: \(writes)")
             }
+            .navigationTitle("MDBList")
         }
     }
 }
@@ -142,6 +144,7 @@ struct PresentationHostApp: App {
     private let interactionModel: PlozziOSAppModel?
 
     init() {
+        signalProbeReadiness()
         if ProcessInfo.processInfo.arguments.contains("--rotation-player-fixture")
             || ProcessInfo.processInfo.arguments.contains("--live-presentation-row")
             || ProcessInfo.processInfo.arguments.contains("--playback-settings-fixture") {
@@ -426,7 +429,9 @@ struct PresentationHostApp: App {
 
     var body: some Scene {
         WindowGroup {
-            if ProcessInfo.processInfo.arguments.contains("--mdblist-link-fixture") {
+            if let name = ProcessInfo.processInfo.environment["PLOZZ_FEATURE_SHOT"] {
+                FeatureShot(name: name) { signalProbeReadiness(mounted: name) }
+            } else if ProcessInfo.processInfo.arguments.contains("--mdblist-link-fixture") {
                 MDBListLinkFixture()
             } else if ProcessInfo.processInfo.arguments.contains("--mdblist-approval-fixture") {
                 MDBListApprovalFixture()
@@ -512,6 +517,8 @@ struct PresentationHostApp: App {
                 PlayerLayoutFixture()
             } else if ProcessInfo.processInfo.arguments.contains("--device-setup-fixture") {
                 DeviceSetupInteractionFixture()
+            } else if ProcessInfo.processInfo.arguments.contains("--trailer-folder-fixture") {
+                TrailerFolderFixture()
             } else if ProcessInfo.processInfo.arguments.contains("--disc-review-fixture") {
                 DiscReviewFixture()
             } else if ProcessInfo.processInfo.arguments.contains("--disc-touch-fixture") {
@@ -1058,6 +1065,14 @@ private struct SettingsInteractionFixture: View {
                                 .accessibilityIdentifier("fixture-opened-settings-url")
                         }
                     }
+            } else if ProcessInfo.processInfo.arguments.contains("--probe-cards-fixture") {
+                NavigationStack {
+                    CardAppearanceControls(
+                        cards: appModel.settings.cardStyle, watchIndicator: appModel.settings.watchIndicator,
+                        density: appModel.settings.density, visibility: appModel.settings.homeVisibility
+                    )
+                    .environment(appModel.settings.hero)
+                }
             } else {
                 NavigationStack {
                     PlozziOSAppearanceSettingsView(

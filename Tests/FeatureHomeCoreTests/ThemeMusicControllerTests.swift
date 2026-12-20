@@ -2,7 +2,7 @@
 import AVFoundation
 import CoreModels
 import XCTest
-@testable import FeatureHomeCore
+@testable import SharedRendering
 
 @MainActor
 final class ThemeMusicControllerTests: XCTestCase {

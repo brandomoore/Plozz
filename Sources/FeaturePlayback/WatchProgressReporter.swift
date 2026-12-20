@@ -44,8 +44,7 @@ final class WatchProgressReporter {
     private let onTrackerPlayback: @Sendable (TrackerPlaybackSample) -> Void
     private let trackerSessionID = UUID()
     private var trackerStartedAt: Date?
-    private var trackerDuration: TimeInterval?
-    private var measuredFileDuration: (revision: String, seconds: TimeInterval)?
+    private var duration = WatchProgressDuration()
 
     private var checkpointTask: Task<Void, Never>?
     private var lastCheckpointPosition: TimeInterval = 0
@@ -98,7 +97,7 @@ final class WatchProgressReporter {
 
     func beginSession() {
         discardPendingProgress()
-        measuredFileDuration = nil
+        duration.beginSession()
         hasEnqueuedPlaybackStart = false
         pendingPlaybackStateReport = nil
         isEndingSession = false
@@ -160,8 +159,8 @@ final class WatchProgressReporter {
             playSessionID: request.playSessionID,
             positionSeconds: position,
             isPaused: isPaused,
-            durationSeconds: measuredFileDuration?.seconds ?? knownDuration,
-            measuredFileRevision: measuredFileDuration?.revision
+            durationSeconds: duration.measuredFile?.seconds ?? knownDuration,
+            measuredFileRevision: duration.measuredFile?.revision
         )
         let percent = WatchProgressMath.watchedPercent(
             position: position, engineDuration: knownDuration ?? 0, itemRuntime: nil
@@ -333,25 +332,14 @@ final class WatchProgressReporter {
     }
 
     private func captureTrackerDuration() {
-        let request = host?.reporterRequest
-        let revision: String?
-        if case .networkFile = request?.playbackSource {
-            revision = request?.sourceMetadata?.sourceRevision
-        } else {
-            revision = nil
-        }
-        if revision != measuredFileDuration?.revision { measuredFileDuration = nil }
-        if let duration = host?.reporterEngineDuration, duration.isFinite, duration > 0 {
-            trackerDuration = duration
-            if let revision { measuredFileDuration = (revision, duration) }
-        }
+        duration.capture(engineDuration: host?.reporterEngineDuration, request: host?.reporterRequest)
     }
 
     private func emitTrackerSample(item: MediaItem, position: TimeInterval, isFinal: Bool) {
         captureTrackerDuration()
         guard scrobblesLibraryItem, !item.isExtra, !item.isTrailer, !item.isYouTubeTrailer,
               item.kind == .movie || item.kind == .episode,
-              let trackerStartedAt, let trackerDuration, position > 1 else { return }
+              let trackerStartedAt, let trackerDuration = duration.measured, position > 1 else { return }
         do {
             onTrackerPlayback(try TrackerPlaybackSample(
                 sessionID: trackerSessionID, startedAt: trackerStartedAt, item: item,

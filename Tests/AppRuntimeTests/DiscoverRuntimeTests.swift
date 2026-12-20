@@ -1,12 +1,17 @@
 import CoreModels
 import CoreNetworking
+#if os(macOS)
+@testable import DiscoveryBrowseKit
+import HeroKit
+#else
 import FeatureHomeCore
+@testable import AppRuntime
+#endif
 import Foundation
 import MetadataKit
 import ProviderJellyfin
 import ProviderPlex
 import XCTest
-@testable import AppRuntime
 
 @MainActor
 final class DiscoverRuntimeTests: XCTestCase {

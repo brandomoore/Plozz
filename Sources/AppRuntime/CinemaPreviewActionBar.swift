@@ -5,9 +5,23 @@ import FeaturePlayback
 import SeerService
 import SwiftUI
 
-extension CinemaPreviewActionModel: CinemaPreviewActions {
+private final class PresentedCinemaActions: CinemaPreviewActions {
+    let model: CinemaPreviewActionModel
+    let status: TransientStatusPresenter?
+
+    init(model: CinemaPreviewActionModel, status: TransientStatusPresenter?) {
+        self.model = model
+        self.status = status
+    }
+
+    var watchlistAction: MediaItemAction? { model.watchlistAction }
+    func performWatchlist(_ action: MediaItemAction) { model.performWatchlist(action) }
+    var canRequest: Bool { model.canRequest }
+    var requestTitle: LocalizedStringResource { model.requestTitle }
+    func beginRequest() { model.beginRequest() }
+
     func controls(showButtons: Bool) -> AnyView {
-        AnyView(CinemaPreviewActionBar(model: self, showButtons: showButtons)
+        AnyView(CinemaPreviewActionBar(model: model, status: status, showButtons: showButtons)
             .id(ObjectIdentifier(self)))
     }
 }
@@ -15,6 +29,7 @@ extension CinemaPreviewActionModel: CinemaPreviewActions {
 public struct CinemaPreviewActionBar: View {
     @Environment(\.themePalette) private var palette
     let model: CinemaPreviewActionModel
+    let status: TransientStatusPresenter?
     let showButtons: Bool
 
     public static func factory(
@@ -43,8 +58,8 @@ public struct CinemaPreviewActionBar: View {
                         && accounts.watchMutationServerScope == scope
                         && accountID.map(accounts.activeAccountIDs.contains) != false
                 },
-                status: status, setInteracting: setInteracting
-            )
+                setInteracting: setInteracting
+            ).map { PresentedCinemaActions(model: $0, status: status) }
         }
     }
 
@@ -70,7 +85,7 @@ public struct CinemaPreviewActionBar: View {
             .labelStyle(.titleAndIcon)
             .playerGlassButton(prominent: false)
             .overlay(alignment: .top) {
-                if let status = model.status {
+                if let status {
                     TransientStatusView(presenter: status, palette: palette)
                         .fixedSize()
                         .padding(.bottom, TransientStatusLayout.controlSpacing)
@@ -98,7 +113,7 @@ public struct CinemaPreviewActionBar: View {
             .task(id: model.requestScope) { await model.refreshAvailability() }
             .task(id: submission) {
                 if let submission, let message = await model.submit(submission) {
-                    model.status?.present(icon: "checkmark", text: message)
+                    status?.present(icon: "checkmark", text: message)
                 }
             }
             .onDisappear { model.dismiss() }

@@ -4,6 +4,7 @@
 #if os(iOS)
 import SwiftUI
 import CoreModels
+import CoreUI
 
 /// The full-player lyrics view: the now-playing **card** (injected by the
 /// container — the same artwork + title + star/overflow row the queue uses) above
@@ -187,7 +188,7 @@ struct PlayerLyricsPanel<Card: View>: View {
         let focus = focusIndex(in: lyrics, active: active)
         let advance: Animation = reduceMotion
             ? .linear(duration: 0.01)
-            : .spring(response: 0.55, dampingFraction: 0.86)
+            : LyricLineAppearance.advance
 
         // Where the sung line sits, as a FIXED distance from the top of the column.
         //
@@ -253,15 +254,15 @@ struct PlayerLyricsPanel<Card: View>: View {
 
     @ViewBuilder
     private func lineView(_ line: LyricLine, index: Int, active: Int?, isSynced: Bool) -> some View {
-        let distance = active.map { abs(index - $0) }
+        let appearance = LyricLineAppearance(index: index, active: active)
         Text(line.text.isEmpty ? " " : line.text)
             .font(.system(size: lineFontSize, weight: .bold))
             .foregroundStyle(.primary)
-            .opacity(Self.opacity(forDistance: distance))
-            .blur(radius: Self.blur(forDistance: distance))
+            .opacity(appearance.opacity)
+            .blur(radius: appearance.blur)
             // A whisper of scale on the active line reads as depth without
             // reflowing the column (scaleEffect doesn't affect layout).
-            .scaleEffect(distance == 0 ? 1 : 0.97, anchor: .leading)
+            .scaleEffect(appearance.scale, anchor: .leading)
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
             .onTapGesture {
@@ -284,47 +285,6 @@ struct PlayerLyricsPanel<Card: View>: View {
         let now = controller.estimatedElapsed
         return lyrics.lines.firstIndex { ($0.start ?? .infinity) > now } ?? 0
     }
-
-    /// How visible a line is given its distance from the active one. With no
-    /// active line (unsynced, or the run-up before the first timestamp) every line
-    /// sits at one calm, even brightness.
-    static func opacity(forDistance distance: Int?) -> Double {
-        guard let distance else { return 0.8 }
-        switch distance {
-        case 0: return 1
-        case 1: return 0.4
-        case 2: return 0.28
-        default: return 0.2
-        }
-    }
-
-    /// How soft a line is given its distance from the active one — the depth-of-
-    /// field that makes the current line pop off the page.
-    ///
-    /// The lines you are about to read stay SHARP. Softening starts a couple of
-    /// lines out and ramps from there, so the blur reads as the column receding
-    /// towards its edges rather than as a spotlight on one line: by the time a
-    /// line is soft it is also close to scrolling off, which is the only place
-    /// unreadable is the right answer.
-    ///
-    /// Blurring the immediate neighbours is the version that fights the reader.
-    /// The next line is the one being sung in a moment, and the eye is already
-    /// on it; softening it means you spend the bar squinting at the words you
-    /// are about to hear. Dimming those lines is enough on its own to say which
-    /// one is current — that is what `opacity(forDistance:)` is for.
-    static func blur(forDistance distance: Int?) -> CGFloat {
-        guard let distance else { return 0 }
-        let beyond = distance - sharpRadius
-        guard beyond > 0 else { return 0 }
-        return min(blurCeiling, CGFloat(beyond) * blurStep)
-    }
-
-    /// How many lines either side of the current one stay perfectly sharp.
-    private static var sharpRadius: Int { 1 }
-    /// Added softness per line beyond the sharp radius.
-    private static var blurStep: CGFloat { 1.1 }
-    /// The most any line is softened, however far away it is.
-    private static var blurCeiling: CGFloat { 3.5 }
 
     /// Dissolves the lines into the backdrop at the top and bottom of the column
     /// rather than letting them cut off against a hard edge.

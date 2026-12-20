@@ -587,6 +587,7 @@ public struct PlexClient: Sendable {
 
     func libraryCandidates(titles: [String], types: [Int]) async throws -> [PlexMetadata] {
         let query = containerQuery(start: 0, size: 100) + [
+            URLQueryItem(name: "includeGuids", value: "1"),
             URLQueryItem(name: "type", value: types.map(String.init).joined(separator: ",")),
             URLQueryItem(name: "title", value: titles.joined(separator: ","))
         ]
@@ -1312,14 +1313,16 @@ public struct PlexClient: Sendable {
         type: Int,
         start: Int,
         size: Int,
-        sort: CoreModels.SortDescriptor
+        sort: CoreModels.SortDescriptor,
+        title: String? = nil
     ) async throws -> PlexMediaContainer {
-        let query = [
+        var query = [
             URLQueryItem(name: "type", value: String(type)),
             URLQueryItem(name: "X-Plex-Container-Start", value: String(start)),
             URLQueryItem(name: "X-Plex-Container-Size", value: String(size)),
             URLQueryItem(name: "sort", value: try Self.sortQuery(for: sort))
         ]
+        if let title { query.append(URLQueryItem(name: "title", value: title)) }
         let endpoint = Endpoint(path: "/library/sections/\(sectionID)/all", queryItems: query, headers: headers)
         return try await decode(PlexMediaContainerResponse.self, endpoint).MediaContainer
     }
@@ -1410,15 +1413,24 @@ public struct PlexClient: Sendable {
     /// Containers + codecs AVFoundation demuxes/decodes natively from a plain
     /// audio file URL on tvOS. Anything outside this set (e.g. `opus`/`ogg`,
     /// `dsf`, `wma`) is routed through the server's music transcoder instead.
-    private static let directPlayAudioContainers: Set<String> = ["mp4", "m4a", "m4b", "mp3", "flac", "wav", "aac", "aiff", "aif"]
+    private static let directPlayAudioContainers: Set<String> = ["mp3", "flac", "wav", "aac", "aiff", "aif"]
     private static let directPlayAudioCodecs: Set<String> = ["aac", "mp3", "alac", "flac", "pcm", "lpcm"]
 
+    static func musicContainer(media: PlexMedia, part: PlexPart) -> String? {
+        MediaFormatHint(container: media.container ?? part.container ?? containerExtension(fromKey: part.key)).container
+    }
+
     static func canDirectPlayAudioFile(media: PlexMedia, part: PlexPart) -> Bool {
-        let container = (media.container ?? part.container ?? containerExtension(fromKey: part.key))?.lowercased()
-        guard let container, directPlayAudioContainers.contains(container) else { return false }
+        guard let container = musicContainer(media: media, part: part) else { return false }
+        let stream = part.Stream?.first { $0.streamType == 2 }
+        let codec = NativeMusicFormat.codec(stream?.codec ?? media.audioCodec, container: container)
+        let mp4 = NativeMusicFormat.mp4Containers.contains(container)
+        let elementary = NativeMusicFormat.enhancedAC3Containers.contains(container)
+        if codec == "eac3" { return mp4 || elementary }
+        guard mp4 || directPlayAudioContainers.contains(container) else { return false }
         // When Plex reports the codec, gate on it too; if it's absent, trust the
         // container (these audio containers carry only the listed codecs).
-        if let codec = media.audioCodec?.lowercased() {
+        if let codec {
             return directPlayAudioCodecs.contains(codec)
         }
         return true
@@ -2110,14 +2122,8 @@ public struct PlexClient: Sendable {
         )
     }
 
-    /// Resolves the playable URL for a media item, choosing **direct play** when
-    /// tvOS/AVFoundation can demux the original container/codecs, and otherwise a
-    /// server-side **HLS transcode** (Plex's universal transcoder).
-    ///
-    /// This mirrors what Jellyfin does server-side: a file in an unsupported
-    /// container (e.g. MKV) or codec must be remuxed/transcoded to HLS, because
-    /// AVPlayer cannot play it directly. Handing AVPlayer the raw MKV part was
-    /// why Plex items "didn't play" while the same files played via Jellyfin.
+    /// Resolve against the audio the local decoder will actually open, not
+    /// necessarily Plex's selected stream from a different client.
     func playbackURL(
         ratingKey: String,
         media: PlexMedia,
@@ -2126,7 +2132,8 @@ public struct PlexClient: Sendable {
         mediaIndex: Int = 0,
         partIndex: Int = 0,
         forceTranscode: Bool = false,
-        streaming: StreamingPlaybackOptions? = nil
+        streaming: StreamingPlaybackOptions? = nil,
+        compatibleAudio: MediaTrack? = nil
     ) -> (url: URL, isTranscoding: Bool)? {
         if let streaming {
             let bitrate = media.bitrate.flatMap { value -> Int? in
@@ -2136,8 +2143,10 @@ public struct PlexClient: Sendable {
             let fits = streaming.quality.permitsOriginal(
                 bitrate: bitrate, width: media.width, height: media.height
             )
-            if !forceTranscode, !streaming.forceTranscoding, fits,
-               canDirectPlay(media: media, part: part), let key = part.key,
+            let unsupportedSelection = hybridEngineEnabled && compatibleAudio == nil
+                && streaming.audioTrack?.codec.map(PlozzigenMediaFormats.supports(audioCodec:)) == false
+            if !forceTranscode, !streaming.forceTranscoding, fits, !unsupportedSelection,
+               canDirectPlay(media: media, part: part, compatibleAudio: compatibleAudio), let key = part.key,
                let direct = streamURL(forPartKey: key) { return (direct, false) }
             return transcodeURL(
                 ratingKey: ratingKey, sessionID: sessionID, mediaIndex: mediaIndex,
@@ -2164,7 +2173,8 @@ public struct PlexClient: Sendable {
             }
             return nil
         }
-        if canDirectPlay(media: media, part: part), let key = part.key, let direct = streamURL(forPartKey: key) {
+        if canDirectPlay(media: media, part: part, compatibleAudio: compatibleAudio),
+           let key = part.key, let direct = streamURL(forPartKey: key) {
             return (direct, false)
         }
         if let transcode = transcodeURL(
@@ -2417,9 +2427,36 @@ public struct PlexClient: Sendable {
         return canDirectPlayVideoRange(part: part)
     }
 
+    private func selectedAudioStream(in part: PlexPart) -> PlexStream? {
+        part.Stream?.first { $0.streamType == 2 && $0.selected == true }
+            ?? part.Stream?.first { $0.streamType == 2 }
+    }
+
+    func compatibleAudio(
+        media: PlexMedia, part: PlexPart, tracks: [MediaTrack], preferred: MediaTrack?, explicit: Bool
+    ) -> MediaTrack? {
+        guard hybridEngineEnabled, let selected = selectedAudioStream(in: part),
+              let original = preferred ?? tracks.first(where: { $0.id == (selected.index ?? selected.id) }),
+              let codecOfOriginal = original.codec ?? selected.codec ?? media.audioCodec, !codecOfOriginal.isEmpty,
+              !PlozzigenMediaFormats.supports(audioCodec: codecOfOriginal) ||
+                (selected.codec ?? media.audioCodec).map(PlozzigenMediaFormats.supports(audioCodec:)) == false
+        else { return nil }
+        return tracks.first { track in
+            guard let codec = track.codec, PlozzigenMediaFormats.supports(audioCodec: codec),
+                  part.Stream?.contains(where: {
+                      $0.streamType == 2 && $0.index == track.id && $0.key == nil
+                  }) == true else { return false }
+            if explicit || PlozzigenMediaFormats.supports(audioCodec: codecOfOriginal) { return track.id == original.id }
+            return AudioLanguagePolicy.trackLanguage(track) == AudioLanguagePolicy.trackLanguage(original)
+                && track.isCommentary == original.isCommentary
+                && track.isVisualImpaired == original.isVisualImpaired
+                && track.isHearingImpaired == original.isHearingImpaired
+        }
+    }
+
     /// Negotiate the linked engine's input formats independently of native
     /// display/output capabilities. Missing codec metadata is left to its probe.
-    func canDirectPlay(media: PlexMedia, part: PlexPart) -> Bool {
+    func canDirectPlay(media: PlexMedia, part: PlexPart, compatibleAudio: MediaTrack? = nil) -> Bool {
         let container = (media.container ?? part.container ?? Self.containerExtension(fromKey: part.key))?.lowercased()
         guard let container else { return false }
         let videoStream = part.Stream?.first(where: { $0.streamType == 1 })
@@ -2427,9 +2464,7 @@ public struct PlexClient: Sendable {
             guard PlozzigenMediaFormats.supports(container: container) else { return false }
             if let video = media.videoCodec ?? videoStream?.codec, !video.isEmpty,
                !PlozzigenMediaFormats.supports(videoCodec: video) { return false }
-            let audioStream = part.Stream?.first { $0.streamType == 2 && $0.selected == true }
-                ?? part.Stream?.first { $0.streamType == 2 }
-            if let audio = audioStream?.codec ?? media.audioCodec, !audio.isEmpty,
+            if let audio = compatibleAudio?.codec ?? selectedAudioStream(in: part)?.codec ?? media.audioCodec, !audio.isEmpty,
                !PlozzigenMediaFormats.supports(audioCodec: audio) { return false }
             return true
         }

@@ -114,6 +114,9 @@ final class EmbyConnectTests: XCTestCase {
                     json = baseURL.host == "home.example.test" ? #"{"Id":"selected"}"# : #"{"Id":"wrong"}"#
                 case "/Connect/Exchange":
                     XCTAssertEqual(baseURL.host, "home.example.test")
+                    let identity = try XCTUnwrap(endpoint.headers["X-Emby-Authorization"])
+                    XCTAssertTrue(identity.contains("Device=\"\(ClientDevice.current.rawValue)\""))
+                    XCTAssertTrue(identity.contains("Version=\"\(AppVersionIdentity.current.marketingVersion)\""))
                     XCTAssertEqual(endpoint.redirectPolicy, .doNotFollow)
                     XCTAssertFalse(endpoint.allowsAutomaticAddressRetry)
                     XCTAssertEqual(endpoint.headers["X-Emby-Token"], "selected-key")

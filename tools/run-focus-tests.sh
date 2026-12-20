@@ -8,11 +8,10 @@ source tools/lib/apple-build-lease.sh
 acquire_apple_build_shared_lease "plozz/focus-tests"
 install_apple_build_lease_traps
 source tools/lib/swift-package-storage.sh
+source tools/lib/local-build.sh
+prepare_plozz_debug_project focus-tests
 configure_plozz_package_resolution "${PLOZZ_FOCUS_PACKAGES:-${PLOZZ_CLONED_SOURCE_PACKAGES:-$PWD/.build/package-workspaces/focus-tests}}"
 
-if [[ ! -f Plozz.xcodeproj/project.pbxproj ]]; then
-  tools/generate-project.sh
-fi
 if [[ -z "${PLOZZ_SIM_ID:-}" ]]; then
   PLOZZ_SIM_ID="$(xcrun simctl list devices available -j | python3 -c '
 import json,sys

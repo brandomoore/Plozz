@@ -373,7 +373,8 @@ private struct ProviderChooserView: View {
 private struct FirstRunBranding: View {
     var body: some View {
         VStack(spacing: 16) {
-            PlozzSetupWordmark()
+            PlozzOnboardingLogo()
+                .frame(width: 224, height: 128)
 
             Text("Free forever and open source.")
                 .font(.system(size: 22, weight: .medium))

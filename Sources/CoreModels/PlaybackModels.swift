@@ -474,6 +474,8 @@ public struct PlaybackRequest: Hashable, Sendable {
     public var rememberedSeriesAudio: RememberedSeriesAudio?
     /// Explicit stream for a verified manual choice, a regional match, or an untagged default.
     public var preferredAudioTrackID: Int?
+    /// Decoder index to use when the original file's default mix cannot be decoded.
+    public var compatibleAudioTrackID: Int?
     /// A server and the local MPEG-TS probe can enumerate data streams in different
     /// orders. Even a valid audio index can refer to a different soundtrack.
     public var hasTransportAudioInventory: Bool {
@@ -529,9 +531,42 @@ public struct PlaybackRequest: Hashable, Sendable {
         return discovered[j]
     }
     public func preferredAudioTrack(in tracks: [MediaTrack]) -> MediaTrack? {
-        rememberedMovieAudio?.match(in: tracks, copyID: audioSourceID)
+        let preferred = rememberedMovieAudio?.match(in: tracks, copyID: audioSourceID)
             ?? rememberedSeriesAudio?.match(in: tracks)
             ?? AudioLanguagePolicy.regionalTrack(preferredAudioLanguages, in: tracks)
+        guard let compatibleAudioTrackID,
+              let fallback = tracks.first(where: { $0.id == compatibleAudioTrackID }) else { return preferred }
+        if streamingOptions?.audioTrack?.id == compatibleAudioTrackID { return fallback }
+        let playable = tracks.filter { $0.codec.map(PlozzigenMediaFormats.supports(audioCodec:)) == true }
+        if let preferred, playable.contains(where: { $0.id == preferred.id }) { return preferred }
+        for language in preferredAudioLanguages {
+            if AudioLanguagePolicy.rank(fallback, for: language) != nil { return fallback }
+            if let match = AudioLanguagePolicy.matchingTrack(language, in: playable) { return match }
+        }
+        return fallback
+    }
+
+    package var needsDiscoveredAudio: Bool {
+        guard !usesUnidentifiedDiscTimeline, !isTranscoding || independentAudioIDs(engine: .plozzigen) else { return false }
+        if rememberedSeriesAudio?.hasMix == true || hasTransportAudioInventory { return true }
+        return preferredAudioTrack(in: decoderIndexedAudioTracks) == nil
+            && (rememberedMovieAudio != nil || preferredAudioLanguages.contains {
+                $0.contains("-") || $0 == "cmn" || $0 == "yue"
+            })
+    }
+
+    /// Only return a decoder row. A provisional inventory may not contain the saved dub yet.
+    package func discoveredAudioTrack(in tracks: [MediaTrack]) -> MediaTrack? {
+        if let choice = rememberedSeriesAudio, choice.hasMix {
+            let enriched = enrichedAudioTracks(tracks, engine: .plozzigen)
+            guard let match = choice.match(in: enriched) else { return nil }
+            return tracks.first { $0.id == match.id }
+        }
+        let independent = independentAudioIDs(engine: .plozzigen)
+        let mapped = independent ? preferredAudioTrack(in: audioTracks).flatMap { decoderAudioTrack(for: $0, in: tracks) } : nil
+        return rememberedMovieAudio?.match(in: tracks, copyID: audioSourceID, decoderLocal: independent)
+            ?? mapped ?? AudioLanguagePolicy.regionalTrack(preferredAudioLanguages, in: tracks)
+            ?? (rememberedMovieAudio == nil ? transportAudioPreference(in: tracks) : nil)
     }
     /// Ordered ISO-639 subtitle languages to steer the engine's initial subtitle
     /// selection at load, the subtitle counterpart to `preferredAudioLanguages`.
@@ -650,6 +685,14 @@ public struct PlaybackRequest: Hashable, Sendable {
 
 /// A point-in-time playback progress report.
 public struct PlaybackProgress: Hashable, Sendable {
+    public static let finishedThreshold: Double = 90
+
+    public var reachedFinishedThreshold: Bool {
+        guard let durationSeconds, durationSeconds.isFinite, durationSeconds > 0,
+              positionSeconds.isFinite else { return false }
+        return positionSeconds / durationSeconds * 100 >= Self.finishedThreshold
+    }
+
     public var itemID: String
     public var playSessionID: String?
     public var positionSeconds: TimeInterval

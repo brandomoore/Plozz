@@ -1,6 +1,6 @@
 # MDBList
 
-Optional, profile-scoped MDBList access for Apple TV, iPhone and iPad.
+Optional, profile-scoped MDBList access for Apple TV, iPhone, iPad and Mac.
 Connecting or reconnecting starts playback tracking for that profile and grant.
 Restoring or refreshing credentials preserves the tracking choice. Watchlist sync
 requires separate confirmation. Disabling and re-enabling either creates a new
@@ -117,7 +117,7 @@ pending writes for its old admission.
 
 | Area | Plozz behavior | Limit or remaining check |
 | --- | --- | --- |
-| Account | Device code on TV and mobile, refresh and disconnect | Verify approval, browser return and revocation with a live account before distribution. |
+| Account | Device code on TV, mobile and Mac, refresh and disconnect | Verify approval, browser return and revocation with a live account before distribution. |
 | Discovery | Search, public links, owned and liked lists, including authorized private lists | No shared-token links, social feed or dynamic rule editor. Public search requires discovery access. |
 | Lists and scores | Read-only movie/show lists, personal ratings and attributed scores | Test mixed and large live lists, ordering and account limits. |
 | Library matching | [Home, preview and See All](../../docs/feature-home/library-browsing.md#mdblist-rows) validate playable matches for the active viewer. | Test Jellyfin and Plex separately, including restricted viewers. Silo and network shares depend on indexed identities. |

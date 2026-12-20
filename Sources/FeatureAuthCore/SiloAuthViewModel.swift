@@ -70,13 +70,8 @@ public final class SiloAuthViewModel {
                 try await service.validateServer()
                 try Task.checkCancellation()
                 guard generation == current else { return }
-                #if os(tvOS)
-                let platform = "tvos"
-                #else
-                let platform = "ios"
-                #endif
                 stage = .start
-                let challenge = try await service.beginPairing(platform: platform)
+                let challenge = try await service.beginPairing()
                 try Task.checkCancellation()
                 guard generation == current else { return }
                 stage = .approvalLink
@@ -101,7 +96,7 @@ public final class SiloAuthViewModel {
                     guard Date() < deadline else { break }
                     let result: SiloDevicePoll
                     do {
-                        result = try await service.poll(challenge)
+                        result = try await service.poll(challenge, deviceID: deviceID)
                     } catch let failure as SiloSetupFailure where failure.underlying == .serverUnreachable {
                         try Task.checkCancellation()
                         guard generation == current else { return }

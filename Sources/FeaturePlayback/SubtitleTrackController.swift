@@ -65,11 +65,7 @@ final class SubtitleTrackController {
 
     // MARK: Selection state
 
-    struct StreamSnapshot: Sendable {
-        var audio: MediaTrack?
-        var primary: MediaTrack?
-        var secondary: MediaTrack?
-    }
+    typealias StreamSnapshot = PlaybackTrackSnapshot
 
     private var activeAudioTrackID: Int? {
         if let request = host?.trackRequest, let streaming = request.serverRenditionAudioOptions {
@@ -86,11 +82,8 @@ final class SubtitleTrackController {
            request.independentAudioIDs(engine: host.trackEngineKind) {
             audio = request.providerAudioTrack(for: selected, in: tracks, engine: host.trackEngineKind)
         }
-        return StreamSnapshot(
-            audio: audio,
-            primary: subtitles.first { $0.id == selectedSubtitleTrackID },
-            secondary: subtitles.first { $0.id == selectedSecondarySubtitleTrackID }
-        )
+        return StreamSnapshot(audio: audio, selectableSubtitles: subtitles,
+                              primaryID: selectedSubtitleTrackID, secondaryID: selectedSecondarySubtitleTrackID)
     }
 
     func subtitleTrack(id: Int) -> MediaTrack? {
@@ -98,14 +91,11 @@ final class SubtitleTrackController {
     }
 
     func restoreStreamSnapshot(_ snapshot: StreamSnapshot) -> Bool {
-        guard let host else { return false }
+        guard let host, !host.trackEngine.isSessionReloading else { return false }
         func match(_ track: MediaTrack?, in tracks: [MediaTrack]) -> MediaTrack? {
             guard let track else { return nil }
             if track.kind == .audio, let request = host.trackRequest, request.independentAudioIDs(engine: host.trackEngineKind) {
                 return request.decoderAudioTrack(for: track, in: tracks)
-            }
-            if track.kind == .subtitle, track.isExternal || track.providerSubtitleID != nil {
-                return track.matchingDeliveredSubtitle(in: tracks)
             }
             return tracks.first { $0.id == track.id && $0.language == track.language }
                 ?? tracks.first {
@@ -118,27 +108,25 @@ final class SubtitleTrackController {
             guard host.trackSelectAudioTrack(audio) else { return false }
             selectedAudioTrackID = audio.id
         }
-        let subs = selectableSubtitles
-        func deliveredTrackIsGone(_ track: MediaTrack?) -> Bool {
-            guard let track, track.isExternal || track.providerSubtitleID != nil, let request = host.trackRequest,
-                  engine.status == .ready, !engine.isSessionReloading else { return false }
-            return track.matchingDeliveredSubtitle(in: request.subtitleTracks) == nil
-        }
-        let primary = match(snapshot.primary, in: subs)
-        if snapshot.primary == nil || (primary == nil && deliveredTrackIsGone(snapshot.primary)) {
+        let confirmed = engine.status == .ready ? host.trackRequest?.subtitleTracks : nil
+        let primary = StreamSnapshot.restoreSubtitle(snapshot.primary, in: selectableSubtitles,
+                                                     confirmedInventory: confirmed, embedded: match)
+        switch primary {
+        case .off:
             selectSubtitleOption(id: PlayerTrackOption.offID, userInitiated: false)
-        } else if let track = primary {
+        case .select(let track):
             selectSubtitleOption(id: track.id, userInitiated: false)
+        case .pending: break
         }
-        let secondary = match(snapshot.secondary, in: eligibleSecondarySubtitleTracks())
-        if let secondary, secondary.id != selectedSecondarySubtitleTrackID {
-            selectSecondarySubtitleOption(id: secondary.id)
-        } else if secondary == nil, selectedSecondarySubtitleTrackID != nil, deliveredTrackIsGone(snapshot.secondary) {
+        let secondary = StreamSnapshot.restoreSubtitle(snapshot.secondary, in: eligibleSecondarySubtitleTracks(),
+                                                       confirmedInventory: confirmed, embedded: match)
+        if case .select(let track) = secondary, track.id != selectedSecondarySubtitleTrackID {
+            selectSecondarySubtitleOption(id: track.id)
+        } else if secondary == .off, selectedSecondarySubtitleTrackID != nil {
             selectSecondarySubtitleOption(id: PlayerTrackOption.offID)
         }
         return (snapshot.audio == nil || match(snapshot.audio, in: engine.audioTracks) != nil)
-            && (snapshot.primary == nil || primary != nil || deliveredTrackIsGone(snapshot.primary))
-            && (snapshot.secondary == nil || secondary != nil || deliveredTrackIsGone(snapshot.secondary))
+            && primary != .pending && secondary != .pending
     }
 
     /// Server sidecars and subtitles downloaded during this session, kept
@@ -532,8 +520,8 @@ final class SubtitleTrackController {
                     && LanguageMatch.matches($0.language, chosen.language)
             }
         }
-        let chosen = Self.preferredTrack(remembered: remembered, rule: rule, behavior: host.trackBehavior,
-                                         select: renderableSelection)
+        let chosen = SubtitleStartupSelection(remembered: remembered, rule: rule, behavior: host.trackBehavior)
+            .preferredTrack(select: renderableSelection)
         guard let chosen else {
             engine.selectSubtitleTrack(nil)
             host.trackSubtitleOverlay.clearPrimary()
@@ -542,22 +530,6 @@ final class SubtitleTrackController {
             return
         }
         selectSubtitleOption(id: chosen.id, userInitiated: false)
-    }
-
-    private static func preferredTrack(
-        remembered: RememberedSubtitleSelection?, rule: SubtitlePolicy.Rule?, behavior: SubtitleBehavior,
-        select: (SubtitleMode, String?) -> MediaTrack?
-    ) -> MediaTrack? {
-        if let remembered {
-            switch remembered {
-            case .off: return nil
-            case let .language(lang, _):
-                let mode = remembered.mode(over: rule?.mode ?? behavior.subtitleMode)
-                let track = select(mode, lang)
-                if mode == .forcedOnly || LanguageMatch.matches(track?.language, lang) { return track }
-            }
-        }
-        return select(rule?.mode ?? behavior.subtitleMode, rule?.preferredLanguage ?? behavior.resolvedPreferredLanguage)
     }
 
     private func initialPlozzigenTracks(_ embedded: [MediaTrack], request: PlaybackRequest) -> [MediaTrack] {
@@ -603,11 +575,9 @@ final class SubtitleTrackController {
         guard let host, pendingImageSubtitleMatch == nil,
               host.trackStyle.permitsFrameSubtitle, host.trackLiveSubtitles.offset == 0 else { return nil }
         let tracks = initialPlozzigenTracks(probed, request: request)
-        let winner = Self.preferredTrack(remembered: host.trackRememberedSubtitle(for: request.item),
-                                   rule: host.trackEffectiveSubtitleRule(for: request.item), behavior: host.trackBehavior) {
-            tracks.defaultSubtitleSelection(mode: $0, preferredLanguage: $1,
-                                            hearingImpairedPreference: host.trackBehavior.hearingImpairedPreference)
-        }
+        let winner = SubtitleStartupSelection(remembered: host.trackRememberedSubtitle(for: request.item),
+                                              rule: host.trackEffectiveSubtitleRule(for: request.item),
+                                              behavior: host.trackBehavior).preferredTrack(in: tracks)
         guard let winner, !winner.isExternal, probed.contains(where: { $0.id == winner.id }) else { return nil }
         return winner.id
     }

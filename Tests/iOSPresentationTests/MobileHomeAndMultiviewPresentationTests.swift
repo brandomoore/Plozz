@@ -532,6 +532,36 @@ final class MobileHomeAndMultiviewPresentationTests: XCTestCase {
         try await checkEpisodeProtection(inHero: false)
     }
 
+    func testEpisodeAndUpNextSkipACachedResizedStillInPlaceholderMode() async throws {
+        let size = CGSize(width: 160, height: 90)
+        let still = try await posterArtwork(size: size, striped: true)
+        let alias = try await posterArtwork(size: size, striped: true,
+                                            url: still.appending(queryItems: [.init(name: "maxWidth", value: "320")]))
+        let show = try await posterArtwork(size: size)
+        let item = MediaItem(id: UUID().uuidString, title: "Next", kind: .episode, posterURL: still,
+                             seriesPosterURL: show, fallbackArtworkURL: alias, allowsTitleBasedMetadataMatching: false)
+        let spoilers = SpoilerSettings(isEnabled: true, mode: .placeholder)
+        let policy = ArtworkPresentationPolicy(area: .episodes, settings: .init(preference: .library))
+        let next = UpNextInfo(item: item, showName: Text("Show"), metaLine: nil, thumbnailURLs: [],
+                              blurThumbnail: false, spoilerSettings: spoilers)
+        try await withWindow { window, host in
+            host.safeAreaRegions = []
+            window.frame.size = CGSize(width: 320, height: 90)
+            host.rootView = AnyView(HStack(spacing: 0) {
+                PlozziOSEpisodeStill(item: item, spoilers: spoilers) { Color.black }.frame(width: size.width)
+                next.thumbnail(policy: policy) { Color.black }.frame(width: size.width)
+            }.environment(\.plozzArtworkSettings, policy.settings))
+            window.layoutIfNeeded()
+            let image = snapshot(window, name: "Episode and Up Next - protected first frame")
+            let pixels = try rgbaPixels(image)
+            let width = try XCTUnwrap(image.cgImage).width
+            for x in [80, 240] {
+                let index = (Int(45 * image.scale) * width + Int(CGFloat(x) * image.scale)) * 4
+                XCTAssertGreaterThan(Int(pixels[index]) - Int(pixels[index + 1]), 100, "Expected the show artwork at x=\(x)")
+            }
+        }
+    }
+
     func testUpcomingInlineEpisodeReleaseStaysReadableWithAndWithoutSpoilers() async throws {
         let app = PlozziOSAppModel()
         let original = app.settings.spoilers.settings

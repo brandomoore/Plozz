@@ -487,13 +487,15 @@ final class HomeLoadingLayoutTests: XCTestCase {
             fixture.mount(
                 ScrollView {
                     PlozziOSRelatedSection(entries: entries, inset: 52, onSelect: { _, _ in })
+                        .padding(.top, 60)
                 }
                 .environment(\.plozziOSIsRunningOnMac, isMac),
                 width: 1039
             )
             try await fixture.settle()
             let image = renderedImage(fixture.window)
-            let edge = try rightmostHeaderInk(in: image)
+            // Sample below the host window's title bar and above the first posters.
+            let edge = try rightmostHeaderInk(in: image, top: 60, height: 28)
             if let plainEdge {
                 if isMac { XCTAssertGreaterThan(edge, plainEdge + 8) }
                 else { XCTAssertEqual(edge, plainEdge, accuracy: 1) }
@@ -505,10 +507,10 @@ final class HomeLoadingLayoutTests: XCTestCase {
         }
     }
 
-    private func rightmostHeaderInk(in image: UIImage) throws -> CGFloat {
+    private func rightmostHeaderInk(in image: UIImage, top: CGFloat = 0, height: CGFloat = 80) throws -> CGFloat {
         let cgImage = try XCTUnwrap(image.cgImage)
         let header = try XCTUnwrap(cgImage.cropping(to: CGRect(
-            x: 0, y: 0, width: 300 * image.scale, height: 80 * image.scale
+            x: 0, y: top * image.scale, width: 300 * image.scale, height: height * image.scale
         )))
         var pixels = [UInt8](repeating: 0, count: header.width * header.height * 4)
         try pixels.withUnsafeMutableBytes { bytes in
@@ -521,9 +523,10 @@ final class HomeLoadingLayoutTests: XCTestCase {
         }
         var rightmost = 0
         for y in 0..<header.height {
+            let background = Int(pixels[y * header.width * 4])
             for x in 0..<header.width {
                 let offset = (y * header.width + x) * 4
-                if pixels[offset] > 20, pixels[offset + 1] > 20, pixels[offset + 2] > 20 {
+                if abs(Int(pixels[offset]) - background) > 20 {
                     rightmost = max(rightmost, x)
                 }
             }

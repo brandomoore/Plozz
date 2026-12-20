@@ -42,9 +42,10 @@ findings. No specific tool/model is required. Agent review does not replace
 tests or author responsibility. See [agent guidance](../AGENTS.md).
 
 Complete the [PR template](pull_request_template.md): explain the outcome,
-affected sources/platforms, [verification](#tests), and review status. Include
-screenshots or recordings for visible changes. Keep evidence current and
-address CI failures before requesting merge.
+affected sources/platforms, [verification](#tests), and review status. For UI
+changes, a screenshot or short recording is a helpful courtesy, not a PR
+requirement. See [visual review](../docs/screenshots.md#feature-review).
+Keep evidence current and address CI failures before requesting merge.
 
 Keep defects from active, unreleased work in its current task or existing issue.
 Do not open a new bug issue merely to fix or commit them. A branch push, main
@@ -187,9 +188,45 @@ open Plozz.xcodeproj
 ```
 
 Run **Plozz** (tvOS) or **PlozziOS** (iOS/iPadOS) on an installed simulator.
+For the experimental native desktop build, run **PlozzMac** on My Mac
+(Apple silicon, macOS 15 or later). See [Mac support and testing](../Sources/AppShellMac/README.md).
 `project.yml` and `Package.swift` are authoritative: use the wrapper, not bare
 XcodeGen; never commit the generated project. Regenerate after source-file moves,
 additions, or removals.
+
+For local command-line builds, use `tools/xcbuild.sh` instead of choosing a
+new DerivedData or package folder for each task:
+
+```bash
+tools/xcbuild.sh macos test -only-testing:PlozzMacOffscreenTests/OffscreenProbeTests
+tools/xcbuild.sh ios --regen
+tools/xcbuild.sh tvos
+PLOZZ_SIM_ID="$UDID" tools/xcbuild.sh ios -scheme PlozziOSPresentationTests test \
+  -only-testing:PlozziOSPresentationTests/LibraryNavigationTests
+```
+
+The wrapper generates a missing project. Pass `--regen` after project inputs
+or source paths change. Debug app and hosted test builds reuse
+`.build/xcbuild/<platform>-debug` inside this checkout, including the private
+SwiftPM checkout. iPhone and iPad simulators share the iOS build. Each test
+run gets its own `.build/xcresults` directory. Xcode still checks inputs and
+rebuilds changed code; the wrapper never installs a previous binary.
+If a stale shared repository cache lacks a locked revision, retry with
+`PLOZZ_PACKAGE_CACHE_PATH="$PWD/.build/package-cache"` rather than deleting
+shared data or changing the pin.
+
+Builds using the same folder wait automatically. Independent worktrees can
+build in parallel. Within a worktree, regenerating or moving `Plozz.xcodeproj`
+also waits for other participating builds. Keep manual Xcode runs, standalone
+generation and specialized workflows that don't take these locks separate.
+Use the existing package, focus, device and archive runners for those
+purposes; don't point custom overrides at another writer's folders.
+
+For repeated simulator navigation and captures, use a
+[warm UI session](../docs/agent-device-debugging.md#warm-ui-sessions).
+TV, iPhone and iPad probes default to direct simulator input and capture
+for supported commands. Mac probes stay offscreen. Keep XCTest for regression
+assertions, gesture coverage and remote-specific behavior.
 
 Apple HomeView uses the iPhone app's [CarPlay Audio scene](https://developer.apple.com/documentation/carplay/audio),
 not a separate app target. Signed builds require CarPlay Audio on the iOS App ID
@@ -279,7 +316,9 @@ from hardware, and compilation from behavior. Docs-only changes need no app buil
 
 ### Screenshots
 
-See [screenshots](../docs/screenshots.md) for fixtures and capture commands.
+For a visible fix or feature, the [visual review tools](../docs/screenshots.md#feature-review)
+can capture a single view or compare affected platforms. Share only sanitized
+media you have permission to publish; ordinary manual screenshots are welcome too.
 
 ### Performance debugging
 
@@ -309,9 +348,11 @@ stay thin. Start with the relevant owner:
 | --- | --- |
 | Models, provider contracts, networking | [CoreModels](../Sources/CoreModels/README.md), [CoreNetworking](../Sources/CoreNetworking/README.md) |
 | Shared behavior and runtime composition | `Feature*Core` modules, [AppRuntime](../Sources/AppRuntime), [state management](../docs/state-management.md) |
-| Platform UI and shared components | [AppShell](../Sources/AppShell/README.md) (TV), [AppShelliOS](../Sources/AppShelliOS), [CoreUI](../Sources/CoreUI/README.md) |
+| Platform UI and shared components | [AppShell](../Sources/AppShell/README.md) (TV), [AppShelliOS](../Sources/AppShelliOS), [AppShellMac](../Sources/AppShellMac/README.md), [CoreUI](../Sources/CoreUI/README.md) |
 | Providers | [Jellyfin/Emby](../Sources/ProviderJellyfin/README.md), [Plex](../Sources/ProviderPlex/README.md), [Silo](../Sources/ProviderSilo/README.md), [Subsonic](../Sources/ProviderSubsonic/README.md), [shares](../Sources/ProviderShare) |
 | Home, playback, music, Live TV | [FeatureHome](../Sources/FeatureHome/README.md), [FeaturePlayback](../Sources/FeaturePlayback/README.md), [FeatureMusic](../Sources/FeatureMusic/README.md), [FeatureLiveTV](../Sources/FeatureLiveTV) |
+| Featured titles | [HeroKit](../Sources/HeroKit) for cross-platform curation, presentation and episode resolution, [SharedRendering](../Sources/SharedRendering) for artwork fades and paging progress |
+| Home, row and tag browsing | [HomeBrowseKit](../Sources/HomeBrowseKit) for feed aggregation, snapshots, row presentation and the portable browser, [SharedRendering](../Sources/SharedRendering) for sorting and filtering controls |
 | Discovery, accounts, profiles | [FeatureDiscovery](../Sources/FeatureDiscovery/README.md), [FeatureAuth](../Sources/FeatureAuth/README.md), [FeatureProfiles](../Sources/FeatureProfiles/README.md) |
 | Search and settings | [FeatureSearch](../Sources/FeatureSearch/README.md), [FeatureSettings](../Sources/FeatureSettings/README.md) |
 | Metadata, ratings, tracking | [MetadataKit](../Sources/MetadataKit/README.md), [RatingsService](../Sources/RatingsService/README.md), [TraktService](../Sources/TraktService/README.md), [WetrakrService](../Sources/WetrakrService/README.md), [CoreTrackerAuth](../Sources/CoreTrackerAuth/README.md) |

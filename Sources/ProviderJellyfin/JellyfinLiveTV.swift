@@ -4,32 +4,36 @@ import CoreNetworking
 
 extension JellyfinProvider: ServerLiveTVProviding {
     public func liveTVAvailability() async throws -> ServerLiveTVAvailability {
+        try await discoverLiveTV(forceRefresh: false).availability
+    }
+
+    public func discoverLiveTV(forceRefresh: Bool) async throws -> ServerLiveTVDiscovery {
         do {
             let info = try JSONDecoder().decode(
                 JellyfinLiveTVInfo.self,
                 from: await client.liveTVSend(Endpoint(path: "/LiveTv/Info"))
             )
             guard info.IsEnabled != false else {
-                return ServerLiveTVAvailability(status: .notConfigured)
+                return .init(.init(status: .notConfigured))
             }
             if let users = info.EnabledUsers, !users.contains(where: {
                 Self.liveTVUserIdentity($0) == Self.liveTVUserIdentity(session.userID)
             }) {
-                return ServerLiveTVAvailability(status: .permissionDenied)
+                return .init(.init(status: .permissionDenied))
             }
             let channels = try await liveTVChannels()
             let unavailable = !(info.Services ?? []).isEmpty
                 && (info.Services ?? []).allSatisfy { $0.Status == "Unavailable" }
-            return ServerLiveTVAvailability(
+            return ServerLiveTVDiscovery(.init(
                 status: channels.isEmpty ? (unavailable ? .serviceUnavailable : .noChannels) : .available,
                 channelCount: channels.count
-            )
+            ), channels: channels)
         } catch ServerLiveTVError.permissionDenied {
-            return ServerLiveTVAvailability(status: .permissionDenied)
+            return .init(.init(status: .permissionDenied))
         } catch ServerLiveTVError.subscriptionRequired {
-            return ServerLiveTVAvailability(status: .subscriptionRequired)
+            return .init(.init(status: .subscriptionRequired))
         } catch AppError.notFound {
-            return ServerLiveTVAvailability(status: .unsupportedAPI, supportsGuide: false)
+            return .init(.init(status: .unsupportedAPI, supportsGuide: false))
         }
     }
 

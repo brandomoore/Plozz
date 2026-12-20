@@ -891,7 +891,7 @@ SCENARIOS = {
         "suite": "ui", "platforms": ["iOS"],
         "test": "ProfileSelectionPerformanceTests/testPerformanceManyServerLibrarySelection",
         "file": "Tests/iOSPresentationTests/ProfileSelectionPerformanceTests.swift",
-        "description": "Mounted profile Libraries page with twenty synthetic servers and 120 libraries; four native server-switch actions and twelve library-selection mutations.",
+        "description": "Mounted profile Libraries page with twenty synthetic servers and 120 libraries; disable the first server and restore it by ID twice, then make twelve library-selection mutations.",
         "counters": ["servers", "libraries", "serverToggles", "libraryToggles",
                      "providerConstructions", "libraryRequests", "maxMainActorGapMicroseconds"],
     },

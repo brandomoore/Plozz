@@ -120,16 +120,31 @@ public enum ContentClassifier {
         return labels.contains { label in animeLabels.contains { label.contains($0) } }
     }
 
-    /// Best-effort ORIGINAL audio language (ISO-639, lowercased) for the
-    /// "prefer original language" audio policy. Providers expose no explicit
-    /// original-language field today, so this is heuristic: anime is
-    /// overwhelmingly Japanese-original, so `.anime` → `"ja"`. Everything else
-    /// returns `nil`, letting the caller defer to the container's default track
-    /// (the best available proxy for "original"). Seam: fill from real
-    /// provider/TMDB `original_language` metadata here for live-action foreign
-    /// films later.
+    /// Confirmed title metadata outranks the anime heuristic. An unknown original
+    /// leaves the caller free to consult the catalog or use the container default.
     public static func originalAudioLanguage(for item: MediaItem) -> String? {
-        classify(item) == .anime ? "ja" : nil
+        if let language = AudioLanguagePolicy.tag(item.originalLanguage), language != "und" { return language }
+        return classify(item) == .anime ? "ja" : nil
+    }
+}
+
+package extension SeriesTrackMemory {
+    func resolvedOriginalAudioLanguage(for item: MediaItem, policy: AudioPolicy) async -> String? {
+        guard rememberedAudioLanguage(for: item) == nil,
+              policy.effectivePreference(for: ContentClassifier.audioCategory(for: item)) == .original else { return nil }
+        guard item.allowsTitleBasedMetadataMatching, !item.isPersonalVideo, !item.isExtra, !item.isTrailer,
+              item.kind == .episode || item.kind == .movie else {
+            return ContentClassifier.originalAudioLanguage(for: item)
+        }
+        return await ArtworkRouter.shared.originalAudioLanguage(for: item)
+    }
+
+    func preferredAudioLanguages(for item: MediaItem, policy: AudioPolicy, originalLanguage: String?) -> [String] {
+        AudioLanguagePolicy.preferredAudioLanguages(
+            remembered: rememberedAudioLanguage(for: item),
+            preference: policy.effectivePreference(for: ContentClassifier.audioCategory(for: item)),
+            originalLanguage: originalLanguage, deviceLanguage: LanguageMatch.deviceLanguageCode
+        )
     }
 }
 

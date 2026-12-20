@@ -181,20 +181,39 @@ public struct IdentityIndexSnapshot: Sendable, Equatable {
             let length: Int
         }
         private let snapshot: IdentityIndexSnapshot
+        private let visibleItems: [MediaItem]
         private var indexed: [Bucket: Set<Entry>]?
 
-        fileprivate init(_ snapshot: IdentityIndexSnapshot) { self.snapshot = snapshot }
+        fileprivate init(_ snapshot: IdentityIndexSnapshot) {
+            self.snapshot = snapshot
+            visibleItems = []
+        }
+
+        /// A client without a catalog index can use already-loaded titles as hints.
+        /// Only the presenting owner attests to the spelling on a merged card.
+        package init(visibleItems: [MediaItem]) {
+            snapshot = .empty
+            self.visibleItems = visibleItems
+        }
 
         private func prepare() throws {
             guard indexed == nil else { return }
             var titles: [Bucket: Set<Entry>] = [:]
+            func add(_ title: String, account: String, library: String?) {
+                guard !title.isEmpty, title.utf8.count <= 100 else { return }
+                let bucket = Bucket(account: account, prefix: String(title.prefix(2)), length: title.count)
+                titles[bucket, default: []].insert(Entry(title: title, libraryID: library))
+            }
+            for item in visibleItems where item.kind == .movie || item.kind == .series {
+                try Task.checkCancellation()
+                guard let owner = item.sourceAccountID, !item.isPersonalVideo else { continue }
+                add(MediaItemIdentity.normalizedTitle(item.title), account: owner, library: item.libraryID)
+            }
             for sources in snapshot.byIdentity.values {
                 try Task.checkCancellation()
                 for source in sources {
-                    if let title = source.normalizedTitle, title.utf8.count <= 100,
-                       source.kind == .movie || source.kind == .series {
-                        let bucket = Bucket(account: source.accountID, prefix: String(title.prefix(2)), length: title.count)
-                        titles[bucket, default: []].insert(Entry(title: title, libraryID: source.libraryID))
+                    if let title = source.normalizedTitle, source.kind == .movie || source.kind == .series {
+                        add(title, account: source.accountID, library: source.libraryID)
                     }
                 }
             }

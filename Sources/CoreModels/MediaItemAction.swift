@@ -1,5 +1,15 @@
 import Foundation
 
+public extension LocalizedStringResource {
+    static var watchlistUpdateFailed: Self {
+        LocalizedStringResource(
+            "watchlist.feedback.failed",
+            defaultValue: "Couldn't update Watchlist",
+            comment: "Transient message shown when saving a title to, or removing it from, the Watchlist did not succeed."
+        )
+    }
+}
+
 /// A user-invokable action surfaced in an item's press-and-hold (context) menu.
 ///
 /// Provider-agnostic and SwiftUI-free so the catalog that decides which actions

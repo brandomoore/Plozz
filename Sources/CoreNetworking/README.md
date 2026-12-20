@@ -5,6 +5,8 @@ and every provider/feature that talks to a remote server.
 
 ## Responsibility
 
+- `LibraryIdentitySearch` — bounded provider searches for cross-server identity
+  resolution and Related, preserving each account's library exclusions.
 - `HTTPClient` protocol + `URLSessionHTTPClient` default conformer:
   - serializes an `Endpoint` against a `baseURL`,
   - returns `(Data, HTTPURLResponse)` or throws `AppError`,

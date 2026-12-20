@@ -4,6 +4,14 @@ The profile-scoped download registry owns saved media, resumable transfer state,
 and pinned metadata. `RegistryOfflinePlaybackResolver` resolves completed local
 files for playback without contacting the source server.
 
+`DownloadRuntime` composes this provider-neutral layer with server preparation,
+managed HTTP and HLS transfers, audio packaging and text subtitle retrieval for
+iOS/iPadOS and macOS. Both use `DownloadLibrary` for movie, show and season
+grouping, and `PlaybackSelectionKit.EpisodeDownloadSelection` for file choices.
+`DownloadRuntime` also supplies the quality presets, their localized menu
+labels, and the count-aware confirmation for removing selected downloads.
+See [Mac behavior](../AppShellMac/README.md) for desktop access and recovery.
+
 ## Downloaded-only browsing
 
 ### Rollout and rollback
@@ -62,7 +70,12 @@ again after asynchronous work. Metadata repair preserves pinned artwork and is
 separate from download transfer state. This small, authenticated metadata lookup
 can run on cellular even when media and artwork downloads are Wi-Fi-only.
 
-Playback progress updates the local snapshot. Watch mutations remain in the
+With tracker-only history enabled, `OfflineMediaProvider` projects the viewer's
+tracker progress without reading the pinned position as a fallback or overwriting it.
+Otherwise playback progress updates the local snapshot. A stop at or above the shared
+90% completion threshold marks the title watched and clears its resume point
+for the originating account and server user. A pause or unknown duration
+does not mark a title watched. Watch mutations remain in the
 existing durable outbox and are delivered through its ordinary identity checks
 after normal operation resumes; offline completion is not a server acknowledgement.
 Entering the mode pauses transfers, cloud synchronization, scanning, and HTTP
@@ -93,6 +106,15 @@ Live Activities include **Cancel to pause** beside their progress, since the sys
 Cancel action pauses rather than deletes downloads.
 
 ## Download navigation
+
+`DownloadRuntime` shares completion notification payloads, profile admission
+and one-shot destinations between Mac, iPhone and iPad. Enabled notices stay
+in the outbox until the first permission decision. Each active catalog then
+rechecks preferences and download identity before delivery. Scheduling failures
+retain the original notification ID for retry. An item must still be
+complete with its original creation date. A batch can still open its show or
+season after the last episode is removed. Mac also binds the notification
+to its account and server-user catalog. Failure alerts have no destination.
 
 On iPhone and iPad, download row menus offer Go to Movie or Go to Show when the
 saved record identifies a connected source. These actions open the source's
@@ -161,7 +183,10 @@ English and French AAC tracks (distinct 440/880 Hz tones), plus the single-audio
 video and audio-only input used by the Emby packaging path.
 
 Build `PlozziOSPresentationTests` for an explicitly owned iOS simulator using the
-normal build lease and private package workspace. In a copy of that build's
+normal build lease, private package workspace and Xcode's default simulator
+signing. Do not pass `CODE_SIGNING_ALLOWED=NO`: the simulator can reject the
+host's background session (`nsurlsessiond`, Cocoa error 4097) before the first
+byte. This check needs no device provisioning. In a copy of that build's
 `.xctestrun` manifest **beside the original** (its paths are relative), set the
 `PlozziOSPresentationTests.EnvironmentVariables` entries:
 
@@ -178,7 +203,8 @@ PlozziOSPresentationTests/OfflineDownloadPlaybackHostedTests/testPlayPersistedDo
 ```
 
 The first phase runs real background HTTP transfers against a bounded loopback
-fixture, pauses/resumes each video, verifies no second full-video request, saves
+fixture, manually pauses each video after at least 64 KiB but before its last
+byte, resumes it, verifies no second full-video request, saves
 text subtitles, and shuts down the server. It covers both a native multi-audio
 MP4 and separately downloaded audio packaged locally. The second phase rejects
 the producer's process ID, reopens the production durable catalog format, enables

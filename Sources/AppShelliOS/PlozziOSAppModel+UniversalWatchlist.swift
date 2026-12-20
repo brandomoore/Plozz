@@ -28,19 +28,7 @@ extension PlozziOSAppModel: UniversalWatchlistHost {
 
 
     var trackerWatchlistDestinations: [any WatchlistDestination] {
-        // Peers, not a fallback chain: a viewer may sync to both, and
-        // one service being unconfigured or unusable must not affect the
-        // other.
-        let candidates: [(any WatchlistDestination)?] = [
-            traktService.watchlistDestination,
-            simklService.watchlistDestination,
-            wetrakrService.watchlistDestination,
-            !profiles.activeProfile.isKids && profiles.activeNamespace == mdbListService.namespace
-                ? mdbListService.watchlistDestination : nil,
-            anilistService.watchlistDestination,
-            malService.watchlistDestination,
-        ]
-        return candidates.compactMap { $0 }
+        trackers.destinations
     }
 }
 #endif

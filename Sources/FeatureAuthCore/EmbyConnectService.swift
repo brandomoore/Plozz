@@ -13,12 +13,7 @@ public struct EmbyConnectService: Sendable {
 
     public init(deviceID: String, http: (any HTTPClient)? = nil) {
         self.http = http ?? URLSessionHTTPClient(session: .plozzSignIn)
-        #if os(tvOS)
-        let device = "Apple TV"
-        #else
-        let device = "Plozz"
-        #endif
-        profile = JellyfinDeviceProfile(device: device, deviceID: deviceID, version: AppVersionIdentity.current.marketingVersion)
+        profile = JellyfinDeviceProfile(deviceID: deviceID)
     }
 
     struct PIN: Decodable, Sendable {

@@ -7,6 +7,7 @@ public struct PlozzContentTabs<Option, ID: Hashable>: View {
     private let id: KeyPath<Option, ID>
     private let selection: ID?
     private let horizontalInset: CGFloat
+    private let tabPadding: CGFloat
     private let title: (Option) -> Text
     private let tabIdentifier: (Option) -> String
     private let onSelect: (Option) -> Void
@@ -19,6 +20,7 @@ public struct PlozzContentTabs<Option, ID: Hashable>: View {
         id: KeyPath<Option, ID>,
         selection: ID?,
         horizontalInset: CGFloat,
+        tabPadding: CGFloat = 20,
         title: @escaping (Option) -> Text,
         tabIdentifier: @escaping (Option) -> String,
         onSelect: @escaping (Option) -> Void
@@ -27,6 +29,7 @@ public struct PlozzContentTabs<Option, ID: Hashable>: View {
         self.id = id
         self.selection = selection
         self.horizontalInset = horizontalInset
+        self.tabPadding = tabPadding
         self.title = title
         self.tabIdentifier = tabIdentifier
         self.onSelect = onSelect
@@ -34,7 +37,7 @@ public struct PlozzContentTabs<Option, ID: Hashable>: View {
 
     private var labelWidthLimit: CGFloat? {
         guard viewportWidth > 0 else { return nil }
-        return max(44, viewportWidth - horizontalInset * 2 - 40)
+        return max(44, viewportWidth - horizontalInset * 2 - tabPadding * 2)
     }
 
     public var body: some View {
@@ -51,9 +54,9 @@ public struct PlozzContentTabs<Option, ID: Hashable>: View {
                                 .minimumScaleFactor(0.5)
                                 .frame(maxWidth: labelWidthLimit)
                                 .fixedSize(horizontal: false, vertical: true)
-                                .frame(minHeight: 24)
+                                .frame(minWidth: max(0, 44 - 2 * tabPadding), minHeight: 24)
                         }
-                        .buttonStyle(PlozzSeasonTabStyle(isSelected: isSelected))
+                        .buttonStyle(PlozzSeasonTabStyle(isSelected: isSelected, horizontalPadding: tabPadding))
                         .accessibilityAddTraits(isSelected ? .isSelected : [])
                         .accessibilityIdentifier(tabIdentifier(option))
                         .id(option[keyPath: id])

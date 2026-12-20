@@ -69,9 +69,8 @@ struct CollectionSectionSettingsView: View {
         usesShowcase ? draft.cardStyle.showcaseStyle : draft.cardStyle
     }
 
-    // Previously saved collection rows keep their query and media-card presentation.
     private var createsUpcomingRow: Bool {
-        isNew && draft.sources.count == 1 && draft.sources.first?.home == .upcoming
+        draft.createsUpcomingRow(isNew: isNew)
     }
 
     private var upcomingAppearance: HomeRowAppearance {
@@ -411,8 +410,7 @@ struct CollectionSectionSettingsView: View {
     }
 
     private func canSaveSources(_ section: CollectionSection) -> Bool {
-        !section.sources.isEmpty && section.sources.allSatisfy(\.isValid)
-            && !section.availableSources(accounts: accounts, visibility: visibility.visibility).isEmpty
+        section.canSaveSources { $0.isAvailable(accounts: accounts, visibility: visibility.visibility) }
     }
 
     private var currentPreview: LoadState<[MediaItem]> {

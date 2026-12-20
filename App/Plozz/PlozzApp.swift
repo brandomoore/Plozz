@@ -72,6 +72,7 @@ struct PlozzApp: App {
 }
 
 struct SearchPlozzIntent: ShowInAppSearchResultsIntent {
+    static let authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
     static let title: LocalizedStringResource = "Search Plozz"
     static let searchScopes: [StringSearchScope] = [.general, .movies, .tv]
     @MainActor static let inbox = TVSearchIntentInbox()

@@ -252,14 +252,8 @@ final class LiveTVGuideFocusTests: XCTestCase {
             await waitForCompletion(probe)
             XCTAssertTrue(probe.completed)
             XCTAssertEqual(probe.selectedRow, probe.origin)
-            let item = try XCTUnwrap(UIFocusSystem.focusSystem(for: window)?.focusedItem)
-            var environment: (any UIFocusEnvironment)? = item
-            var container: (any UIFocusItemContainer)?
-            while let current = environment, container == nil {
-                container = current.focusItemContainer
-                environment = current.parentFocusEnvironment
-            }
-            let frame = try XCTUnwrap(container).coordinateSpace.convert(item.frame, to: window)
+            let tile = try XCTUnwrap(UIFocusSystem.focusSystem(for: window)?.focusedItem as? UIKitGuideTileButton)
+            let frame = tile.convert(tile.bounds, to: window)
             let gutter = direction == .leftToRight
                 ? window.bounds.maxX - frame.maxX
                 : frame.minX - window.bounds.minX

@@ -104,16 +104,7 @@ enum ArtworkPalette {
     /// Deterministic grid from a seed hue (mirrors `ArtworkView`'s placeholder),
     /// varied across the grid so the art-less fallback still looks intentional.
     static func seedGrid(_ seed: String) -> ArtworkColorGrid {
-        let hue = Double(seed.hashValue.magnitude % 360) / 360.0
-        var colors: [Color] = []
-        for row in 0..<ArtworkColorGrid.dim {
-            for col in 0..<ArtworkColorGrid.dim {
-                let h = (hue + Double(col) * 0.03).truncatingRemainder(dividingBy: 1)
-                let b = 0.42 - Double(row) * 0.10
-                colors.append(Color(hue: h, saturation: 0.5, brightness: max(0.16, b)))
-            }
-        }
-        return ArtworkColorGrid(colors: colors)
+        ArtworkColorGrid(colors: MusicBackdropPalette.fallbackColors(seed: seed))
     }
 }
 

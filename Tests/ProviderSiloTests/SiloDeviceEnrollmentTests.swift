@@ -37,7 +37,7 @@ extension SiloProviderTests {
         let source = try credential()
         let session = try await SiloAuthentication(baseURL: URL(string: "https://silo.test")!, http: http)
             .enrollDevice(using: SiloSyncCredential(source), serverID: "server1",
-                          serverName: "Silo", deviceID: "new-device", platform: "tvos")
+                          serverName: "Silo", deviceID: "new-device")
         let result = try SiloCredential.decode(session.accessToken)
         XCTAssertNotEqual(result.loginID, source.loginID)
         XCTAssertEqual(result.accessToken, "new-access")
@@ -56,6 +56,12 @@ extension SiloProviderTests {
         let binding = await http.binding
         XCTAssertEqual(digest, binding)
         XCTAssertEqual(poll.headers["X-Silo-Device-Id"], "new-device")
+        let start = try XCTUnwrap(requests.first { $0.path.hasSuffix("/start") })
+        let fields = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(start.body)) as? [String: Any])
+        XCTAssertEqual(fields["device_name"] as? String, "Plozz for \(ClientDevice.current.rawValue)")
+        XCTAssertEqual(fields["device_platform"] as? String, ClientDevice.current.platform)
+        XCTAssertEqual(poll.headers["X-Silo-Device-Name"], fields["device_name"] as? String)
+        XCTAssertEqual(poll.headers["X-Silo-Device-Platform"], fields["device_platform"] as? String)
         XCTAssertTrue(requests.allSatisfy { $0.redirectPolicy == .sameOrigin })
         XCTAssertTrue(requests.allSatisfy { $0.headers["X-Profile-Token"] == nil })
         XCTAssertFalse(requests.contains { $0.path.hasSuffix("/logout") })

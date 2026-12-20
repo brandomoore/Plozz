@@ -93,8 +93,9 @@ struct PlaybackReadAheadFixture: View {
         .environment(\.colorScheme, palette.isLight ? .light : .dark)
         .environment(\.locale, Locale(identifier: "en_US"))
         .overlay(alignment: .bottomLeading) {
-            if !ProcessInfo.processInfo.arguments.contains("--zoom-settings-fixture")
-                && !ProcessInfo.processInfo.arguments.contains("--hdmi-listening-room") {
+            if !ProcessInfo.processInfo.arguments.contains("--zoom-settings-fixture"),
+               !ProcessInfo.processInfo.arguments.contains("--hdmi-listening-room"),
+               !ProcessInfo.processInfo.arguments.contains("--probe-playback-fixture") {
                 VStack(alignment: .leading) {
                     Text(verbatim: selection.rawValue)
                         .accessibilityIdentifier("read-ahead-saved")

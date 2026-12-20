@@ -263,6 +263,7 @@ private struct DiscReviewProvider: MediaProvider {
 }
 
 @testable import FeatureSettings
+@testable import TrackerSettingsUI
 import AppRuntime
 import CoreNetworking
 import CoreTrackerAuth

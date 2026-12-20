@@ -448,6 +448,42 @@ final class PlayerEpisodeArtworkHostedTests: XCTestCase {
         XCTAssertEqual(views(in: cell, of: UILabel.self).first?.text, item.title)
     }
 
+    func testPlaceholderRejectsResizedStillsInEpisodeAndUpNextFallbacks() async throws {
+        let still = try XCTUnwrap(URL(string: "https://art.example.test/photo?url=episode&width=960"))
+        let alias = try XCTUnwrap(URL(string: "https://art.example.test/photo?url=episode&width=320"))
+        let parent = try XCTUnwrap(URL(string: "https://art.example.test/photo?url=series&width=960"))
+        let sidecar = ArtworkReference.networkFile(try NetworkArtworkReference(
+            accountID: "share", credentialRevision: CredentialRevision(), catalogArtworkID: "series",
+            representation: RemoteFileRepresentation(size: 512, identity: .init(kind: .modificationTime, modifiedAt: .distantPast),
+                                                     consistency: .changeDetecting), sourceRevision: "one"
+        ))
+        let hidden = SpoilerSettings(isEnabled: true, mode: .placeholder)
+        var item = MediaItem(id: UUID().uuidString, title: "Next", kind: .episode, posterURL: still,
+                             seriesPosterURL: alias, fallbackArtworkURL: alias, allowsTitleBasedMetadataMatching: false)
+        var settings = PlaybackSettings.default
+        settings.showUpNextCard = true
+        let player = PlayerViewModel(provider: EpisodeRowProvider(), itemID: "playing")
+        let controls = PlayerControlsModel()
+        let coordinator = NextEpisodeCoordinator(host: player, controls: controls, playbackSettings: settings,
+                                                 spoilerSettings: hidden, engineFactory: .native)
+        let missing = EpisodeArtworkSource(item: item, spoilerSettings: hidden)
+        XCTAssertTrue(missing.references.isEmpty)
+        let fallback = await missing.fallbackURL()
+        XCTAssertNil(fallback)
+        coordinator.updateUpNextCard(for: item)
+        XCTAssertEqual(try XCTUnwrap(controls.upNextCard.info).thumbnailURLs, [])
+
+        item.backdropURL = parent
+        item.fallbackArtworkURL = parent
+        item.artworkSelections = [.init(placement: .seriesPoster, references: [sidecar, .remote(alias)])]
+        let protected = EpisodeArtworkSource(item: item, spoilerSettings: hidden)
+        XCTAssertEqual(protected.references, [sidecar, .remote(parent)])
+        let safeFallback = await protected.fallbackURL()
+        XCTAssertEqual(safeFallback, parent)
+        coordinator.updateUpNextCard(for: item)
+        XCTAssertEqual(try XCTUnwrap(controls.upNextCard.info).thumbnailURLs, [parent])
+    }
+
     func testProductionEpisodePanelUsesThePlayersSpoilerSettings() async throws {
         let playing = EpisodeRowProvider.episode(season: 2, number: 2)
         let player = PlayerViewModel(

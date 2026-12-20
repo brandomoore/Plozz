@@ -3,6 +3,7 @@ import SwiftUI
 import CoreModels
 import CoreNetworking
 import CoreText
+import SharedRendering
 #if canImport(UIKit)
 import UIKit
 #endif
@@ -42,16 +43,7 @@ private struct MetadataTextScaleKey: EnvironmentKey {
     static let defaultValue: CGFloat? = nil
 }
 
-private struct ContentRatingVisibilityKey: EnvironmentKey {
-    static let defaultValue = ContentRatingSettingsStore.defaultShowsRatings
-}
-
 extension EnvironmentValues {
-    public var plozzShowsContentRatings: Bool {
-        get { self[ContentRatingVisibilityKey.self] }
-        set { self[ContentRatingVisibilityKey.self] = newValue }
-    }
-
     public var mediaBadgeScale: CGFloat {
         get { self[MediaBadgeScaleKey.self] }
         set { self[MediaBadgeScaleKey.self] = newValue }
@@ -117,7 +109,7 @@ public struct MetadataMediaBadgeChip: View {
 
     private var compactScale: CGFloat {
         #if os(iOS)
-        18 / (badge.style == .prominent ? 22 : 26)
+        badge.compactFormatScale
         #else
         0.75
         #endif
@@ -136,7 +128,6 @@ public struct MetadataMediaBadgeChip: View {
 public struct MediaBadgeChip: View {
     private let badge: MediaBadge
     private let adjacentSpacing: CGFloat?
-    @Environment(\.themePalette) private var palette
     @Environment(\.mediaBadgeScale) private var containerScale
     @Environment(\.mediaChipTextScale) private var textScale
     private var scale: CGFloat { containerScale * textScale }
@@ -160,15 +151,8 @@ public struct MediaBadgeChip: View {
         Group {
             if badge.style == .rating {
                 certificate
-            } else if badge.style == .prominent {
-                formatLabel
-                    .foregroundStyle(palette.backgroundBase)
-                    .padding(.horizontal, 6 * scale)
-                    .frame(height: 22 * scale)
-                    .background(palette.primaryText, in:
-                        RoundedRectangle(cornerRadius: 6 * scale, style: .continuous))
             } else {
-                outlinedFormat
+                MediaFormatBadge(badge: badge, scale: scale, font: PorcelainBadgeFont.font)
             }
         }
         .fixedSize(horizontal: true, vertical: false)
@@ -178,45 +162,6 @@ public struct MediaBadgeChip: View {
         )
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: badge.accessibilityText))
-    }
-
-    private var formatLabel: some View {
-        Text(verbatim: badge.compactDisplayLabel)
-            .font(PorcelainBadgeFont.font(size: 15 * scale, weight: 650))
-            .tracking(-0.2 * scale)
-            .lineLimit(1)
-            .environment(\.layoutDirection, .leftToRight)
-    }
-
-    private var outlinedFormat: some View {
-        HStack(spacing: 0) {
-            formatLabel
-                .padding(.leading, 8 * scale)
-                .padding(.trailing, (badge.detail?.isEmpty == false ? 4 : 8) * scale)
-            if let detail = badge.detail, !detail.isEmpty {
-                Text(verbatim: detail)
-                    .font(PorcelainBadgeFont.font(size: 12.5 * scale, weight: 600))
-                    .monospacedDigit()
-                    .lineLimit(1)
-                    .padding(.leading, 4 * scale)
-                    .padding(.trailing, 7 * scale)
-                    .frame(height: 26 * scale)
-                    .background(palette.primaryText.opacity(0.11))
-                    .overlay(alignment: .leading) {
-                        Rectangle()
-                            .fill(palette.primaryText.opacity(0.28))
-                            .frame(width: scale)
-                    }
-            }
-        }
-        .foregroundStyle(palette.primaryText)
-        .frame(height: 26 * scale)
-        .background(badge.isAudio ? Color.clear : palette.primaryText.opacity(0.15))
-        .clipShape(Capsule())
-        .overlay {
-            Capsule().strokeBorder(palette.primaryText.opacity(0.72), lineWidth: scale)
-        }
-        .environment(\.layoutDirection, .leftToRight)
     }
 
     private var certificate: some View {
@@ -277,19 +222,6 @@ public struct MediaBadgeChip: View {
         #else
         3
         #endif
-    }
-}
-
-extension MediaBadge {
-    var compactDisplayLabel: String {  // l10n:content - technical format/codec names and standard abbreviations
-        switch label {
-        case "Dolby Vision": "DV"
-        case "Dolby Digital+": "DD+"
-        case "Dolby Digital": "DD"
-        case "Dolby TrueHD": "TrueHD"
-        case "Dolby Atmos": "Atmos"
-        default: label
-        }
     }
 }
 

@@ -3,8 +3,11 @@
 
 from __future__ import annotations
 
+from contextlib import contextmanager
+import json
 import os
 import re
+import select
 import shutil
 from pathlib import Path
 import subprocess
@@ -74,6 +77,7 @@ class PackageStorageTests(unittest.TestCase):
             "tools/run-tests.sh": ".build/test-derived-data",
             "tools/deploy-tv.sh": ".build/package-workspaces/deploy-tv",
             "tools/deploy-ios.sh": ".build/package-workspaces/deploy-ios",
+            "tools/build-mac-preview.sh": ".build/package-workspaces/mac-preview",
             "tools/capture-shots.sh": ".build/package-workspaces/capture-shots-",
         }
         for path, private_root in writers.items():
@@ -147,6 +151,116 @@ class PackageStorageTests(unittest.TestCase):
                 str(workspace / ".build/ci/app-build/SourcePackages"),
             )
             self.assertTrue(Path(values["PLOZZ_CLONED_SOURCE_PACKAGES"]).is_dir())
+
+
+class LocalBuildTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory(prefix="plozz builds ")
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name).resolve()
+        self.env = {k: v for k, v in os.environ.items() if not k.startswith(("APPLE_BUILD_", "PLOZZ_"))}
+        self.env["PATH"] = f"{self.root}:{self.env['PATH']}"
+        tools = self.root / "tools"
+        (tools / "lib").mkdir(parents=True)
+        for path in ("xcbuild.sh", "run-bounded.py", "xcresult-summary.py", "lib/local-build.sh", "lib/swift-package-storage.sh"):
+            shutil.copy(ROOT / "tools" / path, tools / path)
+        (tools / "lib/apple-build-lease.sh").write_text(
+            "acquire_apple_build_shared_lease() { :; }\ninstall_apple_build_lease_traps() { :; }\n"
+        )
+        generate = tools / "generate-project.sh"
+        generate.write_text("#!/bin/bash\nmkdir -p Plozz.xcodeproj\ntouch Plozz.xcodeproj/{project.pbxproj,.regenerated}\n")
+        generate.chmod(0o700)
+        build = self.root / "xcodebuild"
+        build.write_text("""#!/usr/bin/env python3
+import json, os, sys
+print(json.dumps(sys.argv[1:]), flush=True)
+if os.environ.get("HOLD"):
+    sys.stdin.readline()
+sys.exit(int(os.environ.get("EXIT_CODE", 0)))
+""")
+        build.chmod(0o700)
+        summary = self.root / "xcrun"
+        summary.write_text("""#!/usr/bin/env python3
+import json
+print(json.dumps(dict(result="Passed", totalTestCount=1, passedTests=1, failedTests=0,
+                      skippedTests=0, expectedFailures=0, testFailures=[])))
+""")
+        summary.chmod(0o700)
+
+    def build(self, *args, **env):
+        return subprocess.run(["bash", "tools/xcbuild.sh", *args], cwd=self.root,
+                              env={**self.env, **env}, text=True, capture_output=True, timeout=10)
+
+    def test_stable_platform_paths_and_distinct_evidence(self):
+        def run(*args, **env):
+            result = self.build(*args, **env)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            flags = json.loads(next(line for line in result.stdout.splitlines() if line.startswith("[")))
+            for flag in REQUIRED_FLAGS:
+                self.assertIn(flag, flags)
+            return {key: flags[flags.index(key) + 1] for key in
+                    ("-derivedDataPath", "-clonedSourcePackagesDirPath", "-resultBundlePath") if key in flags}
+
+        app = run("ios")
+        phone = run("ios", "-scheme", "PlozziOSPresentationTests", "test", PLOZZ_SIM_ID="phone")
+        tablet = run("ios", "-scheme", "PlozziOSPresentationTests", "test",
+                     "-only-testing:Suite/Class", PLOZZ_SIM_ID="tablet")
+        tv, mac = run("tvos"), run("macos")
+        for key in ("-derivedDataPath", "-clonedSourcePackagesDirPath"):
+            self.assertEqual(app[key], phone[key])
+            self.assertEqual(phone[key], tablet[key])
+            self.assertEqual(len({tv[key], mac[key], app[key]}), 3)
+            self.assertTrue(Path(app[key]).is_relative_to(self.root / ".build"))
+        self.assertNotEqual(phone["-resultBundlePath"], tablet["-resultBundlePath"])
+        self.assertNotEqual(self.build("ios", "test").returncode, 0)
+        self.assertNotEqual(self.build("macos", "clean").returncode, 0)
+
+    def test_redirected_products_cannot_share_a_different_checkouts_build_database(self):
+        parent = self.root / ".build/xcbuild"
+        parent.mkdir(parents=True)
+        (parent / "ios-debug").symlink_to(self.root)
+        refused = self.build("ios")
+        self.assertEqual(refused.returncode, 75, refused.stderr)
+        self.assertNotIn("-derivedDataPath", refused.stdout)
+
+    @contextmanager
+    def queued_build(self, args, resource, exit_code=0):
+        (self.root / "Plozz.xcodeproj").mkdir()
+        (self.root / "Plozz.xcodeproj/project.pbxproj").touch()
+        command = ["bash", "tools/xcbuild.sh"]
+        options = dict(cwd=self.root, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        with subprocess.Popen([*command, "macos"], stdin=subprocess.PIPE,
+                              env={**self.env, "HOLD": "1", "EXIT_CODE": str(exit_code)}, **options) as first:
+            second = None
+            try:
+                self.assertTrue(select.select([first.stdout], [], [], 5)[0])
+                self.assertIn("Incremental Debug", first.stdout.readline())
+                second = subprocess.Popen([*command, *args], env=self.env, **options)
+                self.assertTrue(select.select([second.stderr], [], [], 5)[0])
+                self.assertIn(resource, second.stderr.readline())
+                self.assertIsNone(second.poll())
+                yield second
+            finally:
+                first.communicate(input="\n", timeout=5)
+                if second is not None:
+                    output, errors = second.communicate(timeout=5)
+            self.assertEqual(first.returncode, exit_code)
+            self.assertEqual(second.returncode, 0, errors)
+            self.assertIn("-derivedDataPath", output)
+
+    def test_writer_waits_but_other_platform_and_checkout_can_build(self):
+        with self.queued_build(["macos"], "macos-debug", exit_code=65) as waiting:
+            self.assertEqual(self.build("ios").returncode, 0)
+            other = self.root / "another checkout"
+            shutil.copytree(self.root / "tools", other / "tools")
+            subprocess.run(["bash", "tools/xcbuild.sh", "macos"], cwd=other, env=self.env,
+                           check=True, capture_output=True, timeout=5)
+            self.assertIsNone(waiting.poll())
+
+    def test_project_regeneration_waits_for_a_reader_on_another_platform(self):
+        with self.queued_build(["ios", "--regen"], "Xcode project"):
+            self.assertFalse((self.root / "Plozz.xcodeproj/.regenerated").exists())
+        self.assertTrue((self.root / "Plozz.xcodeproj/.regenerated").exists())
 
 
 if __name__ == "__main__":

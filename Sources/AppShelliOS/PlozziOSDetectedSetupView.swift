@@ -103,7 +103,8 @@ struct PlozziOSDetectedSetupView: View {
     }
 
     private var branding: some View {
-        PlozzSetupWordmark()
+        PlozzOnboardingLogo()
+            .frame(width: 184, height: 88)
             .accessibilityHidden(true)
     }
 

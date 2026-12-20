@@ -333,6 +333,7 @@ public struct StreamingPlaybackOptions: Hashable, Sendable {
     public var usesSystemVideoPresentation = false
     /// Ask servers that persist progress at session creation to leave it to the client.
     public var isCinemaPreview = false
+    public var promotionalAssetID: String?
     public var preferredAudioLanguages: [String] = []
     public var rememberedMovieAudio: RememberedMovieAudio?
     public var rememberedSeriesAudio: RememberedSeriesAudio?
@@ -403,6 +404,51 @@ public struct StreamingPlaybackOptions: Hashable, Sendable {
     }
 }
 
+/// A rendition can renumber every track. Capture the selected menu records, not
+/// just decoder indices, before the outgoing player releases its inventory.
+package struct PlaybackTrackSnapshot: Sendable {
+    package var audio: MediaTrack?
+    package var primary: MediaTrack?
+    package var secondary: MediaTrack?
+
+    package init(audio: MediaTrack? = nil, primary: MediaTrack? = nil, secondary: MediaTrack? = nil) {
+        self.audio = audio
+        self.primary = primary
+        self.secondary = secondary
+    }
+
+    package init(audio: MediaTrack?, selectableSubtitles: [MediaTrack], primaryID: Int?, secondaryID: Int?) {
+        self.audio = audio
+        primary = selectableSubtitles.first { $0.id == primaryID }
+        secondary = selectableSubtitles.first { $0.id == secondaryID }
+    }
+
+    package func configureSubtitles(in options: inout StreamingPlaybackOptions) {
+        options.subtitleTrack = primary
+        options.subtitlesOff = primary == nil
+    }
+
+    package enum Subtitle: Equatable {
+        case off, pending, select(MediaTrack)
+    }
+
+    /// Only a settled provider inventory can prove a delivered file is gone.
+    /// A decoder that hasn't published the matching row yet isn't an Off choice.
+    package static func restoreSubtitle(
+        _ saved: MediaTrack?, in selectable: [MediaTrack], confirmedInventory: [MediaTrack]?,
+        embedded: (MediaTrack, [MediaTrack]) -> MediaTrack?
+    ) -> Subtitle {
+        guard let saved else { return .off }
+        if saved.isExternal || saved.providerSubtitleID != nil {
+            if let track = saved.matchingDeliveredSubtitle(in: selectable) { return .select(track) }
+            if let confirmedInventory, saved.matchingDeliveredSubtitle(in: confirmedInventory) == nil { return .off }
+            return .pending
+        }
+        guard let track = embedded(saved, selectable.filter { !$0.isExternal }) else { return .pending }
+        return .select(track)
+    }
+}
+
 extension MediaTrack {
     /// Match the same provider track even if its delivery changed. For sidecars
     /// without inventory IDs, never restore “Signs & Songs” as “Full” on language alone.
@@ -411,13 +457,14 @@ extension MediaTrack {
             return tracks.first { $0.providerSubtitleID == providerSubtitleID }
         }
         let sidecars = tracks.filter(\.isExternal)
-        if let deliverySource, let same = sidecars.first(where: { $0.deliverySource == deliverySource }) { return same }
         let candidates = sidecars.filter {
             ($0.language == language || LanguageMatch.matches($0.language, language))
                 && $0.isForced == isForced && $0.isSDHSubtitle == isSDHSubtitle
-                && $0.isBitmapSubtitle == isBitmapSubtitle
+                && $0.isBitmapSubtitle == isBitmapSubtitle && $0.isCommentary == isCommentary
                 && ($0.sourceTitle ?? $0.displayTitle) == (sourceTitle ?? displayTitle)
         }
+        // Some servers address subtitles by a stream number that can be reassigned.
+        if let deliverySource, let same = candidates.first(where: { $0.deliverySource == deliverySource }) { return same }
         return candidates.first(where: { $0.id == id }) ?? (candidates.count == 1 ? candidates.first : nil)
     }
 }
