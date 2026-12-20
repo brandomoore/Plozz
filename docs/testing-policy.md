@@ -59,6 +59,35 @@ updates with their selection phase, extraction-output identity, and native
 rendering suppression. This distinguishes missing delivery from cues that
 arrived and were subsequently cleared without logging production captions.
 
+## Muted tvOS stream timing probe
+
+On an authorized TV, install the Debug `PlozzFocusHost` from `PlozzTVProbeTests`,
+not the shipping app. Supply a credential-free HTTP range URL for a movie
+longer than 21 minutes with an embedded, non-forced subtitle track and dialogue
+around 10:00 and 20:00. Keep authentication on a temporary, TV-restricted
+relay and close it after the run. Never put server credentials in launch arguments.
+
+```sh
+DEVICECTL_CHILD_PLOZZ_SYNC_STREAM="$RELAY_URL" xcrun devicectl device process launch \
+  --device "$TV_ID" --console --terminate-existing --timeout 145 \
+  com.thatcube.Plozz.FocusHost --stream-sync-probe
+```
+
+Capture `SYNC` lines only. Stop the console after `SYNC finished` or `SYNC failed`.
+The probe plays muted from 10:00, seeks to 20:00 after 35 seconds and stops at
+65 seconds including seek time. Compare the same source unshaped and with
+120 ms per request, a shared 34 Mbps cap and delivery suspended from seconds
+5–24 after `SYNC selected`. Check for a stationary playhead and subsequent
+progress rather than assuming a network pause exhausted the buffer.
+
+Compare cue starts and ends with the subtitle layer's downsampled alpha pixel
+count. A change at a fixed playhead can reveal an old bitmap replaced after a
+seek. Sampling roughly every 40 ms can miss short flashes; it does not capture
+the final HDMI image. `frameMS` measures decoded video relative to the native
+item clock when available, and `muxMS` is the producer's audio restart gap.
+Neither measures audible lip sync. This direct-stream test bypasses provider
+negotiation, watch reporting and server transcoding.
+
 ## Live Emby transcoding
 
 The Emby cases in `ServerLiveTranscodingTests` in the iOS presentation suite are
