@@ -289,14 +289,22 @@ public struct SearchSection: Identifiable, Equatable, Sendable {
         guard !all.isEmpty || !people.isEmpty || !music.isEmpty else { return [] }
         var seen = Set<String>()
         let term = MusicIdentity.normalize(query.text)
+        let phrase = " " + term + " "
         func rank(_ hit: MusicSearchHit) -> Int {
+            guard !term.isEmpty else { return 4 }
             let title = MusicIdentity.normalize(hit.title)
-            return title == term ? 0 : title.hasPrefix(term) ? 1 : 2
+            if title == term { return 0 }
+            if title.hasPrefix(term) { return 1 }
+            if (" " + title + " ").contains(phrase) { return 2 }
+            return title.contains(term) ? 3 : 4
         }
-        let ranked = music.filter { seen.insert($0.id).inserted }.sorted { rank($0) < rank($1) }
+        let matches = music.filter { seen.insert($0.id).inserted }
+            .map { (hit: $0, rank: rank($0)) }
+            .sorted { $0.rank < $1.rank }
+        let ranked = matches.map(\.hit)
         // An exact artist or song belongs ahead of incidental video matches. Otherwise
         // keep the leading titles and show a sample without burying either library.
-        let leads = ranked.first.map(rank) == 0 && !top.contains(where: query.matchesWholeDisplayTitle)
+        let leads = matches.first?.rank == 0 && !top.contains(where: query.matchesWholeDisplayTitle)
         let mixed = !all.isEmpty || !people.isEmpty
         var result = [SearchSection(kind: .topResults, items: top, people: people,
                                     music: mixed ? Array(ranked.prefix(4)) : ranked,

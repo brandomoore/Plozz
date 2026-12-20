@@ -3,6 +3,23 @@ import CoreModels
 @testable import FeatureSearchCore
 
 final class SearchPolicyTests: XCTestCase {
+    func testMusicTitlePhrasesOutrankSubstringAndRelatedHitsBeforeTopResultsCutoff() {
+        let music: [MusicSearchHit] = [
+            .track(.init(id: "1", title: "Daybreak", albumTitle: "Blue Sky")),
+            .artist(.init(id: "2", name: "The Blue Skylarks")),
+            .album(.init(id: "3", title: "Under a Blue Sky")),
+            .track(.init(id: "4", title: "Blue Sky Tonight")),
+            .artist(.init(id: "5", name: "Blue Sky"))
+        ]
+        let sections = SearchSection.rankedSections(
+            library: [.init(id: "film", title: "Sky", kind: .movie)], discovery: [],
+            query: .init("blue sky"), limit: 40, music: music
+        )
+        let expected = ["Blue Sky", "Blue Sky Tonight", "Under a Blue Sky", "The Blue Skylarks"]
+        XCTAssertEqual(sections.first?.music.map(\.title), expected)
+        XCTAssertEqual(sections.first { $0.kind == .music }?.music.map(\.title), expected + ["Daybreak"])
+    }
+
     func testSurnameRanksPlayableAndKnownForCreditsBeforeTitleMentionsWithoutHidingExactTitles() {
         let query = LibrarySearchQuery("chalamet")
         let star = MediaPerson(id: "actor", name: "Timothée Chalamet")

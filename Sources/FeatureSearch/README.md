@@ -19,7 +19,9 @@ ranks them with a shared policy.
   their own availability and detail route.
 - Search automatically includes enabled music libraries on Apple TV and in
   iPhone/iPad builds with [Music](../FeatureMusic/README.md) enabled.
-  Exact music titles can lead Top Results. With mixed results,
+  Music ranks exact names and titles first, then prefixes, whole phrases,
+  substrings, and related results such as songs from a matching album.
+  Exact music matches can lead Top Results. With mixed results,
   the optional Music filter shows all returned music matches. Songs start
   the audio player; artists, albums and playlists open on the Search stack.
   Plex, Jellyfin and Emby support audio playlist search; Subsonic/Navidrome
