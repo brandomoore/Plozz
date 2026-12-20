@@ -267,6 +267,19 @@ final class PlexStreamingQualityTests: XCTestCase {
         XCTAssertEqual(http.sentPaths, ["/library/metadata/movie", "/library/metadata/movie"])
     }
 
+    func testUnsupportedPreferredAudioKeepsPreferredLanguageInsteadOfPlexSelection() async throws {
+        let french = """
+        {"id":104,"index":4,"streamType":2,"codec":"av3a","languageCode":"fra"},
+        {"id":105,"index":5,"streamType":2,"codec":"aac","languageCode":"fra"}
+        """
+        var options = StreamingPlaybackOptions(quality: .original)
+        options.preferredAudioLanguages = ["fr"]
+        let request = try await fixture(audioCodec: "av3a", streams: mixedAudio + "," + french, hybrid: true)
+            .playbackInfo(for: "movie", mediaSourceID: "7", forceTranscode: false, streaming: options)
+        XCTAssertFalse(request.isTranscoding)
+        XCTAssertEqual(request.streamingOptions?.audioTrack?.id, 5)
+    }
+
     func testUnsupportedAudioDoesNotSubstituteAnotherLanguageOrCommentaryOrEscapeLimit() async throws {
         let alternatives = """
         {"id":101,"index":1,"streamType":2,"codec":"av3a","languageCode":"eng","selected":true},

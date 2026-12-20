@@ -1,6 +1,7 @@
 import CoreModels
 import CoreNetworking
 import Foundation
+import MetadataKit
 
 /// One fresh play intent. Supply only resolved active accounts and revalidate
 /// authorization through the playback session or its `isCurrent` callback.
@@ -11,14 +12,16 @@ public final class CinemaPreviewDiscovery {
     private let isKids: Bool
     private let scope: LibraryMatchScope
     private let history: CinemaPreviewHistory
+    private let metadata: DetailMetadataResolver?
     private let isCurrent: @MainActor () -> Bool
 
     public init(
         settings: CinemaPreviewSettings, accounts: [ResolvedAccount], profileID: String,
         isKids: Bool, disabledLibraryKeys: Set<String>, defaults: UserDefaults = .standard,
-        isCurrent: @escaping @MainActor () -> Bool = { true }
+        metadata: DetailMetadataResolver? = nil, isCurrent: @escaping @MainActor () -> Bool = { true }
     ) {
         self.settings = settings
+        self.metadata = metadata
         self.accounts = accounts
         self.isKids = isKids
         scope = LibraryMatchScope(accountIDs: Set(accounts.map(\.account.id)), disabledKeys: disabledLibraryKeys)
@@ -37,7 +40,7 @@ public final class CinemaPreviewDiscovery {
 
         let catalog = CinemaPreviewCatalog(
             origin: origin, accounts: accounts.filter(Self.isOnlineVideo), scope: scope,
-            libraries: settings.libraries,
+            libraries: settings.libraries, metadata: metadata,
             checkCurrent: { try self.checkCurrent() }
         )
         var result: [CinemaPreview] = []

@@ -2143,7 +2143,9 @@ public struct PlexClient: Sendable {
             let fits = streaming.quality.permitsOriginal(
                 bitrate: bitrate, width: media.width, height: media.height
             )
-            if !forceTranscode, !streaming.forceTranscoding, fits,
+            let unsupportedSelection = hybridEngineEnabled && compatibleAudio == nil
+                && streaming.audioTrack?.codec.map(PlozzigenMediaFormats.supports(audioCodec:)) == false
+            if !forceTranscode, !streaming.forceTranscoding, fits, !unsupportedSelection,
                canDirectPlay(media: media, part: part, compatibleAudio: compatibleAudio), let key = part.key,
                let direct = streamURL(forPartKey: key) { return (direct, false) }
             return transcodeURL(
@@ -2431,18 +2433,20 @@ public struct PlexClient: Sendable {
     }
 
     func compatibleAudio(
-        media: PlexMedia, part: PlexPart, tracks: [MediaTrack], explicit: MediaTrack?
+        media: PlexMedia, part: PlexPart, tracks: [MediaTrack], preferred: MediaTrack?, explicit: Bool
     ) -> MediaTrack? {
         guard hybridEngineEnabled, let selected = selectedAudioStream(in: part),
-              let codec = selected.codec ?? media.audioCodec, !codec.isEmpty,
-              !PlozzigenMediaFormats.supports(audioCodec: codec),
-              let original = tracks.first(where: { $0.id == (selected.index ?? selected.id) }) else { return nil }
+              let original = preferred ?? tracks.first(where: { $0.id == (selected.index ?? selected.id) }),
+              let codecOfOriginal = original.codec ?? selected.codec ?? media.audioCodec, !codecOfOriginal.isEmpty,
+              !PlozzigenMediaFormats.supports(audioCodec: codecOfOriginal) ||
+                (selected.codec ?? media.audioCodec).map(PlozzigenMediaFormats.supports(audioCodec:)) == false
+        else { return nil }
         return tracks.first { track in
             guard let codec = track.codec, PlozzigenMediaFormats.supports(audioCodec: codec),
                   part.Stream?.contains(where: {
                       $0.streamType == 2 && $0.index == track.id && $0.key == nil
                   }) == true else { return false }
-            if let explicit { return track.id == explicit.id }
+            if explicit || PlozzigenMediaFormats.supports(audioCodec: codecOfOriginal) { return track.id == original.id }
             return AudioLanguagePolicy.trackLanguage(track) == AudioLanguagePolicy.trackLanguage(original)
                 && track.isCommentary == original.isCommentary
                 && track.isVisualImpaired == original.isVisualImpaired

@@ -13,6 +13,7 @@ actor CinemaPreviewCatalog {
     private let inventory: [ResolvedAccount]
     private let scope: LibraryMatchScope
     private let libraries: LibraryContentLayout
+    private let metadata: DetailMetadataResolver?
     private struct Shelf: Sendable {
         let account: ResolvedAccount
         let libraryID: String
@@ -27,8 +28,9 @@ actor CinemaPreviewCatalog {
 
     init(
         origin: ResolvedAccount, accounts: [ResolvedAccount], scope: LibraryMatchScope, libraries: LibraryContentLayout,
-        checkCurrent: @escaping @MainActor @Sendable () throws -> Void
+        metadata: DetailMetadataResolver?, checkCurrent: @escaping @MainActor @Sendable () throws -> Void
     ) {
+        self.metadata = metadata
         // IPTV VOD can be the feature, but its search would bootstrap a full
         // catalog. It has neither a bounded title lookup nor attached trailers.
         var ordered = [origin] + accounts.filter { $0.account.id != origin.account.id }
@@ -69,12 +71,12 @@ actor CinemaPreviewCatalog {
         let pending = previews.filter {
             $0.promotionalAssetID != nil && $0.advertised == nil && $0.clip.productionYear != nil
         }
-        guard !pending.isEmpty else { return previews }
+        guard let metadata, !pending.isEmpty else { return previews }
         let matches: [[CinemaPreview]] = try await collect(
             Array(pending.prefix(5)), key: { "promotion:\($0.clip.id)" }, budget: .milliseconds(1200)
         ) { preview in
             guard let year = preview.clip.productionYear,
-                  let movie = try await DetailMetadataResolver.household.promotedMovie(
+                  let movie = try await metadata.promotedMovie(
                       title: preview.clip.title, year: year
                   ), !HeroDiscoveryIdentityVerification.hasConflictingStrongIdentity(preview.clip, movie)
             else { return [] }
@@ -90,11 +92,11 @@ actor CinemaPreviewCatalog {
         var seen = Set<Int>()
         let tagged = previews.compactMap { CinemaPreview.folderMovieID(in: $0.clip.title) }
             .filter { seen.insert($0).inserted }
-        guard !tagged.isEmpty else { return previews }
+        guard let metadata, !tagged.isEmpty else { return previews }
         let movies: [[MediaItem]] = try await collect(
             Array(tagged.prefix(5)), key: { "movie:\($0)" }, budget: .milliseconds(850)
         ) { id in
-            guard let movie = try await DetailMetadataResolver.household.promotedMovie(tmdbID: id) else { return [] }
+            guard let movie = try await metadata.promotedMovie(tmdbID: id) else { return [] }
             return [movie.removingDiscoveryOwnership()]
         }
         let resolved = movies.flatMap { $0 }

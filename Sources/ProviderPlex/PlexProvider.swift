@@ -1441,7 +1441,7 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryCatalogCandida
             }?.id ?? subtitle.id
         }
         let compatibleAudio = client.compatibleAudio(
-            media: media, part: part, tracks: audio, explicit: hasAudioSelection ? streaming?.audioTrack : nil
+            media: media, part: part, tracks: audio, preferred: streaming?.audioTrack, explicit: hasAudioSelection
         )
         guard let resolved = client.playbackURL(
             ratingKey: itemID,
