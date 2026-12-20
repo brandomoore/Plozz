@@ -7,6 +7,63 @@ final class SeerAccountConnectionsTests: XCTestCase {
     private let url = URL(string: "https://requests.example.test/seerr")!
 
     @MainActor
+    func testCardMarksUseSelectedViewerRightsWithoutFetchingPerItem() async throws {
+        let profile = Profile(id: "first", name: "First")
+        let http = SeerRecordingHTTPClient()
+        let service = configuredService(profile: profile, http: http)
+        let movie = MediaItem(id: "seer:movie:17", title: "Movie", kind: .movie, availability: .unknown,
+                              locallyValidatedPlayableSource: false)
+        var show = MediaItem(id: "seer:tv:18", title: "Series", kind: .series, availability: .deleted,
+                             locallyValidatedPlayableSource: false)
+        XCTAssertFalse(service.showsRequestMark(for: movie))
+        try service.saveAccount(account(), expectedProfileID: profile.id, expectedRevision: service.connectionRevision)
+        XCTAssertFalse(service.showsRequestMark(for: movie))
+        XCTAssertFalse(service.showsRequestMark(for: show))
+        show.availability = .processing
+        XCTAssertTrue(service.showsRequestMark(for: show))
+        XCTAssertTrue(http.sentPaths.isEmpty)
+
+        http.stub(pathSuffix: "/status", json: #"{"version":"3.5.2"}"#)
+        http.stub(pathSuffix: "/auth/me", json: #"{"id":10,"permissions":4096}"#)
+        await service.refreshStatus()
+        show.availability = .unknown
+        XCTAssertTrue(service.showsRequestMark(for: show))
+        XCTAssertFalse(service.showsRequestMark(for: movie))
+        let selected = try XCTUnwrap(service.profileConnections.selected)
+        try service.saveAccount(account(userID: 20), expectedProfileID: profile.id,
+                                expectedRevision: service.connectionRevision, replacing: selected.id)
+        XCTAssertFalse(service.showsRequestMark(for: show))
+        XCTAssertEqual(http.sentPaths.count, 2)
+    }
+
+    @MainActor
+    func testRevokedWindowCannotSubmitEvenWhenItsSeerrAccountIsStillSelected() async throws {
+        let profile = Profile(id: "first", name: "First")
+        let http = SeerRecordingHTTPClient()
+        http.stub(pathSuffix: "/auth/me", json: #"{"id":10,"permissions":32}"#)
+        http.suspend(pathSuffix: "/auth/me")
+        let service = configuredService(profile: profile, http: http)
+        try service.saveAccount(account(), expectedProfileID: profile.id, expectedRevision: service.connectionRevision)
+        var authorized = true
+        let request = Task {
+            await service.request(MediaItem(id: "seer:movie:17", title: "Fixture", kind: .movie),
+                                  isCurrent: { authorized })
+        }
+        defer { http.resume(pathSuffix: "/auth/me"); request.cancel() }
+        let deadline = ContinuousClock.now + .seconds(3)
+        while http.lastSent(pathSuffix: "/auth/me") == nil {
+            guard ContinuousClock.now < deadline else { return XCTFail("No request permission lookup") }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        authorized = false
+        http.resume(pathSuffix: "/auth/me")
+        let result = await request.value
+        XCTAssertEqual(result, .failure(.cancelled))
+        XCTAssertNil(http.lastSent(pathSuffix: "/request"))
+        XCTAssertTrue(service.isConfigured)
+    }
+
+    @MainActor
     func testSettingsPreparationSharesThePageLoadAndInvalidatesOnAccountChange() async throws {
         let profile = Profile(id: "first", name: "First")
         let http = SeerRecordingHTTPClient()

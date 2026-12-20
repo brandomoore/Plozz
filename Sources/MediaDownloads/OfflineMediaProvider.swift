@@ -16,12 +16,14 @@ public struct OfflineMediaProvider: MediaProvider, MediaSortFieldProviding {
     private let storage: any DownloadStorageLocating
     private let resolver: RegistryOfflinePlaybackResolver
     private let authorize: @Sendable () async throws -> Void
+    private let permitsRecord: @Sendable (DownloadedMediaRecord) -> Bool
 
     public init(
         account: Account, registry: DownloadedMediaRegistry,
         storage: any DownloadStorageLocating, sourceUserID: String? = nil,
         libraries: [MediaLibrary] = [],
         trackerWatchHistory: TrackerWatchHistory? = nil,
+        permitsRecord: @escaping @Sendable (DownloadedMediaRecord) -> Bool = { _ in true },
         authorize: @escaping @Sendable () async throws -> Void
     ) {
         session = account.session(token: "")
@@ -33,6 +35,7 @@ public struct OfflineMediaProvider: MediaProvider, MediaSortFieldProviding {
         self.storage = storage
         self.resolver = RegistryOfflinePlaybackResolver(registry: registry, storage: storage)
         self.authorize = authorize
+        self.permitsRecord = permitsRecord
     }
 
     private struct Catalog {
@@ -52,7 +55,8 @@ public struct OfflineMediaProvider: MediaProvider, MediaSortFieldProviding {
             try Task.checkCancellation()
             let snapshot = record.snapshot
             if let sourceUserID, snapshot.sourceUserID != sourceUserID { continue }
-            guard (snapshot.sourceAccountID ?? record.managedHTTPSource?.accountID
+            guard permitsRecord(record),
+                  (snapshot.sourceAccountID ?? record.managedHTTPSource?.accountID
                     ?? record.directShareSource?.accountID) == accountID,
                   let id = snapshot.sourceItemID ?? record.managedHTTPSource?.itemID ?? legacyItemID(record),
                   record.status == .completed,
@@ -243,8 +247,9 @@ public struct OfflineMediaProvider: MediaProvider, MediaSortFieldProviding {
         let catalog = try await catalog()
         guard !forceTranscode, var item = catalog.items[itemID],
               let record = catalog.records[itemID]?.first(where: {
-                  mediaSourceID == nil || $0.versionID == mediaSourceID
-              }), let url = resolver.localPlaybackURL(for: record) else { throw AppError.notFound }
+                  $0.versionID == mediaSourceID
+              }) ?? (mediaSourceID == nil ? catalog.records[itemID]?.first : nil),
+              let url = resolver.localPlaybackURL(for: record) else { throw AppError.notFound }
         item.selectedVersionID = record.versionID
         try await authorize()
         if trackerWatchHistory?.enabled == true { item.runtime = record.snapshot.runtime }
@@ -259,9 +264,11 @@ public struct OfflineMediaProvider: MediaProvider, MediaSortFieldProviding {
     public func reportPlayback(_ progress: PlaybackProgress, event: PlaybackEvent) async throws {
         try await authorize()
         guard trackerWatchHistory?.enabled != true else { return }
+        let finished = event == .stop && progress.reachedFinishedThreshold
         try await registry.updatePlayback(
             accountID: accountID, itemID: progress.itemID,
-            resumePosition: progress.positionSeconds, played: nil, clearResume: false, sourceUserID: sourceUserID
+            resumePosition: progress.positionSeconds, played: finished ? true : nil,
+            clearResume: finished, sourceUserID: sourceUserID
         )
     }
 

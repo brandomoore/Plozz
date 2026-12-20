@@ -344,6 +344,11 @@ public final class ProfileStore: ProfilePersisting, @unchecked Sendable {
         try? readParentalPIN()
     }
 
+    package func householdPIN(in roster: [Profile]) throws -> ParentalPIN? {
+        if let anchor = roster.first, anchor.effectiveParentalPINRevision != nil { return anchor.parentalPIN }
+        return try readParentalPIN()
+    }
+
     fileprivate func readParentalPIN() throws -> ParentalPIN? {
         lock.lock(); defer { lock.unlock() }
         let data: Data?
@@ -862,7 +867,11 @@ public final class ProfilesModel {
     /// The one predicate every surface asks, so a new screen can't accidentally
     /// expose an escalation route the others close.
     public func canEditRestrictedSettings(of profile: Profile) -> Bool {
-        !(profile.isKids && enforcesKidsRestrictions)
+        Self.canEditRestrictedSettings(of: profile, parentalPIN: parentalPIN)
+    }
+
+    package static func canEditRestrictedSettings(of profile: Profile, parentalPIN: ParentalPIN?) -> Bool {
+        !(profile.isKids && parentalPIN != nil)
     }
 
     /// Whether switching from `from` to `to` has to be authorised first.
@@ -872,8 +881,11 @@ public final class ProfilesModel {
     /// closing the one route that matters: the child walking out of their own
     /// profile into an unrestricted one.
     public func requiresParentalPIN(switchingFrom from: Profile, to: Profile) -> Bool {
-        guard enforcesKidsRestrictions else { return false }
-        return from.isKids && !to.isKids
+        Self.requiresParentalPIN(switchingFrom: from, to: to, parentalPIN: parentalPIN)
+    }
+
+    package static func requiresParentalPIN(switchingFrom from: Profile, to: Profile, parentalPIN: ParentalPIN?) -> Bool {
+        parentalPIN != nil && from.isKids && !to.isKids
     }
 
     /// Whether `profile` is the default/primary one (drives `nil`-namespaced
@@ -1329,6 +1341,21 @@ public final class ProfilesModel {
 
     // MARK: Per-profile active accounts
 
+    /// Device Setup transfers explicit choices only. Omission preserves the
+    /// receiver's selection; an explicit empty list revokes every source.
+    package func applySetupMemberships(from snapshot: SyncConfigSnapshot, receiverWasConfigured: Bool,
+                                       restrictToAccountID: String? = nil) {
+        guard restrictToAccountID == nil else { return }
+        let accounts = Set(snapshot.accounts.map(\.id))
+        let local = Set(profilesForSync.map(\.id))
+        for profile in snapshot.profiles {
+            guard local.contains(profile.id),
+                  !receiverWasConfigured || profile.id != ProfileStore.defaultProfileID,
+                  let ids = snapshot.profileMemberships[profile.id] else { continue }
+            setActiveAccountIDs(ids.filter(accounts.contains), for: profile.id)
+        }
+    }
+
     /// Absence no longer authorizes a live household fallback. Legacy sets are
     /// frozen once by the account hub before it admits any source mutation.
     public func activeAccountIDs(for profileID: String, fallback: [String]) -> [String] {
@@ -1534,6 +1561,24 @@ public final class ProfilesModel {
         }
         let known = Set(profiles.map(\.id))
         return accountSelections.filter { known.contains($0.key) }
+    }
+
+    /// Refresh a long-lived sync projection after a local shell writes through ProfileStore.
+    /// Never interpret an unavailable roster as an instruction to delete the household.
+    package func refreshPersistedHousehold() throws {
+        let current = try store.readProfiles()
+        guard !current.isEmpty, Set(current.map(\.id)).count == current.count else {
+            throw AccountSelectionError.unavailable
+        }
+        if current != profiles { profiles = current }
+        let selected = store.activeProfileID(in: current)
+        hasRememberedSelection = selected != nil
+        if let id = selected ?? current.first?.id, activeProfileID != id { activeProfileID = id }
+        rootNamespaceOwnerID = store.rootNamespaceOwnerID().flatMap { id in
+            current.contains { $0.id == id && $0.pendingSyncedDeletion != true } ? id : nil
+        }
+        refreshAccountSelections()
+        guard unconfirmedAccountSelectionProfileIDs.isEmpty else { throw AccountSelectionError.unavailable }
     }
 
     /// An unreadable or not-yet-migrated selection is not a peer edit.

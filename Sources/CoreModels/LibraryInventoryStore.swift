@@ -145,7 +145,7 @@ public final class LibraryInventoryStore: @unchecked Sendable {
         persist(Dictionary(uniqueKeysWithValues: retained.map { ($0.key, $0.value) }))
     }
 
-    private func scope(_ resolved: ResolvedAccount) -> String {
+    package func scope(_ resolved: ResolvedAccount) -> String {
         let account = resolved.account
         // A Plex Home token is reissued on profile activation. Its verified
         // viewer ID plus the persisted login revision is the reusable identity.

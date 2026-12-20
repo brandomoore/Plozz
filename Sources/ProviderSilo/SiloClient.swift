@@ -11,6 +11,7 @@ actor SiloClient {
     let accountID: String
     let revision: CredentialRevision
     let profileID: String
+    private let deviceID: String
     private let loginID: UUID
     private let store: any RotatingCredentialStoring
     private let http: any HTTPClient
@@ -54,6 +55,7 @@ actor SiloClient {
         accountID = context.accountID
         revision = context.credentialRevision
         profileID = credential.profileID
+        deviceID = context.session.deviceID
         loginID = credential.loginID
         self.store = store
         self.now = now
@@ -152,9 +154,9 @@ actor SiloClient {
         _ = try currentCredential()
         var headers = [
             "Authorization": "Bearer \(credential.accessToken)",
-            "X-Profile-Id": credential.profileID,
-            "X-Silo-Device-Id": deviceID
+            "X-Profile-Id": credential.profileID
         ]
+        SiloAPI.identifyDevice(in: &headers, deviceID: deviceID)
         if let proof = credential.profileToken { headers["X-Profile-Token"] = proof }
         return headers
     }
@@ -278,7 +280,15 @@ actor SiloClient {
         var endpoint = SiloAPI.endpoint(path, method: method, query: query, token: credential.accessToken,
                                         profileID: credential.profileID, profileToken: credential.profileToken)
         endpoint.body = body
-        if let deviceID { endpoint.headers["X-Silo-Device-Id"] = deviceID }
+        if path == "/playback/start" {
+            let version = AppVersionIdentity.current
+            SiloAPI.identifyDevice(in: &endpoint.headers, deviceID: self.deviceID)
+            endpoint.headers["X-Silo-Client"] = "Plozz"
+            endpoint.headers["X-Silo-Client-Version"] = version.marketingVersion
+            endpoint.headers["X-Silo-Client-Build"] = version.build
+        } else if let deviceID {
+            SiloAPI.identifyDevice(in: &endpoint.headers, deviceID: deviceID)
+        }
         if body != nil { endpoint.headers["Content-Type"] = "application/json" }
         var result = try await transmit(endpoint, path: path, allowsTokenRefresh: method == .get)
         if result.1.statusCode == 401 {

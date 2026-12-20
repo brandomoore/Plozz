@@ -1,4 +1,5 @@
 #if canImport(SwiftUI)
+import SharedRendering
 import SwiftUI
 
 extension ContainerValues {
@@ -18,7 +19,7 @@ private struct SettingsSignInTextFieldStyle: TextFieldStyle {
 public enum MobileSettingsMetrics {
     public static let pageInset: CGFloat = 16
     public static let sectionSpacing: CGFloat = 28
-    public static let groupCornerRadius: CGFloat = 26
+    public static let groupCornerRadius = CardGeometry.groupRadius
     public static let rowInset: CGFloat = 16
     public static let rowVerticalInset: CGFloat = 10
     static let multilineActionInset: CGFloat = 16
@@ -26,10 +27,10 @@ public enum MobileSettingsMetrics {
     public static let controlVerticalInset: CGFloat = 4
     static let controlContentInset = descriptionBottomInset - controlVerticalInset
     public static let rowMinHeight: CGFloat = 52
-    public static let previewGridInset: CGFloat = 8
-    public static let previewCardInset: CGFloat = 8
-    public static let previewCardCornerRadius = groupCornerRadius - previewGridInset
-    public static let previewContentCornerRadius = previewCardCornerRadius - previewCardInset
+    public static let previewGridInset = CardGeometry.gridInset
+    public static let previewCardInset = CardGeometry.inset
+    public static let previewCardCornerRadius = CardGeometry.radius
+    public static let previewContentCornerRadius = CardGeometry.contentRadius
 }
 
 // A control's own inset can be nested inside a label or a described row.

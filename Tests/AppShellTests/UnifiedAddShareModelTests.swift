@@ -8,10 +8,78 @@ import MediaTransportSFTP
 import MediaTransportFTP
 import MediaTransportNFS
 @testable import FeatureShareOnboarding
-@testable import AppShell
 
 @MainActor
 final class UnifiedAddShareModelTests: XCTestCase {
+    func testDiscoveryKeepsAdvertisedSchemesScopedToHostAndPort() async throws {
+        let model = UnifiedAddShareModel(webDAVProbe: StubWebDAVProbe(), serviceProbe: NoAdditionalServices())
+        let services = AsyncStream.makeStream(of: DiscoveredNetworkService.self)
+        model.startScan(services: services.stream)
+        services.continuation.yield(.init(transport: .webDAV, name: "Fixture", host: "::1", port: 8080, scheme: "http"))
+        services.continuation.yield(.init(transport: .webDAV, name: "Fixture", host: "::1", port: 8443, scheme: "https"))
+        services.continuation.yield(.init(transport: .smb, name: "Fixture", host: "::1", port: nil))
+        services.continuation.finish()
+        let deadline = ContinuousClock.now + .seconds(2)
+        while model.scanning && ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertFalse(model.scanning)
+        XCTAssertEqual(model.boxes.count, 1)
+        model.openConnect(for: try XCTUnwrap(model.boxes.first))
+        XCTAssertEqual(model.selectedTransport, .smb)
+        XCTAssertEqual(model.address, "[::1]")
+        model.applyTransport(.webDAV)
+        XCTAssertEqual(model.detectedPorts(for: .webDAV), [8080, 8443])
+        XCTAssertEqual(model.detectedWebDAVScheme, "https")
+        model.portText = "8080"
+        model.username = "fixture"
+        XCTAssertNotNil(model.plaintextWarning)
+        var result: WebDAVShareConfiguration?
+        model.onWebDAVConfigured = { result = $0 }
+        model.connect()
+        let loaded = ContinuousClock.now + .seconds(2)
+        while model.locationLoad != .loaded && ContinuousClock.now < loaded { try await Task.sleep(for: .milliseconds(10)) }
+        model.useCurrentFolder()
+        XCTAssertEqual(result?.baseURL.scheme, "http")
+        XCTAssertEqual(result?.baseURL.port, 8080)
+        model.backToConnect()
+        model.address = "other.invalid"
+        XCTAssertNil(model.detectedWebDAVScheme)
+        XCTAssertNil(model.plaintextWarning)
+    }
+
+    func testLeavingDiscoveryCancelsPendingConfirmations() async throws {
+        let started = expectation(description: "Confirmation started")
+        let cancelled = expectation(description: "Confirmation cancelled")
+        let model = UnifiedAddShareModel(serviceProbe: SuspendedService(started: started, cancelled: cancelled))
+        let services = AsyncStream.makeStream(of: DiscoveredNetworkService.self)
+        model.startScan(services: services.stream)
+        services.continuation.yield(.init(transport: .smb, name: "Fixture", host: "127.0.0.1", port: nil))
+        defer { services.continuation.finish() }
+        await fulfillment(of: [started], timeout: 2)
+        model.openManualConnect()
+        await fulfillment(of: [cancelled], timeout: 2)
+        XCTAssertFalse(model.scanning)
+        XCTAssertTrue(model.detectedDoors.isEmpty)
+        XCTAssertEqual(model.step, .connect)
+    }
+
+    private struct SuspendedService: MediaShareServiceProbing {
+        let started: XCTestExpectation
+        let cancelled: XCTestExpectation
+
+        func confirms(host: String, target: TransportSweepTarget, timeout: TimeInterval) async -> Bool {
+            guard target.probe == .sshBanner else { return false }
+            started.fulfill()
+            do { try await Task.sleep(for: .seconds(10)) }
+            catch is CancellationError { cancelled.fulfill() }
+            catch { XCTFail("Unexpected fixture error: \(error)") }
+            return false
+        }
+    }
+
+    private struct NoAdditionalServices: MediaShareServiceProbing {
+        func confirms(host: String, target: TransportSweepTarget, timeout: TimeInterval) async -> Bool { false }
+    }
+
     func testSelectingWebDAVUsesSpecificDetectedPort() {
         let model = UnifiedAddShareModel()
         let box = DiscoveredMediaShareBox(

@@ -212,6 +212,26 @@ final class OfflineMediaProviderTests: XCTestCase {
         XCTAssertEqual(records.first { $0.identityKey == current.identityKey }?.snapshot.resumePosition, 30)
         XCTAssertNil(records.first { $0.identityKey == another.identityKey }?.snapshot.resumePosition)
         XCTAssertNil(records.first { $0.identityKey == legacy.identityKey }?.snapshot.resumePosition)
+        var progress = PlaybackProgress(itemID: item.id, playSessionID: nil, positionSeconds: 90, isPaused: true)
+        try await provider.reportPlayback(progress, event: .stop)
+        progress.durationSeconds = 100
+        try await provider.reportPlayback(progress, event: .pause)
+        let paused = await registry.record(forKey: current.identityKey)
+        XCTAssertEqual(paused?.snapshot.resumePosition, 90)
+        XCTAssertNotEqual(paused?.snapshot.isPlayed, true)
+        progress.positionSeconds = 89
+        try await provider.reportPlayback(progress, event: .stop)
+        let incomplete = await registry.record(forKey: current.identityKey)
+        XCTAssertEqual(incomplete?.snapshot.resumePosition, 89)
+        XCTAssertNotEqual(incomplete?.snapshot.isPlayed, true)
+        progress.positionSeconds = 90
+        try await provider.reportPlayback(progress, event: .stop)
+        let finished = await registry.all()
+        XCTAssertEqual(finished.first { $0.identityKey == current.identityKey }?.snapshot.resumePosition, 0)
+        XCTAssertEqual(finished.first { $0.identityKey == current.identityKey }?.snapshot.isPlayed, true)
+        for key in [another.identityKey, legacy.identityKey] {
+            XCTAssertEqual(finished.first { $0.identityKey == key }, records.first { $0.identityKey == key })
+        }
         let resolver = RegistryOfflinePlaybackResolver(
             registry: registry, storage: FixedDownloadStorageLocator(root: root),
             authorizesRecord: { $0.snapshot.sourceUserID == "viewer" }
@@ -239,6 +259,26 @@ final class OfflineMediaProviderTests: XCTestCase {
             _ = try await provider.latest(limit: 10)
             XCTFail("Locked or superseded profiles must not receive the catalog.")
         } catch { XCTAssertEqual(error as? AppError, .unauthorized) }
+    }
+
+    func testRecordGateExcludesRevokedVersionsFromCatalogAndPlayback() async throws {
+        let root = DownloadTestFactory.tempDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let registry = DownloadedMediaRegistry(store: InMemoryDownloadedMediaStore())
+        var item = DownloadTestFactory.movie()
+        item.sourceAccountID = "account1"
+        _ = try await pin(item, registry: registry, root: root, version: "allowed")
+        _ = try await pin(item, registry: registry, root: root, version: "revoked")
+        let provider = OfflineMediaProvider(
+            account: account(), registry: registry, storage: FixedDownloadStorageLocator(root: root),
+            permitsRecord: { $0.versionID == "allowed" }, authorize: {}
+        )
+        let local = try await provider.item(id: item.id)
+        XCTAssertEqual(local.versions.map(\.id), ["allowed"])
+        do {
+            _ = try await provider.playbackInfo(for: item.id, mediaSourceID: "revoked", forceTranscode: false)
+            XCTFail("A revoked file was selected")
+        } catch { XCTAssertEqual(error as? AppError, .notFound) }
     }
 
     func testPlaybackProgressAndExactVersionRemainLocal() async throws {

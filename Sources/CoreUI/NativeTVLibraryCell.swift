@@ -137,7 +137,7 @@ public final class NativeTVLibraryCell: UICollectionViewCell, DetailTransitionFo
         let references =
             item.map {
                 hidesThumbnail
-                    ? $0.seriesArtworkReferences(prefersPortrait: true)
+                    ? $0.protectedSeriesArtworkReferences(prefersPortrait: true)
                     : CardArtworkPolicy.standard.references(for: $0, style: style, policy: inheritedPolicy)
             } ?? []
         let variant: ArtworkImageVariant = style == .poster ? .posterCard : .landscapeCard
@@ -528,7 +528,7 @@ struct NativeLibraryArtworkOverlay: View {
                 MediaArtworkPlaceholder(
                     tint: .secondary, symbol: symbol,
                     cornerRadius: PlozzTheme.Metrics.posterArtCornerRadius,
-                    title: title
+                    title: title, titleFont: .system(size: metrics.cardTitleFontSize, weight: .semibold)
                 )
             }
             indicators

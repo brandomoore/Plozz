@@ -756,10 +756,10 @@ public struct NowPlayingView: View {
         Group {
             if let quality = controller.currentQuality {
                 HStack(spacing: 5) {
-                    Image(systemName: quality.isDirectPlay ? "waveform" : "arrow.triangle.2.circlepath")
-                        .font(.system(size: 11, weight: .semibold))
-                    Text(quality.headline)
-                        .font(.system(size: 11, weight: .semibold))
+                    if !quality.isDirectPlay || quality.detail == nil {
+                        Text(quality.headline)
+                            .font(.system(size: 11, weight: .semibold))
+                    }
                     if let detail = quality.detail {
                         Text(verbatim: detail)
                             .font(.system(size: 11))
@@ -800,6 +800,11 @@ public struct NowPlayingView: View {
             }
             .font(.caption.monospacedDigit())
             .plozzForeground(.secondary)
+            .overlay {
+                if let quality = controller.currentQuality {
+                    MusicFormatBadge(quality: quality)
+                }
+            }
         }
         .frame(maxWidth: .infinity)
     }
@@ -833,6 +838,7 @@ public struct NowPlayingView: View {
                     controller.previous()
                     if controller.hasActivePlayback { TouchFeedback.shared.emit(.impact) }
                 }
+                    .disabled(controller.step(.previous) == nil)
                     .focused($focus, equals: .previous)
 
                 playPauseButton
@@ -841,6 +847,7 @@ public struct NowPlayingView: View {
                     controller.next()
                     if controller.hasActivePlayback { TouchFeedback.shared.emit(.impact) }
                 }
+                    .disabled(controller.step(.next) == nil)
                     .focused($focus, equals: .next)
             }
 
@@ -848,7 +855,7 @@ public struct NowPlayingView: View {
             // width to the left one, keeping the centre group centred.
             HStack(spacing: 28) {
                 transportButton(
-                    icon: repeatIcon,
+                    icon: controller.repeatMode.symbol,
                     active: controller.repeatMode != .off
                 ) {
                     controller.cycleRepeatMode()
@@ -936,13 +943,6 @@ public struct NowPlayingView: View {
             .offset(y: 13)
             .opacity(active ? 1 : 0)
             .animation(.easeInOut(duration: 0.2), value: active)
-    }
-
-    private var repeatIcon: String {
-        switch controller.repeatMode {
-        case .off, .all: return "repeat"
-        case .one: return "repeat.1"
-        }
     }
 
     /// The icon + wording for the transient confirmation shown when repeat is

@@ -109,6 +109,7 @@ struct PlexHub: Decodable {
 
 struct PlexHubDirectory: Decodable {
     let show: PlexMetadata?
+    let music: PlexMetadata?
     let personTag: PlexRole?
     private enum CodingKeys: String, CodingKey { case type }
 
@@ -118,6 +119,10 @@ struct PlexHubDirectory: Decodable {
         // shouldn't break other hubs; search can still use the flat endpoint.
         let type = try fields.decodeIfPresent(String.self, forKey: .type)
         personTag = type == "tag" ? try PlexRole(from: decoder) : nil
+        switch type {
+        case "artist", "album", "track", "playlist": music = try? PlexMetadata(from: decoder)
+        default: music = nil
+        }
         if type == "show" {
             show = try? PlexMetadata(from: decoder)
         } else {
@@ -230,6 +235,7 @@ struct PlexMetadata: Decodable {
     /// Composite mosaic art for a playlist (`/playlists/{id}/composite/...`),
     /// used as the playlist's artwork when it has no single cover.
     let composite: String?
+    let playlistType: String?
     /// Release year of an album reached via a track (`parentYear`), used as a
     /// fallback when the album node itself omits `year`.
     let parentYear: Int?

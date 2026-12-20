@@ -174,6 +174,55 @@ public enum SubtitleSelector {
     }
 }
 
+/// Use the same episode decision for the server's rendition and the decoder's
+/// independent track inventory. Only an ordinary language can fall back to the
+/// profile rule; a missing forced track stays off.
+package struct SubtitleStartupSelection: Sendable {
+    private let remembered: RememberedSubtitleSelection?
+    private let mode: SubtitleMode
+    private let language: String?
+    private let hearingImpaired: HearingImpairedPreference
+
+    package init(remembered: RememberedSubtitleSelection?, rule: SubtitlePolicy.Rule?, behavior: SubtitleBehavior) {
+        self.remembered = remembered
+        mode = rule?.mode ?? behavior.subtitleMode
+        language = rule?.preferredLanguage ?? behavior.resolvedPreferredLanguage
+        hearingImpaired = behavior.hearingImpairedPreference
+    }
+
+    package func configure(_ options: inout StreamingPlaybackOptions) {
+        options.hearingImpairedPreference = hearingImpaired
+        options.subtitleMode = mode
+        options.subtitleLanguage = language
+        guard let remembered else { return }
+        switch remembered {
+        case .off: options.subtitlesOff = true
+        case .language(let code, _):
+            options.subtitleMode = remembered.mode(over: mode)
+            options.subtitleLanguage = code
+        }
+    }
+
+    package func preferredTrack(select: (SubtitleMode, String?) -> MediaTrack?) -> MediaTrack? {
+        if let remembered {
+            switch remembered {
+            case .off: return nil
+            case .language(let code, _):
+                let effective = remembered.mode(over: mode)
+                let track = select(effective, code)
+                if effective == .forcedOnly || LanguageMatch.matches(track?.language, code) { return track }
+            }
+        }
+        return select(mode, language)
+    }
+
+    package func preferredTrack(in tracks: [MediaTrack]) -> MediaTrack? {
+        preferredTrack {
+            tracks.defaultSubtitleSelection(mode: $0, preferredLanguage: $1, hearingImpairedPreference: hearingImpaired)
+        }
+    }
+}
+
 // MARK: - Existing-subtitle suitability (drives auto-download)
 
 public extension Array where Element == MediaTrack {
@@ -208,16 +257,17 @@ public extension Array where Element == MediaTrack {
     ) -> MediaTrack? {
         let subtitles = filter { $0.kind == .subtitle }
         guard !subtitles.isEmpty else { return nil }
-        let candidates = subtitles.map {
-            SubtitleCandidate(id: $0.id, languageCode: $0.language,
-                              isForced: $0.isForced, isDefault: $0.isDefault,
-                              isHearingImpaired: $0.isSDHSubtitle)
+        // An unregistered provider sidecar can share a number with an embedded stream.
+        let candidates = subtitles.enumerated().map { index, track in
+            SubtitleCandidate(id: index, languageCode: track.language,
+                              isForced: track.isForced, isDefault: track.isDefault,
+                              isHearingImpaired: track.isSDHSubtitle)
         }
         guard case .select(let id) = SubtitleSelector.decide(
             candidates: candidates, mode: mode, preferredLanguage: preferredLanguage,
             hearingImpairedPreference: hearingImpairedPreference
         ) else { return nil }
-        return subtitles.first { $0.id == id }
+        return subtitles[id]
     }
 
     /// `true` when the subtitle that would be shown by default is **image-based**

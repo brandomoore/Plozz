@@ -24,7 +24,7 @@ public struct EpisodeArtworkSource: Sendable {
         treatment = .init(item: item, spoilerSettings: spoilerSettings)
         let seriesOnly = item.isUpcomingUnaired || treatment == .placeholder
         var seen = Set<ArtworkReference>()
-        let seriesReferences = item.seriesArtworkReferences()
+        let seriesReferences = seriesOnly ? item.protectedSeriesArtworkReferences() : item.seriesArtworkReferences()
         // Schedule placeholders inherit the show's backdrop. Never resolve an
         // episode still for them, even if online artwork is preferred.
         let primary: [ArtworkReference] = if item.isUpcomingUnaired {
@@ -42,8 +42,13 @@ public struct EpisodeArtworkSource: Sendable {
         let placements: [ArtworkPlacement] = seriesOnly
             ? [.detailBackdrop, .seriesPoster] : [.episodeThumbnail, .detailBackdrop, .seriesPoster]
         fallbackURL = {
-            await router.artworkURL(for: item, placements: placements, language: policy.artworkLanguage)
-                ?? item.libraryArtworkURL(item.fallbackArtworkURL)
+            let online = await router.artworkURL(for: item, placements: placements, language: policy.artworkLanguage)
+            guard !Task.isCancelled else { return nil }
+            let local = item.libraryArtworkURL(item.fallbackArtworkURL)
+            guard seriesOnly else { return online ?? local }
+            let candidates = [online, local].compactMap { $0 }.map(ArtworkReference.remote)
+            guard case let .remote(url)? = item.excludingEpisodeStills(from: candidates).first else { return nil }
+            return url
         }
         #if canImport(UIKit)
         prefersOnlineArtwork = policy.prefersOnlineArtwork

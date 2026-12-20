@@ -93,6 +93,11 @@ public struct LiveTVSourceAuthorization: Equatable, Sendable {
     public let identity: String
     public let allowedPlaylistIDs: Set<String>
 
+    /// A server-only catalog never admits standalone playlist configurations.
+    package static func serversOnly(profileID: String, activation: UUID) -> Self {
+        .init(profileID: profileID, identity: activation.uuidString, allowedPlaylistIDs: [])
+    }
+
     public func allowsPlaylist(_ id: String?) -> Bool {
         guard let id else { return false }
         return allowedPlaylistIDs.contains(id)

@@ -130,6 +130,10 @@ public actor ProviderResultCache {
     /// Test/diagnostic: current live entry count.
     public var count: Int { entries.count }
 
+    package func clear() {
+        entries.removeAll()
+    }
+
     private func evictIfNeeded() {
         guard entries.count > maxEntries else { return }
         let overflow = entries.count - maxEntries

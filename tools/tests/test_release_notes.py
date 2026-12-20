@@ -60,6 +60,7 @@ class ReleaseNotesToolTests(unittest.TestCase):
                     "Shared",
                     {"text": "TV only", "platforms": ["tvOS"]},
                     {"text": "Phone only", "platforms": ["iOS"]},
+                    {"text": "Desktop only", "platforms": ["macOS"]},
                 ],
             )
 
@@ -80,6 +81,9 @@ class ReleaseNotesToolTests(unittest.TestCase):
                 "iOS",
             )
 
+            mac = self.run_tool(catalog, "render", "--release-id", "release/001", "--platform", "macOS")
+            self.assertEqual(mac.returncode, 0, mac.stderr)
+            self.assertEqual(mac.stdout.strip(), "New\n• Desktop only")
             self.assertEqual(tv.returncode, 0, tv.stderr)
             self.assertEqual(tv.stdout.strip(), "New\n• Shared\n• TV only")
             self.assertEqual(ios.returncode, 0, ios.stderr)

@@ -1,6 +1,7 @@
 #if os(iOS)
 import CoreModels
 import CoreUI
+import DownloadRuntime
 import MediaDownloads
 import SwiftUI
 import UIKit
@@ -938,20 +939,8 @@ struct PlozziOSDownloadSettingsView: View {
 
             SettingsSectionGroup("Quality") {
                 Picker("Default", selection: $model.downloadQuality) {
-                    Text("Original").tag(DownloadQuality.original)
-                    Text("1080p • 20 Mbps")
-                        .tag(DownloadQuality.hd1080)
-                    Text("720p • 4 Mbps")
-                        .tag(DownloadQuality.hd720)
-                    Text("480p • 1.5 Mbps")
-                        .tag(DownloadQuality.sd480)
-                    if case .constrained(let constraint) =
-                        model.downloadQuality,
-                       ![
-                           DownloadQuality.hd1080,
-                           .hd720,
-                           .sd480
-                       ].contains(model.downloadQuality) {
+                    ForEach(DownloadQuality.presets, id: \.self) { Text($0.menuTitle).tag($0) }
+                    if case .constrained(let constraint) = model.customDownloadQuality {
                         Text(
                             "Custom • \(constraint.maximumHeight)p"
                         )
@@ -1185,8 +1174,8 @@ struct PlozziOSDownloadsBulkDeletion: Identifiable {
         Self(
             id: "selection",
             title: "Remove Downloads?",
-            message: "This removes the selected downloads from this device.",
-            confirmLabel: "Remove \(records.count) Downloads",
+            message: DownloadRemovalCopy.selectionMessage,
+            confirmLabel: DownloadRemovalCopy.confirmSelection(records.count),
             records: records
         )
     }

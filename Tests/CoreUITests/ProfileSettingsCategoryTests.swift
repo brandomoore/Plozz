@@ -4,7 +4,7 @@ import XCTest
 final class ProfileSettingsCategoryTests: XCTestCase {
     func testProfileCategoriesHaveOneCrossPlatformOrder() {
         var expected: [ProfileSettingsCategory] = [.playback, .subtitles, .trailersAndMusic, .liveTV]
-        #if os(iOS)
+        #if os(iOS) || os(macOS)
         expected += [.downloads, .appearance, .editHome, .navigation, .detail, .ratingsAndSpoilers]
         #else
         expected.append(.appearance)
@@ -32,7 +32,7 @@ final class ProfileSettingsCategoryTests: XCTestCase {
 
     func testSummariesDescribeTheirGroupsRatherThanAnUnrelatedScope() {
         XCTAssertNotNil(ProfileSettingsCategory.appearance.summary)
-        #if os(iOS)
+        #if os(iOS) || os(macOS)
         XCTAssertNotNil(ProfileSettingsCategory.navigation.summary)
         XCTAssertNotNil(ProfileSettingsCategory.libraries.summary)
         #else

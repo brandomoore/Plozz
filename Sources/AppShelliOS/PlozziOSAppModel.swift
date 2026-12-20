@@ -550,18 +550,8 @@ final class PlozziOSAppModel {
             PlozzLog.auth.error("Sync setup: all \(expected) credentialed account(s) failed to persist — not completing setup")
             return outcome
         }
-        // Apply each transferred profile's explicit server membership (which
-        // accounts it watches). Filter to accounts present in this transfer, and
-        // don't clobber a configured receiver's own default-profile choice — the
-        // same guard importProfiles uses so a "bring my setup here" transfer never
-        // rewrites an existing device's default.
-        let receivedAccountIDs = Set(received.config.accounts.map(\.id))
-        for (pid, ids) in (restrictToAccountID == nil ? received.config.profileMemberships : [:]) {
-            guard profiles.profiles.contains(where: { $0.id == pid }) else { continue }
-            if pid == ProfileStore.defaultProfileID, receiverWasConfigured { continue }
-            let usable = ids.filter { receivedAccountIDs.contains($0) }
-            profiles.setActiveAccountIDs(usable, for: pid)
-        }
+        profiles.applySetupMemberships(from: received.config, receiverWasConfigured: receiverWasConfigured,
+                                       restrictToAccountID: restrictToAccountID)
         // Mirror the tvOS receiver: complete first-run so the app never bounces
         // back to onboarding, refresh providers + identity index, and republish
         // presence.
@@ -608,6 +598,7 @@ final class PlozziOSAppModel {
     let tmdbUserKeyModel: TMDBUserKeyModel
     let shareScanStatus: ShareScanStatusModel
     let seerService: SeerService
+    let trackers: TrackerServices
     let traktService: TraktService
     let simklService: SimklService
     let wetrakrService: WetrakrService
@@ -932,11 +923,8 @@ final class PlozziOSAppModel {
         )
         let trackerNamespace = profiles.activeNamespace
         TraktSharedRefreshBootstrap.install()
-        let traktService = TraktServiceFactory.make(namespace: trackerNamespace)
-        let simklService = SimklServiceFactory.make(namespace: trackerNamespace)
-        let wetrakrService = WetrakrServiceFactory.make(namespace: trackerNamespace)
-        let anilistService = AniListServiceFactory.make(namespace: trackerNamespace)
-        let malService = MALServiceFactory.make(namespace: trackerNamespace)
+        let trackers = TrackerServices(namespace: trackerNamespace, music: false)
+        self.trackers = trackers
         self.accountStore = accountStore
         self.profiles = profiles
         self.accountsProviders = accountsProviders
@@ -971,14 +959,14 @@ final class PlozziOSAppModel {
             guard let profiles else { return false }
             return profiles.activeProfile.isKids && profiles.enforcesKidsRestrictions
         }
-        self.traktService = traktService
-        self.simklService = simklService
-        self.wetrakrService = wetrakrService
-        self.mdbListService = MDBListServiceFactory.make(namespace: trackerNamespace)
-        self.publicMetaDBService = PublicMetaDBService(namespace: trackerNamespace)
+        self.traktService = trackers.trakt
+        self.simklService = trackers.simkl
+        self.wetrakrService = trackers.wetrakr
+        self.mdbListService = trackers.mdbList
+        self.publicMetaDBService = trackers.publicMetaDB
         self.ratingsProvider = RatingsServiceFactory.make()
-        self.anilistService = anilistService
-        self.malService = malService
+        self.anilistService = trackers.anilist
+        self.malService = trackers.mal
         self.crashReporting = CrashReportingSettingsModel()
         self.crashReportingController = CrashReportingController()
         self.requiresLaunchProfileSelection = requiresLaunchProfileSelection
@@ -1034,23 +1022,7 @@ final class PlozziOSAppModel {
             },
             isConfigured: { !accountsProviders.accounts.isEmpty },
             configProvider: {
-                let memberships = try profiles.confirmedAccountMemberships()
-                return .init(
-                    accounts: accountsProviders.accounts,
-                    profiles: profiles.profiles,
-                    profileSettings: profiles.profiles.map { p in
-                        ProfileSettingsSnapshot(
-                            profileID: p.id,
-                            entries: ProfileSettingsTransfer.capture(
-                                namespace: p.settingsNamespace(isDefault: profiles.isDefault(p))
-                            )
-                        )
-                    },
-                    // Carry each profile's EXPLICIT server-membership choice (only
-                    // profiles that chose one; a profile that never chose is absent,
-                    // preserving the unset/empty/subset tri-state on the receiver).
-                    profileMemberships: memberships
-                )
+                try .household(accounts: accountsProviders.accounts, profiles: profiles)
             },
             secretsProvider: { [accountsProviders, accountStore] in
                 PlozziOSAppModel.buildSecretsBundle(accounts: accountsProviders.accounts, accountStore: accountStore)
@@ -2400,22 +2372,7 @@ final class PlozziOSAppModel {
         trackerProfileGeneration &+= 1
         let generation = trackerProfileGeneration
         if !trackersAreScopedToActiveProfile { trackerScopedNamespace = nil }
-        guard generation == trackerProfileGeneration else { return }
-        publicMetaDBService.selectProfile(namespace: namespace)
-        await traktService.setActiveProfile(namespace: namespace)
-        guard generation == trackerProfileGeneration else { return }
-        await simklService.setActiveProfile(namespace: namespace)
-        guard generation == trackerProfileGeneration else { return }
-        await wetrakrService.setActiveProfile(namespace: namespace)
-        guard generation == trackerProfileGeneration else { return }
-        await mdbListService.setActiveProfile(namespace: namespace)
-        guard generation == trackerProfileGeneration else { return }
-        await publicMetaDBService.refreshStatus()
-        guard generation == trackerProfileGeneration else { return }
-        await anilistService.setActiveProfile(namespace: namespace)
-        guard generation == trackerProfileGeneration else { return }
-        await malService.setActiveProfile(namespace: namespace)
-        guard generation == trackerProfileGeneration else { return }
+        guard await trackers.selectProfile(namespace: namespace, isCurrent: { generation == trackerProfileGeneration }) else { return }
         trackerScopedNamespace = .some(namespace)
         Task { await self.synchronizeTrackerHistoryOnForeground() }
     }
@@ -2480,8 +2437,12 @@ final class PlozziOSAppModel {
         makeTrackerHistoryImport(malService)
     }
 
+    func makeTrackerHistoryImport(_ tracker: any TrackerHistoryReading) -> TrackerHistoryImportSession {
+        makeTrackerHistoryImport(tracker, purpose: .enrollment)
+    }
+
     private func makeTrackerHistoryImport(
-        _ tracker: any TrackerHistoryReading, purpose: TrackerHistoryImportSession.Purpose = .enrollment
+        _ tracker: any TrackerHistoryReading, purpose: TrackerHistoryImportSession.Purpose
     ) -> TrackerHistoryImportSession {
         return accountsProviders.makeTrackerHistoryImportSession(
             tracker: tracker, purpose: purpose, reconciler: watchReconciler, syncStore: durableLocalStateStore,
@@ -2506,24 +2467,14 @@ final class PlozziOSAppModel {
     func synchronizeTrackerHistoryOnForeground() async {
         guard accountsProviders.trackerHistorySyncIsForeground,
               trackersAreScopedToActiveProfile, allowsHomeContentAccess else { return }
-        let scope = accountsProviders.watchMutationServerScope
-        for tracker in historySyncReaders {
-            guard !Task.isCancelled, accountsProviders.trackerHistorySyncIsForeground,
-                  trackersAreScopedToActiveProfile, allowsHomeContentAccess,
-                  accountsProviders.watchMutationServerScope == scope else { return }
-            guard tracker.historySyncIdentity?.allowsForegroundChecks == true else { continue }
-            let session = makeTrackerHistoryImport(tracker)
-            defer { session.cancel() }
-            guard let grant = session.ongoingSync?.grant,
-                  Set(grant.scope.accounts.map(\.accountID)).isSubset(
-                    of: identityIndex.identitySnapshotStore.current.indexedAccountIDs
-                  ) else { continue }
-            await session.ongoingSync?.synchronize(manual: false)
-        }
+        await accountsProviders.checkTrackerHistory(
+            readers: historySyncReaders, index: identityIndex.identitySnapshotStore,
+            isAuthorized: { trackersAreScopedToActiveProfile && allowsHomeContentAccess }, makeSession: makeTrackerHistoryImport
+        )
     }
 
     private var historySyncReaders: [any TrackerHistorySyncReading] {
-        [publicMetaDBService, traktService, wetrakrService, mdbListService, simklService, anilistService, malService]
+        trackers.historyReaders
     }
 
     /// Kept by the presentation across teardown/episode handoff, never rebuilt
@@ -2537,9 +2488,8 @@ final class PlozziOSAppModel {
         let initialSnapshot: IdentityIndexSnapshot
         let reconciler: WatchStateReconciler
         let downloads: PlozziOSDownloadsModel
-        let scrobbler: PlozziOSTrackerScrobbler
-        let trackerConnectionID: String?
-        let mdbListAdmission: String?
+        let scrobbler: VideoTrackerDelivery
+        let trackerTargets: TrackerPlaybackTargets
     }
 
     func makePlaybackSession() -> PlaybackSession {
@@ -2553,17 +2503,8 @@ final class PlozziOSAppModel {
             initialSnapshot: identityIndex.identitySnapshotStore.current,
             reconciler: watchReconciler,
             downloads: downloads,
-            scrobbler: PlozziOSTrackerScrobbler(
-                trakt: traktService.playbackScrobbler(),
-                simkl: SimklServiceFactory.make(namespace: namespace).scrobbler,
-                wetrakr: wetrakrService.playbackScrobbler(),
-                anilist: AniListServiceFactory.make(namespace: namespace).scrobbler,
-                mal: MALServiceFactory.make(namespace: namespace).scrobbler,
-                mdbList: mdbListService.playbackScrobbler()
-            ),
-            trackerConnectionID: publicMetaDBService.profileNamespace == namespace
-                ? publicMetaDBService.playbackConnectionID : nil,
-            mdbListAdmission: mdbListService.historyActivationID
+            scrobbler: VideoTrackerDelivery(namespace: namespace, trakt: traktService, wetrakr: wetrakrService, mdbList: mdbListService),
+            trackerTargets: trackers.playbackTargets(namespace: namespace)
         )
     }
 
@@ -2611,11 +2552,11 @@ final class PlozziOSAppModel {
     }
 
     func reportTrackerPlayback(_ sample: TrackerPlaybackSample, session: PlaybackSession) {
-        guard session.trackerConnectionID != nil || session.mdbListAdmission != nil else { return }
+        guard !session.trackerTargets.isEmpty else { return }
         Task {
-            await session.reconciler.reportPlaybackSample(sample, serverScope: session.serverScope,
-                                                           publicMetaDB: session.trackerConnectionID,
-                                                           mdbList: session.mdbListAdmission)
+            if await session.trackerTargets.enqueue(sample, scope: session.serverScope, on: session.reconciler) {
+                await session.reconciler.drain()
+            }
         }
     }
 
@@ -2803,11 +2744,6 @@ final class PlozziOSAppModel {
     private func makeWatchReconciler(profileID: String) -> WatchStateReconciler {
         let profile = profiles.profiles.first { $0.id == profileID } ?? profiles.activeProfile
         let namespace = profile.settingsNamespace(isDefault: profiles.isDefault(profile))
-        let trakt = TraktServiceFactory.make(namespace: namespace).scrobbler
-        let simkl = SimklServiceFactory.make(namespace: namespace).scrobbler
-        let wetrakr = WetrakrServiceFactory.make(namespace: namespace).playbackScrobbler()
-        let anilist = AniListServiceFactory.make(namespace: namespace).scrobbler
-        let mal = MALServiceFactory.make(namespace: namespace).scrobbler
         let store: any WatchMutationStoring
         if let durableLocalStateStore {
             do {
@@ -2830,6 +2766,8 @@ final class PlozziOSAppModel {
             store = InMemoryWatchMutationStore()
         }
         let applier = AppShellWatchMutationApplier(
+            trackers: VideoTrackerDelivery(namespace: namespace), services: trackers,
+            index: identityIndex.identitySnapshotStore,
             isActive: { [weak self] in
                 await MainActor.run {
                     self?.profiles.activeProfileID == profileID && self?.isOfflineMode == false
@@ -2852,52 +2790,6 @@ final class PlozziOSAppModel {
                     )
                 }
             },
-            applyTrakt: { intent in
-                try await trakt.scrobbleResult(
-                    item: intent.makeScrobbleItem(),
-                    progress: intent.progress,
-                    event: intent.playbackEvent
-                )
-            },
-            applySimkl: { intent in
-                try await simkl.scrobbleResult(
-                    item: intent.makeScrobbleItem(),
-                    progress: intent.progress,
-                    event: .stop
-                )
-            },
-            applyAniList: { intent in
-                try await anilist.scrobbleResult(
-                    item: intent.makeScrobbleItem(),
-                    progress: intent.progress,
-                    event: .stop
-                )
-            },
-            applyMAL: { intent in
-                try await mal.scrobbleResult(
-                    item: intent.makeScrobbleItem(),
-                    progress: intent.progress,
-                    event: .stop
-                )
-            },
-            trackerPlaybackAdmissions: {
-                TrackerPlaybackAdmissions.capture(trakt: trakt, simkl: simkl, wetrakr: wetrakr, anilist: anilist, mal: mal)
-            },
-            wetrakrAccountIdentity: { wetrakr.accountIdentity },
-            applyWetrakr: { intent, capturedAt, key, identity in
-                try await wetrakr.recordWatch(
-                    item: intent.makeScrobbleItem(), capturedAt: capturedAt,
-                    idempotencyKey: key, expectedAccountIdentity: identity
-                )
-            },
-            applyTrackerPlayback: { [publicMetaDBService, mdbListService] delivery in
-                switch delivery.trackerID {
-                case "publicmetadb": try await publicMetaDBService.reportPlayback(delivery)
-                case "mdblist": try await mdbListService.reportPlayback(delivery)
-                default: throw TrackerPlaybackDeliveryError.unsupportedIdentity
-                }
-            },
-            applyTrackerEdit: { [mdbListService] in try await mdbListService.applyHistoryEdit($0) },
             allAccountIDs: { [weak self] in
                 await MainActor.run {
                     guard let self, self.profiles.activeProfileID == profileID else { return [] }
@@ -2911,27 +2803,6 @@ final class PlozziOSAppModel {
                     }
                     return self.accountsProviders.homeAccounts.map(\.account.id)
                 }
-            },
-            indexedSeriesSources: {
-                [identitySnapshotStore = identityIndex.identitySnapshotStore]
-                originSeries in
-                identitySnapshotStore.current.sources(for: originSeries)
-                    .filter { $0.kind == .series }
-            },
-            indexedSources: {
-                [identitySnapshotStore = identityIndex.identitySnapshotStore]
-                identities, kind, anchorTitle, anchorYear, rejectedSourceIDs in
-                identitySnapshotStore.current.sources(
-                    forIdentities: identities,
-                    kind: kind,
-                    anchorTitle: anchorTitle,
-                    anchorYear: anchorYear,
-                    rejectedSourceIDs: rejectedSourceIDs
-                )
-            },
-            indexedAccountIDs: {
-                [identitySnapshotStore = identityIndex.identitySnapshotStore] in
-                identitySnapshotStore.current.indexedAccountIDs
             }
         )
         return WatchStateReconciler(
@@ -3114,145 +2985,9 @@ final class PlozziOSAppModel {
                             throw PlozziOSDownloadError.nativeServer(error.userMessage)
                         }
                     }
-                    let playback = try await provider.playbackInfo(
-                        for: source.itemID,
-                        mediaSourceID: source.mediaSourceID,
-                        forceTranscode: source.quality != .original
-                    )
-                    if case .constrained(let constraint) = source.quality {
-                        let streamURL: URL
-                        if case .authenticatedHTTP(let locator) =
-                            playback.playbackSource {
-                            streamURL = try await authenticatedHTTPResolver.resolve(
-                                locator
-                            )
-                        } else if let legacyURL = playback.streamURL {
-                            streamURL = legacyURL
-                        } else {
-                            throw MediaTransportError.unsupportedCapability(
-                                "This server did not provide an offline rendition."
-                            )
-                        }
-                        guard
-                              var components = URLComponents(
-                                url: streamURL,
-                                resolvingAgainstBaseURL: false
-                              ) else {
-                            throw MediaTransportError.unsupportedCapability(
-                                "This server did not provide an offline rendition."
-                            )
-                        }
-                        var items = components.queryItems ?? []
-                        func setQueryItem(_ name: String, _ value: String) {
-                            items.removeAll {
-                                $0.name.caseInsensitiveCompare(name) == .orderedSame
-                            }
-                            items.append(URLQueryItem(name: name, value: value))
-                        }
-                        switch source.provider {
-                        case .plex:
-                            let audioStreamID = playback.audioTracks.first {
-                                track in
-                                source.preferredAudioLanguages.contains {
-                                    preferred in
-                                    Self.languagesMatch(
-                                        preferred,
-                                        track.language
-                                    )
-                                }
-                            }?.id
-                                ?? playback.audioTracks.first {
-                                    $0.isDefault
-                                }?.id
-                                ?? playback.audioTracks.first?.id
-                            let textSubtitleStreamID = playback.subtitleTracks
-                                .first {
-                                    $0.isDefault && !$0.isImageBasedSubtitle
-                                }?.id
-                                ?? playback.subtitleTracks.first {
-                                    !$0.isImageBasedSubtitle
-                                }?.id
-                            guard let constrainedURL =
-                                    PlexOfflineTranscodeURLBuilder.makeURL(
-                                        from: streamURL,
-                                        maximumVideoBitrateBps:
-                                            constraint.maximumVideoBitrateBps,
-                                        maximumHeight: constraint.maximumHeight,
-                                        audioStreamID: audioStreamID,
-                                        textSubtitleStreamID:
-                                            textSubtitleStreamID,
-                                        includesTextSubtitle:
-                                            source.includesTextSubtitleTracks,
-                                        includesAllAudioTracks:
-                                            source.includesAllAudioTracks
-                                    ) else {
-                                throw MediaTransportError.unsupportedCapability(
-                                    "This Plex server did not provide a compatible offline rendition."
-                                )
-                            }
-                            return try await PlexOfflineDownloadQueue.prepare(
-                                progressiveURL: constrainedURL,
-                                source: source,
-                                expectedDuration: playback.item.runtime,
-                                expectedAudioLanguages: source.includesAllAudioTracks
-                                    ? playback.audioTracks.map(\.language) : nil,
-                                updateSource: updateSource,
-                                updatePreparationProgress:
-                                    updatePreparationProgress
-                            )
-                        case .jellyfin, .emby:
-                            if let audioStreamID = playback.audioTracks.first(
-                                where: { track in
-                                    source.preferredAudioLanguages.contains {
-                                        Self.languagesMatch(
-                                            $0,
-                                            track.language
-                                        )
-                                    }
-                                }
-                            )?.id {
-                                setQueryItem(
-                                    "AudioStreamIndex",
-                                    String(audioStreamID)
-                                )
-                            }
-                            setQueryItem(
-                                "VideoBitrate",
-                                String(constraint.maximumVideoBitrateBps)
-                            )
-                            setQueryItem(
-                                "MaxHeight",
-                                String(constraint.maximumHeight)
-                            )
-                        default:
-                            throw MediaTransportError.unsupportedCapability(
-                                "This server cannot create reduced-quality downloads."
-                            )
-                        }
-
-                        components.queryItems = items
-                        guard let constrainedURL = components.url else {
-                            throw MediaTransportError.unsupportedCapability(
-                                "The offline rendition URL was invalid."
-                            )
-                        }
-                        return .init(
-                            url: constrainedURL,
-                            expectedDuration: playback.item.runtime,
-                            cleanupURL: nil
-                        )
-                    }
-                    guard case .authenticatedHTTP(let locator) =
-                            playback.downloadableOriginalSource,
-                          locator.deliveryMode == .directFile else {
-                        throw MediaTransportError.unsupportedCapability(
-                            "managed background download requires a direct file"
-                        )
-                    }
-                    return .init(
-                        url: try await authenticatedHTTPResolver.resolve(locator),
-                        expectedDuration: playback.item.runtime,
-                        cleanupURL: nil
+                    return try await ManagedDownloadResolution.prepare(
+                        source: source, provider: provider, resolve: { try await authenticatedHTTPResolver.resolve($0) },
+                        updateSource: updateSource, updatePreparationProgress: updatePreparationProgress
                     )
                 },
                 saveSubtitles: { record, destination, policy in
@@ -3304,13 +3039,6 @@ final class PlozziOSAppModel {
                 initializationError: error.localizedDescription
             )
         }
-    }
-
-    nonisolated private static func languagesMatch(
-        _ preferred: String,
-        _ candidate: String?
-    ) -> Bool {
-        LanguageMatch.matches(preferred, candidate)
     }
 
     private func applyCosmetics(_ draft: ProfileDraft, name: String, to profile: inout Profile) {
@@ -4102,437 +3830,6 @@ private struct PlozziOSMediaShareArtworkCacheLifecycle:
             accountID: accountID,
             credentialRevision: credentialRevision
         )
-    }
-}
-#endif
-
-#if os(iOS)
-private enum PlexOfflineDownloadQueue {
-    static func prepare(
-        progressiveURL: URL,
-        source: ManagedHTTPDownloadSource,
-        expectedDuration: TimeInterval?,
-        expectedAudioLanguages: [String?]?,
-        updateSource: @escaping PlozziOSBackgroundHTTPDownloadEngine.SourceUpdater,
-        updatePreparationProgress:
-            @escaping PlozziOSBackgroundHTTPDownloadEngine.PreparationProgressUpdater
-    ) async throws -> PlozziOSBackgroundHTTPDownloadEngine.Resolution {
-        guard let rootURL =
-                PlexOfflineTranscodeURLBuilder.makeDownloadQueueURL(
-                    from: progressiveURL
-                ) else {
-            throw PlexOfflineDownloadQueueError.invalidRequest
-        }
-
-        let reference: ManagedHTTPPreparationReference
-        if let existing = source.preparationReference {
-            reference = existing
-        } else {
-            let queueResponse = try await send(
-                QueueResponse.self,
-                to: rootURL,
-                method: "POST"
-            )
-            guard let queueID =
-                    queueResponse.MediaContainer.DownloadQueue.first?.id else {
-                throw PlexOfflineDownloadQueueError.invalidResponse
-            }
-            let addURL = try makeAddURL(
-                rootURL: rootURL,
-                progressiveURL: progressiveURL,
-                queueID: queueID,
-                source: source
-            )
-            let addResponse = try await send(
-                AddResponse.self,
-                to: addURL,
-                method: "POST"
-            )
-            guard let itemID =
-                    addResponse.MediaContainer.AddedQueueItems.first?.id
-                    ?? addResponse.MediaContainer.DownloadQueueItem.first?.id
-            else {
-                throw PlexOfflineDownloadQueueError.invalidResponse
-            }
-            reference = ManagedHTTPPreparationReference(
-                queueIdentifier: String(queueID),
-                itemIdentifier: String(itemID)
-            )
-            try await updateSource(
-                ManagedHTTPDownloadSource(
-                    provider: source.provider,
-                    accountID: source.accountID,
-                    itemID: source.itemID,
-                    mediaSourceID: source.mediaSourceID,
-                    quality: source.quality,
-                    includesAllAudioTracks:
-                        source.includesAllAudioTracks,
-                    includesTextSubtitleTracks:
-                        source.includesTextSubtitleTracks,
-                    preferredAudioLanguages:
-                        source.preferredAudioLanguages,
-                    preparationReference: reference
-                )
-            )
-        }
-
-        while true {
-            try Task.checkCancellation()
-            let itemsURL = try endpoint(
-                rootURL: rootURL,
-                path: [
-                    reference.queueIdentifier,
-                    "items"
-                ]
-            )
-            let response = try await send(
-                ItemsResponse.self,
-                to: itemsURL,
-                method: "GET"
-            )
-            guard let item = response.MediaContainer.DownloadQueueItem.first(
-                where: {
-                    String($0.id) == reference.itemIdentifier
-                }
-            ) else {
-                await discard(
-                    rootURL: rootURL,
-                    reference: reference,
-                    source: source,
-                    updateSource: updateSource
-                )
-                throw PlexOfflineDownloadQueueError.missingItem
-            }
-            if item.TranscodeSession?.error == true {
-                await discard(
-                    rootURL: rootURL,
-                    reference: reference,
-                    source: source,
-                    updateSource: updateSource
-                )
-                throw PlexOfflineDownloadQueueError.serverFailure
-            }
-            await updatePreparationProgress(
-                item.TranscodeSession?.progress.map {
-                    min(1, max(0, $0 / 100))
-                }
-            )
-            switch item.status.lowercased() {
-            case "available":
-                await updatePreparationProgress(1)
-                let mediaURL = try endpoint(
-                    rootURL: rootURL,
-                    path: [
-                        reference.queueIdentifier,
-                        "item",
-                        reference.itemIdentifier,
-                        "media"
-                    ]
-                )
-                let cleanupURL = try endpoint(
-                    rootURL: rootURL,
-                    path: [
-                        reference.queueIdentifier,
-                        "items",
-                        reference.itemIdentifier
-                    ]
-                )
-                return .init(
-                    url: mediaURL,
-                    expectedDuration: expectedDuration,
-                    cleanupURL: cleanupURL,
-                    expectedAudioLanguages: expectedAudioLanguages
-                )
-            case "failed", "error", "cancelled", "expired":
-                await discard(
-                    rootURL: rootURL,
-                    reference: reference,
-                    source: source,
-                    updateSource: updateSource
-                )
-                throw PlexOfflineDownloadQueueError.serverFailure
-            case "waiting", "pending", "processing", "transcoding",
-                 "preparing", "queued":
-                try await Task.sleep(nanoseconds: 2_000_000_000)
-            default:
-                throw PlexOfflineDownloadQueueError.invalidStatus(
-                    item.status
-                )
-            }
-        }
-    }
-
-    private static func makeAddURL(
-        rootURL: URL,
-        progressiveURL: URL,
-        queueID: Int,
-        source: ManagedHTTPDownloadSource
-    ) throws -> URL {
-        let progressiveItems = URLComponents(
-            url: progressiveURL,
-            resolvingAgainstBaseURL: false
-        )?.queryItems ?? []
-        func value(_ name: String) -> String? {
-            progressiveItems.first {
-                $0.name.caseInsensitiveCompare(name) == .orderedSame
-            }?.value
-        }
-        let metadataPath =
-            value("path") ?? "/library/metadata/\(source.itemID)"
-        let sessionID = UUID().uuidString.lowercased()
-        var queryItems = [
-            URLQueryItem(name: "keys", value: metadataPath),
-            URLQueryItem(name: "path", value: metadataPath),
-            URLQueryItem(name: "directPlay", value: "0"),
-            URLQueryItem(name: "directStream", value: "0"),
-            URLQueryItem(name: "directStreamAudio", value: "1"),
-            URLQueryItem(name: "protocol", value: "http"),
-            URLQueryItem(name: "fastSeek", value: "1"),
-            URLQueryItem(name: "session", value: sessionID),
-            URLQueryItem(
-                name: "mediaIndex",
-                value: value("mediaIndex") ?? "0"
-            ),
-            URLQueryItem(
-                name: "partIndex",
-                value: value("partIndex") ?? "0"
-            ),
-            URLQueryItem(name: "mediaBufferSize", value: "50000"),
-            URLQueryItem(name: "hasMDE", value: "1"),
-            URLQueryItem(name: "subtitleSize", value: "0"),
-            URLQueryItem(name: "videoQuality", value: "100"),
-            URLQueryItem(
-                name: "videoResolution",
-                value: value("videoResolution")
-            ),
-            URLQueryItem(
-                name: "maxVideoBitrate",
-                value: value("maxVideoBitrate")
-            ),
-            URLQueryItem(name: "audioBoost", value: "0"),
-            URLQueryItem(name: "autoAdjustSubtitle", value: "0"),
-            URLQueryItem(
-                name: "advancedSubtitles",
-                value: source.includesTextSubtitleTracks ? "text" : "none"
-            ),
-            URLQueryItem(name: "copyts", value: "1"),
-            URLQueryItem(
-                name: "X-Plex-Client-Profile-Name",
-                value: "Generic"
-            ),
-            URLQueryItem(
-                name: "X-Plex-Client-Profile-Extra",
-                value: PlexOfflineTranscodeURLBuilder.downloadQueueProfile(
-                    includesAllAudioTracks: source.includesAllAudioTracks
-                )
-            )
-        ]
-        if !source.includesAllAudioTracks, let audioStreamID = value("audioStreamID") {
-            queryItems.append(
-                URLQueryItem(name: "audioStreamID", value: audioStreamID)
-            )
-        }
-        if source.includesTextSubtitleTracks,
-           let subtitleStreamID = value("subtitleStreamID") {
-            queryItems.append(
-                URLQueryItem(
-                    name: "subtitleStreamID",
-                    value: subtitleStreamID
-                )
-            )
-            queryItems.append(
-                URLQueryItem(name: "subtitles", value: "auto")
-            )
-        } else {
-            queryItems.append(
-                URLQueryItem(name: "subtitles", value: "none")
-            )
-        }
-        return try endpoint(
-            rootURL: rootURL,
-            path: [String(queueID), "add"],
-            queryItems: queryItems
-        )
-    }
-
-    private static func discard(
-        rootURL: URL,
-        reference: ManagedHTTPPreparationReference,
-        source: ManagedHTTPDownloadSource,
-        updateSource: @escaping PlozziOSBackgroundHTTPDownloadEngine.SourceUpdater
-    ) async {
-        if let url = try? endpoint(
-            rootURL: rootURL,
-            path: [
-                reference.queueIdentifier,
-                "items",
-                reference.itemIdentifier
-            ]
-        ) {
-            var request = URLRequest(
-                url: url,
-                cachePolicy: .reloadIgnoringLocalCacheData,
-                timeoutInterval: 20
-            )
-            request.httpMethod = "DELETE"
-            _ = try? await OfflineNetworkSession.shared.data(for: request)
-        }
-        do {
-            try await updateSource(
-                ManagedHTTPDownloadSource(
-                    provider: source.provider,
-                    accountID: source.accountID,
-                    itemID: source.itemID,
-                    mediaSourceID: source.mediaSourceID,
-                    quality: source.quality,
-                    includesAllAudioTracks: source.includesAllAudioTracks,
-                    includesTextSubtitleTracks:
-                        source.includesTextSubtitleTracks,
-                    preferredAudioLanguages:
-                        source.preferredAudioLanguages
-                )
-            )
-        } catch {
-            PlozzLog.networking.error("Unable to persist cleared offline preparation")
-        }
-    }
-
-    private static func endpoint(
-        rootURL: URL,
-        path: [String],
-        queryItems: [URLQueryItem] = []
-    ) throws -> URL {
-        guard var components = URLComponents(
-            url: rootURL,
-            resolvingAgainstBaseURL: false
-        ) else {
-            throw PlexOfflineDownloadQueueError.invalidRequest
-        }
-        components.path += "/" + path.joined(separator: "/")
-        components.queryItems = (components.queryItems ?? []) + queryItems
-        guard let url = components.url else {
-            throw PlexOfflineDownloadQueueError.invalidRequest
-        }
-        return url
-    }
-
-    private static func send<Response: Decodable>(
-        _ type: Response.Type,
-        to url: URL,
-        method: String
-    ) async throws -> Response {
-        var request = URLRequest(
-            url: url,
-            cachePolicy: .reloadIgnoringLocalCacheData,
-            timeoutInterval: 30
-        )
-        request.httpMethod = method
-        request.setValue(
-            "application/json",
-            forHTTPHeaderField: "Accept"
-        )
-        request.setValue(
-            "1.0.0",
-            forHTTPHeaderField: "X-Plex-Pms-Api-Version"
-        )
-        let (data, response) = try await OfflineNetworkSession.shared.data(for: request)
-        guard let httpResponse = response as? HTTPURLResponse else {
-            throw PlexOfflineDownloadQueueError.invalidResponse
-        }
-        guard (200..<300).contains(httpResponse.statusCode) else {
-            throw PlexOfflineDownloadQueueError.rejected(
-                status: httpResponse.statusCode
-            )
-        }
-        do {
-            return try JSONDecoder().decode(type, from: data)
-        } catch {
-            throw PlexOfflineDownloadQueueError.invalidResponse
-        }
-    }
-
-    private struct QueueResponse: Decodable {
-        struct Container: Decodable {
-            struct Queue: Decodable {
-                let id: Int
-            }
-            let DownloadQueue: [Queue]
-        }
-        let MediaContainer: Container
-    }
-
-    private struct AddResponse: Decodable {
-        struct Container: Decodable {
-            struct Item: Decodable {
-                let id: Int
-            }
-            let AddedQueueItems: [Item]
-            let DownloadQueueItem: [Item]
-
-            init(from decoder: any Decoder) throws {
-                let container = try decoder.container(
-                    keyedBy: CodingKeys.self
-                )
-                AddedQueueItems = try container.decodeIfPresent(
-                    [Item].self,
-                    forKey: .AddedQueueItems
-                ) ?? []
-                DownloadQueueItem = try container.decodeIfPresent(
-                    [Item].self,
-                    forKey: .DownloadQueueItem
-                ) ?? []
-            }
-
-            private enum CodingKeys: String, CodingKey {
-                case AddedQueueItems
-                case DownloadQueueItem
-            }
-        }
-        let MediaContainer: Container
-    }
-
-    private struct ItemsResponse: Decodable {
-        struct Container: Decodable {
-            struct Item: Decodable {
-                struct Session: Decodable {
-                    let progress: Double?
-                    let error: Bool?
-                }
-                let id: Int
-                let status: String
-                let TranscodeSession: Session?
-            }
-            let DownloadQueueItem: [Item]
-        }
-        let MediaContainer: Container
-    }
-}
-
-private enum PlexOfflineDownloadQueueError: LocalizedError {
-    case invalidRequest
-    case invalidResponse
-    case rejected(status: Int)
-    case missingItem
-    case serverFailure
-    case invalidStatus(String)
-
-    var errorDescription: String? { // l10n:content — LocalizedError protocol requires resolved text
-        let resource: LocalizedStringResource
-        switch self {
-        case .invalidRequest:
-            resource = "Plex could not build the offline download request."
-        case .invalidResponse:
-            resource = "Plex returned an invalid offline download response."
-        case let .rejected(status):
-            resource = "Plex rejected offline download preparation with HTTP \(status)."
-        case .missingItem:
-            resource = "Plex removed the prepared download before it could be transferred."
-        case .serverFailure:
-            resource = "Plex could not prepare this offline rendition."
-        case let .invalidStatus(status):
-            resource = "Plex returned an unknown offline download status: \(status)."
-        }
-        return String(localized: resource) // l10n:content — LocalizedError requires resolved text.
     }
 }
 #endif

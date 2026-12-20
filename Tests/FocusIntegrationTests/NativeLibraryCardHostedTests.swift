@@ -6,6 +6,7 @@ import CoreModels
 import MetadataKit
 import Network
 import Observation
+@testable import SharedRendering
 import SwiftUI
 import TVUIKit
 import UIKit

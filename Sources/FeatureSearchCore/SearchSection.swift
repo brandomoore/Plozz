@@ -35,7 +35,7 @@ public struct SearchPerson: Identifiable, Equatable, Sendable {
         works = Set(credits.compactMap(MediaSearchPage.creditWorkID))
     }
 
-    static func candidates(in page: MediaSearchPage, accountID: String?) -> [Self] {
+    package static func candidates(in page: MediaSearchPage, accountID: String?) -> [Self] {
         guard !page.people.isEmpty else { return [] }
         if accountID == nil {
             let titles = Dictionary(page.items.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
@@ -55,7 +55,7 @@ public struct SearchPerson: Identifiable, Equatable, Sendable {
         }
     }
 
-    static func matches(_ candidates: [Self], query: LibrarySearchQuery, limit: Int) -> [Self] {
+    package static func matches(_ candidates: [Self], query: LibrarySearchQuery, limit: Int) -> [Self] {
         guard query.canSearchCredits else { return [] }
         let hits = candidates.filter { !$0.person.id.isEmpty && query.matchesPerson($0.person.name) }
         // Resolve native/global aliases before asking whether credits corroborate two sources.
@@ -148,6 +148,7 @@ public struct SearchSection: Identifiable, Equatable, Sendable {
         case tvShows
         case episodes
         case castAndCrew
+        case music
         case other
         case notInLibrary
 
@@ -183,6 +184,8 @@ public struct SearchSection: Identifiable, Equatable, Sendable {
                 )
             case .castAndCrew:
                 return "Cast & Crew"
+            case .music:
+                return "Music"
             case .other:
                 return LocalizedStringResource(
                     "search.section.other",
@@ -201,17 +204,70 @@ public struct SearchSection: Identifiable, Equatable, Sendable {
 
     public var id: Kind { kind }
     public let kind: Kind
-    public let items: [MediaItem]
+    public private(set) var items: [MediaItem]
     public let people: [SearchPerson]
+    public let music: [MusicSearchHit]
+    public let musicLeads: Bool
 
     /// The localized section header. Derived from `kind`, never stored, so it can
     /// never disagree with identity or go stale after a language change.
     public var title: LocalizedStringResource { kind.title }
 
-    public init(kind: Kind, items: [MediaItem], people: [SearchPerson] = []) {
+    public init(kind: Kind, items: [MediaItem], people: [SearchPerson] = [],
+                music: [MusicSearchHit] = [], musicLeads: Bool = false) {
         self.kind = kind
         self.items = items
         self.people = people
+        self.music = music
+        self.musicLeads = musicLeads
+    }
+
+    public struct ResultGroup: Identifiable {
+        public enum ID { case ungrouped, video, music, more, people }
+        public let id: ID
+        public let itemRange: Range<Int>
+        public let music: ArraySlice<MusicSearchHit>
+        public let people: [SearchPerson]
+
+        public var title: LocalizedStringResource? {
+            switch id {
+            case .ungrouped: nil
+            case .video: "Movies & TV"
+            case .music: Kind.music.title
+            case .more: "More"
+            case .people: Kind.castAndCrew.title
+            }
+        }
+    }
+
+    /// Keep the preview on whole rows. Index ranges also apply to the order held
+    /// steady by the TV focus system while results are being enriched.
+    public func resultGroups(columns: Int) -> [ResultGroup] {
+        guard kind == .topResults, !music.isEmpty, !items.isEmpty || !people.isEmpty else {
+            return [.init(id: .ungrouped, itemRange: items.indices, music: music[...], people: people)]
+        }
+        let width = max(1, columns)
+        let preview = ResultGroup(id: .music, itemRange: 0..<0, music: music.prefix(width == 1 ? 3 : width), people: [])
+        var groups: [ResultGroup] = []
+        if musicLeads { groups.append(preview) }
+        let split = musicLeads ? items.count : min(width, items.count)
+        if split > 0 {
+            groups.append(.init(id: .video, itemRange: 0..<split, music: [], people: []))
+        }
+        if !musicLeads { groups.append(preview) }
+        if split < items.count {
+            groups.append(.init(id: .more, itemRange: split..<items.count, music: [], people: []))
+        }
+        if !people.isEmpty {
+            groups.append(.init(id: .people, itemRange: 0..<0, music: [], people: people))
+        }
+        return groups
+    }
+
+    func updatingItems(_ items: [MediaItem]) -> Self {
+        var updated = self
+        updated.items = items
+        return updated
     }
 
     public static func scopes(in sections: [SearchSection]) -> [Kind] {
@@ -222,9 +278,10 @@ public struct SearchSection: Identifiable, Equatable, Sendable {
         sections.first { $0.kind == (scope ?? .topResults) }?.items ?? []
     }
 
-    static func rankedSections(library: [MediaItem], discovery: [MediaItem],
+    package static func rankedSections(library: [MediaItem], discovery: [MediaItem],
                                query: LibrarySearchQuery, limit: Int, totalLimit: Int? = nil,
-                               people: [SearchPerson] = [], knownForIDs: Set<String> = []) -> [SearchSection] {
+                               people: [SearchPerson] = [], music: [MusicSearchHit] = [],
+                               knownForIDs: Set<String> = []) -> [SearchSection] {
         let names = Set(people.map(\.person.name).filter(query.matchesFullPersonName))
         let surnamePeople = people.filter { query.matchesCompleteSurname($0.person.name) }
         let featured = Dictionary(surnamePeople.enumerated().flatMap { order, hit in
@@ -271,11 +328,48 @@ public struct SearchSection: Identifiable, Equatable, Sendable {
             all = capped(query.ranked(library, includingDiscovery: requestable))
             top = all
         }
-        guard !all.isEmpty || !people.isEmpty else { return [] }
-        var result = [SearchSection(kind: .topResults, items: top, people: people)]
+        guard !all.isEmpty || !people.isEmpty || !music.isEmpty else { return [] }
+        var seen = Set<String>()
+        let term = MusicIdentity.normalize(query.text)
+        let phrase = " " + term + " "
+        func rank(_ name: String, artist: String? = nil) -> Int {
+            guard !term.isEmpty else { return 4 }
+            let title = MusicIdentity.normalize(name)
+            if title == term { return 0 }
+            if let artist, !title.isEmpty, term.count > title.count,
+               term.hasPrefix(title + " ") || term.hasSuffix(" " + title) {
+                let performer = MusicIdentity.normalize(artist)
+                if term == title + " " + performer || term == performer + " " + title { return 0 }
+            }
+            if title.hasPrefix(term) { return 1 }
+            if (" " + title + " ").contains(phrase) { return 2 }
+            return title.contains(term) ? 3 : 4
+        }
+        func musicRank(_ hit: MusicSearchHit) -> Int {
+            switch hit {
+            case .album(let album): rank(album.title, artist: album.artistName)
+            case .track(let track): rank(track.title, artist: track.artistName)
+            case .artist, .playlist: rank(hit.title)
+            }
+        }
+        let matches = music.filter { seen.insert($0.id).inserted }
+            .map { (hit: $0, rank: musicRank($0)) }
+            .sorted { $0.rank < $1.rank }
+        let ranked = matches.map(\.hit)
+        // Ties stay with video, including original titles and explicit year matches.
+        let leads = matches.first.map { best in
+            !top.contains { rank($0.title) <= best.rank || query.matchesWholeDisplayTitle($0) }
+        } ?? false
+        let mixed = !all.isEmpty || !people.isEmpty
+        var result = [SearchSection(kind: .topResults, items: top, people: people,
+                                    music: ranked, musicLeads: leads)]
         let cast = SearchSection(kind: .castAndCrew, items: [], people: people)
         if personSearch { result.append(cast) }
         result += sections(from: all)
+        if mixed, !ranked.isEmpty {
+            let index = result.firstIndex { $0.kind == .episodes || $0.kind == .other } ?? result.endIndex
+            result.insert(SearchSection(kind: .music, items: [], music: ranked), at: index)
+        }
         if !personSearch, !people.isEmpty { result.append(cast) }
         if let outside {
             if totalLimit == nil { result.append(outside) } else {

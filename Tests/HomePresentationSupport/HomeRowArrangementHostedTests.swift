@@ -4232,7 +4232,8 @@ final class HomeRowArrangementHostedTests: XCTestCase {
                         }
                     }
                     if redPeaks.count == 2, let first = stripeRows.first, let last = stripeRows.last {
-                        let mirrorY = CGFloat(first + last) / (2 * image.scale)
+                        // Pixel rows cover [first, last + 1); measure the midpoint between their centers.
+                        let mirrorY = CGFloat(first + last + 1) / (2 * image.scale)
                         XCTAssertEqual(mirrorY, cardSize.height * ContinueWatchingCardShape.mirrorLine, accuracy: 2,
                                        "The midpoint between stripes must match the Continue Watching mirror line.")
                     }

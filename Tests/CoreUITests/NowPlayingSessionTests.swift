@@ -6,6 +6,31 @@ import XCTest
 
 @MainActor
 final class NowPlayingSessionTests: XCTestCase {
+    func testSpokenTransportUsesOnlyTheCurrentOwnersAdvertisedCommands() throws {
+        let player = AVPlayer()
+        player.isMuted = true
+        let music = NowPlayingSession(ownership: .shared, backend: Backend())
+        let video = NowPlayingSession(ownership: .shared, backend: Backend())
+        defer { music.invalidate(); video.invalidate() }
+        var received: [NowPlayingCommand] = []
+        music.activate(onCommand: { received.append($0) }, onResigned: {})
+        music.bind(player: player)
+        music.publish([:], state: .paused, transport: .init(hasNext: true))
+        try NowPlayingSession.perform(.nextTrack)
+        XCTAssertThrowsError(try NowPlayingSession.perform(.seek(5)))
+        try NowPlayingSession.setPlaybackVolume(0)
+        XCTAssertEqual(player.volume, 0)
+        video.activate(onCommand: { received.append($0) }, onResigned: {})
+        video.publish([:], state: .playing, transport: .init(canSeek: true, skipBackward: 15))
+        XCTAssertThrowsError(try NowPlayingSession.setPlaybackVolume(50))
+        XCTAssertThrowsError(try NowPlayingSession.perform(.nextTrack))
+        XCTAssertThrowsError(try NowPlayingSession.perform(.seek(.nan)))
+        try NowPlayingSession.skip(forward: false)
+        video.invalidate()
+        XCTAssertThrowsError(try NowPlayingSession.perform(.play))
+        XCTAssertEqual(received, [.nextTrack, .skip(-15)])
+    }
+
     func testNewOwnerResignsPreviousPlayerAndRejectsItsLateMetadata() {
         let ownership = NowPlayingOwnership()
         let musicBackend = Backend()

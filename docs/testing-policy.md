@@ -542,6 +542,9 @@ Shared production changes invalidate every consumer. Unknown paths, configuratio
 and tooling are conservatively shared inputs; ordinary documentation and the
 completed localization snapshot do not invalidate compilation. Documentation
 explicitly consumed as a target resource still does.
+An unrelated XcodeGen template (for example, a UI probe) does not block
+validation. If a selected scheme reaches an unexpanded target, scoping fails
+rather than reusing evidence with unknown dependencies.
 Run whole-tree architecture and test-hygiene guards on every invocation,
 including when package-test evidence is reused.
 

@@ -1,5 +1,49 @@
 import Foundation
 
+/// Protocol labels for the device running Plozz, independent of its friendly name and install ID.
+public enum ClientDevice: String, Sendable {
+    case mac = "Mac"
+    case iPhone = "iPhone"
+    case iPad = "iPad"
+    case appleTV = "Apple TV"
+    case unknown = "Apple device"
+
+    public static let current: ClientDevice = {
+        #if os(macOS) || targetEnvironment(macCatalyst)
+        return .mac
+        #elseif os(tvOS)
+        return .appleTV
+        #elseif os(iOS)
+        if ProcessInfo.processInfo.isiOSAppOnMac { return .mac }
+        #if targetEnvironment(simulator)
+        let model = ProcessInfo.processInfo.environment["SIMULATOR_MODEL_IDENTIFIER"] ?? ""
+        #else
+        let model = DiagnosticsReport.machineIdentifier
+        #endif
+        return family(modelIdentifier: model)
+        #else
+        return .unknown
+        #endif
+    }()
+
+    static func family(modelIdentifier: String) -> Self {
+        if modelIdentifier.hasPrefix("iPad") { return .iPad }
+        if modelIdentifier.hasPrefix("iPhone") { return .iPhone }
+        if modelIdentifier.hasPrefix("AppleTV") { return .appleTV }
+        if modelIdentifier.hasPrefix("Mac") { return .mac }
+        return .unknown
+    }
+
+    public var platform: String {
+        switch self {
+        case .mac: "macOS"
+        case .appleTV: "tvOS"
+        case .iPhone, .iPad: "iOS"
+        case .unknown: "Unknown"
+        }
+    }
+}
+
 /// Derives a friendly, user-recognizable device name — WITHOUT blocking the main
 /// thread or triggering a local-network permission prompt.
 ///

@@ -404,29 +404,8 @@ final class LiveHLSScrubThumbnails {
         return Playlist(segments: segments)
     }
 
-    /// A tag attribute, quoted or not (`URI="…"`, `METHOD=AES-128`).
     nonisolated static func attribute(_ name: String, in line: String) -> String? {
-        guard let colon = line.firstIndex(of: ":") else { return nil }
-        var rest = line[line.index(after: colon)...]
-        while !rest.isEmpty {
-            guard let equals = rest.firstIndex(of: "=") else { return nil }
-            let key = rest[..<equals].trimmingCharacters(in: .whitespaces)
-            rest = rest[rest.index(after: equals)...]
-            let value: Substring
-            if rest.first == "\"" {
-                rest = rest.dropFirst()
-                let end = rest.firstIndex(of: "\"") ?? rest.endIndex
-                value = rest[..<end]
-                rest = end < rest.endIndex ? rest[rest.index(after: end)...] : rest[end...]
-                if rest.first == "," { rest = rest.dropFirst() }
-            } else {
-                let end = rest.firstIndex(of: ",") ?? rest.endIndex
-                value = rest[..<end]
-                rest = end < rest.endIndex ? rest[rest.index(after: end)...] : rest[end...]
-            }
-            if key == name { return String(value) }
-        }
-        return nil
+        PlozzigenLiveSourceProbe.attribute(name, in: line)
     }
 
     nonisolated static func hexData(_ text: String) -> Data? {

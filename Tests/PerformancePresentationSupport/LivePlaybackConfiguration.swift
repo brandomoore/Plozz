@@ -1,4 +1,8 @@
+#if os(macOS)
+import ShareRuntimeCore
+#else
 import AppRuntime
+#endif
 import CoreModels
 import FeatureAuthCore
 import Foundation

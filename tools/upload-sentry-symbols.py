@@ -72,12 +72,15 @@ def archive_symbols(archive):
     available = set()
     for path in symbols:
         available.update(debug_ids(path))
-    # Own app/extensions must have matching symbols before either platform ships.
+    # Native Mac bundles put both the app and extension executables under Contents/MacOS.
     required = set()
-    for bundle in [app, *sorted(app.glob("PlugIns/*.appex"))]:
-        with (bundle / "Info.plist").open("rb") as stream:
+    mac = (app / "Contents/Info.plist").is_file()
+    contents = app / "Contents" if mac else app
+    for bundle in [app, *sorted(contents.glob("PlugIns/*.appex"))]:
+        root = bundle / "Contents" if mac else bundle
+        with (root / "Info.plist").open("rb") as stream:
             executable = plistlib.load(stream)["CFBundleExecutable"]
-        binary = (bundle / executable).resolve(strict=True)
+        binary = ((root / "MacOS" if mac else root) / executable).resolve(strict=True)
         if not binary.is_relative_to(bundle):
             raise ValueError("Archive executable path is invalid.")
         required.update(debug_ids(binary))

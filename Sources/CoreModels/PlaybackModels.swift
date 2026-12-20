@@ -545,6 +545,29 @@ public struct PlaybackRequest: Hashable, Sendable {
         }
         return fallback
     }
+
+    package var needsDiscoveredAudio: Bool {
+        guard !usesUnidentifiedDiscTimeline, !isTranscoding || independentAudioIDs(engine: .plozzigen) else { return false }
+        if rememberedSeriesAudio?.hasMix == true || hasTransportAudioInventory { return true }
+        return preferredAudioTrack(in: decoderIndexedAudioTracks) == nil
+            && (rememberedMovieAudio != nil || preferredAudioLanguages.contains {
+                $0.contains("-") || $0 == "cmn" || $0 == "yue"
+            })
+    }
+
+    /// Only return a decoder row. A provisional inventory may not contain the saved dub yet.
+    package func discoveredAudioTrack(in tracks: [MediaTrack]) -> MediaTrack? {
+        if let choice = rememberedSeriesAudio, choice.hasMix {
+            let enriched = enrichedAudioTracks(tracks, engine: .plozzigen)
+            guard let match = choice.match(in: enriched) else { return nil }
+            return tracks.first { $0.id == match.id }
+        }
+        let independent = independentAudioIDs(engine: .plozzigen)
+        let mapped = independent ? preferredAudioTrack(in: audioTracks).flatMap { decoderAudioTrack(for: $0, in: tracks) } : nil
+        return rememberedMovieAudio?.match(in: tracks, copyID: audioSourceID, decoderLocal: independent)
+            ?? mapped ?? AudioLanguagePolicy.regionalTrack(preferredAudioLanguages, in: tracks)
+            ?? (rememberedMovieAudio == nil ? transportAudioPreference(in: tracks) : nil)
+    }
     /// Ordered ISO-639 subtitle languages to steer the engine's initial subtitle
     /// selection at load, the subtitle counterpart to `preferredAudioLanguages`.
     public var preferredSubtitleLanguages: [String] = []
@@ -662,6 +685,14 @@ public struct PlaybackRequest: Hashable, Sendable {
 
 /// A point-in-time playback progress report.
 public struct PlaybackProgress: Hashable, Sendable {
+    public static let finishedThreshold: Double = 90
+
+    public var reachedFinishedThreshold: Bool {
+        guard let durationSeconds, durationSeconds.isFinite, durationSeconds > 0,
+              positionSeconds.isFinite else { return false }
+        return positionSeconds / durationSeconds * 100 >= Self.finishedThreshold
+    }
+
     public var itemID: String
     public var playSessionID: String?
     public var positionSeconds: TimeInterval

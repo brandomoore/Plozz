@@ -101,12 +101,16 @@ public final class SyncedTokenRegistry: @unchecked Sendable {
     /// the sync channel and the token boxes can't drift into different keychain
     /// query shapes for the same item.
     public static func store(for account: Account) -> KeychainStore {
+        #if os(macOS)
+        return KeychainStore(service: account.service, userIndependent: false, fallbackToPerUser: false)
+        #else
         KeychainStore(
             service: account.service,
             userIndependent: false,
             fallbackToPerUser: false,
             synchronizable: true
         )
+        #endif
     }
 
     /// Copy while consent is still enabled; never delete or modify the shared item.

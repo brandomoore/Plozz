@@ -77,6 +77,7 @@ class PackageStorageTests(unittest.TestCase):
             "tools/run-tests.sh": ".build/test-derived-data",
             "tools/deploy-tv.sh": ".build/package-workspaces/deploy-tv",
             "tools/deploy-ios.sh": ".build/package-workspaces/deploy-ios",
+            "tools/build-mac-preview.sh": ".build/package-workspaces/mac-preview",
             "tools/capture-shots.sh": ".build/package-workspaces/capture-shots-",
         }
         for path, private_root in writers.items():

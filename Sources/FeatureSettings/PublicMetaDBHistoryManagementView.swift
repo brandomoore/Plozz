@@ -123,17 +123,6 @@ struct PublicMetaDBHistoryRecordView: View {
     }
 }
 
-struct PublicMetaDBWatchDateLabel: View {
-    let date: Date?
-    var body: some View {
-        if let date {
-            Text(date, format: .dateTime.year().month().day().hour().minute()).foregroundStyle(.secondary)
-        } else {
-            Text("Watch date unknown").foregroundStyle(.secondary)
-        }
-    }
-}
-
 struct PublicMetaDBHistoryDateView: View {
     let service: PublicMetaDBService
     let content: PublicMetaDB.Content

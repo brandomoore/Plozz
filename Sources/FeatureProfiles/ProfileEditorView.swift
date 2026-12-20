@@ -1370,24 +1370,9 @@ fileprivate struct IOSProfileAvatarPicker: View {
 
     private var sheetTitle: LocalizedStringResource {
         switch avatarMode {
-        case .symbol:
-            return LocalizedStringResource(
-                "profileAvatar.symbols",
-                defaultValue: "Symbols",
-                comment: "Title of the sheet for picking an SF Symbol as a profile avatar."
-            )
-        case .emoji:
-            return LocalizedStringResource(
-                "profileAvatar.emoji",
-                defaultValue: "Emoji",
-                comment: "Title of the sheet for picking an emoji as a profile avatar."
-            )
-        case .photo:
-            return LocalizedStringResource(
-                "profileAvatar.photos",
-                defaultValue: "Photos",
-                comment: "Title of the sheet for picking a photo as a profile avatar."
-            )
+        case .symbol: ProfileAvatarCopy.symbols
+        case .emoji: ProfileAvatarCopy.emoji
+        case .photo: ProfileAvatarCopy.photos
         }
     }
 

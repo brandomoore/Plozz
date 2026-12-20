@@ -72,8 +72,7 @@ struct MusicLandingView<LandingActions: View>: View {
         // server a moment to index the play before we re-query.
         .task(id: controller.recentPlayReportToken) {
             guard controller.recentPlayReportToken > 0 else { return }
-            do { try await Task.sleep(for: .seconds(1.5)) } catch { return }
-            await viewModel.load()
+            await viewModel.refreshAfterPlay()
         }
     }
 
@@ -132,7 +131,7 @@ struct MusicLandingContent: View {
                 } else if section == .browse {
                     entryTiles(trailing: nil)
                 } else {
-                    MusicRow(title: section.railTitle) {
+                    MusicRow(title: section.title) {
                         MusicLoadingTiles(isArtist: section == .artists)
                     }
                 }
@@ -170,7 +169,7 @@ struct MusicLandingContent: View {
         switch section {
         case .recentlyPlayed:
             if !content.recentlyPlayed.isEmpty {
-                MusicRow(title: section.railTitle, trailing: trailing) {
+                MusicRow(title: section.title, trailing: trailing) {
                     ForEach(content.recentlyPlayed) { item in
                         Group {
                             switch item {
@@ -190,7 +189,7 @@ struct MusicLandingContent: View {
             entryTiles(trailing: trailing)
         case .albums:
             if !content.albums.isEmpty {
-                MusicRow(title: section.railTitle, trailing: trailing) {
+                MusicRow(title: section.title, trailing: trailing) {
                     ForEach(content.albums) { album in
                         AlbumCard(album: album) { onSelectRoute(.album(album)) }
                     }
@@ -198,7 +197,7 @@ struct MusicLandingContent: View {
             }
         case .artists:
             if !content.artists.isEmpty {
-                MusicRow(title: section.railTitle, trailing: trailing) {
+                MusicRow(title: section.title, trailing: trailing) {
                     ForEach(content.artists) { artist in
                         ArtistCard(artist: artist) { onSelectRoute(.artist(artist)) }
                     }
@@ -206,7 +205,7 @@ struct MusicLandingContent: View {
             }
         case .playlists:
             if !content.playlists.isEmpty {
-                MusicRow(title: section.railTitle, trailing: trailing) {
+                MusicRow(title: section.title, trailing: trailing) {
                     ForEach(content.playlists) { playlist in
                         PlaylistCard(playlist: playlist) { onSelectRoute(.playlist(playlist)) }
                     }
@@ -256,18 +255,6 @@ struct MusicLandingContent: View {
             BrowseButton(title: "Albums") { onSelectRoute(.grid(.album)) }
             BrowseButton(title: "Artists") { onSelectRoute(.grid(.artist)) }
             BrowseButton(title: "Genres") { onSelectRoute(.grid(.genre)) }
-        }
-    }
-}
-
-private extension MusicLandingSection {
-    var railTitle: LocalizedStringResource {
-        switch self {
-        case .recentlyPlayed: "Recently Played"
-        case .albums: "Albums"
-        case .artists: "Artists"
-        case .playlists: "Playlists"
-        case .browse: "Browse"
         }
     }
 }
@@ -544,7 +531,7 @@ struct MusicGridView: View {
         // fewer, bigger tiles (and matches the larger music cards), so the music
         // grids respond to the UI-density setting like the movie/show wall.
         let columns = [GridItem(.adaptive(minimum: MusicLayout.isMobile ? MusicLayout.gridMinimum : (280 * metrics.scale).rounded()), spacing: metrics.gridSpacing)]
-        return ContentStateView(state: viewModel.state, emptyMessage: emptyMessage, onRetry: { Task { await viewModel.loadMore() } }) { _ in
+        return ContentStateView(state: viewModel.state, emptyMessage: emptyMessage, onRetry: { Task { await viewModel.retry() } }) { _ in
             ScrollView {
                 VStack(alignment: .leading, spacing: metrics.rowSpacing) {
                     MusicPageHeader(title: title, controller: controller)
@@ -554,10 +541,19 @@ struct MusicGridView: View {
                         content
                     }
                     .padding(.horizontal, MusicLayout.screenPadding)
-                    if viewModel.hasMore {
-                        ProgressView()
-                            .onAppear { Task { await viewModel.loadMore() } }
-                            .padding()
+                    if let error = viewModel.pageError {
+                        VStack {
+                            Text(error.userMessage).foregroundStyle(.secondary)
+                            Button("Try Again") { Task { await viewModel.retry() } }
+                                .plozzPageActionButton(role: .secondary)
+                                .disabled(viewModel.isLoadingMore)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.horizontal, MusicLayout.screenPadding)
+                    }
+                    if viewModel.canLoadMore {
+                        MusicGridPageBoundary(viewModel: viewModel)
+                            .id(viewModel.pageRevision)
                     }
                 }
             }
@@ -565,6 +561,31 @@ struct MusicGridView: View {
             .scrollClipDisabled()
         }
         .task { await viewModel.loadFirstPageIfNeeded() }
+    }
+
+    private struct MusicGridPageBoundary: View {
+        let viewModel: MusicGridViewModel
+        @State private var requested = false
+
+        var body: some View {
+            ProgressView()
+                .opacity(viewModel.isLoadingMore ? 1 : 0)
+                .accessibilityHidden(!viewModel.isLoadingMore)
+                .frame(maxWidth: .infinity)
+                .padding()
+                // The eager stack mounts this footer before scrolling. Measure it instead
+                // and prefetch a viewport ahead, before TV focus runs out of cards.
+                .onGeometryChange(for: Bool.self) { proxy in
+                    guard let viewport = proxy.bounds(of: .scrollView), viewport.height > 0 else { return false }
+                    return viewport.maxY >= -viewport.height
+                } action: { nearEnd in
+                    // A quick reversal must not cancel and race a second request for this page.
+                    if nearEnd { requested = true }
+                }
+                .task(id: requested) {
+                    if requested { await viewModel.loadMore() }
+                }
+        }
     }
 
     @ViewBuilder
@@ -597,7 +618,7 @@ struct MusicGridView: View {
         case .artist: return "Artists"
         case .playlist: return "Playlists"
         case .genre: return "Genres"
-        case .track: return "Tracks"
+        case .track: return MusicCopy.songs
         }
     }
 
@@ -900,7 +921,7 @@ struct AlbumDetailView: View {
             Text(viewModel.album.title).font(MusicLayout.title).lineLimit(3)
             Text(viewModel.album.subtitleLine).font(.body).plozzForeground(.secondary).lineLimit(2)
             if let count = viewModel.album.trackCount {
-                Text("\(count) tracks · \(MusicFormat.duration(viewModel.album.totalDuration))")
+                (Text(MusicCopy.songCount(count)) + Text(verbatim: " · \(MusicFormat.duration(viewModel.album.totalDuration))"))
                     .font(.subheadline)
                     .plozzForeground(.secondary)
             }
@@ -1015,7 +1036,7 @@ struct PlaylistDetailView: View {
                 .frame(width: columnWidth, height: columnWidth)
                 .frame(maxWidth: MusicLayout.isMobile ? 360 : nil)
             Text(viewModel.playlist.title).font(MusicLayout.title).lineLimit(3)
-            Text("\(viewModel.tracks.count) tracks").font(.body).plozzForeground(.secondary)
+            Text(MusicCopy.songCount(viewModel.tracks.count)).font(.body).plozzForeground(.secondary)
             PlayShuffleButtons(
                 isEmpty: viewModel.tracks.isEmpty,
                 onPlay: { play(from: nil) },

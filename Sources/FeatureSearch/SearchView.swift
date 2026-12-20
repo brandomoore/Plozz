@@ -20,6 +20,7 @@ public struct SearchView: View {
     private let browse: (Bool) -> AnyView
     private let onSelect: (MediaItem) -> Void
     private let onSelectPerson: ((SearchPerson) -> Void)?
+    private let musicCard: ((MusicSearchHit) -> AnyView)?
 
     public init(
         viewModel: SearchViewModel,
@@ -37,6 +38,7 @@ public struct SearchView: View {
         hasBrowse: Bool,
         submittedTerm: Binding<String?> = .constant(nil),
         onSelectPerson: ((SearchPerson) -> Void)? = nil,
+        musicCard: ((MusicSearchHit) -> AnyView)? = nil,
         @ViewBuilder browse: @escaping (Bool) -> Browse,
         onSelect: @escaping (MediaItem) -> Void
     ) {
@@ -48,13 +50,15 @@ public struct SearchView: View {
         self.browse = { AnyView(browse($0)) }
         self.onSelect = onSelect
         self.onSelectPerson = onSelectPerson
+        self.musicCard = musicCard
     }
 
     private var query: String { SearchPolicy.normalized(viewModel.query) }
     private var showsBrowser: Bool { hasBrowse && query.isEmpty }
 
     public var body: some View {
-        let work = SearchWork(query: viewModel.query, refresh: refresh, historyRevision: viewModel.watchHistoryRevision)
+        let work = SearchWork(query: viewModel.query, refresh: refresh, historyRevision: viewModel.watchHistoryRevision,
+                              musicLibraries: viewModel.musicLibraries)
         #if !os(tvOS)
         let scopes = query.isEmpty ? [] : SearchSection.scopes(in: viewModel.state.value ?? [])
         #endif
@@ -79,7 +83,8 @@ public struct SearchView: View {
                 editor
             }
         }
-        .searchable(text: $viewModel.query, prompt: "Movies, shows, people, and studios")
+        .searchable(text: $viewModel.query, prompt: work.musicLibraries.isEmpty
+                    ? Text("Movies, shows, people, and studios") : Text("Search your libraries"))
         #if !os(tvOS)
         .searchScopes($scope) {
             ForEach(scopes, id: \.self) { kind in Text(kind.title).tag(kind) }
@@ -132,7 +137,7 @@ public struct SearchView: View {
     private func results(_ sections: [SearchSection]) -> some View {
         let scopes = SearchSection.scopes(in: sections)
         let selected = scopes.contains(scope) ? scope : .topResults
-        let items = SearchSection.results(in: sections, scope: selected)
+        let section = sections.first { $0.kind == selected }
         let outside = Set(SearchSection.results(in: sections, scope: .notInLibrary).map(\.stablePresentationID))
         return ScrollView {
             #if os(tvOS)
@@ -140,13 +145,14 @@ public struct SearchView: View {
                 SearchCategoryTags(scopes: scopes, selected: selected, focus: $focusedScope) { scope = $0 }
             }
             #endif
-            SearchCards(
-                items: items, outside: outside, spoilerSettings: spoilerSettings,
-                people: sections.first { $0.kind == selected }?.people ?? [],
-                focusedID: $focusedResultID, onSelectPerson: onSelectPerson, onSelect: onSelect
-            )
-            .padding(.horizontal, PlozzTheme.Metrics.screenPadding)
-            .padding(.bottom, PlozzTheme.Metrics.screenVerticalPadding)
+            if let section {
+                SearchCards(
+                    section: section, outside: outside, spoilerSettings: spoilerSettings,
+                    focusedID: $focusedResultID, onSelectPerson: onSelectPerson, musicCard: musicCard, onSelect: onSelect
+                )
+                .padding(.horizontal, PlozzTheme.Metrics.screenPadding)
+                .padding(.bottom, PlozzTheme.Metrics.screenVerticalPadding)
+            }
         }
         .scrollClipDisabled()
         .scrollsTopNavigation()
@@ -156,6 +162,7 @@ public struct SearchView: View {
         let query: String
         let refresh: Int
         let historyRevision: UInt64?
+        let musicLibraries: [String: [String]]
     }
 }
 
@@ -219,47 +226,54 @@ private struct SearchCategoryTags: View {
 #endif
 
 private struct SearchCards: View {
-    let items: [MediaItem]
+    let section: SearchSection
+    private var items: [MediaItem] { section.items }
     let outside: Set<String>
     let spoilerSettings: SpoilerSettings
-    let people: [SearchPerson]
     let focusedID: FocusState<String?>.Binding
     let onSelectPerson: ((SearchPerson) -> Void)?
+    let musicCard: ((MusicSearchHit) -> AnyView)?
     let onSelect: (MediaItem) -> Void
     @Environment(\.plozzMetrics) private var metrics
     @State private var focusedOrder: [String] = []
 
     var body: some View {
+        let ordered = presentedItems
         LazyVGrid(columns: metrics.posterColumns, alignment: .leading, spacing: metrics.gridSpacing) {
-            ForEach(presentedItems, id: \.stablePresentationID) { item in
-                let subtitle = subtitle(for: item)
-                let cue = outside.contains(item.stablePresentationID)
-                    ? MediaLibraryMark.notInLibrary.accessibilityLabel : SearchSection.availabilityCue(for: item)
-                PosterCardView(
-                    item: item, style: .poster, spoilerSettings: spoilerSettings,
-                    captionSubtitle: subtitle, accessibilitySubtitle: subtitle,
-                    statusCue: cue.map { Text($0) }
-                ) { onSelect(item) }
-                .focused(focusedID, equals: item.stablePresentationID)
-            }
-            if let onSelectPerson {
-                ForEach(people) { hit in
-                    CircularFocusTile(
-                        diameter: metrics.castTileDiameter, focusPadding: metrics.circleFocusPadding,
-                        action: { onSelectPerson(hit) }, nativeName: hit.person.name,
-                        avatar: { PersonSearchPortrait(person: hit.person) },
-                        caption: { _ in
-                            VStack {
-                                Text(verbatim: hit.person.name)
-                                if let credit = hit.distinguishingCredit {
-                                    Text(verbatim: credit).font(.caption).plozzForeground(.secondary)
-                                }
-                            }
-                            .multilineTextAlignment(.center)
+            ForEach(section.resultGroups(columns: metrics.posterGridColumns)) { group in
+                Section {
+                    posters(ordered[group.itemRange])
+                    if let musicCard {
+                        ForEach(group.music) { hit in
+                            musicCard(hit).focused(focusedID, equals: "music:\(hit.id)")
                         }
-                    )
-                    .plozzCircularFocusStyle()
-                    .focused(focusedID, equals: "person:\(hit.id)")
+                    }
+                    if let onSelectPerson {
+                        ForEach(group.people) { hit in
+                            CircularFocusTile(
+                                diameter: metrics.castTileDiameter, focusPadding: metrics.circleFocusPadding,
+                                action: { onSelectPerson(hit) }, nativeName: hit.person.name,
+                                avatar: { PersonSearchPortrait(person: hit.person) },
+                                caption: { _ in
+                                    VStack {
+                                        Text(verbatim: hit.person.name)
+                                        if let credit = hit.distinguishingCredit {
+                                            Text(verbatim: credit).font(.caption).plozzForeground(.secondary)
+                                        }
+                                    }
+                                    .multilineTextAlignment(.center)
+                                }
+                            )
+                            .plozzCircularFocusStyle()
+                            .focused(focusedID, equals: "person:\(hit.id)")
+                        }
+                    }
+                } header: {
+                    if let title = group.title {
+                        Text(title)
+                            .font(PlozzRailTitle.font(sectionHeaderFontSize: metrics.sectionHeaderFontSize))
+                            .accessibilityAddTraits(.isHeader)
+                    }
                 }
             }
         }
@@ -275,6 +289,20 @@ private struct SearchCards: View {
             guard focusedID.wrappedValue != nil, !focusedOrder.isEmpty else { return }
             let known = Set(focusedOrder)
             focusedOrder.append(contentsOf: ids.filter { !known.contains($0) })
+        }
+    }
+
+    private func posters(_ items: ArraySlice<MediaItem>) -> some View {
+        ForEach(items, id: \.stablePresentationID) { item in
+            let subtitle = subtitle(for: item)
+            let cue = outside.contains(item.stablePresentationID)
+                ? MediaLibraryMark.notInLibrary.accessibilityLabel : SearchSection.availabilityCue(for: item)
+            PosterCardView(
+                item: item, style: .poster, spoilerSettings: spoilerSettings,
+                captionSubtitle: subtitle, accessibilitySubtitle: subtitle,
+                statusCue: cue.map { Text($0) }
+            ) { onSelect(item) }
+            .focused(focusedID, equals: item.stablePresentationID)
         }
     }
 

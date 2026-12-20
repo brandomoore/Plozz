@@ -177,6 +177,19 @@ public final class AccountStore: AccountPersisting, RotatingCredentialStoring, @
         defer { lock.unlock() }
         if !catalogMaintenanceSucceeded { scheduleCatalogMaintenanceLocked() }
         synchronizeCredentialCacheGenerationLocked()
+        return loadAccountsLocked()
+    }
+
+    /// Repeated checks inside an active session use the same generation as token(for:).
+    /// Never retain a partial vault read or reuse a roster after a credential mutation.
+    package func sessionAccounts() -> [Account] {
+        lock.withLock {
+            synchronizeCredentialCacheGenerationLocked()
+            return cachedVisibleAccounts ?? loadAccountsLocked()
+        }
+    }
+
+    private func loadAccountsLocked() -> [Account] {
         let result = visibleAccountsResultLocked()
         let accounts = result.accounts
         lastVisibleAccountIDs = Set(accounts.map(\.id))
@@ -185,20 +198,21 @@ public final class AccountStore: AccountPersisting, RotatingCredentialStoring, @
         return accounts
     }
 
+    /// A partial Keychain read is not a household deletion.
+    package func confirmedSyncAccounts() throws -> [Account] {
+        lock.lock()
+        defer { lock.unlock() }
+        synchronizeCredentialCacheGenerationLocked()
+        let result = visibleAccountsResultLocked()
+        guard result.complete else { throw AppError.unauthorized }
+        return result.accounts
+    }
+
     public func activeAccountIDs() -> [String] {
         lock.lock()
         defer { lock.unlock() }
         synchronizeCredentialCacheGenerationLocked()
-        let accounts: [Account]
-        if let cachedVisibleAccounts {
-            accounts = cachedVisibleAccounts
-        } else {
-            let result = visibleAccountsResultLocked()
-            accounts = result.accounts
-            lastVisibleAccountIDs = Set(accounts.map(\.id))
-            self.cachedVisibleAccounts = result.complete ? accounts : nil
-            primeTokenCacheLocked(for: accounts)
-        }
+        let accounts = cachedVisibleAccounts ?? loadAccountsLocked()
         let known = Set(accounts.map(\.id))
         do {
             guard let raw = try secureStore.readString(for: activeIDsKey) else { return accounts.map(\.id) }

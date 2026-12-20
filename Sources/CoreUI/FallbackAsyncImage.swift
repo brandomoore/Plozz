@@ -234,26 +234,6 @@ public struct FallbackAsyncImage<Content: View, Placeholder: View>: View {
     #endif
 }
 
-/// The layout every card wants for its artwork: resized to **fill** its slot,
-/// cropping whatever overflows.
-///
-/// A named type rather than an inline closure because it is the default
-/// `Content` of ``FallbackAsyncImage``, and a generic parameter can only be
-/// defaulted by constraining it to something nameable.
-public struct ArtworkFillImage: View {
-    private let image: Image
-
-    public init(_ image: Image) {
-        self.image = image
-    }
-
-    public var body: some View {
-        image
-            .resizable()
-            .aspectRatio(contentMode: .fill)
-    }
-}
-
 extension FallbackAsyncImage where Content == ArtworkFillImage {
     public init(
         urls: [URL],

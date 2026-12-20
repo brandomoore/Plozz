@@ -81,8 +81,11 @@ final class MetadataKitTests: XCTestCase {
     }
 
     func testOriginalAudioLanguageHeuristic() {
-        // Anime → Japanese original; everything else is unknown (nil) so the
-        // prefer-original policy defers to the container default.
+        var episode = item(kind: .episode, genres: ["Anime"])
+        episode.originalLanguage = "eng"
+        XCTAssertEqual(ContentClassifier.originalAudioLanguage(for: episode), "en")
+        episode.originalLanguage = "und"
+        XCTAssertEqual(ContentClassifier.originalAudioLanguage(for: episode), "ja")
         XCTAssertEqual(ContentClassifier.originalAudioLanguage(for: item(providerIDs: ["AniList": "21"])), "ja")
         XCTAssertEqual(ContentClassifier.originalAudioLanguage(for: item(genres: ["Anime"])), "ja")
         XCTAssertNil(ContentClassifier.originalAudioLanguage(for: item(kind: .movie, providerIDs: ["Tmdb": "1"])))

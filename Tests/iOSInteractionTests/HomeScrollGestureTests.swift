@@ -248,7 +248,8 @@ final class HomeScrollGestureTests: XCTestCase {
         if app.buttons["Cancel"].exists {
             tap("Cancel")
         } else {
-            app.otherElements["PopoverDismissRegion"].coordinate(withNormalizedOffset: .init(dx: 0.05, dy: 0.95)).tap()
+            // The editor and its options sheet each expose a dismiss region on iPad.
+            app.coordinate(withNormalizedOffset: .init(dx: 0.05, dy: 0.95)).tap()
         }
         XCTAssertTrue(confirmation.waitForNonExistence(timeout: 5))
         XCTAssertEqual(preset.value as? String, "Match server")

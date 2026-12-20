@@ -1,6 +1,7 @@
 import Foundation
 import XCTest
 @testable import AppRuntime
+@testable import CloudSyncRuntime
 @testable import CoreModels
 @testable import TestSupportPerformance
 

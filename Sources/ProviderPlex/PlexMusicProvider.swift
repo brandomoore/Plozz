@@ -21,7 +21,7 @@ import CoreNetworking
 // user's music sections (what the landing/grids want). A non-empty `containerID`
 // scopes the query: for `.album` it is an **artist** ratingKey (the artist
 // detail's "albums by this artist"); for `.track` it is the **album** ratingKey.
-extension PlexProvider: MusicProvider {
+extension PlexProvider: MusicSearchProvider {
 
     /// Plex content-`type` codes for the music hierarchy.
     private enum PlexMusicType {
@@ -45,7 +45,91 @@ extension PlexProvider: MusicProvider {
         }
     }
 
+    // MARK: Search
+
+    public func searchMusic(query: String, limit: Int, libraryIDs: [String]?) async throws -> MusicPage {
+        try Task.checkCancellation()
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let budget = min(limit, 100)
+        let allowed = libraryIDs.map { Set($0.filter { !$0.isEmpty }) }
+        guard !term.isEmpty, budget > 0, allowed?.isEmpty != true else { return MusicPage() }
+
+        func hubRows(_ hubs: [PlexHub]) -> [PlexMetadata] {
+            hubs.flatMap { hub in
+                (hub.Metadata ?? []) + (hub.Directory ?? []).compactMap(\.music)
+            }
+        }
+        let rows: [PlexMetadata]
+        if let hubs = try await client.searchHubs(query: term, limitPerHub: budget) {
+            rows = hubRows(hubs)
+        } else {
+            let flat = try await client.search(query: term, limit: budget * 4)
+            // PMS can reject punctuation in an indexed title and return an empty legacy page.
+            let words = term.split { !$0.isLetter && !$0.isNumber }.joined(separator: " ")
+            if flat.isEmpty, !words.isEmpty, words != term {
+                try Task.checkCancellation()
+                let retry = try await client.searchHubs(query: words, limitPerHub: budget) ?? []
+                let original = LibrarySearchQuery(term)
+                rows = hubRows(retry).filter { original.matchesSpokenName($0.title ?? "") }
+            } else {
+                rows = flat
+            }
+        }
+        try Task.checkCancellation()
+
+        // sectionId only influences PMS ranking. Under a selection, require each
+        // hit to prove its library, except for the user's account-wide audio lists.
+        let visible = rows.filter { row in
+            guard row.ratingKey?.isEmpty == false else { return false }
+            if row.type == "playlist" { return row.playlistType == "audio" }
+            guard let allowed else { return true }
+            guard let section = row.librarySectionID, section > 0 else { return false }
+            return allowed.contains(String(section))
+        }
+        func hits<T>(_ type: String, _ map: (PlexMetadata) -> T, artwork: WritableKeyPath<T, URL?>) -> [T] {
+            visible.filter { $0.type == type }.prefix(budget).map { row in
+                var item = map(row)
+                item[keyPath: artwork] = SyncURLSanitizer.sanitize(item[keyPath: artwork])
+                return item
+            }
+        }
+        var page = MusicPage(
+            artists: hits("artist", mapArtist, artwork: \.artworkURL),
+            albums: hits("album", mapAlbum, artwork: \.artworkURL),
+            tracks: hits("track", mapTrack, artwork: \.artworkURL),
+            playlists: hits("playlist", mapPlaylist, artwork: \.artworkURL)
+        )
+        page.totalCount = page.count
+        return page
+    }
+
     // MARK: Paged browse
+
+    public func searchMusic(_ term: String, in libraryID: String, kind: MusicItemKind, page: PageRequest) async throws -> MusicPage {
+        guard !term.isEmpty, !libraryID.isEmpty, page.startIndex >= 0, page.limit > 0 else { throw AppError.invalidResponse }
+        let type: Int
+        switch kind {
+        case .track: type = PlexMusicType.track
+        case .album: type = PlexMusicType.album
+        case .artist: type = PlexMusicType.artist
+        case .playlist: return try await globalMusicItems(kind: kind, page: page, sectionFilter: [libraryID])
+        case .genre: throw AppError.notFound
+        }
+        let container = try await client.musicSectionItems(sectionID: libraryID, type: type, start: page.startIndex,
+                                                           size: page.limit, sort: page.sort, title: term)
+        let items = container.Metadata ?? []
+        guard container.librarySectionID.map({ String($0) == libraryID }) != false,
+              items.allSatisfy({ item in
+                  item.type == kind.rawValue && item.librarySectionID.map { String($0) == libraryID } != false
+              }) else { throw AppError.invalidResponse }
+        let total = container.totalSize ?? (page.startIndex + items.count)
+        switch kind {
+        case .track: return MusicPage(tracks: items.map(mapTrack), startIndex: page.startIndex, totalCount: total)
+        case .album: return MusicPage(albums: items.map(mapAlbum), startIndex: page.startIndex, totalCount: total)
+        case .artist: return MusicPage(artists: items.map(mapArtist), startIndex: page.startIndex, totalCount: total)
+        default: throw AppError.invalidResponse
+        }
+    }
 
     public func musicItems(in containerID: String, kind: MusicItemKind, page: PageRequest) async throws -> MusicPage {
         if containerID.isEmpty {
@@ -144,14 +228,12 @@ extension PlexProvider: MusicProvider {
         // Pull each section's most-recent albums, then merge-sort by real play
         // recency and take the head. Never-played albums (no `lastViewedAt`) are
         // dropped — Plex sorts them last but still returns them.
-        var albums: [MusicAlbum] = []
-        for sectionID in sections {
-            let metas = (try? await client.recentlyViewedAlbums(
+        let albums = try await musicHistory(in: sections) { sectionID in
+            try await client.recentlyViewedAlbums(
                 sectionID: sectionID,
                 type: PlexMusicType.album,
                 limit: limit
-            )) ?? []
-            albums += metas
+            )
                 .filter { ($0.viewCount ?? 0) >= 1 && ($0.lastViewedAt ?? 0) > 0 }
                 .map(mapAlbum(_:))
         }
@@ -175,14 +257,12 @@ extension PlexProvider: MusicProvider {
         let sections = try await musicSectionDirectories(sectionFilter: sectionFilter).compactMap(\.key)
         guard !sections.isEmpty else { return [] }
 
-        var tracks: [MusicTrack] = []
-        for sectionID in sections {
-            let metas = (try? await client.recentlyViewedAlbums(
+        let tracks = try await musicHistory(in: sections) { sectionID in
+            try await client.recentlyViewedAlbums(
                 sectionID: sectionID,
                 type: PlexMusicType.track,
                 limit: limit
-            )) ?? []
-            tracks += metas
+            )
                 .filter { ($0.viewCount ?? 0) >= 1 && ($0.lastViewedAt ?? 0) > 0 }
                 .map(mapTrack(_:))
         }
@@ -208,7 +288,7 @@ extension PlexProvider: MusicProvider {
         // library scope doesn't apply. Plex stamps a playlist's `lastViewedAt` /
         // `viewCount` when it's played, so keep only played playlists and sort by
         // real recency — the same rule the album/track rails use.
-        let playlists = (try? await client.audioPlaylists()) ?? []
+        let playlists = try await client.audioPlaylists()
         return Array(
             playlists
                 .filter { ($0.viewCount ?? 0) >= 1 && ($0.lastViewedAt ?? 0) > 0 }
@@ -265,7 +345,7 @@ extension PlexProvider: MusicProvider {
             playSessionID: resolved.isTranscoding ? sessionID : nil,
             formatHint: resolved.isTranscoding
                 ? "mp3"
-                : (media.container ?? part.container)
+                : quality.container
         )
         return AudioPlaybackRequest(
             track: track,
@@ -325,17 +405,18 @@ extension PlexProvider: MusicProvider {
             return PlaybackQuality(isDirectPlay: false, bitrate: 320_000, transcodeCodec: "mp3")
         }
         let audio = part.Stream?.first { $0.streamType == 2 }
-        let codec = (audio?.codec ?? media.audioCodec)?.lowercased()
-        let container = (media.container ?? part.container)?.lowercased()
-        // Plex reports per-stream bitrate in kbps.
-        let bitrate = audio?.bitrate.map { $0 * 1000 }
+        let container = PlexClient.musicContainer(media: media, part: part)
+        let codec = NativeMusicFormat.codec(audio?.codec ?? media.audioCodec, container: container)
+        let bitrate = (audio?.bitrate ?? media.bitrate).flatMap {
+            (1...Int.max / 1000).contains($0) ? $0 * 1000 : nil
+        }
         return PlaybackQuality(
             isDirectPlay: true,
             codec: codec,
             container: container,
             bitrate: bitrate,
             sampleRate: audio?.samplingRate,
-            bitDepth: nil,
+            bitDepth: codec == "flac" ? audio?.bitDepth : nil,
             channels: audio?.channels ?? media.audioChannels
         )
     }

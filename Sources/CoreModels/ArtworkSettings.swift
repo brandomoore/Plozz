@@ -23,10 +23,29 @@ public enum ArtworkPreference: String, CaseIterable, Codable, Identifiable, Send
     }
 }
 
+public extension CardCaptionView {
+    var artworkArea: ArtworkArea {
+        switch self {
+        case .home, .homeLibraries: .homeRows
+        case .recommended: .recommended
+        case .search: .search
+        case .watchlist: .watchlist
+        case .related, .filmography, .extras: .details
+        case .episodes: .episodes
+        case .browse: .browse
+        case .collections: .collections
+        case .playlists: .playlists
+        case .continueWatching: .continueWatching
+        }
+    }
+}
+
 public enum ArtworkArea: String, CaseIterable, Codable, Identifiable, Sendable {
     case home, homeRows, recommendedHero, recommended, browse, collections, playlists
     case continueWatching, search, watchlist, details, episodes
     case playback, music, topShelf, downloads
+
+    public static let tabletAndDesktop = allCases.filter { $0 != .topShelf && $0 != .music && $0 != .recommendedHero }
 
     public var id: Self { self }
 

@@ -1313,14 +1313,16 @@ public struct PlexClient: Sendable {
         type: Int,
         start: Int,
         size: Int,
-        sort: CoreModels.SortDescriptor
+        sort: CoreModels.SortDescriptor,
+        title: String? = nil
     ) async throws -> PlexMediaContainer {
-        let query = [
+        var query = [
             URLQueryItem(name: "type", value: String(type)),
             URLQueryItem(name: "X-Plex-Container-Start", value: String(start)),
             URLQueryItem(name: "X-Plex-Container-Size", value: String(size)),
             URLQueryItem(name: "sort", value: try Self.sortQuery(for: sort))
         ]
+        if let title { query.append(URLQueryItem(name: "title", value: title)) }
         let endpoint = Endpoint(path: "/library/sections/\(sectionID)/all", queryItems: query, headers: headers)
         return try await decode(PlexMediaContainerResponse.self, endpoint).MediaContainer
     }
@@ -1411,15 +1413,24 @@ public struct PlexClient: Sendable {
     /// Containers + codecs AVFoundation demuxes/decodes natively from a plain
     /// audio file URL on tvOS. Anything outside this set (e.g. `opus`/`ogg`,
     /// `dsf`, `wma`) is routed through the server's music transcoder instead.
-    private static let directPlayAudioContainers: Set<String> = ["mp4", "m4a", "m4b", "mp3", "flac", "wav", "aac", "aiff", "aif"]
+    private static let directPlayAudioContainers: Set<String> = ["mp3", "flac", "wav", "aac", "aiff", "aif"]
     private static let directPlayAudioCodecs: Set<String> = ["aac", "mp3", "alac", "flac", "pcm", "lpcm"]
 
+    static func musicContainer(media: PlexMedia, part: PlexPart) -> String? {
+        MediaFormatHint(container: media.container ?? part.container ?? containerExtension(fromKey: part.key)).container
+    }
+
     static func canDirectPlayAudioFile(media: PlexMedia, part: PlexPart) -> Bool {
-        let container = (media.container ?? part.container ?? containerExtension(fromKey: part.key))?.lowercased()
-        guard let container, directPlayAudioContainers.contains(container) else { return false }
+        guard let container = musicContainer(media: media, part: part) else { return false }
+        let stream = part.Stream?.first { $0.streamType == 2 }
+        let codec = NativeMusicFormat.codec(stream?.codec ?? media.audioCodec, container: container)
+        let mp4 = NativeMusicFormat.mp4Containers.contains(container)
+        let elementary = NativeMusicFormat.enhancedAC3Containers.contains(container)
+        if codec == "eac3" { return mp4 || elementary }
+        guard mp4 || directPlayAudioContainers.contains(container) else { return false }
         // When Plex reports the codec, gate on it too; if it's absent, trust the
         // container (these audio containers carry only the listed codecs).
-        if let codec = media.audioCodec?.lowercased() {
+        if let codec {
             return directPlayAudioCodecs.contains(codec)
         }
         return true

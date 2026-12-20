@@ -515,6 +515,12 @@ public struct MediaItem: Codable, Hashable, Identifiable, Sendable {
     /// `false` for older cached JSON.
     public var isFavorite: Bool
 
+    /// Saving an episode or season saves its show on the same account.
+    public var watchlistSubject: MediaItem {
+        guard kind == .episode || kind == .season, let seriesID else { return self }
+        return MediaItem(id: seriesID, title: parentTitle ?? title, kind: .series, sourceAccountID: sourceAccountID)
+    }
+
     /// The media-source id the user picked in the version picker, threaded into
     /// playback so `Play` targets the chosen file. **Transient UI state** — it is
     /// deliberately excluded from `Codable`/persistence (it's a per-play choice,
@@ -1025,6 +1031,32 @@ public struct MediaItem: Codable, Hashable, Identifiable, Sendable {
         return libraryArtworkReferences(ordered).filter { seen.insert($0).inserted }
     }
 
+    package func protectedSeriesArtworkReferences(prefersPortrait: Bool = false) -> [ArtworkReference] {
+        excludingEpisodeStills(from: seriesArtworkReferences(prefersPortrait: prefersPortrait))
+    }
+
+    /// A server can publish another size of the same episode frame as parent art.
+    /// Compare resource identities without changing the URLs used to load images.
+    package func excludingEpisodeStills(from references: [ArtworkReference]) -> [ArtworkReference] {
+        guard kind == .episode, !references.isEmpty else { return references }
+        func resource(_ url: URL?) -> URL? {
+            guard let url, url.query != nil, var parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
+                  let query = parts.queryItems else { return url }
+            let remaining = query.filter { !["width", "height", "maxwidth", "maxheight", "size"].contains($0.name.lowercased()) }
+            parts.queryItems = remaining.isEmpty ? nil : remaining
+            return parts.url ?? url
+        }
+        let still = resource(posterURL)
+        let backdrop = resource(backdropURL)
+        let hero = resource(heroBackdropURL)
+        return references.filter { reference in
+            guard case .remote(let candidate) = reference else { return true }
+            guard let identity = resource(candidate), identity != still else { return false }
+            // Plex publishes its series fallback as both the parent artwork and the episode backdrop.
+            return candidate == fallbackArtworkURL || (identity != backdrop && identity != hero)
+        }
+    }
+
     public func libraryArtworkURL(_ url: URL?) -> URL? {
         guard let url, metadataArtworkSource(for: url) == nil else { return nil }
         return url
@@ -1120,6 +1152,16 @@ public struct MediaItem: Codable, Hashable, Identifiable, Sendable {
         default:
             return []
         }
+    }
+
+    /// Untagged rows are valid only at the boundary of a known provider read.
+    package func belongsToHomeAccounts(_ ids: Set<String>, allowingUntagged: Bool = false) -> Bool {
+        (sourceAccountID.map(ids.contains) ?? allowingUntagged)
+            && (selectedSourceAccountID.map(ids.contains) ?? true)
+            && additionalSourceAccountIDs.allSatisfy(ids.contains)
+            && sources.allSatisfy { ids.contains($0.accountID) }
+            && artworkSourceAccountIDsByURL.values.allSatisfy(ids.contains)
+            && versions.allSatisfy { $0.sourceAccountID.map(ids.contains) ?? true }
     }
 
     /// Returns a copy of this item tagged as belonging to `accountID`, used by the

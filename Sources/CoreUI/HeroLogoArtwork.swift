@@ -3,28 +3,10 @@ import SwiftUI
 import CoreModels
 import CoreNetworking
 import MetadataKit
+import SharedRendering
 #if canImport(UIKit)
 import UIKit
 #endif
-
-/// A colour sample of the hero artwork behind the logo: the mean colour of the
-/// sampled region plus its luminance. Used to decide whether a logo needs a
-/// legibility halo — the decision weighs both brightness *and* colour, so a
-/// vibrant logo (e.g. a saturated red wordmark) isn't haloed just because its
-/// luminance happens to sit near the backdrop's.
-public struct HeroBackgroundSample: Equatable, Sendable {
-    public let red: Double
-    public let green: Double
-    public let blue: Double
-    public let luminance: Double
-
-    public init(red: Double, green: Double, blue: Double, luminance: Double) {
-        self.red = red
-        self.green = green
-        self.blue = blue
-        self.luminance = luminance
-    }
-}
 
 /// Controls when a logo or its text fallback becomes visible.
 public enum HeroLogoPresentationPolicy: Sendable, Equatable {
@@ -56,61 +38,6 @@ public enum HeroLogoPresentationPolicy: Sendable, Equatable {
 
     var showsTextWhileLoading: Bool {
         self != .whenResolved && self != .detailEntrance
-    }
-}
-
-/// Renders a show's stylized title/logo art for the detail hero, falling back to
-/// a plain text title when no logo can be found.
-///
-/// Resolution order:
-///   1. `primaryURL` — the provider's own `Logo` image (e.g. Jellyfin).
-///   2. `asyncFallbackURL` — a TMDb logo lookup, used only when the provider has
-///      no usable logo.
-///   3. `textFallback` — the caller's styled title `Text`, retained when no logo
-///      can be found. `.whenResolved` keeps it invisible while artwork resolves.
-///
-/// The logo is fit (never cropped) inside a `maxWidth` × `maxHeight` box and
-/// defaults to leading alignment, while callers presenting a centered logo can
-/// opt into `.center`. By default it crossfades over the readable title once
-/// decoded; arrival-sensitive callers can suppress a late replacement.
-/// Unlike poster art there is no aspect-ratio guard — logos are legitimately wide.
-/// Fixed-height surfaces can set `constrainsToBounds` to contain the whole logo;
-/// existing hero callers retain their flexible area-based sizing.
-/// What a resolved logo turned out to look like, reported to hosts that adapt
-/// their backdrop to it.
-///
-/// These measurements reuse the preparation pass that already trims and tones
-/// every logo (``PreparedLogo``), including its background-plate detection, so a
-/// host can adapt without commissioning any image analysis of its own.
-public struct ResolvedLogoTone: Equatable, Sendable {
-    /// Mean luminance of the logo's own ink, 0…1.
-    public let luminance: Double
-    /// Share of its bounding box the logo actually paints, 0…1.
-    public let coverage: Double
-    /// Mean colour of the ink, so a host can compare it to what sits behind —
-    /// two things can share a luminance and still separate perfectly well by hue.
-    public let red: Double
-    public let green: Double
-    public let blue: Double
-    /// Share of the ink bright enough to carry its own contrast — a white keyline,
-    /// a pale highlight. A logo with plenty of it reads on almost any picture,
-    /// whatever its mean tone says.
-    public let brightInk: Double
-    /// Original solid backing, including a retained box inside transparent margins.
-    /// Transparent logos have no plate; hosts can use their ink colour instead.
-    public let backgroundPlate: HeroBackgroundSample?
-
-    public init(
-        luminance: Double, coverage: Double, red: Double = 0, green: Double = 0,
-        blue: Double = 0, brightInk: Double = 0, backgroundPlate: HeroBackgroundSample? = nil
-    ) {
-        self.luminance = luminance
-        self.coverage = coverage
-        self.red = red
-        self.green = green
-        self.blue = blue
-        self.brightInk = brightInk
-        self.backgroundPlate = backgroundPlate
     }
 }
 
@@ -195,6 +122,23 @@ public struct HeroLogoFallback: Sendable {
     }
 }
 
+/// Renders a show's stylized title/logo art for the detail hero, falling back to
+/// a plain text title when no logo can be found.
+///
+/// Resolution order:
+///   1. `primaryURL` — the provider's own `Logo` image (e.g. Jellyfin).
+///   2. `asyncFallbackURL` — a TMDb logo lookup, used only when the provider has
+///      no usable logo.
+///   3. `textFallback` — the caller's styled title `Text`, retained when no logo
+///      can be found. `.whenResolved` keeps it invisible while artwork resolves.
+///
+/// The logo is fit (never cropped) inside a `maxWidth` × `maxHeight` box and
+/// defaults to leading alignment, while callers presenting a centered logo can
+/// opt into `.center`. By default it crossfades over the readable title once
+/// decoded; arrival-sensitive callers can suppress a late replacement.
+/// Unlike poster art there is no aspect-ratio guard — logos are legitimately wide.
+/// Fixed-height surfaces can set `constrainsToBounds` to contain the whole logo;
+/// existing hero callers retain their flexible area-based sizing.
 public struct HeroLogoArtwork<TextFallback: View>: View {
     @Environment(\.openingHeroLogo) private var openingLogo
     private let references: [ArtworkReference]
@@ -816,24 +760,20 @@ enum HeroLogoAnalysis {
         halosWhenUnmeasured: Bool = true
     ) -> ProcessedLogo {
         let isDark = prepared.luminance < 0.5
-        let chroma = max(prepared.red, prepared.green, prepared.blue)
-            - min(prepared.red, prepared.green, prepared.blue)
-        let isMonochrome = Self.isMonochrome(luminance: prepared.luminance, chroma: chroma, coverage: prepared.coverage)
+        let tone = ResolvedLogoTone(luminance: prepared.luminance, coverage: prepared.coverage,
+                                    red: prepared.red, green: prepared.green, blue: prepared.blue)
 
         var needsHalo = halosWhenUnmeasured
         if let bg = backgroundSample {
             let lumaGap = abs(prepared.luminance - bg.luminance)
-            let colorGap = perceptualDistance(
-                r1: prepared.red, g1: prepared.green, b1: prepared.blue,
-                r2: bg.red, g2: bg.green, b2: bg.blue
-            )
+            let colorGap = tone.perceptualDistance(to: bg)
             needsHalo = lumaGap < haloLuminanceThreshold && colorGap < haloColorThreshold
         }
         return ProcessedLogo(
             image: prepared.image,
             isDark: isDark,
             needsHalo: needsHalo,
-            isMonochrome: isMonochrome,
+            isMonochrome: tone.isMonochrome,
             coverage: prepared.coverage,
             luminance: prepared.luminance,
             red: prepared.red,
@@ -845,24 +785,6 @@ enum HeroLogoAnalysis {
         )
     }
 
-    static func isMonochrome(luminance: Double, chroma: Double, coverage: Double) -> Bool {
-        coverage < 0.85 && chroma < 0.10 && (luminance < 0.22 || luminance > 0.85)
-    }
-
-    /// Weighted ("redmean") RGB distance — a cheap approximation of perceived
-    /// colour difference that tracks the eye far better than raw Euclidean RGB.
-    /// Inputs are 0…1 per channel; the result ranges 0 (identical) to ~3
-    /// (black↔white).
-    static func perceptualDistance(
-        r1: Double, g1: Double, b1: Double,
-        r2: Double, g2: Double, b2: Double
-    ) -> Double {
-        let rMean = (r1 + r2) / 2
-        let dr = r1 - r2
-        let dg = g1 - g2
-        let db = b1 - b2
-        return ((2 + rMean) * dr * dr + 4 * dg * dg + (3 - rMean) * db * db).squareRoot()
-    }
 }
 
 #if canImport(UIKit)
@@ -1085,9 +1007,6 @@ struct PreparedLogo: @unchecked Sendable {
     let brightInk: Double
     let backgroundPlate: HeroBackgroundSample?
     let showcaseContrast: ShowcaseLogoContrast?
-
-    /// Luminance above which ink counts as carrying its own contrast.
-    static let brightInkLuminance = 0.72
 
     init(
         image: UIImage,
@@ -1363,146 +1282,6 @@ actor HeroLogoPipeline {
     }
 }
 
-/// Wraps the logo in a soft, single-tone halo so it separates from the hero
-/// regardless of the artwork behind it. Two stacked shadows build a stronger,
-/// evenly-spread glow than one. `active == false` is a clean pass-through, so a
-/// logo that already contrasts with its background renders with no halo at all.
-///
-/// The radii are proportional to the logo, not absolute. They were calibrated
-/// against the hero's 200pt slot, and a shadow is a property of the thing casting
-/// it: reused unscaled on a card — where the logo is nearer 30pt — a 14pt blur is
-/// half the logo's height, and the "halo" closes over the glyphs instead of
-/// sitting behind them. On an iPad Continue Watching card that read as a layer of
-/// dirt on every logo: gold wordmarks came out brown, and the effect was most
-/// obvious on exactly the bright logos that needed no help.
-/// Lifts a **dark logo on a dark picture** toward legibility without bleaching it.
-///
-/// The card's other lever is dimming the artwork, and that only works in one
-/// direction: it helps a logo that is brighter than its backdrop. When both are
-/// dark there is nothing left to take — House of the Dragon's bronze serif over
-/// near-black fire sits at a tenth of the card's brightness range with its
-/// backdrop, and darkening that backdrop further buys nothing while draining the
-/// picture. The only remaining lever is the logo itself.
-///
-/// Recolouring it white would work and is what the monochrome path already does
-/// for single-tone wordmarks — but it throws away the thing that makes a logo
-/// *that show's* logo, so it is reserved for art that was greyscale to begin
-/// with. Instead this raises the logo's brightness and pushes its saturation up
-/// to compensate: additive brightness alone drifts toward white, so restoring the
-/// chroma it costs is what keeps a bronze wordmark bronze. Measured on House of
-/// the Dragon's palette the ink goes from luminance 0.34 to 0.47 while its chroma
-/// *rises* from 0.40 to 0.51 — brighter and more itself, not washed out.
-struct LogoToneLift: ViewModifier {
-    /// How badly this logo needs help, 0…1 — see
-    /// ``ContinueWatchingCardShape/separation(logo:background:)``. `nil` while the
-    /// artwork behind is still unmeasured, which means no lift: the difference
-    /// between a logo that needs one and a logo that does not is precisely the
-    /// thing that has not been measured yet.
-    let needsHelp: Double?
-    let luminance: Double
-    let active: Bool
-
-    /// Ceiling on the added brightness, and the cap that keeps even the worst case
-    /// from washing the ink out.
-    static let maximumLift: Double = 0.45
-    static let liftCap: Double = 0.20
-    /// Saturation restored per unit of brightness added. Tuned so the lift climbs
-    /// in vividness rather than toward white.
-    static let saturationPerLift: Double = 2.2
-
-    /// The brightness to add for a logo in this much trouble at this tone.
-    ///
-    /// Two factors, and both matter. **Need** comes from the shared separation
-    /// measure, not from the logo's tone: an earlier version lifted anything dark
-    /// on a dark picture, which is the right instinct but the wrong test — it
-    /// would have brightened Lilo & Stitch's red wordmark, which is dark by
-    /// luminance and yet perfectly readable on open sky, while ignoring Boba
-    /// Fett's metallic type, which is not dark at all and still disappears into
-    /// its own warm scene.
-    ///
-    /// **Headroom** is how much brighter the ink can actually get. A near-white
-    /// logo has nowhere to go and lifting it only greys the picture around it;
-    /// a dark one has the whole range. This is what makes the lift and the dim
-    /// complementary rather than redundant — the dim works by pulling the backdrop
-    /// down and runs out when the backdrop is already black, exactly where a dark
-    /// logo has the most room to be pulled up.
-    static func lift(needsHelp: Double?, luminance: Double) -> Double {
-        guard let needsHelp, needsHelp > 0 else { return 0 }
-        let headroom = max(0, 1 - luminance)
-        return min(liftCap, maximumLift * needsHelp * headroom)
-    }
-
-    func body(content: Content) -> some View {
-        let lift = active ? Self.lift(needsHelp: needsHelp, luminance: luminance) : 0
-        if lift <= 0.002 {
-            content
-        } else {
-            content
-                .brightness(lift)
-                .saturation(1 + lift * Self.saturationPerLift)
-        }
-    }
-}
-
-struct LogoLegibilityHalo: ViewModifier {
-    let active: Bool
-    /// 1 at hero size, proportionally smaller for a card-sized logo.
-    var scale: CGFloat = 1
-    /// Whether the host already dims its artwork, so the halo only has to keep
-    /// the letterforms off the picture rather than carry legibility itself.
-    var isGentle: Bool = false
-
-    @Environment(\.colorScheme) private var colorScheme
-
-    /// The hero logo slot the radii below were tuned against.
-    private static let referenceHeight: CGFloat = 200
-
-    /// Halo scale for a logo of `height` points. Floored rather than left linear:
-    /// below about a quarter of hero size the shadow stops reading as depth and
-    /// starts disappearing entirely, and a small logo on busy artwork still needs
-    /// an edge.
-    static func scale(forLogoHeight height: CGFloat) -> CGFloat {
-        guard height > 0 else { return 1 }
-        return min(1, max(0.25, height / referenceHeight))
-    }
-
-    func body(content: Content) -> some View {
-        if !active {
-            content
-        } else if isGentle {
-            // Barely a halo at all, and deliberately so: a halo is a visible thing
-            // drawn around the letterforms, and past a certain strength it reads
-            // as an outline stuck on the logo rather than as the logo sitting on
-            // the picture. Legibility here is the *backdrop's* job — the host
-            // deepens its dim for exactly the logos at risk of vanishing (see
-            // ``ContinueWatchingCardShape/artworkDim(forLogoLuminance:)``), which
-            // separates the two by darkening what is behind rather than by adding
-            // anything in front. What is left for this to do is soften the edge
-            // where ink meets picture, so it is wide, faint, and closer to a
-            // shadow than a halo.
-            content
-                .shadow(color: .black.opacity(0.16), radius: 14 * scale)
-                .shadow(color: .black.opacity(0.10), radius: 30 * scale)
-        } else if colorScheme == .light {
-            // Softer, lighter dark glow in light mode: the light-mode hero is
-            // already bright, so a heavy black halo reads as a hard smudge. Lower
-            // opacity + a wider radius keeps the logo legible with a gentle lift.
-            content
-                .shadow(color: .black.opacity(0.26), radius: 9 * scale)
-                .shadow(color: .black.opacity(0.18), radius: 22 * scale)
-        } else {
-            // Softened from 0.55/0.45 at 5/14. The old pair was tuned as the
-            // counterpart to a white glow that no longer exists, and read as a
-            // dark rim once it was the only treatment; widening the radii and
-            // dropping the opacity keeps the letterforms off the picture while
-            // looking like depth rather than an edge.
-            content
-                .shadow(color: .black.opacity(0.42), radius: 8 * scale)
-                .shadow(color: .black.opacity(0.30), radius: 20 * scale)
-        }
-    }
-}
-
 private extension UIImage {
     /// Prepares a raw logo image for the hero: strips a baked-in solid-colour
     /// background when present, trims transparent margins so logos align by their
@@ -1550,32 +1329,22 @@ private extension UIImage {
             &data, width: width, height: height, bytesPerRow: bytesPerRow, plate: plate
         )
 
-        let weight = stats.weight
-        let luminance = weight > 0 ? (stats.lumaSum / weight) : 0.0
-        let meanR = weight > 0 ? (stats.rSum / weight) : 0.0
-        let meanG = weight > 0 ? (stats.gSum / weight) : 0.0
-        let meanB = weight > 0 ? (stats.bSum / weight) : 0.0
-
         // If background removal (or a fully transparent source) left essentially
         // nothing visible — e.g. a logo whose colour matched its own plate — the
         // logo is unusable. Return nil so the caller falls through to the next
         // source and ultimately the clean styled title, never a blank or boxed logo.
-        guard stats.maxX >= stats.minX, stats.maxY >= stats.minY else { return nil }
-        // Alpha-weighted opaque fraction of the trimmed bounding box. ~1 when the
-        // logo fills its box (a solid plate that was never removed), low for a
-        // wordmark surrounded by — and pierced by — transparency.
-        let cropArea = Double((stats.maxX - stats.minX + 1) * (stats.maxY - stats.minY + 1))
-        let coverage = cropArea > 0 ? min(1.0, weight / cropArea) : 1.0
-        let brightInk = weight > 0 ? min(1.0, stats.brightWeight / weight) : 0
-        let colorVariance = weight > 0
-            ? max(0, stats.squaredColorSum / weight - meanR * meanR - meanG * meanG - meanB * meanB)
-            : 0
+        let ink = stats.ink
+        guard let tone = ink.tone else { return nil }
+        let weight = ink.weight
+        let luminance = tone.luminance, coverage = tone.coverage, brightInk = tone.brightInk
+        let meanR = tone.red, meanG = tone.green, meanB = tone.blue
+        let colorVariance = max(0, ink.squaredColorSum / weight - meanR * meanR - meanG * meanG - meanB * meanB)
         var originalPlate = plate
         if originalPlate == nil,
            colorVariance > 0.001,
            let insetPlate = Self.detectBackgroundPlate(
                data, width: width, height: height, bytesPerRow: bytesPerRow,
-               bounds: (stats.minX, stats.minY, stats.maxX, stats.maxY)
+               bounds: (ink.minX, ink.minY, ink.maxX, ink.maxY)
            ) {
             // A boxed logo can have transparent padding. Retain its pixels, but
             // expose the box colour so channel plates can extend it seamlessly.
@@ -1590,17 +1359,15 @@ private extension UIImage {
         guard let processedFull = Self.makeImage(&data, width: width, height: height, bytesPerRow: bytesPerRow) else {
             return nil
         }
-        let cropRect = CGRect(x: stats.minX, y: stats.minY, width: stats.maxX - stats.minX + 1, height: stats.maxY - stats.minY + 1)
+        let cropRect = CGRect(x: ink.minX, y: ink.minY, width: ink.maxX - ink.minX + 1, height: ink.maxY - ink.minY + 1)
         var showcaseContrast: ShowcaseLogoContrast?
         #if os(tvOS)
-        let chroma = max(meanR, meanG, meanB) - min(meanR, meanG, meanB)
-        if backgroundPlate == nil, coverage < 0.98,
-           !HeroLogoAnalysis.isMonochrome(luminance: luminance, chroma: chroma, coverage: coverage),
+        if backgroundPlate == nil, coverage < 0.98, !tone.isMonochrome,
            brightInk < 0.35, stats.darkWeight >= weight * 0.20 {
             var liftedDarkSum = SIMD3<Double>(repeating: 0)
-            for y in stats.minY...stats.maxY {
+            for y in ink.minY...ink.maxY {
                 guard !Task.isCancelled else { return nil }
-                for x in stats.minX...stats.maxX {
+                for x in ink.minX...ink.maxX {
                     let i = y * bytesPerRow + x * 4
                     let alpha = Double(data[i + 3])
                     guard alpha > 0 else { continue }
@@ -1764,7 +1531,7 @@ private extension UIImage {
         let innerTol = 45.0 * 45.0
         let outerTol = 120.0 * 120.0
 
-        var stats = LogoStats(minX: width, minY: height, maxX: -1, maxY: -1)
+        var stats = LogoStats()
         for y in 0..<height {
             let rowStart = y * bytesPerRow
             for x in 0..<width {
@@ -1798,42 +1565,15 @@ private extension UIImage {
                     }
                 }
 
-                // Measure content bounds + tone from the (post-removal) pixel.
-                let a = data[i + 3]
-                if a > 10 {
-                    if x < stats.minX { stats.minX = x }
-                    if x > stats.maxX { stats.maxX = x }
-                    if y < stats.minY { stats.minY = y }
-                    if y > stats.maxY { stats.maxY = y }
-                    // Premultiplied buffer: un-premultiply so partly-transparent
-                    // edge pixels don't read as artificially dark.
-                    let af = Double(a) / 255.0
-                    let r = Double(data[i]) / 255.0 / af
-                    let g = Double(data[i + 1]) / 255.0 / af
-                    let b = Double(data[i + 2]) / 255.0 / af
-                    let luma = 0.2126 * r + 0.7152 * g + 0.0722 * b
-                    stats.lumaSum += luma * af
-                    stats.rSum += r * af
-                    stats.gSum += g * af
-                    stats.bSum += b * af
-                    stats.squaredColorSum += (r * r + g * g + b * b) * af
-                    stats.weight += af
-                    // A logo's MEAN tone hides its most legible feature: the white
-                    // keyline around a pastel wordmark, or the highlights on a
-                    // metallic one, are what actually make it readable, and
-                    // averaging them into the fill erases them. Counted separately
-                    // in the same pass so a logo that carries its own contrast can
-                    // be left alone rather than treated as the mid-tone its mean
-                    // claims it is.
-                    if luma > PreparedLogo.brightInkLuminance { stats.brightWeight += af }
-                    #if os(tvOS)
-                    let rgb = SIMD3(r, g, b)
-                    if ShowcaseLogoContrast.isDarkInk(rgb) {
-                        stats.darkWeight += af
-                        stats.darkColorSum += rgb * af
-                    }
-                    #endif
+                #if os(tvOS)
+                if let rgb = stats.ink.measure(data, at: i, x: x, y: y), ShowcaseLogoContrast.isDarkInk(rgb) {
+                    let af = Double(data[i + 3]) / 255.0
+                    stats.darkWeight += af
+                    stats.darkColorSum += rgb * af
                 }
+                #else
+                stats.ink.measure(data, at: i, x: x, y: y)
+                #endif
             }
         }
         return stats
@@ -1852,21 +1592,11 @@ private struct PlateColor {
 /// strip/measure pass. `weight` is the summed alpha of measured pixels (the
 /// alpha-weighted opaque area).
 private struct LogoStats {
-    var minX: Int
-    var minY: Int
-    var maxX: Int
-    var maxY: Int
-    var lumaSum = 0.0
-    var rSum = 0.0
-    var gSum = 0.0
-    var bSum = 0.0
-    var squaredColorSum = 0.0
-    var weight = 0.0
-    /// Ink bright enough to carry its own contrast — see
-    /// ``PreparedLogo/brightInk``.
-    var brightWeight = 0.0
+    var ink = LogoInk()
+    #if os(tvOS)
     var darkWeight = 0.0
     var darkColorSum = SIMD3<Double>(repeating: 0)
+    #endif
 }
 
 /// Samples the effective colour of the hero artwork behind the logo, so the
@@ -1984,62 +1714,7 @@ public enum HeroBackgroundSampler {
     }
 
     private static func sampleImage(_ image: UIImage, region: CGRect) -> HeroBackgroundSample? {
-        guard let cg = image.cgImage,
-              cg.width > 0,
-              cg.height > 0 else {
-            return nil
-        }
-
-        // Downsample to a tiny thumbnail; we only need an average, so low-quality
-        // scaling is plenty and keeps this cheap even for a 4K backdrop.
-        let targetW = 100
-        let targetH = max(1, Int((Double(cg.height) / Double(cg.width)) * Double(targetW)))
-        let bytesPerRow = targetW * 4
-        var buf = [UInt8](repeating: 0, count: targetW * targetH * 4)
-        let drawn = buf.withUnsafeMutableBytes { raw -> Bool in
-            guard let ctx = CGContext(
-                data: raw.baseAddress,
-                width: targetW,
-                height: targetH,
-                bitsPerComponent: 8,
-                bytesPerRow: bytesPerRow,
-                space: CGColorSpaceCreateDeviceRGB(),
-                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-            ) else { return false }
-            ctx.interpolationQuality = .low
-            ctx.draw(cg, in: CGRect(x: 0, y: 0, width: targetW, height: targetH))
-            return true
-        }
-        guard drawn else { return nil }
-
-        // Buffer row 0 is the top of the image, matching the normalized top-left
-        // region origin used elsewhere in this file.
-        let x0 = max(0, Int(region.minX * Double(targetW)))
-        let x1 = min(targetW, max(x0 + 1, Int(region.maxX * Double(targetW))))
-        let y0 = max(0, Int(region.minY * Double(targetH)))
-        let y1 = min(targetH, max(y0 + 1, Int(region.maxY * Double(targetH))))
-
-        var rSum = 0.0, gSum = 0.0, bSum = 0.0
-        var count = 0
-        for y in y0..<y1 {
-            let rowStart = y * bytesPerRow
-            for x in x0..<x1 {
-                let i = rowStart + x * 4
-                let a = Double(buf[i + 3]) / 255.0
-                guard a > 0 else { continue }
-                rSum += Double(buf[i]) / 255.0 / a
-                gSum += Double(buf[i + 1]) / 255.0 / a
-                bSum += Double(buf[i + 2]) / 255.0 / a
-                count += 1
-            }
-        }
-        guard count > 0 else { return nil }
-        let n = Double(count)
-        let r = rSum / n, g = gSum / n, b = bSum / n
-        return HeroBackgroundSample(
-            red: r, green: g, blue: b,
-            luminance: 0.2126 * r + 0.7152 * g + 0.0722 * b
-        )
+        image.cgImage.flatMap { ArtworkToneSampler.background($0, region: region) }
     }
 }
 #endif

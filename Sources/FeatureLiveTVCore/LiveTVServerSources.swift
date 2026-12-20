@@ -220,13 +220,16 @@ struct LiveTVServerCatalog: Sendable {
                 sourceID: source.id, accountID: source.accountID,
                 authorizationID: context.authorizationID, channelID: channel.id
             )
+            let label = channel.number?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let number = label.flatMap(Int.init) ?? index + 1
             return LiveTVPrototypeChannel(
                 id: id,
-                number: Int(channel.number ?? "") ?? index + 1,
+                number: number,
                 name: channel.name, category: channel.groups.first ?? (channel.isRadio ? "Radio" : "Live TV"),
                 symbol: channel.isRadio ? "radio" : "tv", accent: index % 6, source: context.kind,
                 tagline: "", logoURL: channel.imageURL, configuredSourceID: source.id, groups: channel.groups,
-                replayAvailability: context.kind == .iptv ? channel.replayAvailability : nil
+                replayAvailability: context.kind == .iptv ? channel.replayAvailability : nil,
+                providerNumber: label.flatMap { $0.isEmpty || $0 == String(number) ? nil : $0 }
             )
         }
         self.references = references
@@ -268,7 +271,7 @@ struct LiveTVServerCatalog: Sendable {
         return mapped
     }
 
-    private static func channelID(source: LiveTVServerSource, nativeID: String) -> String {
+    static func channelID(source: LiveTVServerSource, nativeID: String) -> String {
         "server-channel-\(digest(source.id + "\u{1F}" + source.accountID + "\u{1F}" + nativeID))"
     }
 

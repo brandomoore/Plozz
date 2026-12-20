@@ -123,6 +123,15 @@ final class HomeWidgetCardMappingTests: XCTestCase {
         let masked = try await project()
         XCTAssertEqual(masked.title, String(localized: context.spoilers.maskedTitle(for: item)))
         XCTAssertNil(masked.artwork)
+
+        let resized = still.appending(queryItems: [.init(name: "maxWidth", value: "400")])
+        let warmed = await cache.image(for: resized, variant: .landscapeCard)
+        XCTAssertNotNil(warmed)
+        item.seriesPosterURL = resized
+        let release = UpcomingRelease(id: "next", titleKey: "show", item: item, date: .now,
+                                      datePrecision: .dateOnly, kind: .episode, interests: [.watching])
+        let protected = await PlozziOSHomeWidgetCards.make(watching: [], upcoming: [release], context: context, cache: cache)
+        XCTAssertNil(try XCTUnwrap(protected.upcoming.first).artwork)
     }
 
     func testColdArtworkCoversVisibleQueueAndFallsBackWithoutExportingOversizedResponses() async throws {

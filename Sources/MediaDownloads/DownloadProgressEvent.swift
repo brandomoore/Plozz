@@ -1,6 +1,46 @@
 import CoreModels
 import Foundation
 
+public struct DownloadTransferSampler: Sendable {
+    public struct Metrics: Equatable, Sendable {
+        public let bytesPerSecond: Int64
+        public let estimatedTimeRemaining: TimeInterval?
+    }
+
+    private var samples: [String: (at: Date, bytes: Int64, created: Date)] = [:]
+    public private(set) var metrics: [String: Metrics] = [:]
+
+    public init() {}
+
+    public mutating func update(_ records: [DownloadedMediaRecord], now: Date = Date()) {
+        let active = records.filter { $0.status == .downloading }
+        let keys = Set(active.map(\.identityKey))
+        samples = samples.filter { keys.contains($0.key) }
+        metrics = metrics.filter { keys.contains($0.key) }
+        for record in active {
+            let key = record.identityKey
+            let bytes = record.bytesDownloaded
+            guard let previous = samples[key], previous.created == record.createdAt, bytes >= previous.bytes else {
+                samples[key] = (now, bytes, record.createdAt)
+                metrics[key] = nil
+                continue
+            }
+            let interval = now.timeIntervalSince(previous.at)
+            guard interval >= 0.4 else { continue }
+            guard let speed = Int64(exactly: ((Double(bytes) - Double(previous.bytes)) / interval).rounded(.down)) else {
+                samples[key] = nil
+                metrics[key] = nil
+                continue
+            }
+            let remaining = record.totalBytes.flatMap { total in
+                speed > 0 && total > bytes ? Double(total - bytes) / Double(speed) : nil
+            }
+            metrics[key] = Metrics(bytesPerSecond: speed, estimatedTimeRemaining: remaining)
+            samples[key] = (now, bytes, record.createdAt)
+        }
+    }
+}
+
 /// A live update emitted by the registry as downloads change. Future UI binds a
 /// per-item progress bar, a per-group aggregate, and a global indicator to this
 /// one stream.

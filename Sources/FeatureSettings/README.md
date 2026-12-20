@@ -21,8 +21,14 @@ Outside MDBList, one-time imports and exports, PublicMetaDB watchlists, history 
 discovery, external-ID tools, and the Last.fm listening-history browser are not v1 destinations.
 The implementation notes for those tools below describe deferred code, not shipping entry points.
 
+`TrackerSettingsUI` owns the shared activation and sync rows, PublicMetaDB
+key entry and the iPad/Mac account controls. `TrackerServices` in `TrackerRuntime`
+registers the service handles, supported history readers, playback receivers
+and Watchlist destinations for all three shells. Settings and search use
+`SettingsSearchPage.trackerPages` for availability and order. Keep platform
+browser callbacks separate from service capability and credential policy.
 **Trackers → MDBList** appears only for an authorized adult profile with a usable
-device-code registration. Apple TV shows a QR code and manual code. iPhone and
+device-code registration. Apple TV and Mac show a QR code and manual code. iPhone and
 iPad use the same approval layout as Plex: **Open MDBList** opens the prefilled
 page in the default browser, and `mdblist.com/oauth/device/`, the code and its
 countdown remain visible for manual entry. An approval survives closing and reopening the page.

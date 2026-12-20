@@ -4,7 +4,7 @@ import UIKit
 
 @MainActor
 enum PosterArtworkReveal {
-    static let duration = 0.36
+    static let duration = MediaArtworkPlaceholder.revealDuration
     static let animationKey = kCATransition
 
     static func animate(_ view: UIView, reduceMotion: Bool) {

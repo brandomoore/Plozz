@@ -1,5 +1,5 @@
 #if canImport(AVFoundation)
-import CoreModels
+@testable import CoreModels
 import XCTest
 
 @testable import FeaturePlayback
@@ -721,6 +721,44 @@ final class SubtitleTrackControllerTests: XCTestCase {
         _ = load(session: 3, names: ["Full"])
         sut.selectSubtitleOption(id: try id("Full"), userInitiated: false)
         XCTAssertTrue(sut.restoreStreamSnapshot(saved))
+        XCTAssertNil(sut.selectedSubtitleTrackID)
+        XCTAssertNil(sut.selectedSecondarySubtitleTrackID)
+    }
+
+    func testNamedSubtitlesWaitForDecoderInventoryAndExplicitOffClearsBothLanes() {
+        let (sut, host, engine) = makeSUT(engineKind: .native, capabilities: [.dualSubtitleDecode])
+        let delivered = ["Full", "Signs", "Songs"].enumerated().map { index, name in
+            var track = textSidecar(index + 20)
+            track.isExternal = true
+            track.sourceTitle = name
+            track.providerSubtitleID = name
+            return track
+        }
+        let saved = PlaybackTrackSnapshot(audio: nil, selectableSubtitles: delivered, primaryID: 21, secondaryID: 22)
+        let original = delivered.enumerated().map { index, source in
+            var track = source
+            track.isExternal = false
+            track.id = 4 + index
+            track.deliverySource = nil
+            return track
+        }
+        host.request = PlaybackRequest(item: .init(id: "m", title: "Film", kind: .movie),
+                                       streamURL: URL(fileURLWithPath: "/movie"), subtitleTracks: original)
+        engine.isSessionReloading = true
+        engine.subtitleTracks = [original[0]]
+        XCTAssertFalse(sut.restoreStreamSnapshot(saved))
+        XCTAssertNil(engine.lastSelectedSubtitleID)
+        XCTAssertNil(sut.selectedSecondarySubtitleTrackID)
+        engine.isSessionReloading = false
+        XCTAssertFalse(sut.restoreStreamSnapshot(saved))
+        XCTAssertNil(sut.selectedSubtitleTrackID)
+        XCTAssertNil(sut.selectedSecondarySubtitleTrackID)
+        engine.subtitleTracks = original
+        XCTAssertTrue(sut.restoreStreamSnapshot(saved))
+        XCTAssertEqual(engine.lastSelectedSubtitleID, 5)
+        XCTAssertEqual(sut.selectedSecondarySubtitleTrackID, 6)
+        let off = PlaybackTrackSnapshot()
+        XCTAssertTrue(sut.restoreStreamSnapshot(off))
         XCTAssertNil(sut.selectedSubtitleTrackID)
         XCTAssertNil(sut.selectedSecondarySubtitleTrackID)
     }

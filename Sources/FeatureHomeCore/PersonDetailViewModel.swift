@@ -72,17 +72,7 @@ public final class PersonDetailViewModel {
         }
 
         fileprivate func credits(_ person: MediaPerson, own: Bool, limit: Int) async throws -> [MediaItem] {
-            let hits: [MediaItem]
-            if disabled.isEmpty {
-                if own { hits = try await provider.items(withPerson: person.id, limit: limit) }
-                else { hits = try await provider.items(withPersonNamed: person.name, limit: limit) }
-            } else {
-                // An unscoped person endpoint can't establish library membership.
-                let page = try await provider.searchIncludingCredits(query: person.name, limit: limit, excludingLibraries: disabled)
-                hits = page.items.filter { item in
-                    item.people.contains { own ? $0.id == person.id : $0.name.localizedCaseInsensitiveCompare(person.name) == .orderedSame }
-                }
-            }
+            let hits = try await provider.libraryCredits(for: person, own: own, limit: limit, excludingLibraries: disabled)
             guard let accountID else { return hits }
             return hits.map { $0.taggingSource(accountID) }
         }

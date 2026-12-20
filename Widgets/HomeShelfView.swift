@@ -1,6 +1,16 @@
 import SwiftUI
 import WidgetKit
 
+extension Color {
+    static var shelfBackground: Color {
+        #if os(macOS)
+        Color(nsColor: .windowBackgroundColor)
+        #else
+        Color(uiColor: .systemBackground)
+        #endif
+    }
+}
+
 struct HomeShelfView: View {
     let shelf: WidgetShelf
     let entry: ShelfEntry
@@ -104,7 +114,7 @@ struct HomeShelfView: View {
                             .font(.caption2.weight(.medium)).foregroundStyle(.secondary)
                         Text(day, format: .dateTime.day())
                             .font(.subheadline.weight(isToday ? .bold : .medium)).monospacedDigit()
-                            .foregroundStyle(isToday ? Color(uiColor: .systemBackground) : .primary)
+                            .foregroundStyle(isToday ? Color.shelfBackground : .primary)
                             .frame(width: 25, height: 25)
                             .background { if isToday { Circle().fill(.primary) } }
                         Circle().fill(.primary).frame(width: 4, height: 4).opacity(hasRelease ? 1 : 0)

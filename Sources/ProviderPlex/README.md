@@ -25,7 +25,8 @@ It participates alongside the other
   addresses. Mixed, VPN, and unknown paths keep LAN-first ordering.
 - `PlexDeviceProfile` — the client identity sent to Plex.tv and media servers.
   Defaults report the runtime device family, friendly device name, OS version,
-  and app bundle version on both platforms. The per-install client identifier
+  and app bundle version. Both native Mac and the iPad app running on Mac
+  report Mac and macOS, not a CPU architecture. The per-install client identifier
   stays stable; playback capabilities remain separate from this identity.
 - `PlexDTOs` — Plex JSON shapes, mapped into `CoreModels` at the seam.
 
@@ -525,6 +526,22 @@ indices remain pinned. Actual audio inventory, resolution and complete media
 samples are validated before completion; playback uses the normal language
 preference against local tracks. Legacy single-audio requests remain compatible.
 See [MediaDownloads](../MediaDownloads/README.md#download-quality-and-tracks).
+
+## Standalone music
+
+Global music search uses local PMS `/hubs/search` and the bounded mixed
+`/search` page when hubs are unavailable. If the literal hub lookup fails
+and the legacy page is empty, a single word-only retry can recover a
+punctuated title. Only matching names are accepted. Scoped results must identify a
+visible section; account-wide playlists must identify themselves as audio.
+Search artwork is stripped of both outer and nested Plex tokens for the
+active provider to reauthorize at display time.
+
+Music uses the original authenticated part for FLAC and native E-AC-3
+carriers (MP4 family or elementary EC3/EAC3). The audio stream's codec,
+channels, sample rate and FLAC bit depth describe the source, not receiver
+output. Unsupported combinations retain the progressive MP3 fallback.
+See [music playback](../FeatureMusic/README.md#flac-and-spatial-music).
 
 ## Playback session reporting
 

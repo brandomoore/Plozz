@@ -6,14 +6,27 @@ import Foundation
 public actor DetailMetadataResolver {
     private let providerConfig: @Sendable () -> MetadataProviderConfig
     private let settingsStore: any MetadataProviderSettingsStoring
-    private let runtime = MetadataProviderRuntime.makeDefault()
+    private let runtime: MetadataProviderRuntime
+    private let baseline: MetadataEnrichmentConfig
 
     public init(
         providerConfig: @escaping @Sendable () -> MetadataProviderConfig,
         settingsStore: any MetadataProviderSettingsStoring = MetadataProviderSettingsStore()
     ) {
+        self.init(providerConfig: providerConfig, settingsStore: settingsStore,
+                  runtime: .makeDefault(), baseline: .resolved())
+    }
+
+    package init(
+        providerConfig: @escaping @Sendable () -> MetadataProviderConfig,
+        settingsStore: any MetadataProviderSettingsStoring,
+        runtime: MetadataProviderRuntime,
+        baseline: MetadataEnrichmentConfig
+    ) {
         self.providerConfig = providerConfig
         self.settingsStore = settingsStore
+        self.runtime = runtime
+        self.baseline = baseline
     }
 
     public func resolve(
@@ -29,7 +42,7 @@ public actor DetailMetadataResolver {
         ).filter { !$0.capabilities.isDisjoint(with: capabilities) }
         let pipeline = MetadataEnrichmentPipeline(
             providers: providers,
-            config: MetadataEnrichmentConfig.resolved().merged(withUserOverrides: settingsStore.load())
+            config: baseline.merged(withUserOverrides: settingsStore.load())
         )
         return await pipeline.enrich(
             Self.metadataQuery(for: item).forMetadataLanguage(language),
@@ -53,7 +66,7 @@ public actor DetailMetadataResolver {
     public func trailers(for item: MediaItem, limit: Int = 6) async -> [MediaItem] {
         guard item.allowsTitleBasedMetadataMatching,
               [.movie, .video, .series].contains(item.kind), !Task.isCancelled,
-              !settingsStore.load().isDisabled(.tmdb) else { return [] }
+              baseline.merged(withUserOverrides: settingsStore.load()).isEnabled(.tmdb) else { return [] }
         do {
             let provider = TMDbMetadataProvider(access: providerConfig().tmdb)
             let ids = try await provider.trailerVideoIDs(for: MetadataQuery(item), limit: limit)
@@ -78,7 +91,7 @@ public actor DetailMetadataResolver {
     ) async -> [Int: SourcedValue<String>] {
         guard series.kind == .series, season >= 0, !missing.isEmpty, !OfflineMode.shared.isEnabled else { return [:] }
         let query = MetadataQuery(series).forMetadataLanguage(language)
-        let config = MetadataEnrichmentConfig.resolved().merged(withUserOverrides: settingsStore.load())
+        let config = baseline.merged(withUserOverrides: settingsStore.load())
         let sources = config.orderedSources(for: .overview, query: query).filter { $0 == .tmdb || $0 == .tvmaze }
         let tmdb = TMDbMetadataProvider(access: providerConfig().tmdb)
         let languages = LanguageMatch.matches(language, "en") ? [language] : [language, "en"]

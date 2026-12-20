@@ -4,23 +4,27 @@ import CoreNetworking
 
 extension PlexProvider: ServerLiveTVProviding {
     public func liveTVAvailability() async throws -> ServerLiveTVAvailability {
+        try await discoverLiveTV(forceRefresh: false).availability
+    }
+
+    public func discoverLiveTV(forceRefresh: Bool) async throws -> ServerLiveTVDiscovery {
         do {
             let providers = try await liveTVEPGs()
             if providers.isEmpty {
-                return ServerLiveTVAvailability(status: .notConfigured, supportsGuide: false)
+                return .init(.init(status: .notConfigured, supportsGuide: false))
             }
             let channels = try await liveTVReferences(providers: providers)
-            return ServerLiveTVAvailability(
+            return ServerLiveTVDiscovery(.init(
                 status: channels.isEmpty ? .noChannels : .available,
                 channelCount: channels.count,
                 supportsGuide: providers.contains { $0.gridPath != nil }
-            )
+            ), channels: channels.map(\.channel))
         } catch ServerLiveTVError.permissionDenied {
-            return ServerLiveTVAvailability(status: .permissionDenied, supportsGuide: false)
+            return .init(.init(status: .permissionDenied, supportsGuide: false))
         } catch ServerLiveTVError.subscriptionRequired {
-            return ServerLiveTVAvailability(status: .subscriptionRequired, supportsGuide: false)
+            return .init(.init(status: .subscriptionRequired, supportsGuide: false))
         } catch AppError.notFound {
-            return ServerLiveTVAvailability(status: .unsupportedAPI, supportsGuide: false)
+            return .init(.init(status: .unsupportedAPI, supportsGuide: false))
         }
     }
 

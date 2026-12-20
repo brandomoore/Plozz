@@ -451,14 +451,21 @@ final class ProfileSelectionPerformanceTests: XCTestCase {
             }
             defer { heartbeat.cancel() }
             for enabled in [false, true, false, true] {
-                let control = try XCTUnwrap(switches(window).min {
-                    $0.convert($0.bounds, to: window).minY < $1.convert($1.bounds, to: window).minY
-                })
-                control.setOn(enabled, animated: false)
-                control.sendActions(for: .valueChanged)
+                if enabled {
+                    // As in the shell workload, the excluded server no longer has a switch.
+                    app.setAccount("selection-0", enabled: true, for: profile.id)
+                } else {
+                    let control = try XCTUnwrap(switches(window).min {
+                        $0.convert($0.bounds, to: window).minY < $1.convert($1.bounds, to: window).minY
+                    })
+                    control.setOn(false, animated: false)
+                    control.sendActions(for: .valueChanged)
+                }
                 try await Task.sleep(for: .milliseconds(400))
                 window.layoutIfNeeded()
-                XCTAssertEqual(app.activeAccountIDs(for: profile.id).contains("selection-0"), enabled)
+                let expected = enabled ? accountIDs : accountIDs.subtracting(["selection-0"])
+                XCTAssertEqual(app.activeAccountIDs(for: profile.id), expected)
+                XCTAssertEqual(Set(app.profiles.storedActiveAccountIDs(for: profile.id) ?? []), expected)
             }
             for index in 0..<12 {
                 app.settings.homeVisibility.setEnabled(index.isMultiple(of: 2), for: "selection-0:library-0")
@@ -469,6 +476,8 @@ final class ProfileSelectionPerformanceTests: XCTestCase {
             XCTAssertEqual(app.settings.discoveredLibraries.state.value?.count, 120)
             XCTAssertFalse(app.settings.homeVisibility.isEnabled("selection-0:library-0"))
             XCTAssertTrue(app.settings.homeVisibility.isEnabled("selection-1:library-0"))
+            let saved = HomeLibraryVisibilityStore(namespace: app.profiles.activeNamespace).load()
+            XCTAssertEqual(saved.disabledKeys, ["selection-0:library-0"])
             let work = counts.withLock { $0 }
             return [
                 "servers": 20, "libraries": 120, "serverToggles": 4, "libraryToggles": 12,

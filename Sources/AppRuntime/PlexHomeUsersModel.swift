@@ -895,10 +895,7 @@ public final class PlexHomeUsersModel {
             && Set(priorSources).isSubset(of: targets)
         for (index, user) in users.enumerated() {
             let origin = PlexHomeImportIdentity(ownerUserID: owner.userID, homeUserID: user.id)
-            let binding = PlexHomeUserBinding(
-                homeUserID: user.id, name: user.name, avatarURL: user.avatarURL?.absoluteString,
-                requiresPIN: user.requiresPIN, isManaged: user.isRestricted, pinRequirementVerified: user.pinRequirementVerified
-            )
+            let binding = user.profileBinding
             let profile: Profile
             let useInitiator = (canSeed && index == 0) || (useCurrentProfile && user.id == selectedUserID)
             if let existing = matches[index] ?? (useInitiator ? initial : nil) {
@@ -1029,11 +1026,7 @@ public final class PlexHomeUsersModel {
             ensurePlexIdentityForActiveProfile()
             return
         }
-        let binding = PlexHomeUserBinding(
-            homeUserID: user.id, name: user.name,
-            avatarURL: user.avatarURL?.absoluteString, requiresPIN: user.requiresPIN,
-            isManaged: user.isRestricted, pinRequirementVerified: user.pinRequirementVerified
-        )
+        let binding = user.profileBinding
         if profile.homeUserBinding(forPlexAccount: accountID) == binding,
            !profile.pendingIdentityAccountIDs.contains(accountID) {
             ensurePlexIdentityForActiveProfile()

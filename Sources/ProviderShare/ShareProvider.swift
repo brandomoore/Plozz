@@ -417,6 +417,14 @@ public struct ShareProvider: MediaLibraryQueryProviding, LibraryStudioProviding,
         try await item(id: id, inspectDiscMenu: true)
     }
 
+    /// A raw Files row must not become a different cut when the catalog groups it.
+    package func fileBrowserVideo(id: String) async throws -> MediaItem {
+        guard let path = ShareCatalogID.relPath(forFileID: id), !path.isEmpty,
+              let file = await store.item(id: id) else { throw AppError.notFound }
+        let video = ShareCatalogID.fileBrowserEntry(file)
+        return try await resolvingFileActions(in: await watchState.stamp(video), inspectDiscMenu: false)
+    }
+
     public func linkedFile(components: [String], owner: String) async throws -> MediaItem {
         var directory = ""
         for (index, component) in components.enumerated() {

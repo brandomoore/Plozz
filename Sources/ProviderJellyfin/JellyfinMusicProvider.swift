@@ -29,7 +29,7 @@ extension JellyfinProvider: MusicFeedbackProviding {
 // `containerID` for a global, recursive query. A non-empty `containerID` scopes
 // the query: for `.album` it is treated as a **performing-artist id** (the artist
 // detail screen's "albums by this artist"); for `.track` it is the **album id**.
-extension JellyfinProvider: MusicProvider {
+extension JellyfinProvider: MusicSearchProvider {
 
     // MARK: Libraries
 
@@ -46,7 +46,131 @@ extension JellyfinProvider: MusicProvider {
             }
     }
 
+    // MARK: Search
+
+    public func searchMusic(query: String, limit: Int, libraryIDs: [String]?) async throws -> MusicPage {
+        try Task.checkCancellation()
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let budget = min(limit, 100)
+        let parents: [String?]
+        if let libraryIDs {
+            var seen = Set<String>()
+            parents = libraryIDs.filter { !$0.isEmpty && seen.insert($0).inserted }
+        } else {
+            parents = [nil]
+        }
+        guard !term.isEmpty, budget > 0, !parents.isEmpty else { return MusicPage() }
+
+        @Sendable func items(_ type: String, parent: String?) async throws -> [BaseItemDto] {
+            let response = try await client.musicItems(
+                userID: session.userID, parentID: parent, includeItemTypes: [type], recursive: true,
+                startIndex: 0, limit: budget, sortBy: "SortName", sortOrder: "Ascending", searchTerm: term, includeTotal: false
+            )
+            return response.Items.filter { !$0.Id.isEmpty && $0.Type == type }
+        }
+
+        var artists: [[BaseItemDto]] = []
+        var albums: [[BaseItemDto]] = []
+        var tracks: [[BaseItemDto]] = []
+        var audioLists: [BaseItemDto] = []
+        for (index, parent) in parents.enumerated() {
+            try Task.checkCancellation()
+            try await withThrowingTaskGroup(of: (MusicItemKind, [BaseItemDto]).self) { group in
+                group.addTask {
+                    let page = try await client.artists(
+                        userID: session.userID, parentID: parent, startIndex: 0, limit: budget, searchTerm: term, includeTotal: false
+                    )
+                    return (.artist, page.Items.filter { !$0.Id.isEmpty && $0.Type == "MusicArtist" })
+                }
+                group.addTask { (.album, try await items("MusicAlbum", parent: parent)) }
+                group.addTask { (.track, try await items("Audio", parent: parent)) }
+                if index == 0 {
+                    // Playlists belong to the user, not to a music view.
+                    group.addTask { (.playlist, try await items("Playlist", parent: nil)) }
+                }
+                // A failing lane must not hide a simultaneous access denial from global Search.
+                var failure: Error?
+                while let result = await group.nextResult() {
+                    switch result {
+                    case .success((.artist, let rows)): artists.append(rows)
+                    case .success((.album, let rows)): albums.append(rows)
+                    case .success((.track, let rows)): tracks.append(rows)
+                    case .success((.playlist, let rows)):
+                        audioLists = rows.filter { $0.MediaType?.caseInsensitiveCompare("Audio") == .orderedSame }
+                    case .success((.genre, _)): throw AppError.invalidResponse
+                    case .failure(let error):
+                        if (error as? AppError)?.deniesLibraryAccess == true { throw error }
+                        if failure == nil || (error as? AppError)?.interruptsAccountReads == true { failure = error }
+                    }
+                }
+                try Task.checkCancellation()
+                if let failure { throw failure }
+            }
+        }
+        try Task.checkCancellation()
+        var page = MusicPage(
+            artists: HomeContentPager.interleave(artists).prefix(budget).map(mapArtist),
+            albums: HomeContentPager.interleave(albums).prefix(budget).map(mapAlbum),
+            tracks: HomeContentPager.interleave(tracks).prefix(budget).map(mapTrack),
+            playlists: audioLists.prefix(budget).map(mapPlaylist)
+        )
+        page.totalCount = page.count
+        return page
+    }
+
     // MARK: Paged browse
+
+    public func searchMusic(_ term: String, in libraryID: String, kind: MusicItemKind, page: PageRequest) async throws -> MusicPage {
+        guard !libraryID.isEmpty, !term.isEmpty, page.startIndex >= 0, page.limit > 0 else { throw AppError.invalidResponse }
+        let start = page.startIndex
+        let type: String
+        switch kind {
+        case .artist:
+            let response = try await client.artists(userID: session.userID, parentID: libraryID,
+                                                    startIndex: start, limit: page.limit, searchTerm: term)
+            return MusicPage(artists: response.Items.map(mapArtist), startIndex: start,
+                             totalCount: response.TotalRecordCount ?? (start + response.Items.count))
+        case .album: type = "MusicAlbum"
+        case .track: type = "Audio"
+        case .playlist: type = "Playlist"
+        case .genre: throw AppError.notFound
+        }
+        let response = try await client.musicItems(userID: session.userID, parentID: kind == .playlist ? nil : libraryID,
+                                                   includeItemTypes: [type], recursive: true, startIndex: start, limit: page.limit,
+                                                   sortBy: "SortName", sortOrder: "Ascending", searchTerm: term)
+        let items = response.Items
+        guard items.allSatisfy({ $0.Type == type }) else { throw AppError.invalidResponse }
+        let total = response.TotalRecordCount ?? (start + items.count)
+        switch kind {
+        case .album: return MusicPage(albums: items.map(mapAlbum), startIndex: start, totalCount: total)
+        case .track: return MusicPage(tracks: items.map(mapTrack), startIndex: start, totalCount: total)
+        case .playlist: return MusicPage(playlists: items.map(mapPlaylist), startIndex: start, totalCount: total)
+        default: throw AppError.invalidResponse
+        }
+    }
+
+    // An artist can span multiple libraries. Keep ParentId on every page.
+    public func tracks(by artistID: String, in libraryID: String) async throws -> [MusicTrack] {
+        guard !artistID.isEmpty, !libraryID.isEmpty else { throw AppError.accessRestricted }
+        var songs: [MusicTrack] = []
+        var seen = Set<String>()
+        while true {
+            try Task.checkCancellation()
+            let page = try await client.musicItems(userID: session.userID, parentID: libraryID,
+                                                   includeItemTypes: ["Audio"], recursive: true,
+                                                   startIndex: songs.count, limit: 500,
+                                                   sortBy: "Album,ParentIndexNumber,IndexNumber,SortName",
+                                                   sortOrder: "Ascending", artistID: artistID)
+            for item in page.Items {
+                guard item.Type == "Audio", seen.insert(item.Id).inserted else { throw AppError.invalidResponse }
+                songs.append(mapTrack(item))
+            }
+            if let total = page.TotalRecordCount {
+                if songs.count >= total { return songs }
+            } else if page.Items.count < 500 { return songs }
+            guard !page.Items.isEmpty else { throw AppError.invalidResponse }
+        }
+    }
 
     public func musicItems(in containerID: String, kind: MusicItemKind, page: PageRequest) async throws -> MusicPage {
         let sortOrder = JellyfinClient.sortOrder(for: page.sort.direction)
@@ -163,8 +287,8 @@ extension JellyfinProvider: MusicProvider {
     private func recentlyPlayed(limit: Int, parentIDs: [String]?) async throws -> [MusicAlbum] {
         guard limit > 0 else { return [] }
 
-        func query(parentID: String?) async -> [MusicAlbum] {
-            let response = try? await client.musicItems(
+        func query(parentID: String?) async throws -> [MusicAlbum] {
+            let response = try await client.musicItems(
                 userID: session.userID,
                 parentID: parentID,
                 includeItemTypes: ["MusicAlbum"],
@@ -175,18 +299,15 @@ extension JellyfinProvider: MusicProvider {
                 sortOrder: "Descending",
                 filters: ["IsPlayed"]
             )
-            return (response?.Items ?? []).map(mapAlbum(_:))
+            return response.Items.map(mapAlbum(_:))
         }
 
         // Unscoped: one recursive query across every library. Scoped: query each
         // visible view, then merge-sort by real recency across them.
         guard let parentIDs, !parentIDs.isEmpty else {
-            return await query(parentID: nil)
+            return try await query(parentID: nil)
         }
-        var albums: [MusicAlbum] = []
-        for parentID in parentIDs {
-            albums += await query(parentID: parentID)
-        }
+        let albums = try await musicHistory(in: parentIDs) { try await query(parentID: $0) }
         return Array(
             albums
                 .sorted { ($0.lastPlayedAt ?? .distantPast) > ($1.lastPlayedAt ?? .distantPast) }
@@ -205,8 +326,8 @@ extension JellyfinProvider: MusicProvider {
     private func recentlyPlayedTracks(limit: Int, parentIDs: [String]?) async throws -> [MusicTrack] {
         guard limit > 0 else { return [] }
 
-        func query(parentID: String?) async -> [MusicTrack] {
-            let response = try? await client.musicItems(
+        func query(parentID: String?) async throws -> [MusicTrack] {
+            let response = try await client.musicItems(
                 userID: session.userID,
                 parentID: parentID,
                 includeItemTypes: ["Audio"],
@@ -217,16 +338,13 @@ extension JellyfinProvider: MusicProvider {
                 sortOrder: "Descending",
                 filters: ["IsPlayed"]
             )
-            return (response?.Items ?? []).map(mapTrack(_:))
+            return response.Items.map(mapTrack(_:))
         }
 
         guard let parentIDs, !parentIDs.isEmpty else {
-            return await query(parentID: nil)
+            return try await query(parentID: nil)
         }
-        var tracks: [MusicTrack] = []
-        for parentID in parentIDs {
-            tracks += await query(parentID: parentID)
-        }
+        let tracks = try await musicHistory(in: parentIDs) { try await query(parentID: $0) }
         return Array(
             tracks
                 .sorted { ($0.lastPlayedAt ?? .distantPast) > ($1.lastPlayedAt ?? .distantPast) }
@@ -251,7 +369,7 @@ extension JellyfinProvider: MusicProvider {
         // with a `DatePlayed`; some Jellyfin versions don't stamp playlists when
         // their member tracks play, in which case this returns empty (handled
         // upstream — the rail simply omits playlists).
-        let response = try? await client.musicItems(
+        let response = try await client.musicItems(
             userID: session.userID,
             parentID: nil,
             includeItemTypes: ["Playlist"],
@@ -263,7 +381,7 @@ extension JellyfinProvider: MusicProvider {
             filters: ["IsPlayed"]
         )
         return Array(
-            (response?.Items ?? [])
+            response.Items
                 .map(mapPlaylist(_:))
                 .filter { $0.lastPlayedAt != nil }
                 .sorted { ($0.lastPlayedAt ?? .distantPast) > ($1.lastPlayedAt ?? .distantPast) }
@@ -394,7 +512,7 @@ extension JellyfinProvider: MusicProvider {
 
     public func audioPlaybackInfo(for trackID: String, queueContext: [String]?) async throws -> AudioPlaybackRequest {
         let playSessionID = UUID().uuidString
-        let resource = try client.audioStreamResource(itemID: trackID)
+        let resource = try client.audioStreamResource(itemID: trackID, profile: .standalone)
         // Best-effort metadata for the request's own track (the queue itself is
         // supplied by the caller, which already holds the loaded track list).
         let track: MusicTrack
@@ -476,11 +594,13 @@ extension JellyfinProvider: MusicProvider {
     /// don't need a `PlaybackInfo` round-trip.
     private static func playbackQuality(from dto: BaseItemDto, maxBitrate: Int) -> PlaybackQuality? {
         let source = dto.MediaSources?.first
-        let container = source?.Container?.lowercased()
-        let audio = (source?.MediaStreams ?? dto.MediaStreams)?.first { $0.`Type` == "Audio" }
+        let container = MediaFormatHint(container: source?.Container ?? dto.Container).container
+        let audio = source?.MediaStreams?.first { $0.`Type` == "Audio" }
+            ?? dto.MediaStreams?.first { $0.`Type` == "Audio" }
         guard container != nil || audio != nil else { return nil }
 
-        let isDirectPlay = JellyfinMusicDirectPlayProfile.supports(container: container, codec: audio?.Codec)
+        let codec = NativeMusicFormat.codec(audio?.Codec, container: container)
+        let isDirectPlay = JellyfinMusicDirectPlayProfile.standalone.supports(container: container, codec: codec)
             && (source?.Bitrate ?? audio?.BitRate ?? 0) <= maxBitrate
 
         if !isDirectPlay {
@@ -489,11 +609,11 @@ extension JellyfinProvider: MusicProvider {
 
         return PlaybackQuality(
             isDirectPlay: true,
-            codec: audio?.Codec?.lowercased(),
+            codec: codec,
             container: container,
             bitrate: audio?.BitRate ?? source?.Bitrate,
             sampleRate: audio?.SampleRate,
-            bitDepth: audio?.BitDepth,
+            bitDepth: codec == "eac3" ? nil : audio?.BitDepth,
             channels: audio?.Channels
         )
     }
@@ -574,21 +694,34 @@ extension JellyfinProvider: CapabilityReporting {
 
 /// Universal audio uses comma-separated container profiles with pipe-separated codecs.
 enum JellyfinMusicDirectPlayProfile {
-    private static let profiles: [(container: String, codecs: [String])] = [
+    case theme, standalone
+
+    private typealias Profile = (container: String, codecs: [String])
+    private static let common: [Profile] = [
         ("mp3", ["mp3"]),
         ("aac", ["aac"]),
-        ("m4a", ["aac", "alac"]),
-        ("m4b", ["aac", "alac"]),
-        ("flac", ["flac"]),
-        ("alac", ["alac"]),
+        ("flac", ["flac"]), ("alac", ["alac"]),
         ("wav", ["pcm_s16le", "pcm_s24le", "pcm_s32le", "pcm_f32le", "pcm_f64le", "pcm_u8"])
     ]
 
-    static var universalContainers: String {
+    private var profiles: [Profile] {
+        switch self {
+        case .theme:
+            Self.common + [("m4a", ["aac", "alac"]), ("m4b", ["aac", "alac"])]
+        case .standalone:
+            Self.common + NativeMusicFormat.mp4Containers.map {
+                ($0, ["aac", "alac", "flac"] + NativeMusicFormat.enhancedAC3Codecs)
+            } + NativeMusicFormat.enhancedAC3Containers.map {
+                ($0, NativeMusicFormat.enhancedAC3Codecs)
+            }
+        }
+    }
+
+    var universalContainers: String {
         profiles.map { ([$0.container] + $0.codecs).joined(separator: "|") }.joined(separator: ",")
     }
 
-    static func supports(container: String?, codec: String?) -> Bool {
+    func supports(container: String?, codec: String?) -> Bool {
         guard let container, let codec else { return false }
         let containers = container.lowercased().split(separator: ",")
             .map { $0.trimmingCharacters(in: .whitespaces) }

@@ -7,6 +7,7 @@ import MDBListService
 import CoreUI
 import FeatureAuth
 @testable import FeatureHomeCore
+@testable import SharedRendering
 @testable import FeatureLiveTV
 import FeatureLiveTVCore
 @testable import FeatureSettings
@@ -106,13 +107,14 @@ private struct MDBListWatchlistFixture: View {
 
     var body: some View {
         NavigationStack {
-            GroupedSettingsPage(title: "MDBList") {
+            SettingsPageScroll {
                 MDBListWatchlistSettings(isEnabled: Binding(
                     get: { enabled },
                     set: { enabled = $0; writes += 1 }
                 ))
                 Text(verbatim: "Writes: \(writes)")
             }
+            .navigationTitle("MDBList")
         }
     }
 }

@@ -2,6 +2,7 @@
 import CoreModels
 import CoreUI
 import FeatureAuth
+@testable import FeatureMusic
 @testable import FeatureHomeCore
 import SwiftUI
 import UIKit
@@ -170,6 +171,35 @@ final class LibraryNavigationTests: XCTestCase {
         let app = try makeApp(fixture: .init(hasLinkedShow: true))
         let url = try XCTUnwrap(URL(string: "plozz://tmdb/tv/42-2-3"))
         try await assertLinkShowsDetail(XCTUnwrap(MediaDeepLink.parse(url)), app: app, expectedTitle: "Moonrise")
+    }
+
+    func testSpokenSearchOpensSearchAndSubmitsToTheCurrentLibrary() async throws {
+        let fixture = LibraryNavigationFixture()
+        let app = try makeApp(fixture: fixture)
+        let voice = SiriMediaSession.shared
+        let previousSource = voice.source
+        voice.source = app
+        defer { voice.source = previousSource }
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previous = scene.windows.first(where: \.isKeyWindow)
+        let window = UIWindow(windowScene: scene)
+        defer { window.isHidden = true; window.rootViewController = nil; previous?.makeKeyAndVisible() }
+        let host = UIHostingController(rootView: makeShell(app: app)
+            .environment(app).environment(app.settings.playback).environment(app.settings.homeVisibility)
+            .environment(app.settings.navigation).environment(PlozziOSSidebarGeometryModel())
+            .environment(HeroTrailerController()).environment(\.themePalette, .dark)
+            .environment(\.scenePhase, .active)
+            .environment(\.locale, Locale(identifier: "en")))
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        try await waitUntil(window: window, timeout: .seconds(15)) { self.tabController(in: host)?.delegate != nil }
+        let searched = expectation(description: "Dictated query reached the selected profile's provider")
+        await fixture.observeSearch(searched)
+        try voice.openSpokenSearch("  Lighthouse 2026  ")
+        await fulfillment(of: [searched], timeout: 8)
+        let tabs = try XCTUnwrap(tabController(in: host))
+        XCTAssertEqual(tabs.selectedTab?.title ?? tabs.selectedViewController?.tabBarItem.title, "Search")
+        XCTAssertNil(voice.search)
     }
 
     func testSpokenSeasonReviewResolvesTheShowBeforeCheckingSeerr() async throws {

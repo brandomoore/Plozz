@@ -89,41 +89,12 @@ public struct HomeLiveTVCard: View {
     }
 
     private var label: some View {
-        VStack(alignment: .leading, spacing: width * 0.025) {
-            HStack {
-                Label("Live", systemImage: "antenna.radiowaves.left.and.right")
-                Spacer(minLength: 0)
-                if channel.number > 0 {
-                    Text(verbatim: String(channel.number)).monospacedDigit()
-                }
-            }
-            .font(.caption.weight(.semibold))
-            let layout = isPoster ? AnyLayout(VStackLayout(alignment: .leading, spacing: width * 0.06))
-                : AnyLayout(HStackLayout(spacing: width * 0.04))
-            layout {
-                #if canImport(UIKit)
-                ChannelLogoArtwork(
-                    name: channel.name, logoURL: channel.logoURL,
-                    size: CGSize(width: width * (isPoster ? 0.76 : 0.30), height: width * (isPoster ? 0.60 : 0.24)),
-                    cornerRadius: metrics.landscapeCardCornerRadius * 0.5
-                )
-                #endif
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(verbatim: channel.name)
-                        .font(.headline)
-                        .lineLimit(2)
-                    Text(verbatim: channel.sourceName)
-                        .font(.caption)
-                        .lineLimit(1)
-                        .foregroundStyle(palette.secondaryText)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .frame(maxHeight: .infinity)
+        HomeLiveTVCardContent(channel: channel, width: width, height: height, isPoster: isPoster) { size in
+            #if canImport(UIKit)
+            ChannelLogoArtwork(name: channel.name, logoURL: channel.logoURL, size: size,
+                               cornerRadius: metrics.landscapeCardCornerRadius * 0.5)
+            #endif
         }
-        .padding(width * 0.055)
-        .frame(width: width, height: height, alignment: .leading)
-        .foregroundStyle(palette.primaryText)
         .background {
             #if os(tvOS)
             if !focusStyle.usesSystemEffect {

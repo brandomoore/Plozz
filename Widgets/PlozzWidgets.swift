@@ -21,7 +21,7 @@ private struct UpcomingWidget: Widget {
     var configuration: some WidgetConfiguration {
         StaticConfiguration(kind: kind, provider: ShelfProvider(shelf: self)) { entry in
             HomeShelfEnvironment(shelf: self, entry: entry)
-                .containerBackground(for: .widget) { Color(uiColor: .systemBackground) }
+                .containerBackground(for: .widget) { Color.shelfBackground }
         }
         .configurationDisplayName(title)
         .description(description)

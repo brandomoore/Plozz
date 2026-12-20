@@ -11,6 +11,8 @@ public protocol ServerLiveTVProviding: Sendable {
     /// Read an already committed lineup without authentication, refresh, guide requests, or tuning.
     func cachedLiveTVCatalog() async throws -> ServerLiveTVCatalogSnapshot?
     func liveTVAvailability() async throws -> ServerLiveTVAvailability
+    /// Return the lineup when checking availability already required fetching it.
+    func discoverLiveTV(forceRefresh: Bool) async throws -> ServerLiveTVDiscovery
     /// Explicit source refreshes must not reuse an adapter's still-fresh channel catalog.
     func refreshLiveTVAvailability() async throws -> ServerLiveTVAvailability
     /// Complete already-started startup guide discovery after publishing saved channels.
@@ -44,6 +46,11 @@ public protocol ServerLiveTVProviding: Sendable {
 }
 
 public extension ServerLiveTVProviding {
+    func discoverLiveTV(forceRefresh: Bool) async throws -> ServerLiveTVDiscovery {
+        let availability = try await forceRefresh ? refreshLiveTVAvailability() : liveTVAvailability()
+        return ServerLiveTVDiscovery(availability)
+    }
+
     func liveTVGuide(
         channelIDs: [String], from: Date, to: Date, onPreview: ServerLiveTVGuidePreview?
     ) async throws -> [ServerLiveTVProgramme] {
@@ -118,6 +125,22 @@ public struct ServerLiveTVCatalogSnapshot: Sendable {
     public init(channels: [ServerLiveTVChannel], supportsGuide: Bool) {
         self.channels = channels
         self.supportsGuide = supportsGuide
+    }
+}
+
+public struct ServerLiveTVDiscovery: Sendable {
+    public let availability: ServerLiveTVAvailability
+    /// Nil means the provider checked availability without reading the lineup.
+    public let channels: [ServerLiveTVChannel]?
+
+    public init(_ availability: ServerLiveTVAvailability, channels: [ServerLiveTVChannel]? = nil) {
+        self.availability = availability
+        self.channels = channels
+    }
+
+    public func lineup(from provider: any ServerLiveTVProviding) async throws -> [ServerLiveTVChannel] {
+        if let channels { return channels }
+        return try await provider.liveTVChannels()
     }
 }
 

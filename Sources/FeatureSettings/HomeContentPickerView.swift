@@ -187,22 +187,8 @@ struct HomeContentPickerView: View {
     }
 
     private var feedChoices: [HomeContentSource] {
-        inventory.currentCatalog(libraries: libraries, accounts: accounts, visibility: visibility).choices.compactMap { choice in
-            let accountID = choice.serverRow?.accountID ?? choice.library?.accountID
-            guard let account = accounts.first(where: { $0.account.id == accountID }) else { return nil }
-            let feed: HomeContentSource.Feed
-            if let server = choice.serverRow {
-                guard ![.libraries, .liveTV].contains(server.section.kind) else { return nil }
-                feed = .server(server.section)
-            } else if let library = choice.library, case let .library(_, section) = choice.id {
-                feed = .recommendation(sectionID: section, kind: library.library.kind)
-            } else { return nil }
-            return HomeContentSource(
-                feed: feed, accountID: account.account.id,
-                serverUserID: account.plexHomeUserID ?? account.provider.session.userID,
-                libraryID: choice.serverRow?.section.libraryID ?? choice.library?.library.id,
-                title: choice.title
-            )
+        inventory.currentCatalog(libraries: libraries, accounts: accounts, visibility: visibility).choices.compactMap {
+            HomeContentSource(choice: $0, accounts: accounts)
         }
     }
 

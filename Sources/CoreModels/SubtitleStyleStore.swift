@@ -185,7 +185,7 @@ public final class SubtitleStyleModel {
         store.save(SubtitleStylePreferences(base: style, overrides: overrides, liveTV: liveTVStyle))
     }
 
-    private func reloadStoredValues() {
+    package func reloadStoredValues() {
         let preferences = store.load()
         guard preferences.base != style || preferences.overrides != overrides || preferences.liveTV != liveTVStyle else {
             return

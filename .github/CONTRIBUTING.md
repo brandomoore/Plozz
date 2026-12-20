@@ -188,6 +188,8 @@ open Plozz.xcodeproj
 ```
 
 Run **Plozz** (tvOS) or **PlozziOS** (iOS/iPadOS) on an installed simulator.
+For the experimental native desktop build, run **PlozzMac** on My Mac
+(Apple silicon, macOS 15 or later). See [Mac support and testing](../Sources/AppShellMac/README.md).
 `project.yml` and `Package.swift` are authoritative: use the wrapper, not bare
 XcodeGen; never commit the generated project. Regenerate after source-file moves,
 additions, or removals.
@@ -346,9 +348,11 @@ stay thin. Start with the relevant owner:
 | --- | --- |
 | Models, provider contracts, networking | [CoreModels](../Sources/CoreModels/README.md), [CoreNetworking](../Sources/CoreNetworking/README.md) |
 | Shared behavior and runtime composition | `Feature*Core` modules, [AppRuntime](../Sources/AppRuntime), [state management](../docs/state-management.md) |
-| Platform UI and shared components | [AppShell](../Sources/AppShell/README.md) (TV), [AppShelliOS](../Sources/AppShelliOS), [CoreUI](../Sources/CoreUI/README.md) |
+| Platform UI and shared components | [AppShell](../Sources/AppShell/README.md) (TV), [AppShelliOS](../Sources/AppShelliOS), [AppShellMac](../Sources/AppShellMac/README.md), [CoreUI](../Sources/CoreUI/README.md) |
 | Providers | [Jellyfin/Emby](../Sources/ProviderJellyfin/README.md), [Plex](../Sources/ProviderPlex/README.md), [Silo](../Sources/ProviderSilo/README.md), [Subsonic](../Sources/ProviderSubsonic/README.md), [shares](../Sources/ProviderShare) |
 | Home, playback, music, Live TV | [FeatureHome](../Sources/FeatureHome/README.md), [FeaturePlayback](../Sources/FeaturePlayback/README.md), [FeatureMusic](../Sources/FeatureMusic/README.md), [FeatureLiveTV](../Sources/FeatureLiveTV) |
+| Featured titles | [HeroKit](../Sources/HeroKit) for cross-platform curation, presentation and episode resolution, [SharedRendering](../Sources/SharedRendering) for artwork fades and paging progress |
+| Home, row and tag browsing | [HomeBrowseKit](../Sources/HomeBrowseKit) for feed aggregation, snapshots, row presentation and the portable browser, [SharedRendering](../Sources/SharedRendering) for sorting and filtering controls |
 | Discovery, accounts, profiles | [FeatureDiscovery](../Sources/FeatureDiscovery/README.md), [FeatureAuth](../Sources/FeatureAuth/README.md), [FeatureProfiles](../Sources/FeatureProfiles/README.md) |
 | Search and settings | [FeatureSearch](../Sources/FeatureSearch/README.md), [FeatureSettings](../Sources/FeatureSettings/README.md) |
 | Metadata, ratings, tracking | [MetadataKit](../Sources/MetadataKit/README.md), [RatingsService](../Sources/RatingsService/README.md), [TraktService](../Sources/TraktService/README.md), [WetrakrService](../Sources/WetrakrService/README.md), [CoreTrackerAuth](../Sources/CoreTrackerAuth/README.md) |

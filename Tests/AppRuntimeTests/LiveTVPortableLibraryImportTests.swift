@@ -3,7 +3,7 @@ import CoreModels
 import FeatureLiveTVCore
 import Foundation
 import XCTest
-@testable import AppRuntime
+@testable import CloudSyncRuntime
 
 @MainActor
 final class LiveTVPortableLibraryImportTests: XCTestCase {

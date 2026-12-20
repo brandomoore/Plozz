@@ -1,0 +1,146 @@
+#if os(macOS)
+import CoreModels
+import CoreNetworking
+import FeatureAuthCore
+import ProviderPlex
+import SwiftUI
+
+/// Never replace the household login in AccountStore with a Home user's credentials.
+struct MacPlexGrant {
+    let source: Account
+    let user: PlexHomeUser
+    let discoverToken: String
+    let serverToken: String
+    let revision = CredentialRevision()
+
+    var viewerAccount: Account {
+        var account = source.withoutCachedPhotos
+        account.userID = user.id
+        account.userName = user.name
+        account.avatarURL = user.avatarURL
+        account.credentialRevision = revision
+        return account
+    }
+
+    var session: UserSession { viewerAccount.session(token: serverToken) }
+}
+
+@MainActor @Observable
+final class MacPlexHome {
+    final class Switch: Identifiable {
+        let selection: MacSession.Selection
+        let members: [Account]
+        var grants: [String: MacPlexGrant] = [:]
+        var choices: [PlexHomeUser] = []
+        var selections: [String: String] = [:]
+        init(selection: MacSession.Selection, members: [Account]) {
+            self.selection = selection
+            self.members = members
+        }
+    }
+
+    var pending: Switch?
+    @ObservationIgnored var client: (String) -> PlexAuthClient = {
+        PlexAuthClient(deviceProfile: PlexDeviceProfile(clientIdentifier: $0))
+    }
+
+    func users(for account: Account, store: AccountStore) async throws -> [PlexHomeUser] {
+        guard account.server.provider == .plex, store.loadAccounts().contains(account),
+              let token = store.token(for: account.id) else { throw AppError.accessRestricted }
+        try OfflineMode.shared.requireNetworkAccess()
+        let users = try await client(store.deviceID()).homeUsers(authToken: token)
+        try Task.checkCancellation()
+        guard store.loadAccounts().contains(account), store.token(for: account.id) == token,
+              Set(users.map(\.id)).count == users.count else { throw AppError.accessRestricted }
+        return users
+    }
+
+    /// Return the next required PIN. A previous approval belongs only to this switch.
+    func advance(_ request: Switch, store: AccountStore, challenge: Account? = nil,
+                 pin: String? = nil) async throws -> Account? {
+        for account in request.members where request.grants[account.id] == nil {
+            let profile = request.selection.target
+            let binding = profile.homeUserBinding(forPlexAccount: account.id)
+            let origin = profile.plexHomeImportIdentity
+            let imported = origin?.ownerUserID == account.userID ? origin?.homeUserID : nil
+            guard account.server.provider == .plex,
+                  binding != nil || imported != nil || profile.pendingIdentityAccountIDs.contains(account.id) else { continue }
+            func check() throws {
+                try Task.checkCancellation()
+                guard pending === request, store.loadAccounts().contains(account) else { throw CancellationError() }
+            }
+            try check()
+            let roster = try await users(for: account, store: store)
+            try check()
+            guard let userID = binding?.homeUserID ?? imported ?? request.selections[account.id] else {
+                request.choices = roster.filter { $0.pinRequirementVerified == true && (!profile.isKids || $0.isRestricted) }
+                guard !request.choices.isEmpty else { throw AppError.accessRestricted }
+                return account
+            }
+            guard let user = roster.first(where: { $0.id == userID }), user.pinRequirementVerified == true,
+                  !profile.isKids || binding != nil || imported != nil || user.isRestricted,
+                  let ownerToken = store.token(for: account.id) else { throw AppError.accessRestricted }
+            let response = challenge == account && user.requiresPIN ? pin : nil
+            if user.requiresPIN && response == nil { return account }
+            let auth = client(store.deviceID())
+            let token = try await auth.switchHomeUser(uuid: user.id, pin: response, authToken: ownerToken)
+            try check()
+            guard let serverToken = try await auth.serverAccessToken(forServerID: account.server.id, authToken: token)
+            else { throw AppError.accessRestricted }
+            try check()
+            guard store.token(for: account.id) == ownerToken else { throw AppError.accessRestricted }
+            request.grants[account.id] = .init(source: account, user: user, discoverToken: token, serverToken: serverToken)
+        }
+        return nil
+    }
+}
+
+struct MacPlexUnlock: View {
+    let session: MacSession
+    let request: MacPlexHome.Switch
+    @State private var challenge: Account?
+    @State private var pin = ""
+    @State private var running = true
+    @State private var failed = false
+
+    var body: some View {
+        VStack(spacing: 16) {
+            Text(verbatim: request.selection.target.name).font(.title2)
+            if running { ProgressView() }
+            else if let challenge {
+                Text(verbatim: challenge.server.name)
+                if request.choices.isEmpty {
+                    SecureField("Plex PIN", text: $pin).textFieldStyle(.roundedBorder)
+                } else {
+                    Text("Which Plex user are you?")
+                    List(request.choices) { user in
+                        Button {
+                            request.selections[challenge.id] = user.id
+                            request.choices = []
+                            running = true
+                        } label: { Text(verbatim: user.name) }.buttonStyle(.plain)
+                    }.frame(height: 180)
+                }
+            }
+            if failed { Text("Couldn’t unlock this profile.") }
+            HStack {
+                Button("Cancel") { session.cancelPlexSwitch() }.keyboardShortcut(.cancelAction)
+                if !running && request.choices.isEmpty {
+                    Button(challenge == nil ? "Retry" : "Unlock") { running = true }
+                        .keyboardShortcut(.defaultAction)
+                        .disabled(challenge != nil && !ProfileLock.isValidPIN(pin))
+                }
+            }
+        }
+        .padding(24).frame(width: 360)
+        .interactiveDismissDisabled()
+        .task(id: running) {
+            guard running else { return }
+            failed = false
+            defer { running = false; pin = "" }
+            do { challenge = try await session.advancePlexSwitch(request, challenge: challenge, pin: pin) }
+            catch { if !Task.isCancelled { failed = true } }
+        }
+    }
+}
+#endif

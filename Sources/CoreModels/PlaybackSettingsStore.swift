@@ -63,11 +63,20 @@ public final class PlaybackSettingsModel {
     public var settings: PlaybackSettings {
         didSet {
             trackerWatchHistory.setEnabled(settings.trackerOnlyWatchHistory)
-            store.save(settings)
+            if !reloading { store.save(settings) }
         }
     }
 
     private let store: PlaybackSettingsStoring
+    @ObservationIgnored private var reloading = false
+
+    package func reloadStoredValues() {
+        let updated = store.load()
+        guard updated != settings else { return }
+        reloading = true
+        settings = updated
+        reloading = false
+    }
     public let trackerWatchHistory: TrackerWatchHistory
     public let namespace: String?
 

@@ -3,6 +3,28 @@ import XCTest
 @testable import FeatureWatchlistCore
 
 final class WatchlistReconcilerTests: XCTestCase {
+    func testViewerRevocationStopsNetworkWorkWithoutLosingPendingIntent() async throws {
+        actor Access {
+            var allowed = false
+            func unlock() { allowed = true }
+        }
+        let access = Access()
+        let destination = FakeWatchlistDestination()
+        let store = try DurableWatchlistMutationStore(store: InMemoryWatchlistMutationStateStore())
+        let reconciler = WatchlistReconciler(registry: .init([destination]), mutationStore: store,
+                                             isAuthorized: { await access.allowed })
+        try await reconciler.enqueueFanOut(profileID: "p", desiredState: .present, target: makeTarget())
+        _ = await reconciler.drain(profileID: "p")
+        let before = await destination.appliedStates()
+        let scheduled = await reconciler.earliestNextAttempt(profileID: "p")
+        XCTAssertTrue(before.isEmpty)
+        XCTAssertNil(scheduled)
+        await access.unlock()
+        _ = await reconciler.drain(profileID: "p")
+        let after = await destination.appliedStates()
+        XCTAssertEqual(after, [.present])
+    }
+
     func testReadsAndAlreadyConfirmedReconciliationDoNotSendWriteNotifications() async throws {
         let destination = FakeWatchlistDestination()
         let store = try DurableWatchlistMutationStore(store: InMemoryWatchlistMutationStateStore())

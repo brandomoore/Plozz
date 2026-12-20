@@ -77,6 +77,17 @@ public final class MDBListService: TrackerHistorySyncReading {
     public var isConfigured: Bool { auth.config.isConfigured }
     public var supportsBrowserAuthorization: Bool { auth.config.pkceClientID != nil }
     public var supportsDeviceAuthorization: Bool { auth.config.deviceClientID != nil }
+
+    package func availableForPresentation(isAuthorized: Bool, profile: Profile, activeNamespace: String?) -> MDBListService? {
+        guard isAuthorized, !profile.isKids, namespace == activeNamespace, supportsDeviceAuthorization else { return nil }
+        return self
+    }
+
+    package func homeModelKey(scope: String) -> String {
+        // A public-only reader must replace a model built before profile authorization.
+        "\(scope)#mdblist:\(connectionRevision)"
+    }
+
     public var hasSavedConnection: Bool { tokenStore.load() != nil }
     /// A cheap render key, never an authorization check.
     public var validatedConnectionRevision: UInt64? {

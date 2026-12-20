@@ -46,58 +46,14 @@ public struct MDBListSettingsContent: View {
     }
 }
 
-struct MDBListWatchlistSettings: View {
-    @Binding var isEnabled: Bool
-    @State private var confirming = false
-
-    var body: some View {
-        SettingsSectionGroup {
-            Toggle("Sync watchlist", isOn: Binding(
-                get: { isEnabled },
-                set: { enabled in
-                    if enabled { confirming = true }
-                    else { isEnabled = false }
-                }
-            ))
-            .settingsSearchAnchor("mdblist-watchlist")
-            .accessibilityIdentifier("mdblist.watchlist")
-        } footer: {
-            Text("Changes in Plozz and MDBList update both watchlists.")
-        }
-        .alert("Sync watchlist?", isPresented: $confirming) {
-            Button("Enable sync") { isEnabled = true }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("All titles you’ve added to your watchlist in Plozz will sync with MDBList.")
-        }
-    }
-}
-
 private struct MDBListConnectedSettings: View {
     let service: MDBListService
     let connection: String
     let history: MDBListHistoryActions?
     @Environment(PlaybackSettingsModel.self) private var playback: PlaybackSettingsModel?
-    @State private var refresh = MDBListCatalogOperation()
 
     var body: some View {
-        MDBListWatchlistSettings(isEnabled: Binding(
-            get: { service.isWatchlistEnabled },
-            set: { enabled in
-                guard service.connectionID == connection, service.permitsTracking() else { return }
-                service.setWatchlistEnabled(enabled)
-            }
-        ))
-        SettingsSectionGroup {
-            Toggle("Track playback", isOn: Binding(
-                get: { service.isTrackingEnabled },
-                set: { if service.connectionID == connection { service.setTrackingEnabled($0) } }
-            ))
-            .settingsSearchAnchor("tracker-enabled-mdblist")
-            .accessibilityIdentifier("mdblist.enabled")
-        } footer: {
-            Text("Send progress and watched or unwatched changes to MDBList. Plozz marks movies and episodes watched at 90%. Turn this off if a server plugin already reports playback.")
-        }
+        MDBListConsentSettings(service: service, connection: connection)
         if service.isTrackingEnabled, let activation = service.historyActivationID {
             if let history {
                 TrackerHistorySyncLink(makeSession: history.makeEnrollment).id(activation)
@@ -133,24 +89,7 @@ private struct MDBListConnectedSettings: View {
                 }
             }
         }
-        SettingsSectionGroup {
-            Button("Refresh lists") {
-                refresh.run(service, connection: connection) { client in
-                    try await client.refreshLists()
-                    await service.expirePublicLists()
-                } apply: { _ in
-                    NotificationCenter.default.post(name: .mdbListCatalogDidChange, object: nil)
-                }
-            }
-            .settingsActionRow()
-            .settingsSearchAnchor("mdblist-refresh")
-            .accessibilityIdentifier("mdblist.refresh")
-            .disabled(refresh.running)
-            MDBListCatalogStatus(operation: refresh)
-        } footer: {
-            Text("Home reuses list data for up to a day. Refresh to check for changes now.")
-        }
-        .onDisappear { refresh.cancel() }
+        MDBListRefreshSettings(service: service, connection: connection)
     }
 }
 

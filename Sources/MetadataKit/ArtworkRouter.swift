@@ -26,6 +26,7 @@ public actor ArtworkRouter {
     private let deezer = DeezerMusicProvider()
     private let musicBrainz = MusicBrainzArtworkProvider()
     private var tmdb: TMDbMetadataProvider
+    private var tmdbCredentialID: String?
     /// Bundled TheTVDB backdrop tier (hero art only). Nil-safe when unconfigured.
     private let tvdb = TVDBArtworkProvider(client: TVDBClient(config: .resolved()))
     private let cache: MetadataDiskCache
@@ -54,6 +55,7 @@ public actor ArtworkRouter {
         settingsStore: any MetadataProviderSettingsStoring = MetadataProviderSettingsStore()
     ) {
         self.tmdb = TMDbMetadataProvider(access: config.tmdb)
+        self.tmdbCredentialID = config.tmdb.credentialID
         self.cache = cache
         self.enrichmentBaseline = enrichmentBaseline
         self.settingsStore = settingsStore
@@ -62,6 +64,14 @@ public actor ArtworkRouter {
     /// Reconfigures the TMDb tier at runtime (e.g. after the user sets a proxy).
     public func reconfigure(_ config: MetadataProviderConfig) {
         self.tmdb = TMDbMetadataProvider(access: config.tmdb)
+        tmdbCredentialID = config.tmdb.credentialID
+        clearMemoryCache()
+    }
+
+    package func clearMemoryCache() {
+        heroCandidates.removeAll()
+        originalLanguages.removeAll()
+        missingOriginalLanguages.removeAll()
     }
 
     /// `true` when the optional TMDb tier is configured (proxy or local token).
@@ -76,11 +86,16 @@ public actor ArtworkRouter {
         if let classified = ContentClassifier.originalAudioLanguage(for: item) {
             return classified
         }
+        guard enrichmentBaseline.merged(withUserOverrides: settingsStore.load()).isEnabled(.tmdb) else { return nil }
         let query = MetadataQuery(item).seriesScoped
         let key = Self.originalLanguageCacheKey(for: item, query: query)
         if let cached = originalLanguages[key] { return cached }
         if missingOriginalLanguages.contains(key) { return nil }
-        guard let language = await tmdb.originalLanguage(for: query) else {
+        let credentialID = tmdbCredentialID
+        let language = await tmdb.originalLanguage(for: query)
+        guard !Task.isCancelled, credentialID == tmdbCredentialID,
+              enrichmentBaseline.merged(withUserOverrides: settingsStore.load()).isEnabled(.tmdb) else { return nil }
+        guard let language else {
             missingOriginalLanguages.insert(key)
             return nil
         }
@@ -271,6 +286,7 @@ public actor ArtworkRouter {
         let providers = configuredProviders(for: query, kind: kind)
         guard !providers.isEmpty else { return nil }
         let cache = self.cache
+        let credentialID = tmdbCredentialID
 
         let answers = await withTaskGroup(
             of: (Int, SourcedValue<URL>?).self,
@@ -284,7 +300,8 @@ public actor ArtworkRouter {
                         kind: kind,
                         source: entry.source,
                         prefersPortraitHero: prefersPortraitHero && (entry.source == .tmdb || entry.source == .tvdb),
-                        prefersLandscapeCard: prefersLandscapeCard
+                        prefersLandscapeCard: prefersLandscapeCard,
+                        tmdbCredentialID: credentialID
                     )
                     if let hit = await cache.cached(key) {
                         return (
@@ -325,7 +342,7 @@ public actor ArtworkRouter {
             }
             return []
         }
-        guard !Task.isCancelled,
+        guard !Task.isCancelled, credentialID == tmdbCredentialID,
               configuredProviders(for: query, kind: kind).map(\.source) == providers.map(\.source)
         else { return nil }
         return answers.sorted { $0.0 < $1.0 }.compactMap(\.1).first
@@ -381,6 +398,7 @@ public actor ArtworkRouter {
         let key = "\(query.cacheKey(for: kind))|candidates|\(sourceFingerprint)|\(catalogFingerprint)"
         if let hit = heroCandidates[key] { return hit }
         let cache = self.cache
+        let credentialID = tmdbCredentialID
 
         let batches = await withTaskGroup(
             of: (Int, MetadataSource, [URL]).self,
@@ -390,7 +408,7 @@ public actor ArtworkRouter {
                 group.addTask {
                     let saved = catalogCandidates.filter { $0.source == entry.source }.map(\.value)
                     let cached = await cache.cached(Self.providerCacheKey(
-                        query: query, kind: kind, source: entry.source
+                        query: query, kind: kind, source: entry.source, tmdbCredentialID: credentialID
                     ))
                     if let cached, cached == nil {
                         return (index, entry.source, saved)
@@ -418,7 +436,7 @@ public actor ArtworkRouter {
             return []
         }
 
-        guard !Task.isCancelled,
+        guard !Task.isCancelled, credentialID == tmdbCredentialID,
               configuredProviders(for: query, kind: kind).map(\.source) == providers.map(\.source)
         else { return [] }
         var found: [SourcedValue<URL>] = []
@@ -496,7 +514,8 @@ public actor ArtworkRouter {
         kind: ArtworkKind,
         source: MetadataSource,
         prefersPortraitHero: Bool = false,
-        prefersLandscapeCard: Bool = false
+        prefersLandscapeCard: Bool = false,
+        tmdbCredentialID: String? = nil
     ) -> String {
         let variant: String
         if prefersLandscapeCard { variant = "|landscape-card-v1:\(query.artworkLanguage)" }
@@ -507,7 +526,9 @@ public actor ArtworkRouter {
         } else if kind == .poster && source == .tmdb {
             variant = "|poster-language:\(query.artworkLanguage)"
         } else { variant = "" }
-        return "\(query.cacheKey(for: kind))\(variant)|provider:\(source.rawValue)"
+        // Keep a rejected user key's negative lookup out of the application's cache.
+        let credential = source == .tmdb ? tmdbCredentialID.map { "@\($0)" } ?? "" : ""
+        return "\(query.cacheKey(for: kind))\(variant)|provider:\(source.rawValue)\(credential)"
     }
 
     private func provider(for source: MetadataSource) -> (any ArtworkProvider)? {

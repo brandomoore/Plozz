@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 // MARK: - Optional music capability (additive, non-breaking)
 //
@@ -17,6 +18,12 @@ import Foundation
 // This mirrors the existing pattern where remote-subtitle search/download are
 // optional with no-op defaults on `MediaProvider`. See
 // `docs/music-library-proposal.md`.
+
+/// Searches the viewer's visible music libraries without walking the browse catalog.
+/// `nil` includes all music libraries; an empty selection includes none.
+public protocol MusicSearchProvider: MusicProvider {
+    func searchMusic(query: String, limit: Int, libraryIDs: [String]?) async throws -> MusicPage
+}
 
 /// A provider that can browse and play a music library.
 ///
@@ -77,6 +84,11 @@ public protocol MusicProvider: Sendable {
     /// method.
     func recentlyPlayedPlaylists(limit: Int, libraryIDs: [String]?) async throws -> [MusicPlaylist]
 
+    /// Search a visible music library without enumerating the whole collection.
+    /// Playlists may be account-wide. The caller must still check exact names.
+    func searchMusic(_ term: String, in libraryID: String, kind: MusicItemKind, page: PageRequest) async throws -> MusicPage
+    func tracks(by artistID: String, in libraryID: String) async throws -> [MusicTrack]
+
     /// Full detail for a single artist.
     func artist(id: String) async throws -> MusicArtist
 
@@ -108,12 +120,69 @@ public protocol MusicProvider: Sendable {
     func musicImageURL(id: String, maxWidth: Int?) -> URL?
 }
 
+package extension MusicProvider {
+    /// A failed section must not turn an otherwise empty history into a confirmed empty refresh.
+    func musicHistory<Item>(in libraries: [String], fetch: (String) async throws -> [Item]) async throws -> [Item] {
+        var items: [Item] = []
+        var failure: AppError?
+        for library in libraries {
+            try Task.checkCancellation()
+            do {
+                items += try await fetch(library)
+            } catch let error as AppError where !error.interruptsAccountReads && !error.deniesLibraryAccess {
+                failure = failure ?? error
+            }
+        }
+        if let failure {
+            if items.isEmpty { throw failure }
+            Logger(subsystem: "com.plozz.app", category: "discovery")
+                .error("Music history unavailable for part of the library selection")
+        }
+        return items
+    }
+}
+
 // MARK: - Optional capability defaults
 //
+public extension MediaProvider {
+    /// Plex timeline updates alone don't record a listen. Other servers handle
+    /// this from their own playback reports and would count a second submission.
+    func recordCompletedMusicPlay(_ progress: PlaybackProgress, event: PlaybackEvent) async throws -> Bool {
+        guard kind == .plex, event == .stop, let writer = self as? any WatchStateProviding,
+              let duration = progress.durationSeconds, duration.isFinite, duration > 0,
+              progress.positionSeconds.isFinite, progress.positionSeconds >= duration * 0.8 else { return false }
+        try await writer.setPlayed(true, itemID: progress.itemID)
+        return true
+    }
+}
+
 // Sensible no-op/empty defaults so conformers can implement incrementally
 // (e.g. browse before playback) without breaking the build, exactly like the
 // optional subtitle defaults on `MediaProvider`.
 public extension MusicProvider {
+    func searchMusic(_ term: String, in libraryID: String, kind: MusicItemKind, page: PageRequest) async throws -> MusicPage {
+        throw AppError.notFound
+    }
+
+    /// Backends whose artist IDs belong to a single library expose albums as children.
+    func tracks(by artistID: String, in libraryID: String) async throws -> [MusicTrack] {
+        guard !artistID.isEmpty, !libraryID.isEmpty else { throw AppError.accessRestricted }
+        var songs: [MusicTrack] = []
+        var seen = Set<String>()
+        while true {
+            try Task.checkCancellation()
+            let albums = try await musicItems(in: artistID, kind: .album,
+                                              page: .init(startIndex: seen.count, limit: 100), libraryIDs: [libraryID])
+            for album in albums.albums {
+                try Task.checkCancellation()
+                guard !album.id.isEmpty, seen.insert(album.id).inserted else { throw AppError.invalidResponse }
+                songs += try await tracks(in: album.id)
+            }
+            if !albums.hasMore { return songs }
+            guard !albums.albums.isEmpty else { throw AppError.invalidResponse }
+        }
+    }
+
     func artist(id: String) async throws -> MusicArtist {
         MusicArtist(id: id, name: "")
     }
@@ -195,14 +264,34 @@ public struct MusicPage: Equatable, Sendable {
     public var hasMore: Bool { endIndex < totalCount }
 }
 
-/// A snapshot of the audio fidelity an active stream is delivering, so the UI
-/// can tell the user whether they're hearing the original file (best quality)
-/// or a transcoded, lossy version.
-///
-/// The provider fills this in when it resolves a stream URL: it already knows
-/// the source codec/container and whether it asked the server to transcode, so
-/// the decision is deterministic and doesn't require a server round-trip.
+/// Native standalone music carriers, independent of the video engine and output route.
+package enum NativeMusicFormat {
+    package static let enhancedAC3Codecs = ["eac3", "ec3", "ec-3", "e-ac-3"]
+    package static let enhancedAC3Containers = ["eac3", "ec3"]
+    package static let mp4Containers = ["m4a", "m4b", "mp4"]
+
+    package static func codec(_ value: String?, container: String?) -> String? {
+        if let token = value?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(), !token.isEmpty {
+            return enhancedAC3Codecs.contains(token) ? "eac3" : token
+        }
+        guard let container else { return nil }
+        if enhancedAC3Containers.contains(container) { return "eac3" }
+        return container == "flac" ? "flac" : nil
+    }
+}
+
+/// Provider prediction of the delivered stream, refined from the playing asset
+/// when available. Neither source nor delivery format measures physical output.
 public struct PlaybackQuality: Hashable, Sendable {
+    /// Identified on the playing audio track, never inferred from a filename or output route.
+    public enum DetectedFormat: Hashable, Sendable {
+        case atmos
+        case lossless
+        case codec(String)
+    }
+
+    public package(set) var detectedFormat: DetectedFormat?
+
     /// `true` when the server streams the original file untouched (highest
     /// quality available); `false` when it's transcoding to a lossy target.
     public var isDirectPlay: Bool
