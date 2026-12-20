@@ -189,7 +189,8 @@ open Plozz.xcodeproj
 
 Run **Plozz** (tvOS) or **PlozziOS** (iOS/iPadOS) on an installed simulator.
 For the experimental native desktop build, run **PlozzMac** on My Mac
-(Apple silicon, macOS 15 or later). See [Mac support and testing](../Sources/AppShellMac/README.md).
+(Apple silicon, macOS 15 or later). For the separate Intel test image, use
+`tools/build-mac-intel.sh`. See [Mac support and testing](../Sources/AppShellMac/README.md).
 `project.yml` and `Package.swift` are authoritative: use the wrapper, not bare
 XcodeGen; never commit the generated project. Regenerate after source-file moves,
 additions, or removals.

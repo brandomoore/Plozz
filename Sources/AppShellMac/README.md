@@ -1,6 +1,9 @@
 # Native Mac app
 
-`PlozzMac` is the native target for Apple silicon on macOS 15 and later. Generate the project with
+`PlozzMac` is the native target for macOS 15 and later. The Preview and Store lanes
+target Apple silicon. The [separate Intel DMG](../../docs/release-versioning.md#intel-mac-direct-download)
+uses the same client with a separate sandbox, local setup and no iCloud sync.
+Generate the project with
 `tools/generate-project.sh`, select **PlozzMac** and run on **My Mac**. It has
 its own sandbox. Sign in locally, pair another device, or opt into iCloud Sync.
 For a standalone **Plozz Mac Preview**, use `tools/build-mac-preview.sh`.

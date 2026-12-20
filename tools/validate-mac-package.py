@@ -1,9 +1,11 @@
-"""Check the actual TestFlight installer payload, not just its Distribution XML."""
+"""Check the actual Mac app and widget in a TestFlight package or direct download."""
 
 import argparse
 from pathlib import Path
 import plistlib
+import re
 import subprocess
+import sys
 import tempfile
 
 
@@ -12,6 +14,45 @@ def entitlements(bundle):
         ["codesign", "-d", "--entitlements", "-", "--xml", str(bundle)],
         stderr=subprocess.PIPE, timeout=60,
     ))
+
+
+def validate_direct(app, release_id, build):
+    identifier = "com.thatcube.Plozz.Direct"
+    widgets = list((app / "Contents/PlugIns").glob("*.appex"))
+    if len(widgets) != 1 or widgets[0].name != "PlozzMacWidgets.appex":
+        raise ValueError("Expected one embedded Mac widget.")
+    if bool(release_id) != bool(build):
+        raise ValueError("Supply both release ID and build for distribution.")
+    host = entitlements(app)
+    groups = host.get("com.apple.security.application-groups", [])
+    if len(groups) != 1 or not re.fullmatch(r"[A-Z0-9]{10}\." + re.escape(identifier), groups[0]):
+        raise ValueError("Expected the isolated direct-download widget group.")
+    for key in ("network.client", "network.server", "files.user-selected.read-only"):
+        if host.get("com.apple.security." + key) is not True:
+            raise ValueError(f"Missing sandbox capability: {key}")
+    for bundle, claims in [(app, host), (widgets[0], entitlements(widgets[0]))]:
+        info = plistlib.loads((bundle / "Contents/Info.plist").read_bytes())
+        expected = identifier if bundle == app else identifier + ".Widgets"
+        if (info.get("CFBundleIdentifier") != expected or info.get("LSMinimumSystemVersion") != "15.0"
+                or claims.get("com.apple.security.app-sandbox") is not True
+                or claims.get("com.apple.security.application-groups") != groups
+                or claims.get("com.apple.security.get-task-allow") or claims.get("get-task-allow")
+                or any(key.startswith(("com.apple.developer.icloud", "com.apple.developer.ubiquity"))
+                       or key.endswith("aps-environment") for key in claims)):
+            raise ValueError(f"{bundle.name}: invalid direct-download identity or capabilities.")
+        if any(value and key.endswith(("ClientID", "Secret", "APIKey", "BearerToken", "ProxyBaseURL", "DSN"))
+               for key, value in info.items()):
+            raise ValueError("Direct download contains local service configuration.")
+        if bundle == app and (info.get("PlozzReleaseID", "") != release_id
+                              or info.get("PlozzReleaseChannel", "") != ("production" if release_id else "")):
+            raise ValueError("Wrong direct-download release identity.")
+        if release_id:
+            team = groups[0].split(".")[0]
+            if info.get("CFBundleVersion") != build:
+                raise ValueError(f"{bundle.name}: unexpected build.")
+            subprocess.run(["codesign", "--verify", "--strict", "-R",
+                            f'anchor apple generic and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate leaf[subject.OU] = "{team}"',
+                            bundle], check=True, timeout=60)
 
 
 def validate_payload(app, identifier, version, build, release_version, release_id):
@@ -51,6 +92,11 @@ def validate_payload(app, identifier, version, build, release_version, release_i
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    if sys.argv[1:2] == ["--direct"]:
+        parser.add_argument("--direct", nargs=3, required=True, metavar=("APP", "RELEASE_ID", "BUILD"))
+        app, release_id, build = parser.parse_args().direct
+        validate_direct(Path(app), release_id, build)
+        return
     parser.add_argument("package", type=Path)
     for key in ("identifier", "version", "build", "release_version", "release_id"):
         parser.add_argument(key)

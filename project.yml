@@ -139,7 +139,8 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: "$(PLOZZ_MAC_APP_ID)"
-        CODE_SIGN_ENTITLEMENTS: App/PlozzMac/PlozzMac.entitlements
+        PLOZZ_MAC_APP_ENTITLEMENTS: App/PlozzMac/PlozzMac.entitlements
+        CODE_SIGN_ENTITLEMENTS: "$(PLOZZ_MAC_APP_ENTITLEMENTS)"
         PRODUCT_NAME: PlozzMac
         GENERATE_INFOPLIST_FILE: YES
         TARGETED_DEVICE_FAMILY: ""

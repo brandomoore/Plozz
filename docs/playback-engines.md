@@ -889,8 +889,8 @@ headers when updating the vendored sources, and update sources, public headers,
 binary checksums, and bundled notices together.
 
 Plozz pins the playback-corrected
-[AetherEngine fork](https://github.com/brandomoore/AetherEngine/tree/ffd6f631fc2107fa76acb838358557942c6538ec)
-at commit `ffd6f631fc2107fa76acb838358557942c6538ec`, integrating upstream
+[AetherEngine fork](https://github.com/brandomoore/AetherEngine/tree/04f24ed0081674c759aa16990dc667569a32b57f)
+at commit `04f24ed0081674c759aa16990dc667569a32b57f`, integrating upstream
 **7.84.0** (`da31ca6ab0286ae2363c6a53b728f7379e81bd76`).
 Playback diagnostics show `AetherEngine v7.84.0`, read from the linked engine
 rather than a duplicated version constant. The exact fork commit remains in
@@ -1612,7 +1612,7 @@ bridging is needed. Volume Boost and song identification do not process HDMI
 bursts. A receiver may take several seconds to lock after opening, seeking or
 resuming. A successful load does not establish what the receiver decoded.
 
-This is not a native compressed HDMI handoff. The [engine](https://github.com/brandomoore/AetherEngine/blob/ffd6f631fc2107fa76acb838358557942c6538ec/Sources/AetherEngine/Audio/BitstreamOutput.swift)
+This is not a native compressed HDMI handoff. The [engine](https://github.com/brandomoore/AetherEngine/blob/04f24ed0081674c759aa16990dc667569a32b57f/Sources/AetherEngine/Audio/BitstreamOutput.swift)
 plays a silent media clip to prepare the link and sends IEC 61937 bursts
 described as linear PCM. [FFmpeg's S/PDIF muxer](https://github.com/FFmpeg/FFmpeg/blob/n9.1/libavformat/spdifenc.c)
 reads packet headers and timing, builds MAT frames for TrueHD and can drop

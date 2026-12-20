@@ -12,10 +12,15 @@ final class MacWidgetPresentationTests: XCTestCase {
     func testMacWidgetGroupsKeepReleasePreviewAndIPadViewersSeparate() {
         let app = "com.thatcube.Plozz"
         let preview = app + ".Mac"
+        let direct = app + ".Direct"
+        let directGroup = "ABCDE12345." + direct
         let releaseGroup = "ABCDE12345." + app
         let previewGroup = "ABCDE12345." + preview
         let iPadGroup = "group." + app
         for suffix in ["", ".Widgets"] {
+            XCTAssertEqual(HomeWidgetStore.macGroup(bundleID: direct + suffix, groups: [releaseGroup, previewGroup, directGroup]), directGroup)
+            XCTAssertNil(HomeWidgetStore.macGroup(bundleID: direct + suffix, groups: [releaseGroup, previewGroup, iPadGroup]))
+            XCTAssertNil(HomeWidgetStore.macGroup(bundleID: app + suffix, groups: [directGroup]))
             XCTAssertEqual(HomeWidgetStore.macGroup(bundleID: app + suffix, groups: [iPadGroup, previewGroup, releaseGroup]), releaseGroup)
             XCTAssertEqual(HomeWidgetStore.macGroup(bundleID: preview + suffix, groups: [releaseGroup, previewGroup]), previewGroup)
             XCTAssertNil(HomeWidgetStore.macGroup(bundleID: app + suffix, groups: [iPadGroup, previewGroup]))

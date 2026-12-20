@@ -1,0 +1,83 @@
+name: Intel Mac compatibility
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - .github/workflows/mac-intel.yml
+      - tools/build-mac-intel.sh
+      - tools/tests/MacIntelSmoke.swift
+  pull_request:
+    paths:
+      - App/PlozzMac/**
+      - Sources/AppShellMac/**
+      - Sources/EnginePlozzigenMac/**
+      - Package.resolved
+      - tools/validate-mac-package.py
+
+permissions:
+  contents: read
+
+concurrency:
+  group: intel-mac-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: xcode-27
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: command -v xcodegen || brew install xcodegen
+      - name: Build an ad-hoc Intel DMG without service credentials
+        id: build
+        run: tools/build-mac-intel.sh
+      - name: Link the Intel check against the packaged engine
+        env:
+          DMG: ${{ steps.build.outputs.dmg }}
+        run: |
+          products=.build/mac-intel/Build/Products/Release
+          xcrun swiftc -parse-as-library -target x86_64-apple-macosx15.0 \
+            -sdk "$(xcrun --sdk macosx --show-sdk-path)" -I "$products" -I "$products/include" \
+            -F "$products" -F "$products/PackageFrameworks" -framework AetherEngine \
+            -Xlinker -rpath -Xlinker '@executable_path/Plozz.app/Contents/Frameworks' \
+            tools/tests/MacIntelSmoke.swift -o intel-smoke
+          mkdir payload
+          cp intel-smoke Tests/SubtitlePresentationSupport/Fixtures/active-picture.webm payload/
+          cp "$DMG" "$DMG.sha256" payload/
+      - uses: actions/upload-artifact@v7
+        with:
+          name: intel-testing-only
+          path: payload/
+          retention-days: 1
+          if-no-files-found: error
+          compression-level: 0
+
+  smoke:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15-intel, macos-26-intel]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: intel-testing-only
+      - name: Verify and launch the app from the DMG, then decode silent video
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = x86_64
+          test "$(sysctl -in sysctl.proc_translated)" != 1
+          shasum -a 256 -c Plozz-Intel-testing.dmg.sha256
+          mount="$(mktemp -d "$RUNNER_TEMP/plozz-XXXXXXXX")"
+          hdiutil attach -readonly -nobrowse -mountpoint "$mount" Plozz-Intel-testing.dmg
+          trap 'hdiutil detach "$mount"' EXIT
+          ditto "$mount/Plozz.app" Plozz.app
+          codesign --verify --deep --strict Plozz.app
+          chmod +x intel-smoke
+          ./intel-smoke "$PWD/active-picture.webm"

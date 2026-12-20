@@ -118,6 +118,38 @@ PLOZZ_RELEASE_ID=release/045 fastlane beta --env fastlane
 PLOZZ_RELEASE_ID=release/045 fastlane release --env fastlane
 ```
 
+### Intel Mac direct download
+
+`tools/build-mac-intel.sh` cross-compiles the native client, widget and
+playback engine for x86_64 on macOS 15+. It prints the path to an ad-hoc
+`Plozz-Intel-testing.dmg` and creates its SHA-256 file. This is a local/CI
+test image, **not a public download**. Do not bypass Gatekeeper to install it.
+
+The direct build uses `com.thatcube.Plozz.Direct` and its own widget group.
+It requires fresh sign-in, keeps profiles local, and omits iCloud sync, push
+and machine-local service keys. Integrations requiring those keys are
+unavailable. Preview and Store identities and entitlements are unchanged.
+
+[Intel Mac compatibility](../.github/workflows/mac-intel.yml) builds with
+Xcode 27 on Apple silicon and checks the DMG on Intel macOS 15 and 26 runners.
+It checks app launch and software decodes a silent VP9 fixture through the
+bundled engine. This is not a hardware decode, HDR, display or audio test.
+
+For a separately authorized direct release, start with a clean, committed
+candidate, approved Mac notes and matching `PLOZZ_RELEASE_ID` and
+`PLOZZ_BUILD_NUMBER`. Use an existing Developer ID Application identity
+and set `PLOZZ_NOTARY_PROFILE` to an existing notarytool keychain profile.
+Run `tools/build-mac-intel.sh --distribution`. It signs with hardened runtime,
+notarizes and staples the DMG, checks Gatekeeper and writes the final checksum.
+It does not upload to GitHub or edit the website.
+
+After validation and release approval, attach **only** `Plozz-Intel.dmg` and
+`Plozz-Intel.dmg.sha256` to the matching GitHub Release. Link plozz.app to
+that release's actual asset URL, not `/releases/latest` (a newer TV/mobile
+release may have no Mac assets). Include the macOS minimum, limitations,
+checksum and exact corresponding source. Keep the [license and source
+obligations](../NOTICE.md) with the release.
+
 ### Native Mac TestFlight
 
 Use the existing `com.thatcube.Plozz` app record. Before the first Mac beta,
@@ -128,8 +160,8 @@ The public external group must already exist. No App Store submission is involve
 
 Use a separate catalog entry with `["macOS"]` on every item. The Mac beta and
 paired beta reject each other's entries. Review the Mac rendering for the exact
-candidate before archiving. The pinned engine uses `Float16` on Mac, so this
-path targets Apple silicon only. It does not distribute an Intel build.
+candidate before archiving. This path targets Apple silicon only.
+Intel builds use the independent direct-download workflow above.
 
 ```sh
 python3 tools/release-notes.py render --release-id "$PLOZZ_RELEASE_ID" --platform macOS

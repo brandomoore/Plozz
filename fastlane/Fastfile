@@ -697,7 +697,7 @@ lane :build do |options|
       output_name: target[:output_name].delete_suffix(".pkg"),
       archive_path: target[:archive_path],
       clean: false,
-      # The pinned playback engine requires native Float16 support on Mac.
+      # The Store lane remains Apple silicon only. Direct Intel builds use tools/build-mac-intel.sh.
       xcargs: mac ? "#{prov_args} ARCHS=arm64 DEAD_CODE_STRIPPING=YES" : prov_args,
       **(mac ? { destination: "generic/platform=macOS", export_options: { manageAppVersionAndBuildNumber: false } } : {}),
       **swift_package_build_options(target)

@@ -13,6 +13,37 @@ SPEC.loader.exec_module(PACKAGE)
 
 
 class MacPackageTests(unittest.TestCase):
+    def test_direct_image_is_isolated_and_cannot_carry_local_credentials(self):
+        with tempfile.TemporaryDirectory() as directory:
+            app = Path(directory) / "Plozz.app"
+            widget = app / "Contents/PlugIns/PlozzMacWidgets.appex"
+            identifier = "com.thatcube.Plozz.Direct"
+            shared = {"com.apple.security.app-sandbox": True,
+                      "com.apple.security.application-groups": ["ABCDE12345." + identifier]}
+            claims = {app: {**shared, "com.apple.security.network.client": True,
+                            "com.apple.security.network.server": True,
+                            "com.apple.security.files.user-selected.read-only": True}, widget: shared}
+            for bundle, suffix in [(app, ""), (widget, ".Widgets")]:
+                (bundle / "Contents").mkdir(parents=True)
+                (bundle / "Contents/Info.plist").write_bytes(plistlib.dumps(
+                    {"CFBundleIdentifier": identifier + suffix, "LSMinimumSystemVersion": "15.0"}))
+            with patch.object(PACKAGE, "entitlements", side_effect=claims.__getitem__):
+                PACKAGE.validate_direct(app, "", "")
+                with self.assertRaisesRegex(ValueError, "release identity"):
+                    PACKAGE.validate_direct(app, "release/080", "80")
+                for bundle, key, value in [
+                    (widget, "com.apple.security.application-groups", ["ABCDE12345.com.thatcube.Plozz"]),
+                    (app, "com.apple.security.app-sandbox", False),
+                    (app, "com.apple.developer.icloud-services", ["CloudKit"]),
+                    (widget, "com.apple.security.get-task-allow", True),
+                ]:
+                    with self.subTest(key=key), patch.dict(claims[bundle], {key: value}), self.assertRaises(ValueError):
+                        PACKAGE.validate_direct(app, "", "")
+                path = app / "Contents/Info.plist"
+                path.write_bytes(plistlib.dumps({**plistlib.loads(path.read_bytes()), "TMDBBearerToken": "fixture"}))
+                with self.assertRaisesRegex(ValueError, "local service configuration"):
+                    PACKAGE.validate_direct(app, "", "")
+
     def test_export_requires_the_selected_release_and_matching_sandboxed_widget(self):
         with tempfile.TemporaryDirectory() as directory:
             app = Path(directory) / "Payload/PlozzMac.app"
