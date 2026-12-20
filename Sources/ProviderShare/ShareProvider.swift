@@ -50,6 +50,10 @@ public struct ShareProvider: MediaLibraryQueryProviding, LibraryStudioProviding,
         )
     }
 
+    public var rawFileBrowserRootID: String {
+        ShareCatalogID.fileBrowserID(for: fileBrowserLibrary.id)
+    }
+
     public func supportedSortFields(
         in containerID: String,
         kind: MediaItemKind

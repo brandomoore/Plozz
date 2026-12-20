@@ -398,7 +398,7 @@ final class PlaybackSettingsHostedTests: XCTestCase {
         XCTAssertEqual(frame.midY, try XCTUnwrap(profileFocusFrames(in: window).dropFirst().first).midY, accuracy: 1)
         navigation.push(.trailersAndMusic)
         try await checkFocusTargets(8)
-        playback.settings.cinemaPreviews.trailerFolderKey = libraries.last?.key
+        playback.settings.cinemaPreviews.trailerFolder = .init(libraryKey: try XCTUnwrap(libraries.last?.key))
         _ = try visibleText(in: window, attachment: "Automatic-trailers-TV")
         playback.settings.cinemaPreviews = .init(source: .server)
         try await checkFocusTargets(3)

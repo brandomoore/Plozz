@@ -80,7 +80,7 @@ final class CinemaPreviewDiscoveryTests: XCTestCase {
             var settings = PlaybackSettings.default.cinemaPreviews
             let empty = try await discovery(settings, accounts).previews(for: feature, startPosition: 0)
             XCTAssertTrue(empty.isEmpty)
-            settings.trailerFolderKey = "nas:folder"
+            settings.trailerFolder = .init(libraryKey: "nas:folder")
             let hidden = try await discovery(settings, accounts, hidden: ["nas:folder"]).previews(for: feature, startPosition: 0)
             XCTAssertTrue(hidden.isEmpty)
             let result = try await discovery(settings, accounts).previews(for: feature, startPosition: 0)
@@ -89,6 +89,33 @@ final class CinemaPreviewDiscoveryTests: XCTestCase {
             XCTAssertEqual(result.first?.clip.libraryID, "folder")
             XCTAssertNil(result.first?.advertised)
         }
+    }
+
+    func testFolderRevalidatesAncestryAndOnlyRecursesWhenSelected() async throws {
+        let origin = PreviewProvider(.plex)
+        let folder = PreviewProvider(.mediaShare, id: "nas", libraryIDs: ["folder"], directories: [
+            "folder": [.init(id: "media", title: "Media", kind: .folder), clip("unrelated")],
+            "media": [.init(id: "trailers", title: "Trailers", kind: .folder)],
+            "trailers": [clip("first"), .init(id: "soon", title: "Soon", kind: .folder),
+                         MediaItem(id: "private", title: "Private", kind: .folder, libraryID: "other")],
+            "soon": [.init(id: "media", title: "Loop", kind: .folder), clip("second")],
+            "private": [clip("wrong")]
+        ])
+        let path = [CinemaTrailerFolder.Child(id: "media", title: "Media"), .init(id: "trailers", title: "Trailers")]
+        var settings = CinemaPreviewSettings(source: .plozz, trailerCount: 5,
+                                             trailerFolder: .init(libraryKey: "nas:folder", path: path))
+        let accounts = [origin.resolved, folder.resolved]
+        let direct = try await discovery(settings, accounts).previews(for: feature, startPosition: 0)
+        XCTAssertEqual(direct.map(\.clip.id), ["first"])
+        settings.trailerFolder?.includeSubfolders = true
+        let nested = try await discovery(settings, accounts).previews(for: feature, startPosition: 0)
+        XCTAssertEqual(nested.map(\.clip.id), ["first", "second"])
+        settings.trailerFolder?.path.removeFirst()
+        let stale = try await discovery(settings, accounts).previews(for: feature, startPosition: 0)
+        XCTAssertTrue(stale.isEmpty)
+        let reads = await folder.requests.filter { $0.hasPrefix("folder:") }
+        XCTAssertEqual(reads, ["folder:folder", "folder:media", "folder:trailers",
+                               "folder:folder", "folder:media", "folder:trailers", "folder:soon", "folder:folder"])
     }
 
     func testSavedPlaybackScopeAndCountSelectTheRightQueueForEachProvider() async throws {
@@ -597,6 +624,7 @@ private actor PreviewProvider: LibraryCatalogCandidateProviding {
     private let native: [CinemaPreview]
     private let nativeError: AppError?
     private let libraryIDs: [String]
+    private let directories: [String: [MediaItem]]
     private let recent: [MediaItem]
     private let recommendations: [MediaItem]
     private let clips: [String: [MediaItem]]
@@ -611,6 +639,7 @@ private actor PreviewProvider: LibraryCatalogCandidateProviding {
         recommendations: [MediaItem] = [], clips: [String: [MediaItem]] = [:], matches: [MediaItem] = [],
         offline: Bool = false, unavailable: Bool = false, denyTrailersFor: String? = nil,
         libraryIDs: [String] = ["movies"], nativeError: AppError? = nil,
+        directories: [String: [MediaItem]] = [:],
         onNative: @escaping @MainActor @Sendable () -> Void = {}
     ) {
         let server = MediaServer(id: id, name: "Server", baseURL: URL(fileURLWithPath: "/fixture"), provider: kind)
@@ -619,6 +648,7 @@ private actor PreviewProvider: LibraryCatalogCandidateProviding {
         self.native = native
         self.nativeError = nativeError
         self.libraryIDs = libraryIDs
+        self.directories = directories
         recent = latest
         self.recommendations = recommendations
         self.clips = clips
@@ -665,6 +695,10 @@ private actor PreviewProvider: LibraryCatalogCandidateProviding {
     func item(id: String) async throws -> MediaItem { throw AppError.notFound }
     func children(of itemID: String) async throws -> [MediaItem] { [] }
     func items(in containerID: String, kind: MediaItemKind, page: PageRequest) async throws -> MediaPage {
+        if kind == .folder, let entries = directories[containerID] {
+            requests.append("folder:\(containerID)")
+            return MediaPage(items: entries, startIndex: 0, totalCount: entries.count)
+        }
         if kind == .folder, containerID == "folder", libraryIDs.contains(containerID) {
             return MediaPage(items: recent, startIndex: 0, totalCount: recent.count)
         }

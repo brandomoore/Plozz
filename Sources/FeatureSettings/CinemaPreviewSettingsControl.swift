@@ -9,15 +9,17 @@ public extension EnvironmentValues {
 
 /// Only the active profile's video libraries contribute choices. A live-only
 /// IPTV account must not look like a movie library while discovery is pending.
-public struct CinemaPreviewSettingsSupport: Equatable, Sendable {
+public struct CinemaPreviewSettingsSupport: Sendable {
     let hasPlexMovies: Bool
     let hasEpisodeServer: Bool
     let trailerLibraries: [AggregatedLibrary]
     let trailerFolders: [AggregatedLibrary]
+    let folderAccounts: [String: ResolvedAccount]
     var hasServer: Bool { hasPlexMovies || hasEpisodeServer }
 
     public init?(
-        isKids: Bool, accounts: [Account], libraries: LoadState<[AggregatedLibrary]>, disabledLibraryKeys: Set<String>
+        isKids: Bool, accounts: [Account], libraries: LoadState<[AggregatedLibrary]>, disabledLibraryKeys: Set<String>,
+        resolvedAccounts: [ResolvedAccount] = []
     ) {
         guard !isKids, libraries != .empty else { return nil }
         let inventory = Dictionary(grouping: libraries.value ?? [], by: \.accountID)
@@ -26,6 +28,7 @@ public struct CinemaPreviewSettingsSupport: Equatable, Sendable {
         var episodeServer = false
         var choices: [AggregatedLibrary] = []
         var folders: [AggregatedLibrary] = []
+        var sources: [String: ResolvedAccount] = [:]
         for account in accounts {
             let provider = account.server.provider
             guard provider != .subsonic else { continue }
@@ -37,8 +40,23 @@ public struct CinemaPreviewSettingsSupport: Equatable, Sendable {
                 choices += video.filter {
                     $0.providerKind == provider && CinemaPreviewSettings.offersTrailers($0.library, on: provider)
                 }
-                folders += video.filter {
-                    $0.providerKind == provider && CinemaPreviewSettings.offersTrailerFolder($0.library, on: provider)
+                let resolved = resolvedAccounts.first {
+                    $0.account.id == account.id && $0.provider.session.server.id == account.server.id
+                        && $0.provider.session.userID == account.userID && $0.provider.kind == provider
+                        && $0.provider.sharesLibraryInventoryAcrossProfiles
+                }
+                if provider != .mediaShare || !disabledLibraryKeys.contains(where: { $0.hasPrefix("\(account.id):") }) {
+                    if let browser = resolved?.provider as? any MediaFileBrowsing, provider == .mediaShare {
+                        folders.append(AggregatedLibrary(
+                            accountID: account.id, accountName: account.userName, serverName: account.server.name,
+                            providerKind: provider, library: browser.fileBrowserLibrary
+                        ))
+                    } else {
+                        folders += video.filter {
+                            $0.providerKind == provider && CinemaPreviewSettings.offersTrailerFolder($0.library, on: provider)
+                        }
+                    }
+                    sources[account.id] = resolved
                 }
             } else if provider == .iptv {
                 continue
@@ -54,6 +72,7 @@ public struct CinemaPreviewSettingsSupport: Equatable, Sendable {
         hasEpisodeServer = episodeServer
         trailerLibraries = choices
         trailerFolders = folders
+        folderAccounts = sources
     }
 
     func isEnabled(_ settings: CinemaPreviewSettings) -> Bool {
@@ -154,9 +173,17 @@ struct CinemaPreviewLibrariesPage: View {
 private struct CinemaPreviewSettingsControl: View {
     @Binding var settings: CinemaPreviewSettings
     let support: CinemaPreviewSettingsSupport
+    #if !os(tvOS)
+    @State private var choosingFolder = false
+    #endif
 
     var body: some View {
         SettingsSectionGroup { controls }
+            #if !os(tvOS)
+            .settingsPageDestination(isPresented: $choosingFolder) {
+                TrailerFolderSources(selection: $settings.trailerFolder) { choosingFolder = false }
+            }
+            #endif
     }
 
     @ViewBuilder private var controls: some View {
@@ -211,8 +238,8 @@ private struct CinemaPreviewSettingsControl: View {
                 Toggle("Hide watched trailers", isOn: $settings.hideWatchedTrailers)
             }
             if settings.source != .server, settings.source != .discover {
-                if support.trailerFolders.isEmpty && settings.trailerFolderKey == nil {
-                    Text("To use your own trailers, connect a dedicated network share as Personal Videos.")
+                if support.trailerFolders.isEmpty && settings.trailerFolder == nil {
+                    Text("To use your own trailer folder, connect a network share.")
                         .settingsHelperText()
                 } else {
                     folderPicker
@@ -233,24 +260,26 @@ private struct CinemaPreviewSettingsControl: View {
         }
     }
 
-    private var folderPicker: some View {
-        SettingsMenuRow(
-            title: "Trailer folder", value: folderLabel,
-            subtitle: "Choose a folder containing only trailers. For movie actions, end each filename with a movie ID, like [tmdb-123]."
-        ) {
-            Picker("Trailer folder", selection: $settings.trailerFolderKey) {
-                Text("None").tag(String?.none)
-                ForEach(support.trailerFolders, id: \.key) { folder in
-                    Text("\(folder.library.displayName) · \(folder.serverName)").tag(Optional(folder.key))
-                }
-            }
-        }
+    @ViewBuilder private var folderPicker: some View {
+        let label = SettingsDisclosureLabel { Text("Trailer folder") } value: { folderLabel }
+        #if os(tvOS)
+        SettingsPageLink {
+            TrailerFolderSources(selection: $settings.trailerFolder)
+        } label: { label }
         .accessibilityIdentifier("cinema-previews-folder")
+        #else
+        Button {
+            choosingFolder = true
+        } label: { label }
+        .settingsActionRow()
+        .accessibilityIdentifier("cinema-previews-folder")
+        #endif
     }
 
     private var folderLabel: Text {
-        guard let key = settings.trailerFolderKey else { return Text("None") }
-        return support.trailerFolders.first { $0.key == key }?.library.displayName ?? Text("Unavailable")
+        guard let folder = settings.trailerFolder else { return Text("None") }
+        guard let root = support.trailerFolders.first(where: { $0.key == folder.libraryKey }) else { return Text("Unavailable") }
+        return Text(verbatim: root.trailerPath(folder.path))
     }
 
     private var sourceNote: LocalizedStringResource {

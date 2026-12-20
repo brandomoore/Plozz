@@ -4,9 +4,16 @@ import XCTest
 final class CinemaPreviewSettingsTests: XCTestCase {
     func testOnlyExplicitUnambiguousFolderMovieTagsAllowLookup() {
         XCTAssertEqual(CinemaPreview.folderMovieID(in: "Trailer [TMDb-123]"), 123)
+        XCTAssertEqual(CinemaPreview.folderMovieID(in: "Trailer [TMDb-123].mp4"), 123)
         for name in ["Movie (2027)", "[tmdb-0]", "[tmdb-1] [tmdb-2]", "[tmdb-12] extra", "[tmdb-+1]"] {
             XCTAssertNil(CinemaPreview.folderMovieID(in: name))
         }
+    }
+
+    func testExistingTrailerLibraryRemainsRootOnly() throws {
+        let json = #"{"isEnabled":true,"trailerFolderKey":"nas:root"}"#
+        let settings = try JSONDecoder().decode(CinemaPreviewSettings.self, from: Data(json.utf8))
+        XCTAssertEqual(settings.trailerFolder, .init(libraryKey: "nas:root"))
     }
 
     func testMissingPreferenceInheritsAutomaticButSavedOffAndUnknownSettingsStayOff() throws {
@@ -59,7 +66,7 @@ final class CinemaPreviewSettingsTests: XCTestCase {
             isEnabled: true, source: .plozz, playBefore: .both, trailerCount: 4,
             hideWatchedMovies: false, hideWatchedTrailers: false,
             libraries: .init(order: ["b:movies", "a:movies"], hidden: ["a:movies"]),
-            trailerFolderKey: "nas:trailers"
+            trailerFolder: .init(libraryKey: "nas:trailers", path: [.init(id: "a", title: "Upcoming")], includeSubfolders: true)
         )
         model.settings.cinemaPreviews = previews
         XCTAssertEqual(guest.load().cinemaPreviews, previews)

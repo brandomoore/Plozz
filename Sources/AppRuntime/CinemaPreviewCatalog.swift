@@ -106,7 +106,8 @@ actor CinemaPreviewCatalog {
         }
     }
 
-    func standaloneTrailers(in key: String) async throws -> [CinemaPreview] {
+    func standaloneTrailers(in folder: CinemaTrailerFolder) async throws -> [CinemaPreview] {
+        let key = folder.libraryKey
         guard !libraries.hidden.contains(key),
               let account = inventory.first(where: { key.hasPrefix("\($0.account.id):") }),
               account.provider.kind == .mediaShare || account.provider.kind.usesMediaBrowserAPI,
@@ -114,27 +115,71 @@ actor CinemaPreviewCatalog {
         let id = account.account.id
         let libraryID = String(key.dropFirst(id.count + 1))
         guard !libraryID.isEmpty, scope.allows(accountID: id, libraryID: libraryID) else { return [] }
+        let isShare = account.provider.kind == .mediaShare
+        guard !isShare || scope.disabledLibraryIDs(for: id).isEmpty else { return [] }
         let results: [[CinemaPreview]] = try await collect(
-            [account], key: \.account.id, budget: .milliseconds(850)
+            [account], key: \.account.id, budget: .milliseconds(1500)
         ) { [checkCurrent] account in
             let provider = account.provider
-            guard try await provider.libraries().contains(where: {
-                $0.id == libraryID && CinemaPreviewSettings.offersTrailerFolder($0, on: provider.kind)
-            }) else { return [] }
-            try await checkCurrent()
-            let page = PageRequest(limit: Self.shelfSize, sort: .init(field: .dateAdded, direction: .descending))
-            let files = try await provider.items(in: libraryID, kind: .folder, page: page)
-            return files.items.prefix(Self.shelfSize).compactMap { file in
-                guard file.kind == .video, file.libraryID == nil || file.libraryID == libraryID,
-                      file.sourceAccountID == nil || file.sourceAccountID == id,
-                      file.selectedSourceAccountID == nil || file.selectedSourceAccountID == id,
-                      file.runtime.map({ $0 > 0 && $0 <= 600 }) ?? true,
-                      !file.isExtra || file.isTrailer else { return nil }
-                // Standalone files don't establish which movie they advertise.
-                var clip = file.taggingSource(id).taggingLibrary(libraryID)
-                clip.allowsTitleBasedMetadataMatching = false
-                return CinemaPreview(clip: clip, isTrailer: true)
+            let available: [MediaLibrary]
+            if isShare, let browser = provider as? any MediaFileBrowsing {
+                available = [browser.fileBrowserLibrary]
+            } else {
+                available = try await provider.libraries()
             }
+            guard let library = available.first(where: { $0.id == libraryID }),
+                  CinemaPreviewSettings.offersTrailerFolder(library, on: provider.kind),
+                  library.synthesizedName != .browseFiles || !folder.path.isEmpty else { return [] }
+            var current = CinemaTrailerFolder.rootID(library, provider: provider)
+            var visited: Set<String> = [current]
+            var remaining = 32
+            // Re-establish every parent link. Never treat a saved child ID as an access grant.
+            for child in folder.path {
+                guard visited.insert(child.id).inserted else { return [] }
+                var offset = 0
+                while remaining > 0 {
+                    try await checkCurrent()
+                    remaining -= 1
+                    let page = try await provider.items(in: current, kind: .folder, page: .init(startIndex: offset, limit: 200))
+                    let entries = CinemaTrailerFolder.children(in: page, accountID: id, libraryID: libraryID)
+                    if entries.contains(where: { $0.kind == .folder && $0.id == child.id }) {
+                        current = child.id
+                        break
+                    }
+                    guard page.hasMore, page.endIndex > offset else { return [] }
+                    offset = page.endIndex
+                }
+                guard current == child.id else { return [] }
+            }
+            var pending = [current]
+            var clips: [CinemaPreview] = []
+            while !pending.isEmpty, remaining > 0 {
+                let directory = pending.removeFirst()
+                var offset = 0
+                while remaining > 0 {
+                    try await checkCurrent()
+                    remaining -= 1
+                    let request = PageRequest(startIndex: offset, limit: 200, sort: .init(field: .dateAdded, direction: .descending))
+                    let page = try await provider.items(in: directory, kind: .folder, page: request)
+                    for file in CinemaTrailerFolder.children(in: page, accountID: id, libraryID: libraryID) {
+                        if file.kind == .folder {
+                            if folder.includeSubfolders, pending.count < remaining, visited.insert(file.id).inserted {
+                                pending.append(file.id)
+                            }
+                            continue
+                        }
+                        guard file.runtime.map({ $0 > 0 && $0 <= 600 }) ?? true,
+                              !file.isExtra || file.isTrailer else { continue }
+                        var clip = file.taggingSource(id).taggingLibrary(libraryID)
+                        clip.allowsTitleBasedMetadataMatching = false
+                        clips.append(CinemaPreview(clip: clip, isTrailer: true))
+                        if clips.count == Self.shelfSize { return clips }
+                    }
+                    guard page.hasMore, page.endIndex > offset else { break }
+                    offset = page.endIndex
+                }
+            }
+            return clips
         }
         return results.flatMap { $0 }
     }

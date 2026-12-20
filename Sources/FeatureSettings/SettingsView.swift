@@ -431,7 +431,8 @@ public struct SettingsView: View {
         CinemaPreviewSettingsSupport(
             isKids: activeProfile.isKids,
             accounts: accounts.filter { isAccountIncludedInActiveProfile($0.id) },
-            libraries: librariesStore.state, disabledLibraryKeys: homeVisibility.visibility.disabledKeys
+            libraries: librariesStore.state, disabledLibraryKeys: homeVisibility.visibility.disabledKeys,
+            resolvedAccounts: homeRowAccounts
         )
     }
 

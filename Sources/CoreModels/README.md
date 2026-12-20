@@ -155,8 +155,9 @@ checks, not an atomic transaction with either remote service.
   1–5 for Automatic and Plozz, 0–5 for Plex in Server (zero requests the
   pre-roll only). Switching from zero to library picks starts at two.
   Jellyfin and Emby determine their own count in Server mode. A separate
-  optional `trailerFolderKey` selects one account-scoped library for standalone
-  clips; it never defaults to an existing folder. The profile's
+  optional `CinemaTrailerFolder` stores an account-scoped library key, the
+  provider IDs and display names from root to selection, and a recursion opt-in.
+  Legacy `trailerFolderKey` selections remain root-only. The profile's
   `LibraryContentLayout` uses `AggregatedLibrary.key` for Plozz trailer picks,
   independently of the order and visibility of shortcuts in navigation.
 - `LosslessAudioSettingsStore` defaults on and remains device-local across

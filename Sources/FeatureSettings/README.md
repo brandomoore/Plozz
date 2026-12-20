@@ -281,11 +281,15 @@ can still use library trailers. External YouTube links never autoplay.
 Without a native queue provider the source menu is hidden. In Server mode
 Jellyfin and Emby control the entire intro sequence.
 
-For **Trailer folder**, connect a dedicated share (such as SMB or WebDAV) as
-Personal Videos, or select a Jellyfin or Emby folder library. Put only trailer
-videos at its top level. Automatic, Mixed and My Libraries can use the selected
-folder, not arbitrary files from other shares. The first 24 entries are checked;
-known runtimes over ten minutes are excluded. To enable movie actions, name a
+For **Trailer folder**, open a connected network share (such as SMB or WebDAV)
+or a Jellyfin or Emby folder library. Browse to a directory containing only
+trailers and choose **Use this folder**. **Include subfolders** is off by
+default. **None** clears the selection. Indexed shares require a subfolder
+and are unavailable if a profile has disabled any of that share's libraries.
+Plex and Silo do not expose this file browser.
+Automatic, Mixed and My Libraries recheck the path before using it. A bounded
+scan checks up to 32 directory pages and collects up to 24 clips; known
+runtimes over ten minutes are excluded. To enable movie actions, name a
 clip `Movie title [tmdb-123].mp4` using the actual TMDB movie ID. Only the ID
 is looked up, not the filename. Without a verified match the clip can still play
 without movie actions. Plozz supplies no trailer feed and requires no Plex Pass

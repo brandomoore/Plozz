@@ -72,8 +72,8 @@ public final class CinemaPreviewDiscovery {
         }
         if settings.source == .automatic {
             var trailers = result.filter(\.isTrailer)
-            if let key = settings.trailerFolderKey {
-                trailers += try await standalone(in: key, for: item, catalog: catalog)
+            if let folder = settings.trailerFolder {
+                trailers += try await standalone(in: folder, for: item, catalog: catalog)
             }
             if kind != .plex, result.isEmpty, trailers.isEmpty {
                 trailers += try await discover(for: item, kind: kind, catalog: catalog, includeOrigin: false)
@@ -176,8 +176,8 @@ public final class CinemaPreviewDiscovery {
         }
     }
 
-    private func standalone(in key: String, for feature: MediaItem, catalog: CinemaPreviewCatalog) async throws -> [CinemaPreview] {
-        let clips = try await catalog.standaloneTrailers(in: key)
+    private func standalone(in folder: CinemaTrailerFolder, for feature: MediaItem, catalog: CinemaPreviewCatalog) async throws -> [CinemaPreview] {
+        let clips = try await catalog.standaloneTrailers(in: folder)
         let eligible = clips.compactMap { preview -> CinemaPreview? in
             guard let owner = preview.clip.sourceAccountID else { return nil }
             return validated(preview, owner: owner, feature: feature)
@@ -342,8 +342,8 @@ public final class CinemaPreviewDiscovery {
 
     private func curated(for feature: MediaItem, catalog: CinemaPreviewCatalog) async throws -> [CinemaPreview] {
         var result: [CinemaPreview] = []
-        if settings.source != .automatic, let key = settings.trailerFolderKey {
-            let clips = try await standalone(in: key, for: feature, catalog: catalog)
+        if settings.source != .automatic, let folder = settings.trailerFolder {
+            let clips = try await standalone(in: folder, for: feature, catalog: catalog)
             result = queue(clips, excluding: [], limit: settings.trailerCount)
             if result.count == settings.trailerCount { return result }
         }

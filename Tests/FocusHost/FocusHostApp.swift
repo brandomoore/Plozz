@@ -124,6 +124,8 @@ struct FocusHostApp: App {
                 LiveTVRootFixture()
             } else if ProcessInfo.processInfo.arguments.contains("--multiview-fixture") {
                 MultiviewFixture()
+            } else if ProcessInfo.processInfo.arguments.contains("--trailer-folder-fixture") {
+                TrailerFolderFixture()
             } else if ProcessInfo.processInfo.arguments.contains("--disc-review-fixture") {
                 DiscReviewFixture()
             } else if ProcessInfo.processInfo.arguments.contains("--detail-information-fixture") {

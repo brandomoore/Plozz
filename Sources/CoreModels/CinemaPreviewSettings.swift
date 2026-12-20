@@ -1,5 +1,42 @@
 import Foundation
 
+public struct CinemaTrailerFolder: Codable, Equatable, Hashable, Sendable {
+    public struct Child: Codable, Hashable, Identifiable, Sendable {
+        public let id: String
+        public let title: String
+
+        public init(id: String, title: String) {
+            self.id = id
+            self.title = title
+        }
+    }
+
+    public let libraryKey: String
+    public var path: [Child]
+    public var includeSubfolders: Bool
+
+    public init(libraryKey: String, path: [Child] = [], includeSubfolders: Bool = false) {
+        self.libraryKey = libraryKey
+        self.path = path
+        self.includeSubfolders = includeSubfolders
+    }
+
+    public static func rootID(_ library: MediaLibrary, provider: any MediaProvider) -> String {
+        (provider as? any MediaFileBrowsing)?.rawFileBrowserRootID ?? library.id
+    }
+
+    public static func children(
+        in page: MediaPage, accountID: String, libraryID: String
+    ) -> [MediaItem] {
+        page.items.filter {
+            !$0.id.isEmpty && ($0.kind == .folder || $0.kind == .video)
+                && ($0.libraryID == nil || $0.libraryID == libraryID)
+                && ($0.sourceAccountID == nil || $0.sourceAccountID == accountID)
+                && ($0.selectedSourceAccountID == nil || $0.selectedSourceAccountID == accountID)
+        }
+    }
+}
+
 /// Per-profile preferences for previews before a movie or episode.
 public struct CinemaPreviewSettings: Codable, Equatable, Hashable, Sendable {
     public static var title: LocalizedStringResource { "Trailers before playback" }
@@ -39,11 +76,12 @@ public struct CinemaPreviewSettings: Codable, Equatable, Hashable, Sendable {
     public var hideWatchedMovies: Bool
     public var hideWatchedTrailers: Bool
     public var libraries: LibraryContentLayout
-    public var trailerFolderKey: String?
+    public var trailerFolder: CinemaTrailerFolder?
+    private enum LegacyKey: CodingKey { case trailerFolderKey }
 
     public static func offersTrailerFolder(_ library: MediaLibrary, on provider: ProviderKind) -> Bool {
         library.kind == .folder && !library.isMusic && !library.isServerCollectionDirectory
-            && ((provider == .mediaShare && library.synthesizedName != .browseFiles) || provider.usesMediaBrowserAPI)
+            && (provider == .mediaShare || provider.usesMediaBrowserAPI)
     }
 
     public static func offersTrailers(_ library: MediaLibrary, on provider: ProviderKind) -> Bool {
@@ -62,7 +100,7 @@ public struct CinemaPreviewSettings: Codable, Equatable, Hashable, Sendable {
         hideWatchedMovies: Bool = true,
         hideWatchedTrailers: Bool = true,
         libraries: LibraryContentLayout = .init(),
-        trailerFolderKey: String? = nil
+        trailerFolder: CinemaTrailerFolder? = nil
     ) {
         self.isEnabled = isEnabled
         self.source = source
@@ -71,12 +109,13 @@ public struct CinemaPreviewSettings: Codable, Equatable, Hashable, Sendable {
         self.hideWatchedMovies = hideWatchedMovies
         self.hideWatchedTrailers = hideWatchedTrailers
         self.libraries = libraries
-        self.trailerFolderKey = trailerFolderKey
+        self.trailerFolder = trailerFolder
     }
 
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         let defaults = Self()
+        let legacy = try decoder.container(keyedBy: LegacyKey.self)
         self.init(
             isEnabled: try values.decodeIfPresent(Bool.self, forKey: .isEnabled) ?? false,
             source: try values.decodeIfPresent(Source.self, forKey: .source) ?? defaults.source,
@@ -87,7 +126,8 @@ public struct CinemaPreviewSettings: Codable, Equatable, Hashable, Sendable {
             hideWatchedTrailers: try values.decodeIfPresent(Bool.self, forKey: .hideWatchedTrailers)
                 ?? defaults.hideWatchedTrailers,
             libraries: try values.decodeIfPresent(LibraryContentLayout.self, forKey: .libraries) ?? .init(),
-            trailerFolderKey: try values.decodeIfPresent(String.self, forKey: .trailerFolderKey)
+            trailerFolder: try values.decodeIfPresent(CinemaTrailerFolder.self, forKey: .trailerFolder)
+                ?? legacy.decodeIfPresent(String.self, forKey: .trailerFolderKey).map { .init(libraryKey: $0) }
         )
     }
 }
