@@ -32,7 +32,7 @@ public struct LosslessAudioControl: View {
 struct HDMIAudioPassthroughControl: View {
     @AppStorage(HDMIAudioPassthrough.storageKey) private var mode = HDMIAudioPassthrough.off
     @State private var showsRoom = false
-    private var value: Text { mode == .off ? Text("Off") : Text("\(mode.formats.count) enabled") }
+    private var value: Text { mode == .off ? Text("Off") : Text("\(mode.formats.count) selected") }
 
     var body: some View {
         Button { showsRoom = true } label: {

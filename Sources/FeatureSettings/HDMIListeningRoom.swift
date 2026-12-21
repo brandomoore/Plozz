@@ -103,7 +103,7 @@ struct HDMIListeningRoom: View {
     @FocusState private var focused: Control?
 
     private enum Control: Hashable {
-        case choice(HDMIAudioSample), listen, options
+        case choice(HDMIAudioSample), listen
     }
 
     private var highlightedSample: HDMIAudioSample {
@@ -139,7 +139,7 @@ struct HDMIListeningRoom: View {
                     .animation(reduceMotion ? nil : .timingCurve(0.22, 0.04, 0.12, 1, duration: 0.76), value: full)
                     .accessibilityHidden(true)
                 if let test {
-                    HDMITrialControls(test: test, selection: selection) { result in
+                    HDMITrialControls(test: test, selection: selection, showsSetup: $showsSetup) { result in
                         if case .encoded(let format) = test.sample, let result { set(format, enabled: result) }
                         closeTrial()
                     }
@@ -187,7 +187,13 @@ struct HDMIListeningRoom: View {
         .alert("Apple TV setup", isPresented: $showsSetup) {
             Button("Done", role: .cancel) {}
         } message: {
-            Text("HDMI only. In Apple TV Settings → Video and Audio, turn off Enhance Dialogue and Reduce Loud Sounds. Under Audio Format, turn off Continuous Audio Connection and turn on Dolby Atmos.")
+            Text("""
+            Connect Apple TV directly to your receiver or soundbar over HDMI.
+
+            In Settings → Video and Audio, turn off Enhance Dialogue and Reduce Loud Sounds. Under Audio Format, turn off Continuous Audio Connection and turn on Dolby Atmos if available.
+
+            Start at low volume. Stop if you hear static. To confirm passthrough, check your receiver’s input display for the format you’re testing. For example, AC-3 may appear as Dolby Digital.
+            """)
         }
         .alert("Enable experimental passthrough?", isPresented: Binding(
             get: { pending != nil }, set: { if !$0 { pending = nil } }
@@ -201,28 +207,25 @@ struct HDMIListeningRoom: View {
 
     private var actions: some View {
         HStack(spacing: 28) {
-            Spacer(minLength: 0)
             Button { test = HDMIListeningTest(selectedSample) } label: {
-                (selectedSample == .height ? Text("Test heights") : Text("Test \(selectedSample.name)"))
-                    .frame(minWidth: 335)
+                selectedSample == .height ? Text("Test heights") : Text("Test \(selectedSample.name)")
             }
             .focused($focused, equals: .listen)
             .accessibilityIdentifier("hdmi-test")
             .onMoveCommand { direction in
                 if direction == .left || direction == .up { focused = .choice(selectedSample) }
             }
-            Menu {
-                Button("Apple TV setup") { showsSetup = true }
-                if !selection.formats.isEmpty {
+            HDMISetupButton(showsSetup: $showsSetup)
+            if !selection.formats.isEmpty {
+                Menu {
                     Button("Turn all off") { selection = .off }
+                } label: {
+                    Image(systemName: "ellipsis")
                 }
-            } label: {
-                Image(systemName: "ellipsis")
+                .accessibilityLabel("More options")
             }
-            .accessibilityLabel("More options")
-            .focused($focused, equals: .options)
-            Spacer(minLength: 0)
         }
+        .frame(maxWidth: .infinity)
     }
 
     private var choices: some View {
@@ -282,9 +285,19 @@ struct HDMIListeningRoom: View {
     }
 }
 
+private struct HDMISetupButton: View {
+    @Binding var showsSetup: Bool
+
+    var body: some View {
+        Button("Troubleshooting") { showsSetup = true }
+            .accessibilityIdentifier("hdmi-troubleshooting")
+    }
+}
+
 private struct HDMITrialControls: View {
     let test: HDMIListeningTest
     let selection: HDMIAudioPassthrough
+    @Binding var showsSetup: Bool
     let finish: (Bool?) -> Void
     @Environment(\.makeHDMIAudioTestPlayer) private var makePlayer
     @Environment(\.themePalette) private var palette
@@ -304,8 +317,13 @@ private struct HDMITrialControls: View {
                 } else {
                     Text("Start at low volume. Incompatible equipment may play loud static.")
                 }
-                Button("Start test", systemImage: "play.fill") { test.start(makePlayer) }
-                    .accessibilityIdentifier("hdmi-start")
+                HStack(spacing: 36) {
+                    Button("Start test", systemImage: "play.fill") { test.start(makePlayer) }
+                        .accessibilityIdentifier("hdmi-start")
+                    if test.sample != .lpcm {
+                        HDMISetupButton(showsSetup: $showsSetup)
+                    }
+                }
             case .preparing, .playing:
                 if test.phase == .preparing {
                     Text("Preparing HDMI…")

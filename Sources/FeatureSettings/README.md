@@ -774,7 +774,9 @@ neutral glass. Reduce Motion keeps the channel cues without moving ribbons
 or reflections.
 The controls stay editable on all outputs. Passthrough requires HDMI as the only audio output.
 In Apple TV Settings → Video and Audio, turn off Enhance Dialogue and Reduce Loud Sounds.
-Under Audio Format, turn off Continuous Audio Connection and turn on Dolby Atmos.
+Under Audio Format, turn off Continuous Audio Connection and turn on Dolby Atmos if available.
+**Troubleshooting** beside Test and before starting an encoded test explains
+how to check the format on the receiver. The LPCM reference does not test passthrough.
 Returning to HDMI alone lets a reloadable title retry the selected format.
 See [receiver requirements and limitations](../../docs/playback-engines.md#experimental-hdmi-audio-passthrough).
 

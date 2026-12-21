@@ -211,8 +211,28 @@ final class PlaybackReadAheadRemoteTests: XCTestCase {
         remote.press(.right)
         XCTAssertTrue(waitUntil { self.hasFocus(test) })
         XCTAssertEqual(test.label, "Test AC-3")
+        let help = app.buttons["hdmi-troubleshooting"]
+        remote.press(.right)
+        XCTAssertTrue(waitUntil { self.hasFocus(help) })
+        remote.press(.select)
+        let setup = app.alerts.firstMatch
+        XCTAssertTrue(setup.waitForExistence(timeout: 5))
+        let message = setup.staticTexts.allElementsBoundByIndex.map(\.label).joined(separator: " ")
+        for instruction in ["Enhance Dialogue", "Reduce Loud Sounds", "Continuous Audio Connection",
+                            "Dolby Atmos", "AC-3", "Dolby Digital"] {
+            XCTAssertTrue(message.contains(instruction), message)
+        }
+        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        screenshot.name = "Apple TV setup"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+        remote.press(.select)
+        XCTAssertTrue(waitUntil { self.hasFocus(help) })
+        remote.press(.left)
+        XCTAssertTrue(waitUntil { self.hasFocus(test) })
         remote.press(.select)
         XCTAssertTrue(waitUntil { self.hasFocus(app.buttons["hdmi-start"]) })
+        XCTAssertTrue(help.exists)
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "loud static")).firstMatch.exists)
         remote.press(.menu)
         XCTAssertTrue(waitUntil { self.hasFocus(test) })
@@ -238,6 +258,7 @@ final class PlaybackReadAheadRemoteTests: XCTestCase {
         remote.press(.playPause)
         XCTAssertTrue(waitUntil { self.hasFocus(app.buttons["hdmi-start"]) })
         XCTAssertTrue(app.staticTexts["LPCM · 7.1"].exists)
+        XCTAssertFalse(help.exists)
         remote.press(.menu)
         XCTAssertTrue(waitUntil { self.hasFocus(test) && test.label == "Test LPCM" })
         remote.press(.left)
@@ -252,7 +273,7 @@ final class PlaybackReadAheadRemoteTests: XCTestCase {
         XCTAssertTrue(waitUntil { self.hasFocus(test) && test.label == "Test heights" })
         XCTAssertEqual(app.buttons["hdmi-choice-DTS-HD"].value as? String, "Off")
         remote.press(.menu)
-        XCTAssertTrue(waitUntil { self.hasFocus(row) && row.value as? String == "1 enabled" })
+        XCTAssertTrue(waitUntil { self.hasFocus(row) && row.value as? String == "1 selected" })
     }
 
     func testPlaybackAudioRowNoLongerOffersHeightConversion() {
