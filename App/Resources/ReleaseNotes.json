@@ -2,6 +2,50 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "id": "release/079.4",
+      "version": "2026.12.20",
+      "marketingVersion": "2026.12.16",
+      "build": "79.4",
+      "releasedAt": "2026-12-20",
+      "sections": [
+        {
+          "category": "New",
+          "items": [
+            "Find artists, albums and songs in Search, plus playlists on supported servers.",
+            "Use Siri and Shortcuts to play or queue music, tune in to Live TV and control playback.",
+            "Now Playing shows the detected audio format of the music stream.",
+            "Discover trailers for movies outside your library, mix them with library trailers or choose a trailer folder on supported sources. Not available in child profiles.",
+            {"text": "Test and enable HDMI passthrough formats individually, or check your surround and height speakers. Start at low volume. Incompatible equipment may play loud static or no sound.", "platforms": ["tvOS"]}
+          ]
+        },
+        {
+          "category": "Updated",
+          "items": [
+            "Improved support for multichannel FLAC and spatial music on compatible servers.",
+            "Smoother song changes and more predictable queue controls, including when a song appears twice.",
+            "Clearer labels for titles outside your library in Search and Discover.",
+            "Plex can use a compatible alternate soundtrack to play a movie directly.",
+            "Plozz restores both subtitle selections when you change playback quality.",
+            "Improved Live TV guide refreshes.",
+            "Device Setup preserves the default profile when sharing server access.",
+            {"text": "Updated album and playlist layouts.", "platforms": ["tvOS"]},
+            {"text": "Updated iPad music controls.", "platforms": ["iOS"]},
+            {"text": "Finishing a downloaded video offline clears its resume position.", "platforms": ["iOS"]}
+          ]
+        },
+        {
+          "category": "Fixed",
+          "items": [
+            "Large music libraries could stop loading as you scrolled.",
+            "Plex Home users could be missing on shared servers. You may need to link Plex again.",
+            "Episode images could appear even with spoiler protection on.",
+            {"text": "Going back from a song could reopen Now Playing.", "platforms": ["tvOS"]},
+            {"text": "A newly added Emby movie could fail to open the first time.", "platforms": ["iOS"]}
+          ]
+        }
+      ]
+    },
+    {
       "id": "release/079.3",
       "version": "2026.12.19",
       "marketingVersion": "2026.12.16",
