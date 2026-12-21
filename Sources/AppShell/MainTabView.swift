@@ -1275,7 +1275,11 @@ struct MainTabView: View {
             .settingsPageBackground()
             .environment(Self.subtitleStyleDestination)
             #if os(tvOS)
-            .environment(\.makeHDMIAudioTestPlayer, { HDMIAudioTestPlayer() })
+            .environment(\.makeHDMIAudioTestPlayer, { [audioController, themeMusicController] in
+                audioController.suspendForSpeakerTest()
+                themeMusicController.stop()
+                return HDMIAudioTestPlayer()
+            })
             #endif
     }
 

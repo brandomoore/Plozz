@@ -544,8 +544,10 @@ final class MusicPlayerPresentationTests: XCTestCase {
                 in: image, x: size.width / 4 - 80, width: 1, range: 20..<titleBottom - 20,
                 matches: { red, _, blue in red >= 39 && red < 60 && blue < 65 }
             )
+            // The landscape pause glyph ends less than 100 points from the bottom.
+            // Exclude the utility row without cropping the transport itself.
             let transport = try playerInkRange(
-                in: image, x: size.width / 4 - 20, width: 40, range: titleBottom + 70..<size.height - 100,
+                in: image, x: size.width / 4 - 20, width: 40, range: titleBottom + 70..<size.height - 70,
                 matches: { red, green, blue in red > 220 && green > 220 && blue > 220 }
             )
             XCTAssertGreaterThan(artwork.upperBound - artwork.lowerBound, 200)
