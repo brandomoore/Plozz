@@ -21,6 +21,20 @@ private extension HDMIAudioFormat {
     }
 }
 
+private extension HDMIAudioSample {
+    var focusHint: LocalizedStringResource {
+        switch self {
+        case .encoded(.ac3): "For standard Dolby Digital surround sound. You don’t need this for Dolby Atmos."
+        case .encoded(.eac3): "For Dolby Digital Plus soundtracks, including those with Dolby Atmos."
+        case .encoded(.dts): "For standard DTS surround sound. For DTS:X, use DTS-HD instead."
+        case .encoded(.dtsHD): "For DTS-HD soundtracks, including those with DTS:X."
+        case .encoded(.trueHD): "For Dolby TrueHD soundtracks, including those with Dolby Atmos."
+        case .lpcm: "Check which speaker plays each sound without using passthrough."
+        case .height: "Listen for four sounds above you. This test uses DTS-HD without changing your settings."
+        }
+    }
+}
+
 @MainActor @Observable
 final class HDMIListeningTest {
     enum Phase: Equatable {
@@ -164,10 +178,15 @@ struct HDMIListeningRoom: View {
                     }
                     .transition(.opacity.animation(reduceMotion ? nil : .easeInOut(duration: 0.32).delay(0.18)))
                 } else {
-                    formatGuide
-                        .frame(width: width * 0.44, height: height)
-                        .offset(x: -width * 0.25)
-                        .transition(.opacity)
+                    if let focused {
+                        Text(focused.sample.focusHint)
+                            .font(.callout)
+                            .foregroundStyle(palette.secondaryText)
+                            .multilineTextAlignment(.center)
+                            .frame(width: width * 0.42)
+                            .offset(x: -width * 0.25, y: height * 0.37)
+                            .accessibilityIdentifier("hdmi-focus-hint")
+                    }
                     ScrollView {
                         VStack(alignment: .leading, spacing: SettingsFormMetrics.sectionSpacing) {
                             Text("Audio passthrough").font(.title2.bold())
@@ -239,23 +258,6 @@ struct HDMIListeningRoom: View {
         }
     }
 
-    private var formatGuide: some View {
-        VStack(spacing: SettingsFormMetrics.relatedControlSpacing) {
-            Text("Which formats should I enable?")
-                .font(.headline)
-                .accessibilityAddTraits(.isHeader)
-            Text("Test at low volume. Only enable a format if your receiver shows it as the input and the sound is clear.")
-                .foregroundStyle(palette.secondaryText)
-            Spacer()
-            Text("For Dolby Atmos, match the soundtrack: Dolby Digital Plus or Dolby TrueHD. For DTS:X, use DTS-HD.")
-            Text("The 5.1 tests check the format, not Atmos or DTS:X.")
-                .foregroundStyle(palette.secondaryText)
-        }
-        .multilineTextAlignment(.center)
-        .font(.callout)
-        .padding(.vertical, SettingsFormMetrics.pageTopInset)
-    }
-
     private var actions: some View {
         HStack(spacing: 28) {
             HDMISetupButton(showsSetup: $showsSetup)
@@ -282,11 +284,13 @@ struct HDMIListeningRoom: View {
             }
             .accessibilityLabel(Text(verbatim: format.displayName))
             .accessibilityValue(enabled ? Text("On") : Text("Off"))
+            .accessibilityHint(Text(sample.focusHint))
             .accessibilityIdentifier("hdmi-choice-\(format.rawValue)")
             .focused($focused, equals: .choice(sample))
             Button("Test") { test = HDMIListeningTest(sample) }
                 .controlSize(.small)
                 .accessibilityLabel(Text("Test \(format.displayName)"))
+                .accessibilityHint(Text(sample.focusHint))
                 .accessibilityIdentifier("hdmi-test-\(format.rawValue)")
                 .focused($focused, equals: .listen(format))
         }
@@ -302,6 +306,7 @@ struct HDMIListeningRoom: View {
             }
         }
         .buttonStyle(SettingsFormButtonStyle())
+        .accessibilityHint(Text(sample.focusHint))
         .accessibilityIdentifier(sample == .height ? "hdmi-choice-height" : "hdmi-choice-\(sample.name)")
         .focused($focused, equals: .choice(sample))
         .onPlayPauseCommand { test = HDMIListeningTest(sample) }
@@ -342,8 +347,15 @@ private struct HDMITrialControls: View {
             Text(verbatim: "\(test.sample.passthroughFormat?.displayName ?? test.sample.name) · \(test.sample.layout.rawValue)")
                 .font(.body)
                 .foregroundStyle(palette.secondaryText)
-            if case .encoded = test.sample, test.phase == .ready || test.phase == .playing {
-                Text("Check that your receiver shows this input format, not PCM.")
+            if case .encoded(let format) = test.sample, test.phase == .ready || test.phase == .playing {
+                switch format {
+                case .eac3, .trueHD:
+                    Text("Check your receiver for \(format.displayName). This 5.1 sample doesn’t include Dolby Atmos.")
+                case .dtsHD:
+                    Text("Check your receiver for DTS-HD. This 5.1 sample doesn’t include DTS:X.")
+                case .ac3, .dts:
+                    Text("Check that your receiver shows this input format, not PCM.")
+                }
             }
             Spacer()
             switch test.phase {

@@ -211,7 +211,9 @@ final class PlaybackReadAheadRemoteTests: XCTestCase {
         let first = app.buttons["hdmi-choice-AC-3"]
         XCTAssertTrue(waitUntil { self.hasFocus(first) })
         XCTAssertEqual(first.label, "Dolby Digital (AC-3)")
-        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "not Atmos or DTS:X")).firstMatch.exists)
+        let hint = app.staticTexts["hdmi-focus-hint"]
+        XCTAssertTrue(hint.label.contains("standard Dolby Digital"))
+        XCTAssertFalse(app.staticTexts["Which formats should I enable?"].exists)
         let testsHeading = app.staticTexts["Speaker tests"]
         XCTAssertTrue(testsHeading.exists)
         XCTAssertLessThan(app.buttons["hdmi-choice-TrueHD"].frame.maxY, testsHeading.frame.minY)
@@ -281,19 +283,39 @@ final class PlaybackReadAheadRemoteTests: XCTestCase {
         }
         XCTAssertEqual(app.buttons["hdmi-choice-E-AC-3"].value as? String, "Off")
         XCTAssertEqual(app.buttons["hdmi-choice-DTS-HD"].value as? String, "Off")
-        for (name, label) in [("E-AC-3", "Dolby Digital Plus (E-AC-3)"), ("DTS core", "DTS (core)"),
-                              ("DTS-HD", "DTS-HD"), ("TrueHD", "Dolby TrueHD")] {
+        for (name, label, guidance) in [
+            ("E-AC-3", "Dolby Digital Plus (E-AC-3)", "Dolby Digital Plus soundtracks"),
+            ("DTS core", "DTS (core)", "standard DTS"),
+            ("DTS-HD", "DTS-HD", "DTS-HD soundtracks"),
+            ("TrueHD", "Dolby TrueHD", "Dolby TrueHD soundtracks")
+        ] {
             remote.press(.down)
             let toggle = app.buttons["hdmi-choice-\(name)"]
             XCTAssertTrue(waitUntil { self.hasFocus(toggle) })
             XCTAssertEqual(toggle.label, label)
+            let rowHint = hint.label
+            XCTAssertTrue(rowHint.contains(guidance), rowHint)
+            if name == "E-AC-3" || name == "TrueHD" {
+                XCTAssertTrue(rowHint.contains("Dolby Atmos"))
+            } else {
+                XCTAssertTrue(rowHint.contains("DTS:X"))
+            }
+            if name == "TrueHD" {
+                let preview = XCTAttachment(screenshot: app.screenshot())
+                preview.name = "TrueHD focus guidance"
+                preview.lifetime = .keepAlways
+                add(preview)
+            }
             remote.press(.right)
             let action = app.buttons["hdmi-test-\(name)"]
             XCTAssertTrue(waitUntil { self.hasFocus(action) && action.label == "Test \(label)" })
+            XCTAssertEqual(hint.label, rowHint)
             if name == "TrueHD" {
                 remote.press(.select)
                 let start = app.buttons["hdmi-start"]
                 XCTAssertTrue(waitUntil { self.hasFocus(start) })
+                XCTAssertFalse(hint.exists)
+                XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "doesn’t include Dolby Atmos")).firstMatch.exists)
                 remote.press(.select)
                 XCTAssertTrue(waitUntil { self.hasFocus(app.buttons["Done"]) })
                 XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "No test audio was sent")).firstMatch.exists)
@@ -318,6 +340,7 @@ final class PlaybackReadAheadRemoteTests: XCTestCase {
         }
         remote.press(.down)
         XCTAssertTrue(waitUntil { self.hasFocus(surround) })
+        XCTAssertTrue(hint.label.contains("without using passthrough"))
         remote.press(.playPause)
         XCTAssertTrue(waitUntil { self.hasFocus(app.buttons["hdmi-start"]) })
         XCTAssertTrue(app.staticTexts["LPCM · 7.1"].exists)
@@ -336,6 +359,7 @@ final class PlaybackReadAheadRemoteTests: XCTestCase {
         XCTAssertTrue(waitUntil { self.hasFocus(surround) })
         remote.press(.down)
         XCTAssertTrue(waitUntil { self.hasFocus(app.buttons["hdmi-choice-height"]) })
+        XCTAssertTrue(hint.label.contains("above you"))
         let speakers = XCTAttachment(screenshot: app.screenshot())
         speakers.name = "Standalone height speaker test"
         speakers.lifetime = .keepAlways
@@ -349,6 +373,7 @@ final class PlaybackReadAheadRemoteTests: XCTestCase {
         XCTAssertEqual(app.buttons["hdmi-choice-DTS-HD"].value as? String, "Off")
         remote.press(.down)
         XCTAssertTrue(waitUntil { self.hasFocus(help) })
+        XCTAssertFalse(hint.exists)
         remote.press(.menu)
         XCTAssertTrue(waitUntil { self.hasFocus(row) && row.value as? String == "1 selected" })
     }

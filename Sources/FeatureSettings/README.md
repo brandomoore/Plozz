@@ -758,7 +758,9 @@ profiles on that device, not synced to other audio setups. Off selects the
 ordinary compatibility-surround bridge. Height-channel conversion is disabled.
 
 On Apple TV, **HDMI audio passthrough** uses the same Experimental badge as
-tracker sync. This device-local choice defaults to **Off**. Match the soundtrack:
+tracker sync. This device-local choice defaults to **Off**. A short hint under
+the speaker diagram follows the focused format, Test button or speaker test.
+Match the soundtrack:
 Dolby Digital Plus (E-AC-3) and Dolby TrueHD can carry Dolby Atmos; DTS-HD can
 carry DTS:X. Dolby Digital (AC-3) and DTS core are separate choices, not
 prerequisites. The 5.1 samples test the formats, not Atmos or DTS:X. Check
