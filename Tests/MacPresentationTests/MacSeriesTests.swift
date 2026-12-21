@@ -534,7 +534,7 @@ final class MacSeriesTests: XCTestCase {
             }
             try await cancelDownload("Download", at: target)
             downloads.settings.preferences.asksBeforeDownloading = false
-            let frame = try XCTUnwrap(controlFrame("season-two", in: host))
+            let frame = try XCTUnwrap(controlFrame("Season 2", in: host))
             let otherSeason = window.convertPoint(fromScreen: CGPoint(x: frame.midX, y: frame.midY))
             try await cancelDownload("Download Season", at: otherSeason)
             let selectionRequests = await listener.requests

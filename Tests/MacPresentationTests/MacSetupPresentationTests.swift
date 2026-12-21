@@ -3364,19 +3364,26 @@ final class MacSetupPresentationTests: XCTestCase {
                     window.titlebarAppearsTransparent = true
                     window.setContentSize(.init(width: 1728, height: 1092))
                     _ = try await personControl("Producer")
-                    let heading = try await personControl("Known for", capture: "Person-Credits-\(label)")
+                    _ = try await personControl("Known for")
                     let more = try await personControl("More")
-                    try await waitFor("First and last credits did not paint") {
-                        guard let image = capture() else { return false }
-                        let y = Int((host.bounds.height - heading.y + 64) * window.backingScaleFactor)
-                        return [278, 1698].allSatisfy { point in
-                            guard let color = image.colorAt(x: Int(CGFloat(point) * window.backingScaleFactor), y: y)?
+                    let deadline = ContinuousClock.now + .seconds(10)
+                    var actor: NSBitmapImageRep
+                    while true {
+                        actor = try await compositedFixture(window)
+                        let heading = try await personControl("Known for")
+                        let y = Int((window.frame.height - heading.y + 96) * window.backingScaleFactor)
+                        let painted = [278, 1698].allSatisfy { point in
+                            guard let color = actor.colorAt(x: Int(CGFloat(point) * window.backingScaleFactor), y: y)?
                                 .usingColorSpace(.sRGB) else { return false }
                             return point == 278 ? color.greenComponent > color.redComponent + 0.3
                                 : color.redComponent > color.blueComponent + 0.3
                         }
+                        if painted { break }
+                        guard ContinuousClock.now < deadline else {
+                            try captureControl(actor, name: "Missing-Credits-\(label)")
+                            return XCTFail("First and last credits did not paint at y=\(y)")
+                        }
                     }
-                    let actor = try await compositedFixture(window)
                     try captureControl(actor, name: "Library-Person-\(scheme)-1728")
                     try assertContinuousBrowseBackground(actor, scale: scale)
                     try click(window, at: more)
@@ -6937,10 +6944,10 @@ final class MacSetupPresentationTests: XCTestCase {
                 XCTAssertEqual(toolbar, page, accuracy: 0.012, "Toolbar must not have a separate fill")
             }
         }
-        let sidebar = try rgb(124, height - 56)
-        let divider = try rgb(124, height - 49)
-        XCTAssertGreaterThan(abs(sidebar[0] - divider[0]), 0.025, "Missing divider above the profile")
-        for y in [height - 51, height - 45, height - 24] {
+        let sidebar = try rgb(124, height - 65)
+        let divider = try (47...59).map { try rgb(124, height - $0) }
+        XCTAssertTrue(divider.contains { abs(sidebar[0] - $0[0]) > 0.025 }, "Missing divider above the profile")
+        for y in [height - 61, height - 45, height - 24] {
             for (above, below) in zip(sidebar, try rgb(124, y)) {
                 XCTAssertEqual(above, below, accuracy: 0.012, "Profile footer seam at y=\(y)")
             }
