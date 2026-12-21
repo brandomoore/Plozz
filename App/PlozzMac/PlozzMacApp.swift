@@ -45,7 +45,7 @@ struct PlozzMacApp: App {
         }
         .defaultSize(width: 1240, height: 800)
         .windowStyle(.titleBar)
-        .windowToolbarStyle(.unifiedCompact(showsTitle: false))
+        .windowToolbarStyle(.unified(showsTitle: false))
         .onChange(of: session.downloadNotificationID) { _, id in
             if !Self.isTesting, id != nil { openWindow(id: "main") }
         }

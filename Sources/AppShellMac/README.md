@@ -142,8 +142,9 @@ a background library index. Disabling a library removes its matches.
 
 Browse pages use `MacPageHeader` inside their scroll view. `MacPageLayout`
 aligns titles, grids, lists and rail artwork to the same 48-point inset,
-leaving room for the rail arrows. The header keeps actions together and
-moves them below the title when space is tight. Use `macRailHeading()` for
+leaving room for the previous-page arrow. Browse actions use the hero's
+control size. The header keeps actions together and moves them below
+the title when space is tight. Use `macRailHeading()` for
 sections within a page. Full-bleed heroes keep their artwork edge to edge.
 
 Sidebar and Settings selections crossfade the content pane. Each sidebar
@@ -515,7 +516,8 @@ Display Size. Choose a colored check for watched titles, a corner flag for
 unwatched titles, or neither. Series and seasons can show an attached or
 floating unwatched count instead. Hiding watch marks leaves counts and progress
 independent. Display Size changes card widths, spacing and grid columns for
-this profile on this Mac. Browse rows fit whole cards at every size.
+this profile on this Mac. Grids fit whole cards. Horizontal rows show a
+quarter of the next card when more titles are available.
 Settings > Libraries edits Browse and supported Playlist labels.
 Settings > Sources lists connected accounts and their included libraries.
 **Rename source** changes the name for the current profile, even before
@@ -556,7 +558,7 @@ inactive windows, keyboard focus, Reduce Motion and VoiceOver stop rotation.
 Click a row title or its chevron to open the full row when available.
 Hover over a browse row to reveal arrows just inside the scrollbar.
 Click an arrow to move one page, or scroll horizontally with the trackpad.
-Cards fade into the margins as they scroll and settle fully in view. Movie
+Rows snap to the leading card after scrolling. Movie
 and episode cards in Continue Watching reserve the same artwork and caption
 space. Select a Live TV channel and press Return to watch it. Right-click
 a download for the actions available at its current stage.
@@ -603,7 +605,9 @@ visible Recently Added and Continue Watching titles as hints, not a full library
 dictionary can also suggest a spelling. Only server-confirmed matches appear.
 Filter mixed results by media type or **Cast & Crew**
 without repeating the search. Select a portrait in Search or on a detail page to see
-**Known for** and any biography the server supplies. Credits use each
+**Known for** and any biography the server supplies. Select **More** to read
+a long biography. Library credits also appear in role rows, such as Writer
+or Producer, when the server identifies a distinct set of titles. Credits use each
 server's own person IDs, not a name-only match across accounts. Credits
 without a person link keep the same portrait and text contrast but aren't
 buttons.
@@ -618,7 +622,7 @@ scroll across the page by default. **Menu** lists all seasons, and **Adaptive**
 switches to the menu when the tabs don't fit.
 Season tabs match the hero Play button's height and font. The season
 menu shares the media row heading style and spacing. Detail
-content starts at the rail inset so paging arrows stay outside the cards.
+content starts at the rail inset.
 Right-click an episode for **Mark Watched Up to Here**.
 This updates unwatched episodes through that card on the selected server only.
 It isn't available with tracker-only history. **Refresh Metadata** queues a
@@ -874,8 +878,8 @@ managed adapters against fixture responses without contacting a server.
 `MacSetupPresentationTests` captures AppKit-hosted onboarding, Home, library
 grids, details, Watchlist and search at 760×480 and 1240×800 in both appearances,
 plus the native Settings window. It opens identically named libraries from
-two accounts, types into native search, measures whole cards at both edges
-of each rail style and checks the hero fade, pointer pause and automatic paging. Inspect the
+two accounts, types into native search, measures card widths and the trailing
+preview in each rail style and checks the hero fade, pointer pause and automatic paging. Inspect the
 XCTest image attachments for layout and contrast. The tests decode the
 fixture QR and measure the combined action bounds. Never use genuine pairing
 data, server addresses or account details in these attachments.

@@ -304,7 +304,8 @@ final class MacBrowsePolishTests: XCTestCase {
         for width in [760, 1240] {
             session.viewer?.appearance.theme = width == 760 ? .dark : .light
             let host = NSHostingView(rootView: TagHost(library: root, item: item)
-                .environment(session).macAppearance(session.appearance).environment(\._accessibilityReduceTransparency, true))
+                .environment(session).macAppearance(session.appearance).environment(\._accessibilityReduceTransparency, true)
+                .environment(\._accessibilityReduceMotion, true))
             host.sizingOptions = []
             let window = keyboardFixtureWindow(size: .init(width: width, height: width == 760 ? 480 : 650))
             window.contentView = host
@@ -374,6 +375,10 @@ final class MacBrowsePolishTests: XCTestCase {
             try await waitFor("Back lost tag scroll position") {
                 guard let current = scroll(), !hasPoster() else { return false }
                 return abs(current.contentView.bounds.minY - offset) < 3
+            }
+            _ = try await renderedPoint("Space travel", in: host)
+            try await waitFor("Tag responder was not restored") {
+                window.firstResponder != nil && window.firstResponder !== window
             }
             window.sendEvent(space)
             try await waitFor("Space did not reopen the focused tag") { hasPoster() }
@@ -469,7 +474,8 @@ final class MacBrowsePolishTests: XCTestCase {
             return model.appliedQuery.sort?.field == .name && pixel.redComponent > pixel.blueComponent + 0.5
         }
         try await choose("Unwatched", in: "Watch status") {
-            try queueClick(window, at: fromTop(690, 35))
+            // The top of the hero-sized filter bezel must open the menu too.
+            try queueClick(window, at: fromTop(668, 21))
         }
         try await waitFor("Unwatched filter wasn't applied") {
             guard let pixel = color(238) else { return false }
@@ -707,10 +713,13 @@ final class MacBrowsePolishTests: XCTestCase {
         for width in [760, 1240] {
             session.viewer?.appearance.theme = width == 760 ? .dark : .light
             let window = keyboardFixtureWindow(size: .init(width: width, height: width == 760 ? 480 : 800))
+            window.toolbarStyle = .unified
+            window.titleVisibility = .hidden
             let host = NSHostingView(rootView: Group {
                 if width == 760 { MacBrowser(library: root) }
                 else { CastHost(library: root, credits: cast) }
-            }.environment(session).defaultAppStorage(defaults).macAppearance(session.appearance))
+            }.environment(session).defaultAppStorage(defaults).macAppearance(session.appearance)
+                .environment(\._accessibilityReduceMotion, true))
             host.sizingOptions = []
             window.contentView = host
             window.orderBack(nil)
@@ -739,8 +748,9 @@ final class MacBrowsePolishTests: XCTestCase {
                 host.cacheDisplay(in: rect, to: image)
                 return image.colorAt(x: image.pixelsWide / 2, y: image.pixelsHigh / 2)?.usingColorSpace(.sRGB)
             }
+            let posterY: CGFloat = width == 760 ? 285 : 395
             func hasPoster() -> Bool {
-                guard let pixel = pixel(leading + 27, 253) else { return false }
+                guard let pixel = pixel(leading + 27, posterY) else { return false }
                 return pixel.redComponent > pixel.blueComponent + 0.4
             }
             func castRail() -> NSScrollView? {
@@ -774,12 +784,13 @@ final class MacBrowsePolishTests: XCTestCase {
                 let after = await server.requests.filter { $0.target.contains("searchTerm=") }.count
                 XCTAssertEqual(after, queries)
             } else {
-                try await waitFor("Cast rail not mounted") { (castRail()?.documentView?.bounds.width ?? 0) > 2600 }
+                let layout = MacRailLayout(width: host.bounds.width - MacRailLayout.inset, preferredWidth: 112, scale: 1)
+                try await waitFor("Cast rail not mounted") { (castRail()?.documentView?.bounds.width ?? 0) > 2400 }
                 let rail = try XCTUnwrap(castRail())
                 let document = try XCTUnwrap(rail.documentView)
                 let rect = rail.convert(rail.bounds, to: nil)
-                let next = CGPoint(x: rect.maxX + 18, y: rect.midY)
-                let firstPage = rail.contentView.bounds.minX + rect.width + 16
+                let next = CGPoint(x: rect.maxX - 30, y: rect.midY)
+                let firstPage = rail.contentView.bounds.minX + CGFloat(layout.count) * layout.pitch
                 try click(window, at: next)
                 try await waitFor("First cast page didn't settle") {
                     host.layoutSubtreeIfNeeded()
@@ -793,7 +804,7 @@ final class MacBrowsePolishTests: XCTestCase {
                 }
                 previousOffset = rail.contentView.bounds.minX
             }
-            let portraitX: CGFloat = width == 760 ? leading + 27 : 1115
+            let portraitX: CGFloat = width == 760 ? leading + 27 : try await renderedPoint("Alex Rivera", in: host).x
             let portraitY: CGFloat = width == 760 ? 132 : 104
             func portraitVisible() -> Bool {
                 guard let color = pixel(portraitX - (width == 760 ? 19 : 34), portraitY) else { return false }
@@ -807,10 +818,17 @@ final class MacBrowsePolishTests: XCTestCase {
                 await server.requests.dropFirst(before).contains { $0.target.contains("PersonIds=person") }
             }
             try await waitFor("Known for artwork didn't appear") { hasPoster() }
+            try await waitFor("Actor portrait did not resolve") {
+                let x = width == 760 ? leading + 29 : (host.bounds.width - 810) / 2 + 48
+                guard let color = pixel(x, width == 760 ? 79 : 126) else { return false }
+                return color.blueComponent > color.redComponent + 0.4
+            }
             try capture("Detail")
+            let chrome = try renderedShelf(frame)
+            try captureControl(chrome, name: "Actor-Window-\(width)")
             if width == 760 {
                 let opened = await server.requests.count
-                try click(window, at: .init(x: leading + 40, y: host.bounds.height - 253))
+                try click(window, at: .init(x: leading + 40, y: host.bounds.height - posterY))
                 try await waitFor("Known for didn't open The Coast") {
                     let fetched = await server.requests.dropFirst(opened).contains { $0.target.contains("Ids=coast") }
                     return fetched && !hasPoster()
@@ -830,9 +848,10 @@ final class MacBrowsePolishTests: XCTestCase {
                 }
             }
             let returned = await server.requests.count
-            try await waitFor("No restored portrait and responder at \(width)") {
-                guard portraitVisible(), window.firstResponder != nil, window.firstResponder !== window else { return false }
-                // The search field can still own the responder while the stack restores the portrait.
+            try await waitFor("No restored portrait at \(width)") { portraitVisible() }
+            _ = try await renderedPoint("Alex Rivera", in: host)
+            try await waitFor("Portrait responder not restored at \(width)") {
+                guard window.firstResponder != nil, window.firstResponder !== window else { return false }
                 return width != 760 || (pixel(leading - 5, portraitY)?.brightnessComponent ?? 0) > 0.65
             }
             try capture("Returned")
@@ -985,9 +1004,9 @@ final class MacBrowsePolishTests: XCTestCase {
         let frame = try renderedShelf(host)
         let scale = window.backingScaleFactor
         for point in [alex, sam] {
-            // The white head in the photo sits 75 points above the name.
+            // Sample the center of the white head, not the antialiased neckline.
             let pixel = try XCTUnwrap(frame.colorAt(x: Int(point.x * scale),
-                                                    y: Int((host.bounds.height - point.y - 75) * scale))?.usingColorSpace(.sRGB))
+                                                    y: Int((host.bounds.height - point.y - 87) * scale))?.usingColorSpace(.sRGB))
             XCTAssertGreaterThan(pixel.brightnessComponent, 0.95)
         }
         try captureControl(await compositedFixture(window), name: "Cast-contrast")

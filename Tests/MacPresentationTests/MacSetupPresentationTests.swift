@@ -65,7 +65,7 @@ extension XCTestCase {
         }
     }
 
-    func renderedPoint(_ label: String, in host: NSView, capture name: String? = nil) async throws -> CGPoint {
+    func renderedPoint(_ label: String, in host: NSView, capture name: String? = nil, wordOnly: Bool = false) async throws -> CGPoint {
         var labels: [String] = []
         let deadline = ContinuousClock.now + .seconds(4)
         repeat {
@@ -79,7 +79,10 @@ extension XCTestCase {
             let exact = rows.last { $0.topCandidates(1).first?.string == label }
             if let row = exact ?? rows.last(where: { $0.topCandidates(1).first?.string.localizedCaseInsensitiveContains(label) == true }) {
                 if let name { try captureControl(bitmap, name: name) }
-                let box = row.boundingBox
+                var box = row.boundingBox
+                if wordOnly, let text = row.topCandidates(1).first, let range = text.string.range(of: label) {
+                    box = try XCTUnwrap(text.boundingBox(for: range)).boundingBox
+                }
                 let point = CGPoint(x: box.midX * host.bounds.width,
                                     y: (host.isFlipped ? 1 - box.midY : box.midY) * host.bounds.height)
                 return host.convert(point, to: nil)
@@ -2918,6 +2921,16 @@ final class MacSetupPresentationTests: XCTestCase {
         let poster = try art([.orange, .red], "sun.max.fill")
         let savedArt = try art([.purple, .pink], "moon.stars.fill")
         let backdrop = try art([.blue, .indigo], "water.waves")
+        let credits = (0..<14).map { index in
+            let kind = index < 9 ? "Producer" : "Writer"
+            return #"{"Id":"credit\#(index)","Name":"Coast \#(index)","Type":"Movie","ImageTags":{"Primary":"art"},"People":[{"Id":"p","Name":"Avery Hill","Type":"\#(kind)"}]}"#
+        }.joined(separator: ",")
+        let portrait = try XCTUnwrap(ImageRenderer(content:
+            LinearGradient(colors: [.teal, .indigo], startPoint: .topLeading, endPoint: .bottomTrailing)
+                .frame(width: 480, height: 480).overlay {
+                    Image(systemName: "person.fill").font(.system(size: 240)).foregroundStyle(.white)
+                }).nsImage?.tiffRepresentation)
+        let covers = [libraryArt, poster, savedArt, backdrop]
         let movie = """
         {"Id":"sun","Name":"The Midnight Sun","Type":"Movie","ImageTags":{"Primary":"one"},
          "OfficialRating":"PG","CommunityRating":8.3,"CriticRating":95,
@@ -2931,6 +2944,12 @@ final class MacSetupPresentationTests: XCTestCase {
         let listener = try LoopbackHTTPServer { request in
             let path = request.target.split(separator: "?").first
             if path == "/cover" { return .init(headers: ["Content-Type": "image/tiff"], body: libraryArt) }
+            if path?.contains("/Items/p/Images/") == true {
+                return .init(headers: ["Content-Type": "image/tiff"], body: portrait)
+            }
+            if let path, path.contains("/Items/credit"), let id = Int(path.split(separator: "/")[1].dropFirst(6)) {
+                return .init(headers: ["Content-Type": "image/tiff"], body: covers[id % covers.count])
+            }
             if path?.contains("/Items/violet/Images/") == true {
                 return .init(headers: ["Content-Type": "image/tiff"], body: savedArt)
             }
@@ -2940,7 +2959,10 @@ final class MacSetupPresentationTests: XCTestCase {
             switch path {
             case "/Users/u1/Items", "/Users/u2/Items", "/Items":
                 if request.target.contains("?Ids=p") || request.target.contains("&Ids=p") {
-                    return .json(#"{"Items":[{"Id":"p","Name":"Avery Hill","Type":"Person","Overview":"A coastal filmmaker."}],"TotalRecordCount":1}"#)
+                    return .json(#"{"Items":[{"Id":"p","Name":"Avery Hill","Type":"Person","Overview":"Avery Hill is a writer and producer based on the Pacific coast. After a decade filming wildlife at sea, Hill turned to stories about the people who live and work along the shoreline. The first of these projects, The Midnight Sun, follows a small crew on a summer voyage through the Arctic. The production spent two years on the water."}],"TotalRecordCount":1}"#)
+                }
+                if request.target.contains("PersonIds=p") {
+                    return .json(#"{"Items":[\#(credits)],"TotalRecordCount":14}"#)
                 }
                 if request.target.contains("IsFavorite") {
                     if path == "/Users/u2/Items" { return .json(#"{"Items":[],"TotalRecordCount":0}"#) }
@@ -3043,7 +3065,7 @@ final class MacSetupPresentationTests: XCTestCase {
                     $0.redComponent > $0.greenComponent + 0.36 && $0.blueComponent > $0.greenComponent + 0.23
                 }
                 try await waitFor("Library cover had not reached the last card") {
-                    guard let image = capture(), let edge = image.colorAt(x: image.pixelsWide - Int(70 * window.backingScaleFactor),
+                    guard let image = capture(), let edge = image.colorAt(x: image.pixelsWide - Int(25 * window.backingScaleFactor),
                         y: Int(77 * window.backingScaleFactor))?.usingColorSpace(.sRGB) else { return false }
                     return edge.greenComponent > edge.redComponent + 0.3
                 }
@@ -3057,7 +3079,7 @@ final class MacSetupPresentationTests: XCTestCase {
                 XCTAssertGreaterThan(cardWidth, posterWidth * 1.5, "Libraries should use landscape slots, not poster slots.")
                 let user = scheme == .dark ? "u2" : "u1"
                 let beforeGrid = await listener.requests.count
-                let secondOffset = cardWidth + 16
+                let secondOffset = cardWidth + 20
                 try click(window, at: .init(x: 265 + (user == "u2" ? secondOffset : 0), y: size.height - 90))
                 _ = try await rendered("Grid", x: 256, y: 120, matches: orange)
                 let gridRequests = await listener.requests.dropFirst(beforeGrid)
@@ -3082,9 +3104,32 @@ final class MacSetupPresentationTests: XCTestCase {
                 XCTAssertGreaterThan(background.alphaComponent, 0.99)
                 if size.width == 1240 {
                     let credit = try await renderedPoint("Avery Hill", in: host, capture: "Library-Cast-\(label)")
+                    viewer.cards.captions.setOverride(scheme == .dark ? .hide : .show, for: .filmography)
+                    window.toolbarStyle = .unified
+                    window.titleVisibility = .hidden
                     let beforePerson = await listener.requests.count
                     try click(window, at: credit)
-                    _ = try await renderedPoint("Known for", in: host, capture: "Library-Person-\(label)")
+                    window.setContentSize(.init(width: 1728, height: 1040))
+                    _ = try await renderedPoint("Producer", in: host)
+                    let heading = try await renderedPoint("Known for", in: host)
+                    let more = try await renderedPoint("More", in: host, wordOnly: true)
+                    try await waitFor("First and last credits did not paint") {
+                        guard let image = capture() else { return false }
+                        let y = Int((host.bounds.height - heading.y + 64) * window.backingScaleFactor)
+                        return [278, 1710].allSatisfy { point in
+                            guard let color = image.colorAt(x: Int(CGFloat(point) * window.backingScaleFactor), y: y)?
+                                .usingColorSpace(.sRGB) else { return false }
+                            return color.greenComponent > color.redComponent + 0.3
+                        }
+                    }
+                    let frame = try XCTUnwrap(host.superview)
+                    try captureControl(renderedShelf(frame), name: "Library-Person-\(scheme)-1728")
+                    try click(window, at: more)
+                    let less = try await renderedPoint("Less", in: host, capture: "Biography-\(scheme)-1728", wordOnly: true)
+                    try click(window, at: less)
+                    try click(window, at: await renderedPoint("Known for", in: host))
+                    _ = try await renderedPoint("Known for 14", in: host, capture: "Library-Credits-\(scheme)-1728")
+                    window.setContentSize(size)
                     let lookups = await listener.requests.dropFirst(beforePerson).filter { $0.target.contains("PersonIds=p") }
                     XCTAssertFalse(lookups.isEmpty)
                     XCTAssertTrue(lookups.allSatisfy { $0.target.hasPrefix("/Users/\(user)/Items?") })
@@ -6113,7 +6158,7 @@ final class MacSetupPresentationTests: XCTestCase {
         window.title = "Plozz"
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
-        window.toolbarStyle = .unifiedCompact
+        window.toolbarStyle = .unified
         window.setContentSize(.init(width: 1240, height: 800))
         window.makeKeyAndOrderFront(nil)
         defer { window.close() }
@@ -6212,13 +6257,13 @@ final class MacSetupPresentationTests: XCTestCase {
                     let endX = try XCTUnwrap(rail.documentView).bounds.width - rail.contentView.bounds.width
                     XCTAssertGreaterThan(endX, initialX + 100)
                     let rect = rail.convert(rail.bounds, to: nil)
-                    let point = CGPoint(x: rect.maxX + 18, y: rect.midY)
+                    let point = CGPoint(x: rect.maxX - 30, y: rect.midY)
                     await Task.yield()
                     try click(window, at: point)
                     try await waitFor("Next did not reveal the whole last card") { rail.contentView.bounds.minX >= endX - 1 }
                     try await attach(compositedFixture(window), name: "Paged-\(mode)-760")
                     let pagedRect = rail.convert(rail.bounds, to: nil)
-                    try click(window, at: .init(x: pagedRect.minX - 18, y: pagedRect.midY))
+                    try click(window, at: .init(x: pagedRect.minX + 30, y: pagedRect.midY))
                     try await waitFor("Previous did not restore the first card") { abs(rail.contentView.bounds.minX - initialX) < 1 }
                     XCTAssertNil(session.player)
                     page.documentView?.scroll(top)
@@ -6592,9 +6637,9 @@ final class MacSetupPresentationTests: XCTestCase {
             if matches(pixel) { width += 1 }
             else if width > 0 { runs.append(width); width = 0 }
         }
-        XCTAssertGreaterThanOrEqual(runs.count, 2)
+        XCTAssertGreaterThanOrEqual(runs.count, 1)
         let first = try XCTUnwrap(runs.first)
-        XCTAssertEqual(width, 0)
+        XCTAssertEqual(width * 4, first, accuracy: 6 * scale)
         XCTAssertEqual(try XCTUnwrap(runs.last), first, accuracy: 2 * scale)
         return CGFloat(first) / CGFloat(scale)
     }

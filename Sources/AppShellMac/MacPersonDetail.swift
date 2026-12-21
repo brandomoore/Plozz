@@ -88,7 +88,7 @@ struct MacPersonPortrait: View {
     let size: CGFloat
 
     var body: some View {
-        MacArtwork(url: person.imageURL, maxPixels: 320, fadeIn: true) { image, unavailable in
+        MacArtwork(url: person.imageURL, maxPixels: size > 160 ? 480 : 320, fadeIn: true) { image, unavailable in
             if let image {
                 image.resizable().scaledToFill()
             } else if unavailable {
@@ -228,11 +228,87 @@ struct MacSearchPeople: View {
     }
 }
 
+struct MacPersonHeader: View {
+    let person: MediaPerson
+    @ScaledMetric(relativeTo: .largeTitle) private var titleSize = MacPageLayout.heroTitleSize
+    @State private var diameter = Self.portrait
+    private static let portrait: CGFloat = 216
+    private static let maximumWidth: CGFloat = 810
+
+    var body: some View {
+        HStack(spacing: diameter / 5) {
+            MacPersonPortrait(person: person, size: diameter)
+            VStack(alignment: .leading, spacing: DesktopMediaRailLayout.headingSpacing) {
+                Text(verbatim: person.name)
+                    .font(.system(size: titleSize, weight: .bold))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.isHeader)
+                if let summary = person.lifeSummary { Text(verbatim: summary).foregroundStyle(.secondary) }
+                if let bio = person.biography, !bio.isEmpty {
+                    HStack(alignment: .lastTextBaseline, spacing: DesktopMediaRailLayout.headingSpacing) {
+                        MacExpandableText(text: bio.overviewPlainText)
+                    }
+                    .font(.title3)
+                    .lineSpacing(4)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .frame(maxWidth: Self.maximumWidth)
+        .onGeometryChange(for: CGFloat.self) {
+            ($0.size.width * Self.portrait / Self.maximumWidth).rounded()
+        } action: { diameter = $0 }
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, MacPageLayout.inset)
+        .padding(.bottom, diameter / 5)
+    }
+}
+
+struct MacFilmographyGrid: View {
+    let library: MacLibrary
+    let route: MacPersonRoute
+    let title: LocalizedStringResource
+    let items: [MediaItem]
+    @Environment(MacSession.self) private var session
+
+    var body: some View {
+        if session.library === library, session.profileID == library.profileID,
+           session.unlockRequest == nil, route.isCurrent(in: library) {
+            let visible = library.visibleSearchItems(items)
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: MacPageLayout.spacing) {
+                    MacPageHeader(Text(title), count: visible.count, subtitle: Text(verbatim: route.person.name))
+                    MacGrid(items: visible, library: library, captionView: .filmography)
+                }.padding(.vertical, MacPageLayout.verticalInset)
+            }
+            .background { MacPageBackground() }
+        } else {
+            ContentUnavailableView("Person unavailable", systemImage: "person.crop.circle")
+        }
+    }
+}
+
 struct MacPersonDetail: View {
+    private struct Credits {
+        let all: [MediaItem]
+        let byRole: [MediaCrewRole: [MediaItem]]
+
+        init(_ items: [MediaItem], route: MacPersonRoute) {
+            all = items
+            var groups: [MediaCrewRole: [MediaItem]] = [:]
+            for item in items {
+                guard let account = item.sourceAccountID, let ids = route.nativeIDs[account] else { continue }
+                let roles = Set(item.people.compactMap { ids.contains($0.id) ? MediaCrewRole(kind: $0.kind) : nil })
+                for role in roles { groups[role, default: []].append(item) }
+            }
+            byRole = groups.filter { $0.value.count < items.count }
+        }
+    }
+
     let library: MacLibrary
     let route: MacPersonRoute
     @State private var record: MediaPerson?
-    @State private var items: [MediaItem]?
+    @State private var credits: Credits?
     @State private var failure: LocalizedStringResource?
     @State private var retry = 0
     @Environment(MacSession.self) private var session
@@ -242,43 +318,40 @@ struct MacPersonDetail: View {
             && session.unlockRequest == nil && route.isCurrent(in: library)
     }
 
+    private func shelf(_ title: LocalizedStringResource, items: [MediaItem]) -> some View {
+        MacGrid(items: items, library: library, captionView: .filmography, railTitle: Text(title),
+                browse: items.count > DesktopMediaRailLayout.browseThreshold ? .page(.filmography(route, title, items)) : nil)
+    }
+
     var body: some View {
         if current {
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 20) {
-                    let person = record ?? route.person
-                    HStack(alignment: .center, spacing: 20) {
-                        MacPersonPortrait(person: person, size: 120)
-                        VStack(alignment: .leading, spacing: 6) {
-                            MacPageHeading(title: Text(verbatim: route.person.name))
-                            if let summary = person.lifeSummary { Text(verbatim: summary).foregroundStyle(.secondary) }
-                            if let bio = person.biography, !bio.isEmpty {
-                                MacExpandableText(text: bio.overviewPlainText)
-                            }
+                LazyVStack(alignment: .leading, spacing: MacPageLayout.sectionSpacing) {
+                    MacPersonHeader(person: record ?? route.person)
+                    if let credits, !credits.all.isEmpty {
+                        shelf("Known for", items: credits.all)
+                        ForEach(MediaCrewRole.allCases, id: \.self) { role in
+                            if let matches = credits.byRole[role] { shelf(role.title, items: matches) }
                         }
-                    }.padding(.horizontal, MacPageLayout.inset)
-                    if let items, !items.isEmpty {
-                        MacPageHeading(title: Text("Known for"), count: items.count, section: true)
-                            .padding(.horizontal, MacPageLayout.inset)
-                        MacGrid(items: items, library: library, captionView: .filmography)
                     }
                     if let failure {
                         MacBrowseFailure(message: failure) { retry += 1 }
-                    } else if items == nil {
-                        MacPosterGridLoading(captionView: .filmography)
-                    } else if items?.isEmpty == true {
+                    } else if credits == nil {
+                        MacCardRail(title: Text("Known for"), customTitle: nil,
+                                    loadingCard: .init(captionView: .filmography, showsSubtitle: true)) { _ in EmptyView() }
+                    } else if credits?.all.isEmpty == true {
                         ContentUnavailableView("No matching titles in your libraries", systemImage: "film")
                     }
                 }.padding(.vertical, MacPageLayout.verticalInset)
             }
             .task(id: retry) {
-                guard items == nil || failure != nil else { return }
-                if items?.isEmpty == true { items = nil }
+                guard credits == nil || failure != nil else { return }
+                if credits?.all.isEmpty == true { credits = nil }
                 failure = nil
                 do {
                     let result = try await route.credits(in: library)
                     guard current, !Task.isCancelled else { return }
-                    items = library.visibleSearchItems(result.value)
+                    credits = Credits(library.visibleSearchItems(result.value), route: route)
                     if !result.failures.isEmpty {
                         failure = result.value.isEmpty ? "Couldn’t load credits." : "Some credits couldn’t load."
                     }
@@ -321,7 +394,9 @@ struct MacExpandableText: View {
             }
         if expanded || fullHeight > visibleHeight {
             Button(expanded ? "Less" : "More") { expanded.toggle() }
-                .buttonStyle(.link)
+                .buttonStyle(.plain)
+                .font(.headline)
+                .fixedSize()
         }
     }
 }

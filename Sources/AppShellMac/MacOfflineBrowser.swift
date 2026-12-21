@@ -88,6 +88,7 @@ struct MacOfflineBrowser: View {
                     } header: { Text(verbatim: library.source(source.account.id)?.sourceName ?? source.account.server.name) }
                 }
             }
+            .macBrowseSidebar()
             .safeAreaInset(edge: .bottom) {
                 VStack {
                     Label("Offline Mode", systemImage: "wifi.slash").foregroundStyle(.secondary)

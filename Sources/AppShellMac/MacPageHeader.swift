@@ -3,16 +3,37 @@ import SharedRendering
 import SwiftUI
 
 enum MacPageLayout {
-    // The rail reserves both edges for paging arrows and the overlay scroller.
+    // Align page content with the first card, clear of the previous-page arrow.
     static let inset = MacRailLayout.inset
     static let headerHeight = MacHeroButtonMetrics.height
+    static let heroTitleSize: CGFloat = 32
     static let verticalInset: CGFloat = 18
+    static let sidebarRowHeight: CGFloat = 32
     static let spacing: CGFloat = 16
+    static let sectionSpacing: CGFloat = 32
     static let actionSpacing = DesktopMediaRailLayout.headingSpacing
 
     // The native plain list adds its own horizontal cell margin outside listRowInsets.
     static let listCellMargin: CGFloat = 8
     static let listRowInsets = EdgeInsets(top: 0, leading: inset - listCellMargin, bottom: 0, trailing: inset - listCellMargin)
+}
+
+extension View {
+    func macBrowseSidebar() -> some View {
+        listStyle(.sidebar)
+            .font(.title3)
+            .imageScale(.large)
+            .environment(\.defaultMinListRowHeight, MacPageLayout.sidebarRowHeight)
+            .scrollContentBackground(.hidden)
+            .background { MacPageBackground() }
+    }
+
+    func macPageControl() -> some View {
+        controlSize(MacHeroButtonMetrics.controlSize)
+            .environment(\.macHeroControlSize, MacHeroButtonMetrics.controlSize)
+            .font(MacHeroButtonMetrics.font)
+            .buttonBorderShape(.capsule)
+    }
 }
 
 struct MacPageHeader<Actions: View>: View {
@@ -45,6 +66,7 @@ struct MacPageHeader<Actions: View>: View {
             }
         }
         .padding(.horizontal, MacPageLayout.inset)
+        .macPageControl()
     }
 
     func listRow() -> some View {

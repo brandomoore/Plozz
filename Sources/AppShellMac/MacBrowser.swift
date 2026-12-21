@@ -100,20 +100,18 @@ struct MacBrowser: View {
                 ForEach(plan.visible) { item in
                     if item.rows.count > 1 || item.id == NavigationLibraryLayout.musicKey {
                         Section {
-                            ForEach(item.rows) { row in MacSidebarLabel(item: item, row: row).tag(row.id) }
-                        } header: { item.title }
+                            ForEach(item.rows) { row in
+                                MacSidebarLabel(item: item, row: row, selected: current == row.id).tag(row.id)
+                            }
+                        } header: { item.title.font(.subheadline.weight(.semibold)).foregroundStyle(.secondary) }
                     } else if let row = item.rows.first {
-                        MacSidebarLabel(item: item, row: row).tag(row.id)
+                        MacSidebarLabel(item: item, row: row, selected: current == row.id).tag(row.id)
                     }
                 }
             }
-            .listStyle(.inset)
+            .macBrowseSidebar()
             .foregroundStyle(palette.primaryText)
             .tint(palette.accent)
-            .scrollContentBackground(.hidden)
-            .background { MacPageBackground() }
-            .controlSize(.large)
-            .environment(\.defaultMinListRowHeight, 34)
             .toolbar(removing: .sidebarToggle)
             .task(id: library.liveTVRevision) { await library.discoverLiveTV() }
             .onReceive(NotificationCenter.default.publisher(for: .plozzLiveTVPortableStateDidApply)
@@ -176,7 +174,7 @@ struct MacBrowser: View {
                                 if let item = plan.shortcuts[key] {
                                     ForEach(item.rows) { row in
                                         Button { page.wrappedValue = row.id } label: {
-                                            MacSidebarLabel(item: item, row: row)
+                                            MacSidebarLabel(item: item, row: row, selected: false)
                                         }
                                     }
                                 }
@@ -203,6 +201,7 @@ struct MacBrowser: View {
                 } label: {
                     Label {
                         Text(verbatim: profile?.name ?? library.account.userName)
+                            .font(.headline)
                     } icon: {
                         if let profile { MacProfileAvatar.menuImage(for: profile) }
                         else { Image(systemName: "person.crop.circle") }
@@ -250,13 +249,13 @@ struct MacBrowser: View {
                         Label("Settings", systemImage: "gearshape")
                             .labelStyle(.iconOnly)
                             .font(.title3)
-                            .frame(width: 28, height: 28)
+                            .frame(width: MacPageLayout.headerHeight, height: MacPageLayout.headerHeight)
                             .contentShape(.rect)
                     }
                     .buttonStyle(.borderless)
                     .help("Settings")
                 }
-                .controlSize(.regular)
+                .controlSize(.large)
                 .padding(.leading, 14)
                 .padding(.trailing, 10)
                 .padding(.vertical, 6)
@@ -463,16 +462,22 @@ struct MacBrowser: View {
 private struct MacSidebarLabel: View {
     let item: MacNavigationPlan.Shortcut
     let row: MacNavigationPlan.Row
+    let selected: Bool
+    @Environment(\.themePalette) private var palette
 
     var body: some View {
         Label {
             VStack(alignment: .leading, spacing: 2) {
-                row.title ?? item.title
+                (row.title ?? item.title).foregroundStyle(selected ? .white : palette.primaryText)
                 if let source = row.source {
-                    Text(verbatim: source).font(.caption).foregroundStyle(.secondary)
+                    Text(verbatim: source).font(.caption).foregroundStyle(selected ? .white.opacity(0.85) : palette.secondaryText)
                 }
             }
-        } icon: { Image(systemName: item.symbol) }
+        } icon: {
+            Image(systemName: item.symbol)
+                .foregroundStyle(selected ? .white : palette.primaryText)
+        }
+        .listRowSeparator(.hidden)
         .help(row.title ?? item.title)
     }
 }
@@ -1059,7 +1064,7 @@ struct MacHome: View {
         let pending = library.awaitingHeroFeeds || (heroRequest != nil && curated?.request != heroRequest)
         let heroSlot = HomeHeroSlotState.resolve(settings: settings, hasItems: !titles.isEmpty, recomputeComplete: !pending)
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 24) {
+            LazyVStack(alignment: .leading, spacing: MacPageLayout.sectionSpacing) {
                 if heroSlot == .placeholder {
                     Color.clear.containerRelativeFrame(.vertical) { height, _ in DesktopHomeHero.height(in: height) }
                         .overlay { ProgressView() }
@@ -1111,7 +1116,7 @@ struct MacHome: View {
                         } else {
                             let layout = appearance.style == nil && landscape ? HomeRowAppearance(style: .landscape) : appearance
                             MacCardRail(title: title, customTitle: nil,
-                                        preferredWidth: layout.style?.macWidth ?? 170, browse: browse) { width in
+                                        preferredWidth: (layout.style ?? .poster).macWidth, browse: browse) { width in
                                 ForEach(section.items, id: \.stablePresentationID) { item in
                                     MacPoster(item: item, appearance: layout).frame(width: width)
                                 }
@@ -1592,9 +1597,9 @@ struct MacHomeRowEditor: View {
 extension CollectionSection.CardStyle {
     var macWidth: CGFloat {
         switch self {
-        case .poster: 170
+        case .poster: 160
         case .landscape: 260
-        case .featured: 360
+        case .featured: 340
         }
     }
 
@@ -1602,7 +1607,7 @@ extension CollectionSection.CardStyle {
         switch self {
         case .poster: 2 / 3
         case .landscape: 16 / 9
-        case .featured: 1 / 1.125
+        case .featured: 4 / 5
         }
     }
 }
@@ -1908,7 +1913,7 @@ struct MacHeroMetadata: View {
     var familyGuidanceAge: Double?
     @Environment(\.plozzShowsContentRatings) private var showsContentRatings
     @Environment(\.themePalette) private var palette
-    @ScaledMetric(relativeTo: .largeTitle) private var titleSize: CGFloat = 32
+    @ScaledMetric(relativeTo: .largeTitle) private var titleSize = MacPageLayout.heroTitleSize
     @ScaledMetric(relativeTo: .body) private var bodySize: CGFloat = 15
 
     var body: some View {
@@ -2207,7 +2212,8 @@ struct MacContinueWatchingRail: View {
         let reservesSubtitle = captions && items.contains {
             $0.kind == .episode || $0.subtitle != nil || (details == .progressOnly && $0.cardRuntimeText != nil)
         }
-        MacCardRail(title: title, customTitle: customTitle, preferredWidth: style.layout == .portrait ? 170 : 260,
+        MacCardRail(title: title, customTitle: customTitle,
+                    preferredWidth: (style.layout == .portrait ? CollectionSection.CardStyle.poster : .landscape).macWidth,
                     browse: browse) { width in
             ForEach(items, id: \.stablePresentationID) { item in
                 MacContinueWatchingCard(item: item, style: style, details: details, action: action,
@@ -2262,7 +2268,7 @@ struct MacRail: View {
     var browse: MacRailDestination?
 
     var body: some View {
-        MacCardRail(title: Text(title), customTitle: customTitle, preferredWidth: appearance.style?.macWidth ?? 170,
+        MacCardRail(title: Text(title), customTitle: customTitle, preferredWidth: (appearance.style ?? .poster).macWidth,
                     browse: browse) { width in
             ForEach(items, id: \.stablePresentationID) { item in
                 MacPoster(item: item, appearance: appearance, captionView: captionView).frame(width: width)
@@ -2423,13 +2429,16 @@ struct MacRailLayout: Equatable {
     let spacing: CGFloat
     let cardWidth: CGFloat
     var pitch: CGFloat { cardWidth + spacing }
+    // Leave the peek empty on the final page so the last full card still snaps to the same column.
+    var trailingInset: CGFloat { spacing + cardWidth * MediaRailLayout.peekFraction }
 
-    init(width: CGFloat, preferredWidth: CGFloat, scale: CGFloat, gap: CGFloat = 16) {
+    init(width: CGFloat, preferredWidth: CGFloat = CollectionSection.CardStyle.poster.macWidth,
+         scale: CGFloat, gap: CGFloat = 20) {
         spacing = gap * scale
-        // Fit complete slots, allowing up to 25% growth before adding another column.
-        let maximum = preferredWidth * 1.25 * scale
-        count = max(1, PlozzPlaceholderCapacity.cards(forWidth: width, cardWidth: maximum, spacing: spacing))
-        cardWidth = max(1, (width + spacing) / CGFloat(count) - spacing)
+        let preferred = preferredWidth * scale
+        count = max(MediaRailLayout.wholeCards(available: width, preferredSlot: preferred, spacing: spacing),
+                    MediaRailLayout.wholeCards(available: width, preferredSlot: preferred * 1.25, spacing: spacing, rounding: .up))
+        cardWidth = MediaRailLayout.slotWidth(available: width, count: count, spacing: spacing)
     }
 }
 
@@ -2464,12 +2473,10 @@ struct MacRailArrow: View {
             Image(systemName: forward ? "chevron.compact.right" : "chevron.compact.left")
                 .flipsForRightToLeftLayoutDirection(true)
                 .font(.system(size: 32, weight: .semibold))
-                .foregroundStyle(palette.primaryText.opacity(0.7))
+                .foregroundStyle(palette.primaryText)
                 .frame(width: MacRailLayout.arrowWidth, height: 64)
                 .background {
-                    if hovered {
-                        RoundedRectangle(cornerRadius: 6).fill(palette.fill)
-                    }
+                    Capsule().fill(.regularMaterial)
                 }
                 .opacity(rowHovered || hovered || focused ? 1 : 0)
                 .contentShape(.rect)
@@ -2490,6 +2497,7 @@ final class MacRailRoute: Hashable {
     enum Page {
         case custom(String)
         case related(LibraryMatchScope, [MediaItem])
+        case filmography(MacPersonRoute, LocalizedStringResource, [MediaItem])
         case discovery(MacDiscovery.Audience, DiscoverBrowseModel, DiscoverFeed)
         case upcoming
     }
@@ -2504,6 +2512,8 @@ final class MacRailRoute: Hashable {
         switch page {
         case .custom(let id): MacCustomRowDestination(library: library, id: id)
         case .related(let scope, let items): MacRelatedGrid(root: library, scope: scope, items: items)
+        case .filmography(let person, let title, let items):
+            MacFilmographyGrid(library: library, route: person, title: title, items: items)
         case .discovery(let scope, let model, let feed):
             MacDiscoverGrid(library: library, scope: scope, model: model, feed: feed)
         case .upcoming: MacUpcomingPage(library: library)
@@ -2524,10 +2534,16 @@ enum MacRailDestination {
     }
 }
 
+private struct MacRailHitArea: Shape {
+    func path(in rect: CGRect) -> Path {
+        Path(rect.insetBy(dx: MacRailLayout.scrollerClearance, dy: 0))
+    }
+}
+
 struct MacCardRail<Cards: View>: View {
     let title: Text
     let customTitle: String?
-    var preferredWidth: CGFloat = 170
+    var preferredWidth: CGFloat = CollectionSection.CardStyle.poster.macWidth
     var showsHeading = true
     var initialIndex: Int?
     var browse: MacRailDestination?
@@ -2537,11 +2553,10 @@ struct MacCardRail<Cards: View>: View {
     private let inset = MacRailLayout.inset
     @Environment(\.macCardScale) private var scale
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var position = ScrollPosition()
-    @State private var pagingAnimation = false
-    @State private var pendingPage: CGFloat?
-    @State private var first = 0
+    @State private var leadingID: Subview.ID?
     @State private var layoutRevision = 0
+    @State private var pagingAnimation = false
+    @State private var pendingPage: Subview.ID?
     @State private var viewportWidth: CGFloat?
     @State private var hovered = false
     @State private var visible = false
@@ -2584,9 +2599,9 @@ struct MacCardRail<Cards: View>: View {
     }
 
     private func row(_ cells: SubviewsCollection, layout: MacRailLayout, heading: Text) -> some View {
+        let first = leadingID.flatMap { id in cells.firstIndex { $0.id == id } } ?? 0
         let paging = MacRailPaging(first: first, total: cells.count, count: layout.count)
-        let fade = min(15, layout.spacing)
-        let placeholders = loadingCard == nil ? 0 : layout.count
+        let placeholders = loadingCard == nil ? 0 : layout.count + 1
         let boundary = loadMore != nil && viewportWidth != nil && visible && paging.nearEnd ? cells.count : nil
         return ScrollView(.horizontal) {
             LazyHStack(alignment: .top, spacing: layout.spacing) {
@@ -2599,74 +2614,65 @@ struct MacCardRail<Cards: View>: View {
             }
             .scrollTargetLayout()
             .frame(width: max(0, CGFloat(cells.count + placeholders) * layout.pitch - layout.spacing), alignment: .leading)
+            // A trailing scroll margin shifts the leading card on right-to-left resize.
+            .padding(.trailing, layout.trailingInset)
         }
         .scrollDisabled(cells.isEmpty)
+        .contentMargins(.leading, inset, for: .scrollContent)
         .scrollTargetBehavior(.viewAligned)
         .scrollIndicators(.hidden)
-        .scrollPosition($position)
+        .scrollPosition(id: $leadingID, anchor: .leading)
         .id(layoutRevision)
+        .contentShape(.interaction, MacRailHitArea())
         .onScrollPhaseChange { _, phase in
             pagingAnimation = phase == .animating
             guard !pagingAnimation, let target = pendingPage else { return }
             pendingPage = nil
             if phase == .idle { scroll(to: target) }
         }
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
-            if viewportWidth == nil, let initialIndex, initialIndex > 0 {
+        .onGeometryChange(for: CGFloat.self) { $0.size.width - inset } action: { width in
+            if viewportWidth == nil, let initialIndex, initialIndex > 0, !cells.isEmpty {
                 let fitted = MacRailLayout(width: width, preferredWidth: preferredWidth, scale: scale)
-                position.scrollTo(x: CGFloat(min(initialIndex, max(0, cells.count - fitted.count))) * fitted.pitch)
+                leadingID = cells[min(initialIndex, max(0, cells.count - fitted.count))].id
             }
             viewportWidth = width
         }
-        .onScrollGeometryChange(for: Int.self) { geometry in
-            let offset = geometry.contentOffset.x + geometry.contentInsets.leading
-            return Int((offset / layout.pitch).rounded())
-        } action: { _, index in first = index }
         .onChange(of: layout) { [first] _, layout in
             pendingPage = nil
-            guard first > 0 else { return }
-            // Recreate the scroller with the fitted offset so AppKit doesn't also
-            // apply its own resize correction to the newly sized lazy stack.
+            pagingAnimation = false
+            guard first > 0, !cells.isEmpty else { return }
+            // Restore the same card instead of AppKit's previous pixel offset.
+            leadingID = cells[min(first, max(0, cells.count - layout.count))].id
             layoutRevision &+= 1
-            let last = max(0, cells.count - layout.count)
-            position.scrollTo(x: CGFloat(min(first, last)) * layout.pitch)
         }
         .onScrollVisibilityChange(threshold: 0.1) { visible = $0 }
         .task(id: boundary) {
             if boundary != nil { await loadMore?() }
         }
-        .scrollClipDisabled()
-        .padding(.horizontal, fade)
-        .mask { HorizontalEdgeFadeMask(fadeWidth: fade) }
-        .padding(.horizontal, inset - fade)
         .overlay(alignment: .leading) {
             if let previous = paging.previous {
                 MacRailArrow(forward: false, heading: heading, rowHovered: hovered) {
-                    scroll(to: CGFloat(previous) * layout.pitch)
+                    scroll(to: cells[previous].id)
                 }
             }
         }
         .overlay(alignment: .trailing) {
             if let next = paging.next {
                 MacRailArrow(forward: true, heading: heading, rowHovered: hovered) {
-                    scroll(to: CGFloat(next) * layout.pitch)
+                    scroll(to: cells[next].id)
                 }
             }
         }
     }
 
-    private func scroll(to offset: CGFloat) {
+    private func scroll(to id: Subview.ID) {
         // SwiftUI can discard a reversal while the previous page is still settling.
         if pagingAnimation {
-            pendingPage = offset
+            pendingPage = id
             return
         }
         withAnimation(reduceMotion ? nil : .smooth(duration: 0.3)) {
-            if offset == 0 {
-                position.scrollTo(edge: .leading)
-            } else {
-                position.scrollTo(x: offset)
-            }
+            leadingID = id
         }
     }
 }
@@ -2951,6 +2957,8 @@ struct MacGrid: View {
     var library: MacLibrary?
     var landscape = false
     var captionView: CardCaptionView = .browse
+    var railTitle: Text?
+    var browse: MacRailDestination?
     var focus: FocusState<String?>.Binding?
     var open: ((MediaItem) -> Void)?
     @Environment(\.locale) private var locale
@@ -2967,18 +2975,25 @@ struct MacGrid: View {
     }
 
     var body: some View {
+        if let railTitle {
+            MacCardRail(title: railTitle, customTitle: nil, browse: browse) { width in posters(width: width) }
+        } else {
+            MacMediaGrid(landscape: landscape) { posters() }
+        }
+    }
+
+    private func posters(width: CGFloat? = nil) -> some View {
         let catalog = captionView == .search ? library?.searchDiscovery?.seer : nil
-        MacMediaGrid(landscape: landscape) {
-            ForEach(items, id: \.stablePresentationID) { item in
-                let poster = MacPoster(item: item, source: caption(for: item), appearance: .init(style: landscape ? .landscape : .poster),
-                                       captionView: captionView, catalog: catalog, open: open)
-                if let focus, let open {
-                    poster.focusable(true, interactions: .edit)
-                        .focused(focus, equals: item.stablePresentationID)
-                        .onKeyPress(keys: [.return, .space], phases: .down) { _ in open(item); return .handled }
-                } else {
-                    poster
-                }
+        return ForEach(items, id: \.stablePresentationID) { item in
+            let poster = MacPoster(item: item, source: caption(for: item), appearance: .init(style: landscape ? .landscape : .poster),
+                                   captionView: captionView, catalog: catalog, open: open)
+                .frame(width: width)
+            if let focus, let open {
+                poster.focusable(true, interactions: .edit)
+                    .focused(focus, equals: item.stablePresentationID)
+                    .onKeyPress(keys: [.return, .space], phases: .down) { _ in open(item); return .handled }
+            } else {
+                poster
             }
         }
     }
@@ -3686,15 +3701,15 @@ struct MacDetailCredits: View {
     var body: some View {
         if !credits.isEmpty {
             MacBrowseLinks(key: \MacPersonRoute.linkID) { focus, open in
-                MacCardRail(title: Text("Cast & Crew"), customTitle: nil, preferredWidth: 128) { width in
+                MacCardRail(title: Text("Cast & Crew"), customTitle: nil, preferredWidth: 112) { width in
                     ForEach(credits) { credit in
                         let person = credit.person
                         MacPersonLink(route: MacPersonRoute(person: person, owner: owner), focus: focus, open: open) {
-                            VStack(spacing: 4) {
-                                MacPersonPortrait(person: person, size: 96).padding(.bottom, 4)
-                                Text(verbatim: person.name).font(.headline).lineLimit(2).help(person.name)
+                            VStack(spacing: 6) {
+                                MacPersonPortrait(person: person, size: width).padding(.bottom, 4)
+                                Text(verbatim: person.name).font(.body.weight(.medium)).lineLimit(2).help(person.name)
                                 let caption = credit.caption(locale: locale)
-                                Text(verbatim: caption ?? " ").font(.subheadline).foregroundStyle(.secondary)
+                                Text(verbatim: caption ?? " ").font(.body).foregroundStyle(.secondary)
                                     .lineLimit(2, reservesSpace: true).help(caption ?? person.name)
                                     .accessibilityHidden(caption == nil)
                             }
@@ -3755,7 +3770,7 @@ private struct MacDetailExtras: View {
                             Image(systemName: "play.fill")
                         }
                     }
-                    .controlSize(.large)
+                    .macPageControl()
                     .help(title)
                     .accessibilityLabel("Play \(title)")
                 }
@@ -3815,7 +3830,7 @@ struct MacDetail: View {
             )
         }
         return ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: MacPageLayout.sectionSpacing) {
                 MacHero(item: heroItem, detail: true, detailWidth: width, version: selectedVersion, quality: quality, detailActions: actions,
                         ambientEnabled: resolved != nil)
                     .contextMenu {

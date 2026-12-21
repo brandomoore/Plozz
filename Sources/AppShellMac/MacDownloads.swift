@@ -404,7 +404,7 @@ private struct MacDownloadSection: View {
                 sourceHeading?.macRailHeading()
                 Spacer()
                 management
-            }.padding(.horizontal, MacPageLayout.inset)
+            }.macPageControl().padding(.horizontal, MacPageLayout.inset)
         } else {
             MacPageHeader(Text("Downloads")) {
                 actions
@@ -576,9 +576,7 @@ private extension View {
 
     func downloadCapsule() -> some View {
         buttonStyle(.bordered)
-            .buttonBorderShape(.capsule)
-            .controlSize(.large)
-            .font(.headline)
+            .macPageControl()
             .fixedSize()
     }
 }
@@ -618,7 +616,7 @@ private struct MacDownloadSummary: View {
                     if let limit { Text("\((limit / 125_000).formatted(.number.locale(locale))) Mbps limit") }
                     else { Text("No speed limit") }
                 }
-                .font(.subheadline).foregroundStyle(palette.secondaryText)
+                .font(.body).foregroundStyle(palette.secondaryText)
             }
             if let remaining = activity.remaining {
                 let duration = Duration.seconds(remaining).formatted(

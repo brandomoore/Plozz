@@ -60,7 +60,7 @@ struct MacDiscoverBrowse: View {
                     }
                     if let model { MacDiscoverFilters(model: model) }
                     Button("Refresh", systemImage: "arrow.clockwise", action: reload).labelStyle(.iconOnly)
-                }.padding(.horizontal, MacRailLayout.inset)
+                }.macPageControl().padding(.horizontal, MacRailLayout.inset)
                 if let model {
                     VStack(alignment: .leading, spacing: 18) {
                         ForEach(model.visibleRows) { row in
@@ -299,23 +299,23 @@ struct MacDiscoverDestination: View {
                     }
                 case .person, .requests:
                     ScrollView {
-                        LazyVStack(alignment: .leading, spacing: MacPageLayout.spacing) {
-                            if case let .person(person, _, _) = route.content {
-                                HStack {
-                                    MacPersonPortrait(person: person, size: 96)
-                                    MacPageHeading(title: Text(verbatim: person.name))
-                                }.padding(.horizontal, MacPageLayout.inset)
-                                MacPageHeading(title: Text("Known for"), count: resolved?.count, section: true)
-                                    .padding(.horizontal, MacPageLayout.inset)
+                        let person: MediaPerson? = if case let .person(value, _, _) = route.content { value } else { nil }
+                        LazyVStack(alignment: .leading, spacing: person == nil ? MacPageLayout.spacing : MacPageLayout.sectionSpacing) {
+                            if let person {
+                                MacPersonHeader(person: person)
                             } else {
                                 MacPageHeader(Text("My Requests"), count: resolved?.count)
                             }
                             if let resolved {
-                                MacGrid(items: resolved, library: library, captionView: .search) { item in
-                                    guard let path, discovery.permits(route.scope) else { return }
-                                    library.openSearchItem(item, path: path)
+                                if resolved.isEmpty {
+                                    Text("No titles to show").padding(.horizontal, MacPageLayout.inset)
+                                } else {
+                                    MacGrid(items: resolved, library: library, captionView: .search,
+                                            railTitle: person == nil ? nil : Text("Known for")) { item in
+                                        guard let path, discovery.permits(route.scope) else { return }
+                                        library.openSearchItem(item, path: path)
+                                    }
                                 }
-                                if resolved.isEmpty { Text("No titles to show").padding(.horizontal, MacPageLayout.inset) }
                             }
                             footer
                         }.padding(.vertical, MacPageLayout.verticalInset)
@@ -334,8 +334,13 @@ struct MacDiscoverDestination: View {
     @ViewBuilder private var footer: some View {
         if let failure { MacBrowseFailure(message: failure) { retry = UUID() } }
         else if resolved == nil {
-            if case .title = route.content { ProgressView().controlSize(.small).frame(maxWidth: .infinity) }
-            else { MacPosterGridLoading(captionView: .search) }
+            switch route.content {
+            case .title: ProgressView().controlSize(.small).frame(maxWidth: .infinity)
+            case .person:
+                MacCardRail(title: Text("Known for"), customTitle: nil,
+                            loadingCard: .init(captionView: .search, showsSubtitle: true)) { _ in EmptyView() }
+            case .requests: MacPosterGridLoading(captionView: .search)
+            }
         }
     }
 

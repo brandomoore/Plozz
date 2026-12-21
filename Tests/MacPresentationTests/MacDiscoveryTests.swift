@@ -563,7 +563,8 @@ final class MacDiscoveryTests: XCTestCase {
         let rail = try XCTUnwrap(horizontal(host))
         XCTAssertEqual(pages, [1])
         let rect = rail.convert(rail.bounds, to: nil)
-        try click(window, at: .init(x: rect.maxX + 18, y: rect.midY))
+        let initialX = rail.contentView.bounds.minX
+        try click(window, at: .init(x: rect.maxX - 30, y: rect.midY))
         try await wait { model.rows.first?.error != nil }
         let retry = try await rendered("Try again", in: host)
         XCTAssertEqual(pages, [1, 2, 3])
@@ -571,7 +572,8 @@ final class MacDiscoveryTests: XCTestCase {
         try await wait { model.rows.first?.nextPage == nil }
         XCTAssertEqual(pages, [1, 2, 3, 3, 4])
         XCTAssertEqual(model.rows.first?.items.filter(model.filters.includes).count, 16)
-        try await wait { abs(rail.contentView.bounds.minX - rect.width - 16) < 1 }
+        let layout = MacRailLayout(width: rect.width - MacRailLayout.inset, scale: 1)
+        try await wait { abs(rail.contentView.bounds.minX - initialX - CGFloat(layout.count) * layout.pitch) < 1 }
     }
 
     func testDiscoverGridFillsAnEmptyFilteredPageWithoutFetchingPastTheVisibleEdge() async throws {

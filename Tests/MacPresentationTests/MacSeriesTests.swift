@@ -132,7 +132,7 @@ final class MacSeriesTests: XCTestCase {
             let color = try XCTUnwrap(image.colorAt(x: x, y: y)?.usingColorSpace(.sRGB))
             return color.blueComponent > color.redComponent + 0.25
         }
-        XCTAssertEqual(CGFloat(try XCTUnwrap(artwork.last) + 1) / scale, host.bounds.width - MacDetail.pageInset, accuracy: 1)
+        XCTAssertEqual(CGFloat(try XCTUnwrap(artwork.last) + 1) / scale, host.bounds.width, accuracy: 1)
         let narrow = try await renderedPoint("Season 2", in: host, capture: "Adaptive-Narrow")
         let x = Int(narrow.x * scale)
         let titleY = Int((host.bounds.height - narrow.y) * scale)
@@ -145,12 +145,12 @@ final class MacSeriesTests: XCTestCase {
             XCTAssertEqual(menu.item(withTitle: "Season 2")?.state, .on)
         }) { try click(window, at: narrow) }
         let bay = try await renderedPoint("The bay", in: host)
-        let firstEdge = CGFloat(try XCTUnwrap(artwork.first)) / scale
-        let cardWidth = (host.bounds.width - MacDetail.pageInset - firstEdge - 16) / 2
+        let firstEdge = CGFloat(try XCTUnwrap(IndexSet(artwork).rangeView.first { $0.contains(x) }).lowerBound) / scale
+        let layout = MacRailLayout(width: host.bounds.width - firstEdge, preferredWidth: 260, scale: 1)
         try await choose("Episode Details", inspect: { menu in
             XCTAssertEqual(menu.item(withTitle: "Download")?.isEnabled, true)
         }) {
-            try click(window, at: .init(x: firstEdge + cardWidth - 22, y: bay.y - 24))
+            try click(window, at: .init(x: firstEdge + layout.cardWidth - 22, y: bay.y - 24))
         }
         _ = try await renderedPoint("Beyond the lighthouse", in: host)
         let requests = await listener.requests
@@ -462,10 +462,10 @@ final class MacSeriesTests: XCTestCase {
         .environment(\.locale, Locale(identifier: "en_US"))
         .tint(palette.accent).transaction { $0.disablesAnimations = true })
         host.sizingOptions = []
-        let window = heroActionPanel(size: .init(width: 540, height: 860))
+        let window = backgroundFixturePanel(size: .init(width: 540, height: 860))
         window.appearance = NSAppearance(named: .darkAqua)
         window.contentView = host
-        window.makeKeyAndOrderFront(nil)
+        window.orderBack(nil)
         defer { window.close() }
 
         var placeholderPoint: CGPoint?
@@ -478,7 +478,7 @@ final class MacSeriesTests: XCTestCase {
                 host.cacheDisplay(in: host.bounds, to: bitmap)
                 let scale = bitmap.pixelsWide / Int(host.bounds.width)
                 var episodeY: Int?
-                let layout = MacRailLayout(width: host.bounds.width - 2 * MacRailLayout.inset, preferredWidth: 260, scale: 1)
+                let layout = MacRailLayout(width: host.bounds.width - MacRailLayout.inset, preferredWidth: 260, scale: 1)
                 let x = Int(MacRailLayout.inset + 32)
                 for y in 400..<Int(host.bounds.height) {
                     guard let color = bitmap.colorAt(x: x * scale, y: y * scale)?.usingColorSpace(.sRGB) else { continue }
