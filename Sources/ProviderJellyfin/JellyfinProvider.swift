@@ -2886,12 +2886,14 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
             posterURL: Self.imageURL(for: dto, kind: .primary, maxWidth: 500, client: client),
             primaryImageAspectRatio: dto.PrimaryImageAspectRatio,
             seriesPosterURL: dto.SeriesId.flatMap {
-                client.imageURL(itemID: $0, kind: .primary, maxWidth: 500)
+                client.imageURL(itemID: $0, kind: .primary, maxWidth: 500, tag: dto.SeriesPrimaryImageTag)
             },
             backdropURL: Self.imageURL(for: dto, kind: .backdrop, maxWidth: 1280, client: client),
             heroBackdropURL: Self.imageURL(for: dto, kind: .backdrop, maxWidth: 3840, client: client),
-            fallbackArtworkURL: dto.SeriesId.flatMap {
-                client.imageURL(itemID: $0, kind: .backdrop, maxWidth: 1280)
+            fallbackArtworkURL: dto.SeriesId.flatMap { seriesID in
+                // Inherited images can belong to a season rather than the series.
+                let tag = dto.ParentBackdropItemId == seriesID ? dto.ParentBackdropImageTags?.first : nil
+                return client.imageURL(itemID: seriesID, kind: .backdrop, maxWidth: 1280, tag: tag)
             },
             logoURL: Self.logoURL(for: dto, client: client),
             ratings: Self.ratings(from: dto),
@@ -3202,14 +3204,13 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
     /// For a series or movie we point at the item's own `Logo` image, but only
     /// when it actually advertises one (`ImageTags["Logo"]`), avoiding a
     /// guaranteed 404. For an episode or season the logo belongs to the owning
-    /// series, so we use `SeriesId`; we can't see the series' image tags from
-    /// here, so the URL is provided unconditionally and a 404 simply falls
-    /// through to the TMDb/text fallback in the hero.
+    /// series. Keep the unversioned fallback when the feed omits its revision.
     private static func logoURL(for dto: BaseItemDto, client: JellyfinClient) -> URL? {
         switch kind(forItemType: dto.`Type`) {
         case .episode, .season:
-            return dto.SeriesId.flatMap {
-                client.imageURL(itemID: $0, kind: .logo, maxWidth: 720)
+            return dto.SeriesId.flatMap { seriesID in
+                let tag = dto.ParentLogoItemId == seriesID ? dto.ParentLogoImageTag : nil
+                return client.imageURL(itemID: seriesID, kind: .logo, maxWidth: 720, tag: tag)
             }
         default:
             guard let logoTag = dto.ImageTags?["Logo"] else { return nil }
