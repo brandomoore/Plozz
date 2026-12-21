@@ -164,6 +164,7 @@ class LocalBuildTests(unittest.TestCase):
             if not k.startswith(("APPLE_BUILD_", "PLOZZ_")) and k not in ("CI", "GITHUB_ACTIONS")
         }
         self.env["PATH"] = f"{self.root}:{self.env['PATH']}"
+        self.env["PLOZZ_HOST_BUILD_SLOTS_DIR"] = str(self.root / ".host-build-slots")
         tools = self.root / "tools"
         (tools / "lib").mkdir(parents=True)
         for path in ("xcbuild.sh", "run-bounded.py", "xcresult-summary.py", "lib/local-build.sh", "lib/swift-package-storage.sh"):
@@ -292,6 +293,7 @@ print(json.dumps(dict(result="Passed", totalTestCount=1, passedTests=1, failedTe
         self.assertIn(f"MODULE_CACHE_DIR={expected_mod}", first)
         self.assertIn("COMPILER_INDEX_STORE_ENABLE=NO", first)
         self.assertIn("DEBUG_INFORMATION_FORMAT=dwarf", first)
+        self.assertEqual(first[first.index("-jobs") + 1], "8")
 
         other = self.root / "second-checkout"
         shutil.copytree(self.root / "tools", other / "tools")
@@ -310,6 +312,13 @@ print(json.dumps(dict(result="Passed", totalTestCount=1, passedTests=1, failedTe
                     any(flag.startswith(("COMPILATION_CACHE_", "MODULE_CACHE_DIR=")) for flag in disabled),
                     disabled,
                 )
+                if env_override != {"PLOZZ_SHARED_CACHE": "0"}:
+                    self.assertNotIn("-jobs", disabled)
+
+        no_jobs = run_flags(None, "macos", PLOZZ_XCODE_JOBS="0")
+        self.assertNotIn("-jobs", no_jobs)
+        custom_jobs = run_flags(None, "macos", PLOZZ_XCODE_JOBS="4")
+        self.assertEqual(custom_jobs[custom_jobs.index("-jobs") + 1], "4")
 
         custom_cas = self.root / "custom-cas"
         custom_mod = self.root / "custom-mod"
@@ -329,6 +338,39 @@ print(json.dumps(dict(result="Passed", totalTestCount=1, passedTests=1, failedTe
         refused = self.build("macos", HOME=str(home), PLOZZ_COMPILATION_CACHE_PATH=str(symlink_cas))
         self.assertEqual(refused.returncode, 75, refused.stderr)
         self.assertNotIn("COMPILATION_CACHE_ENABLE_CACHING=YES", refused.stdout)
+
+    def test_host_build_slot_limits_concurrent_xcodebuild_invocations(self):
+        (self.root / "Plozz.xcodeproj").mkdir()
+        (self.root / "Plozz.xcodeproj/project.pbxproj").touch()
+        slot_env = {**self.env, "PLOZZ_MAX_CONCURRENT_BUILDS": "1"}
+        options = dict(cwd=self.root, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        with subprocess.Popen(
+            ["bash", "tools/xcbuild.sh", "macos"],
+            stdin=subprocess.PIPE,
+            env={**slot_env, "HOLD": "1"},
+            **options,
+        ) as first:
+            second = None
+            try:
+                self.assertTrue(select.select([first.stdout], [], [], 5)[0])
+                self.assertIn("Incremental Debug", first.stdout.readline())
+                self.assertTrue(select.select([first.stdout], [], [], 5)[0])
+                self.assertIn("-derivedDataPath", first.stdout.readline())
+                second = subprocess.Popen(
+                    ["bash", "tools/xcbuild.sh", "ios"],
+                    env=slot_env,
+                    **options,
+                )
+                self.assertTrue(select.select([second.stderr], [], [], 5)[0])
+                self.assertIn("Waiting for one of 1 host Xcode build slots...", second.stderr.readline())
+                self.assertIsNone(second.poll())
+            finally:
+                first.communicate(input="\n", timeout=5)
+                if second is not None:
+                    output, errors = second.communicate(timeout=5)
+            self.assertEqual(first.returncode, 0)
+            self.assertEqual(second.returncode, 0, errors)
+            self.assertIn("-derivedDataPath", output)
 
 
 if __name__ == "__main__":

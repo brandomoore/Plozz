@@ -110,6 +110,8 @@ trap 'apple_build_lease_signal_exit 130' INT
 trap 'apple_build_lease_signal_exit 143' TERM
 trap cleanup_deploy_ios EXIT
 source tools/lib/local-build.sh
+configure_plozz_shared_build_caches
+configure_plozz_build_concurrency
 lock_plozz_build deploy-ios write
 
 # --- Opt-in per-branch app (--branded) ---------------------------------------
@@ -153,7 +155,11 @@ if [[ -f "$ASC_KEY_PATH" ]]; then
   )
 fi
 
-BUILD_SETTING_OVERRIDES=("SWIFT_OPTIMIZATION_LEVEL=$OPTIMIZATION_LEVEL")
+BUILD_SETTING_OVERRIDES=(
+  "SWIFT_OPTIMIZATION_LEVEL=$OPTIMIZATION_LEVEL"
+  COMPILER_INDEX_STORE_ENABLE=NO
+  ${PLOZZ_SHARED_CACHE_ARGS[@]+"${PLOZZ_SHARED_CACHE_ARGS[@]}"}
+)
 if [[ "$INCLUDE_METADATA_KEYS" != "1" ]]; then
   # Only when --keyless is passed explicitly, to exercise the no-key path.
   BUILD_SETTING_OVERRIDES+=("TMDB_BEARER_TOKEN=" "OMDB_API_KEY=")
@@ -244,12 +250,14 @@ fi
 if [[ "$NO_BUILD" != "1" ]]; then
   echo "▸ Building universal iPhone/iPad app…"
   set -o pipefail
-  "${BOUNDED[@]}" "$BUILD_TIMEOUT" "iOS build" -- xcodebuild \
+  plozz_run_in_host_build_slot \
+    "${BOUNDED[@]}" "$BUILD_TIMEOUT" "iOS build" -- xcodebuild \
     -project "$PROJECT" \
     -scheme "$SCHEME" \
     -configuration "$CONFIG" \
     -destination "$BUILD_DESTINATION" \
     "${PACKAGE_RESOLUTION_ARGS[@]}" \
+    ${PLOZZ_XCODE_JOBS_ARGS[@]+"${PLOZZ_XCODE_JOBS_ARGS[@]}"} \
     -allowProvisioningUpdates \
     ${AUTH_FLAGS[@]+"${AUTH_FLAGS[@]}"} \
     ${BUILD_SETTING_OVERRIDES[@]+"${BUILD_SETTING_OVERRIDES[@]}"} \
