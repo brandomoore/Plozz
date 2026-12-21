@@ -463,10 +463,23 @@ final class MacSeriesTests: XCTestCase {
         .environment(\.locale, Locale(identifier: "en_US"))
         .tint(palette.accent).transaction { $0.disablesAnimations = true })
         host.sizingOptions = []
-        let window = backgroundFixturePanel(size: .init(width: 540, height: 860))
+        let size = CGSize(width: 540, height: 860)
+        let interactive = ProcessInfo.processInfo.environment["PLOZZ_INTEL_UI_RUNNER"] == "1"
+        let window: NSWindow
+        if interactive {
+            // A nonactivating panel can lose menu tracking after its sheet closes on Tahoe.
+            prepareInteractiveFixture()
+            window = NSWindow(contentRect: .init(origin: .zero, size: size), styleMask: [.titled, .resizable],
+                              backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.animationBehavior = .none
+            window.center()
+        } else {
+            window = backgroundFixturePanel(size: size)
+        }
         window.appearance = NSAppearance(named: .darkAqua)
         window.contentView = host
-        window.orderBack(nil)
+        if interactive { window.makeKeyAndOrderFront(nil) } else { window.orderBack(nil) }
         defer { window.close() }
 
         var placeholderPoint: CGPoint?
@@ -504,9 +517,7 @@ final class MacSeriesTests: XCTestCase {
         let orange: (NSColor) -> Bool = { $0.redComponent > $0.blueComponent + 0.45 }
         _ = try await rendered("Series-Resume", matching: orange)
         window.setContentSize(CGSize(width: 1140, height: 1000))
-        if ProcessInfo.processInfo.environment["PLOZZ_INTEL_UI_RUNNER"] == "1" {
-            window.center()
-        }
+        if interactive { window.center() }
         let target = try await rendered("Series-Resume", expectsPlaceholder: true, matching: orange)
         let requests = await listener.requests
         XCTAssertEqual(requests.filter { $0.target.hasPrefix("/Shows/show/Episodes") }.count, 2)
@@ -532,6 +543,14 @@ final class MacSeriesTests: XCTestCase {
                 sheet.cancelOperation(nil)
                 await fulfillment(of: [dismissed], timeout: 5)
                 try await waitForSheet(window, open: false)
+                if interactive {
+                    window.makeKeyAndOrderFront(nil)
+                    let deadline = ContinuousClock.now + .seconds(5)
+                    while !window.isKeyWindow || sheet.isVisible || window.attachedSheet != nil {
+                        guard ContinuousClock.now < deadline else { return XCTFail("Download sheet still owns input") }
+                        try await Task.sleep(for: .milliseconds(20))
+                    }
+                }
                 let records = await downloads.registry.all()
                 XCTAssertTrue(records.isEmpty)
                 XCTAssertNil(downloads.failure)
