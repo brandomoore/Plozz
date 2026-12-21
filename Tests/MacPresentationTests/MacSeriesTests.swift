@@ -459,6 +459,7 @@ final class MacSeriesTests: XCTestCase {
             MacDetail(library: owner, item: show).background { MacPageBackground() }
         }
         .environment(session).environment(\.themePalette, palette).environment(\.colorScheme, .dark)
+        .environment(\.accessibilityEnabled, true)
         .environment(\.locale, Locale(identifier: "en_US"))
         .tint(palette.accent).transaction { $0.disablesAnimations = true })
         host.sizingOptions = []
@@ -533,7 +534,8 @@ final class MacSeriesTests: XCTestCase {
             }
             try await cancelDownload("Download", at: target)
             downloads.settings.preferences.asksBeforeDownloading = false
-            let otherSeason = try await renderedPoint("Season 2", in: host, wordOnly: true)
+            let frame = try XCTUnwrap(controlFrame("season-two", in: host))
+            let otherSeason = window.convertPoint(fromScreen: CGPoint(x: frame.midX, y: frame.midY))
             try await cancelDownload("Download Season", at: otherSeason)
             let selectionRequests = await listener.requests
             XCTAssertTrue(selectionRequests.contains { $0.target.hasPrefix("/Users/viewer/Items?") && $0.target.contains("ParentId=two") })

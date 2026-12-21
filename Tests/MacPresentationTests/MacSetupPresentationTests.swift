@@ -54,6 +54,18 @@ func click(_ window: NSWindow, at point: CGPoint) throws {
 
 @MainActor
 extension XCTestCase {
+    func controlFrame(_ id: String, in node: Any, depth: Int = 0) -> CGRect? {
+        guard depth < 24 else { return nil }
+        let element = node as AnyObject
+        if element.accessibilityIdentifier?() == id || element.accessibilityLabel?() == id ||
+            element.accessibilityTitle?() == id || (element.accessibilityValue?() as? String) == id,
+           let frame = element.accessibilityFrame?(), !frame.isEmpty { return frame }
+        for child in element.accessibilityChildren?() ?? [] {
+            if let frame = controlFrame(id, in: child, depth: depth + 1) { return frame }
+        }
+        return nil
+    }
+
     func waitForSheet(_ window: NSWindow, open: Bool, file: StaticString = #filePath, line: UInt = #line) async throws {
         let deadline = ContinuousClock.now + .seconds(5)
         while (window.attachedSheet?.contentView != nil) != open {
@@ -1613,7 +1625,9 @@ final class MacSetupPresentationTests: XCTestCase {
         try await waitFor("Second occurrence did not start") { active.state == .playing && active.engine.currentTime > 0.1 }
         active.toggle()
         try await waitFor("Second occurrence did not pause") { active.state == .paused }
-        let time = active.engine.currentTime
+        let transport = try XCTUnwrap(active.engine.nativeAudioOnlyPlayer)
+        try await waitFor("Native audio clock did not stop") { transport.timeControlStatus == .paused }
+        let time = transport.currentTime().seconds
         var panel = try await openQueue(in: previewWindow, name: "Queue-Editable-760")
         func press(_ key: String, code: UInt16, modifiers: NSEvent.ModifierFlags = []) throws {
             let event = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: modifiers,
@@ -1666,7 +1680,7 @@ final class MacSetupPresentationTests: XCTestCase {
         XCTAssertTrue(session.player === active)
         XCTAssertEqual(session.queueIndex, 1)
         XCTAssertEqual(active.state, .paused)
-        XCTAssertEqual(active.engine.currentTime, time, accuracy: 0.05)
+        XCTAssertEqual(transport.currentTime().seconds, time, accuracy: 0.05)
         try await waitForQueueFocus(panel, near: 136, capture: "Queue-Restored-760")
         try queueAction(trailing: 62, y: 26)
         try await waitFor("Clear History did not keep Up Next") { session.queueOccurrences == Array(restored.dropFirst()) }
@@ -1676,7 +1690,7 @@ final class MacSetupPresentationTests: XCTestCase {
         try await waitFor("Clear Up Next did not keep the current occurrence") { session.queueOccurrences == [currentID] }
         XCTAssertEqual(active.engine.volume, 0)
         XCTAssertEqual(active.state, .paused)
-        XCTAssertEqual(active.engine.currentTime, time, accuracy: 0.05)
+        XCTAssertEqual(transport.currentTime().seconds, time, accuracy: 0.05)
         try press("\u{1b}", code: 53)
         try await waitFor("Escape left Queue open") { !panel.isVisible }
         session.enqueue([repeated, current, later], at: .last, from: scope, for: active)
@@ -3234,6 +3248,7 @@ final class MacSetupPresentationTests: XCTestCase {
                 let opaque = await useOpaqueFixtureSurface(window)
                 let host = NSHostingView(rootView: MacBrowser(library: library).environment(session)
                     .defaultAppStorage(defaults).macAppearance(viewer.appearance).environment(\.appearsActive, true)
+                    .environment(\.accessibilityEnabled, true)
                     .environment(\._accessibilityReduceTransparency, opaque))
                 host.sizingOptions = []
                 window.contentView = host
@@ -3329,6 +3344,15 @@ final class MacSetupPresentationTests: XCTestCase {
                 let background = try XCTUnwrap(detail.colorAt(x: detail.pixelsWide - 20, y: detail.pixelsHigh - 20))
                 XCTAssertGreaterThan(background.alphaComponent, 0.99)
                 if size.width == 1240 {
+                    func personControl(_ label: String, capture: String? = nil) async throws -> CGPoint {
+                        try await waitFor("Person page did not expose \(label)") {
+                            host.layoutSubtreeIfNeeded()
+                            return self.controlFrame(label, in: host) != nil
+                        }
+                        if let capture { try captureControl(await compositedFixture(window), name: capture) }
+                        let frame = try XCTUnwrap(controlFrame(label, in: host))
+                        return window.convertPoint(fromScreen: .init(x: frame.midX, y: frame.midY))
+                    }
                     let credit = try await renderedPoint("Avery Hill", in: host, capture: "Library-Cast-\(label)")
                     viewer.cards.captions.setOverride(scheme == .dark ? .hide : .show, for: .filmography)
                     window.toolbarStyle = .unified
@@ -3338,13 +3362,13 @@ final class MacSetupPresentationTests: XCTestCase {
                     window.styleMask.insert(.fullSizeContentView)
                     window.titlebarAppearsTransparent = true
                     window.setContentSize(.init(width: 1728, height: 1092))
-                    _ = try await renderedPoint("Producer", in: host)
-                    let heading = try await renderedPoint("Known for", in: host)
-                    let more = try await renderedPoint("More", in: host, wordOnly: true)
+                    _ = try await personControl("Producer")
+                    let heading = try await personControl("Known for", capture: "Person-Credits-\(label)")
+                    let more = try await personControl("More")
                     try await waitFor("First and last credits did not paint") {
                         guard let image = capture() else { return false }
                         let y = Int((host.bounds.height - heading.y + 64) * window.backingScaleFactor)
-                        return [278, 1710].allSatisfy { point in
+                        return [278, 1698].allSatisfy { point in
                             guard let color = image.colorAt(x: Int(CGFloat(point) * window.backingScaleFactor), y: y)?
                                 .usingColorSpace(.sRGB) else { return false }
                             return point == 278 ? color.greenComponent > color.redComponent + 0.3
@@ -3355,11 +3379,11 @@ final class MacSetupPresentationTests: XCTestCase {
                     try captureControl(actor, name: "Library-Person-\(scheme)-1728")
                     try assertContinuousBrowseBackground(actor, scale: scale)
                     try click(window, at: more)
-                    let less = try await renderedPoint("Less", in: host, capture: "Biography-\(scheme)-1728", wordOnly: true)
+                    let less = try await personControl("Less", capture: "Biography-\(scheme)-1728")
                     try click(window, at: less)
                     if scheme == .dark {
                         window.setContentSize(.init(width: 760, height: 564))
-                        _ = try await renderedPoint("Known for", in: host)
+                        _ = try await personControl("Known for")
                         let compact = try await compositedFixture(window)
                         try captureControl(compact, name: "Library-Person-dark-760")
                         try assertContinuousBrowseBackground(compact, scale: scale)
@@ -3375,7 +3399,7 @@ final class MacSetupPresentationTests: XCTestCase {
                         viewer.appearance.gradientEnabled = true
                         window.setContentSize(.init(width: 1728, height: 1092))
                     }
-                    try click(window, at: await renderedPoint("Known for", in: host))
+                    try click(window, at: await personControl("Known for"))
                     _ = try await renderedPoint("Known for 14", in: host, capture: "Library-Credits-\(scheme)-1728")
                     window.styleMask.remove(.fullSizeContentView)
                     window.setContentSize(size)
@@ -3389,7 +3413,9 @@ final class MacSetupPresentationTests: XCTestCase {
                 // The outgoing Films grid is still mounted during the page transition.
                 let saved = try await rendered("Saved", x: 292, y: 120, matches: violet)
                 XCTAssertEqual(sidebar.selectedRow, 2)
-                XCTAssertTrue(hasWeekendName(saved, width: size.width, scheme: scheme, custom: true))
+                let row = sidebar.convert(sidebar.rect(ofRow: 2), to: nil)
+                let middle = Int(host.bounds.height - row.midY)
+                XCTAssertTrue(hasWeekendName(saved, width: size.width, scheme: scheme, custom: true, sidebarY: middle))
                 sidebar.selectRowIndexes(IndexSet(integer: 1), byExtendingSelection: false)
                 let frame = try XCTUnwrap(host.superview)
                 try await waitFor("Search did not expose a keyboard input") { firstView(NSSearchField.self, in: frame) != nil }
@@ -3413,7 +3439,8 @@ final class MacSetupPresentationTests: XCTestCase {
         XCTAssertFalse(requests.contains { $0.target.contains("Limit=18") && $0.target.contains("ParentId=") })
     }
 
-    private func hasWeekendName(_ image: NSBitmapImageRep, width: CGFloat, scheme: ColorScheme, custom: Bool) -> Bool {
+    private func hasWeekendName(_ image: NSBitmapImageRep, width: CGFloat, scheme: ColorScheme, custom: Bool,
+                                sidebarY: Int = 96) -> Bool {
         let scale = CGFloat(image.pixelsWide) / width
         func ink(_ xs: Range<Int>, _ ys: Range<Int>) -> Bool {
             var count = 0
@@ -3429,8 +3456,9 @@ final class MacSetupPresentationTests: XCTestCase {
             return count > 12
         }
         // "Weekend Picks" extends beyond "Watchlist" in both the sidebar and heading.
-        return ink(40..<92, 87..<104) && ink(235..<323, 22..<46)
-            && ink(108..<133, 87..<104) == custom && ink(392..<415, 22..<46) == custom
+        let row = (sidebarY - 9)..<(sidebarY + 8)
+        return ink(40..<92, row) && ink(235..<323, 22..<46)
+            && ink(108..<133, row) == custom && ink(392..<415, 22..<46) == custom
     }
 
     func testWatchlistMenuAndHomeNameSurviveRelaunchOnlyForTheirViewer() async throws {
