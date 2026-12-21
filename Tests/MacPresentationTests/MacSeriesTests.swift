@@ -536,11 +536,12 @@ final class MacSeriesTests: XCTestCase {
                 XCTAssertTrue(records.isEmpty)
                 XCTAssertNil(downloads.failure)
             }
-            try await cancelDownload("Download", at: target)
-            downloads.settings.preferences.asksBeforeDownloading = false
-            window.makeFirstResponder(nil)
+            // Start with the unselected tab, before a sheet changes scroll focus.
             let otherSeason = try await renderedPoint("Season 2", in: host, capture: "Season-Download", wordOnly: true)
+            downloads.settings.preferences.asksBeforeDownloading = false
             try await cancelDownload("Download Season", at: otherSeason)
+            downloads.settings.preferences.asksBeforeDownloading = true
+            try await cancelDownload("Download", at: target)
             let selectionRequests = await listener.requests
             XCTAssertTrue(selectionRequests.contains { $0.target.hasPrefix("/Users/viewer/Items?") && $0.target.contains("ParentId=two") })
             XCTAssertFalse(selectionRequests.contains { $0.target.hasPrefix("/Users/other/Items?") && $0.target.contains("Ids=coast") })
