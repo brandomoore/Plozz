@@ -299,8 +299,8 @@ final class PlaybackReadAheadRemoteTests: XCTestCase {
                 XCTAssertTrue(rowHint.contains("Dolby Atmos"))
             } else if name == "DTS-HD" {
                 XCTAssertTrue(rowHint.contains("DTS:X"))
-            } else {
-                XCTAssertTrue(rowHint.contains("DTS-HD on or off"))
+            } else if name == "DTS core" {
+                XCTAssertFalse(rowHint.contains("DTS-HD"))
             }
             if name == "TrueHD" || name == "DTS core" {
                 let preview = XCTAttachment(screenshot: app.screenshot())

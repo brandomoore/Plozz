@@ -26,7 +26,7 @@ private extension HDMIAudioSample {
         switch self {
         case .encoded(.ac3): "For standard Dolby Digital surround sound up to 5.1."
         case .encoded(.eac3): "For Dolby Digital Plus soundtracks, including those with Dolby Atmos."
-        case .encoded(.dts): "For standard DTS, with DTS-HD on or off."
+        case .encoded(.dts): "For standard DTS surround sound."
         case .encoded(.dtsHD): "For DTS-HD soundtracks, including those with DTS:X."
         case .encoded(.trueHD): "For Dolby TrueHD soundtracks, including those with Dolby Atmos."
         case .lpcm: "Check which speaker plays each sound without using passthrough."
