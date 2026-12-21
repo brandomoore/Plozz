@@ -38,6 +38,21 @@ final class ProfileNavigationInteractionTests: XCTestCase {
         verifyPages(["Home", "Music", "Upcoming"], vertical: true)
     }
 
+    func testVerticalSearchFilterFollowsProfileOnlyWhileBrowsing() {
+        app.launchArguments = ["--search-keyboard-fixture", "--search-with-discover",
+                               "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        let profile = app.buttons["Settings for Search viewer"]
+        XCTAssertTrue(profile.wait(for: \.isHittable, toEqual: true, timeout: 10))
+        let filter = app.buttons["discover-filter-menu"]
+        assertRailAction(filter, below: profile)
+        capture("profile-rail-discover")
+        app.textFields["Search your libraries"].tap()
+        XCTAssertTrue(filter.waitForNonExistence(timeout: 5))
+        app.buttons["Cancel search"].tap()
+        assertRailAction(filter, below: profile)
+    }
+
     func testOrdinaryDevicesKeepTopRightProfilesAndInlineSearch() {
         app.launch()
         XCTAssertTrue(app.staticTexts["profile-toolbar-layout"].wait(
@@ -159,6 +174,19 @@ final class ProfileNavigationInteractionTests: XCTestCase {
                     ).firstMatch.exists, title != "Downloads")
                 }
             }
+            if vertical {
+                switch title {
+                case "Watchlist":
+                    assertRailAction(app.buttons["watchlist-filter-menu"], below: avatar)
+                    assertRailAction(app.buttons["watchlist-sort-menu"], below: avatar)
+                case "Downloads":
+                    assertRailAction(app.buttons["Download Settings"], below: avatar)
+                case "Upcoming":
+                    assertRailAction(app.buttons["upcoming.filters"], below: avatar)
+                    assertRailAction(app.buttons["upcoming.calendar"], below: avatar)
+                default: break
+                }
+            }
             if vertical && title == "Search" {
                 XCTAssertFalse(app.buttons["search-settings-avatar"].exists)
                 let field = app.textFields["Search your libraries"]
@@ -181,6 +209,12 @@ final class ProfileNavigationInteractionTests: XCTestCase {
             close.tap()
             XCTAssertTrue(avatar.wait(for: \.isHittable, toEqual: true, timeout: 5))
         }
+    }
+
+    private func assertRailAction(_ action: XCUIElement, below profile: XCUIElement) {
+        XCTAssertTrue(action.wait(for: \.isHittable, toEqual: true, timeout: 5), app.debugDescription)
+        XCTAssertEqual(action.frame.midX, profile.frame.midX, accuracy: 2, action.identifier)
+        XCTAssertGreaterThanOrEqual(action.frame.minY, profile.frame.maxY, action.identifier)
     }
 
     private func select(_ title: String) {

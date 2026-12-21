@@ -129,6 +129,7 @@ private struct HomeRowBrowseContent<Card: View>: View {
                 sortControl.labelStyle(.iconOnly)
                 filterControl.labelStyle(.iconOnly)
             }
+            .plozziOSPageActions()
         }
         #endif
     }

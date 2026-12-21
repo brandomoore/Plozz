@@ -42,15 +42,7 @@ struct PlozziOSSettingsToolbarItem<LeadingActions: View>: ToolbarContent {
     }
 
     var body: some ToolbarContent {
-        #if canImport(SwiftUI, _version: 8.0.85)
-        if #available(iOS 27.1, *) {
-            item.axisBehavior(usesVerticalToolbar ? .verticalPreferred : .automatic)
-        } else {
-            item
-        }
-        #else
-        item
-        #endif
+        item.plozziOSPageActions()
     }
 
     @ToolbarContentBuilder

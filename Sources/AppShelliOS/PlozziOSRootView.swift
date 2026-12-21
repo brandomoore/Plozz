@@ -3219,6 +3219,7 @@ struct PlozziOSWatchlistLandingView: View {
                 WatchlistFilterMenu(filter: $browse.preferences.filter)
                     .labelStyle(.iconOnly)
             }
+            .plozziOSPageActions()
             PlozziOSSettingsToolbarItem(action: onShowSettings)
         }
     }

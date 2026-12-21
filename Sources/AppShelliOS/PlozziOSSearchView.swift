@@ -229,6 +229,12 @@ private struct PlozziOSSearchPage: View {
         .toolbarTitleDisplayMode(.inline)
         .toolbar {
             if usesVerticalToolbar {
+                if audience.allowsDiscovery, !isEditing, let browse {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        SearchDiscoverFilter(model: browse).labelStyle(.iconOnly)
+                    }
+                    .plozziOSPageActions()
+                }
                 PlozziOSSettingsToolbarItem(action: onShowSettings)
             }
         }
@@ -576,7 +582,7 @@ private struct PlozziOSSearchTitle: View {
 
     var body: some View {
         PlozziOSPageHeader(navigationTitles(NavigationLibraryLayout.searchKey, default: Text("Search"))) {
-            if let filterModel {
+            if !usesVerticalToolbar, let filterModel {
                 SearchDiscoverFilter(model: filterModel).plozziOSPageAction()
             }
             if !usesVerticalToolbar && !hasVisibleSettingsNavigationEntry {
