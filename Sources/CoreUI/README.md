@@ -1741,8 +1741,10 @@ Density, Dynamic Type, and the minimum height follow the same shared metric.
   the shadow. Legacy tvOS 26 action buttons request a native capsule;
   explicit icon circles and card shapes stay distinct.
   While ordinary artwork loads, the image view stretches one shared dark-gray
-  pixel to the card bounds instead of rasterizing a placeholder at each layout size. Transparent
-  sources receive the same dark backing as missing artwork.
+  pixel to the card bounds instead of rasterizing a placeholder at each layout size.
+  For “See all” the solid fill is the final artwork, so legacy tvOS 26 uses the
+  cached rounded bitmap for both regular and featured rows. Transparent sources
+  receive the same dark backing as missing artwork.
   Native loading cards bake their neutral fill into that same artwork plane.
   Only the spinner belongs on the nearer overlay plane; a full rounded fill
   there scales independently and exposes the underlying image as an extra rim.

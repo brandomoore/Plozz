@@ -307,7 +307,7 @@ private struct NativeCardBackground: View {
 }
 
 enum NativePosterImageTreatment: Equatable {
-    case original, blurred, extended, fitted
+    case original, solid, blurred, extended, fitted
     case extendedPortrait(blurredReflection: Bool)
     case upcoming(Color)
 }
@@ -892,8 +892,10 @@ struct NativeTVPoster<Overlay: View>: UIViewRepresentable {
                 original = nil
                 prepared = nil
             }
+            // On a solid action like See all, the placeholder is the final artwork.
             let placeholder = NativePosterArtworkBitmap.placeholder(
-                size: size, scale: scale, clipsToArtwork: preservesTransparency
+                size: size, scale: scale,
+                clipsToArtwork: preservesTransparency || (treatment == .solid && LegacyTVFocusShape.needsExplicitCorners)
             )
             if image == nil, key.indicators == nil {
                 presentedImage = placeholder

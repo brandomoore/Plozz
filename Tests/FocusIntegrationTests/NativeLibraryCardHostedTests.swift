@@ -932,6 +932,54 @@ final class NativeLibraryCardHostedTests: XCTestCase {
             XCTAssertEqual(try pixel(masked, at: .zero)[3], 0)
         }
 
+    func testFocusedSeeAllKeepsRoundedArtworkInStandardAndFeaturedRows() async throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .first { $0.activationState == .foregroundActive })
+        let previous = scene.windows.first(where: \.isKeyWindow)
+        let window = UIWindow(windowScene: scene)
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+            previous?.makeKeyAndVisible()
+        }
+        let featured = CGSize(width: 480, height: 270)
+        for size in [nil, featured] {
+            let host = UIHostingController(rootView:
+                MediaRowBrowseCard(width: size?.width ?? 300, featuredSize: size, action: {})
+                    .environment(\.plozzCardStyle, .borderless)
+                    .environment(\.plozzCardFocusStyle, .system)
+                    .environment(\.locale, Locale(identifier: "en"))
+            )
+            host.view.backgroundColor = .black
+            window.rootViewController = host
+            window.makeKeyAndVisible()
+            window.layoutIfNeeded()
+            let poster = try XCTUnwrap(descendant(NativePosterButton.self, in: host.view))
+            let system = try XCTUnwrap(UIFocusSystem.focusSystem(for: window))
+            system.requestFocusUpdate(to: poster)
+            system.updateFocusIfNeeded()
+            try await Task.sleep(for: .milliseconds(600))
+            XCTAssertTrue(system.focusedItem === poster)
+            let artwork = try XCTUnwrap(poster.image)
+            if LegacyTVFocusShape.needsExplicitCorners {
+                XCTAssertEqual(try pixel(artwork, at: .zero)[3], 0)
+            }
+            let frame = try XCTUnwrap(NativeFocusProjection.artworkFrame(of: poster.artworkView, in: window))
+            let rendered = snapshot(window)
+            let attachment = XCTAttachment(image: rendered)
+            attachment.name = size == nil ? "see-all-poster" : "see-all-featured"
+            attachment.lifetime = .keepAlways
+            add(attachment)
+            for (edge, direction) in [(frame.minX, CGFloat(1)), (frame.maxX - 1, -1)] {
+                for y in [frame.minY + 4, frame.maxY - 5] {
+                    let outside = try pixel(rendered, at: CGPoint(x: edge + direction * 3, y: y))
+                    let inside = try pixel(rendered, at: CGPoint(x: edge + direction * 18, y: y))
+                    XCTAssertLessThan(Int(outside[0]) + 30, Int(inside[0]), "Expected a rounded See all corner.")
+                }
+            }
+        }
+    }
+
     private struct SharedZoomFixture: View {
         let image: UIImage
         let aspect: CGFloat
