@@ -377,8 +377,8 @@ not a parallel menu design. `WatchlistBrowseControls` composes them for inline
 surfaces. On iPhone and iPad, Watchlist, library grids, and Home row browsers
 place their supported sort/filter actions in the trailing navigation toolbar,
 outside the scrolling content. Library content-mode tabs remain in the page;
-unsupported query actions stay hidden. Mobile filter icons fill when filters
-are active, including in icon-only toolbars.
+unsupported query actions stay hidden. Filter buttons use the plain three-line
+symbol with or without active filters, including in icon-only toolbars.
 Callers retain their query behavior and accessibility identifiers.
 Sort and filter buttons show their icon and current choice, without `Sort:` or
 `Filter:` prefixes. An unfiltered button shows `All`; compound filters keep their
