@@ -864,7 +864,7 @@ extension HomeRowArrangementHostedTests {
         episode.overview = "The hidden treasure"
         episode.resumePosition = 60
         episode.runtime = 1200
-        var movie = MediaItem(id: "movie", title: "Daybreak", kind: .movie)
+        var movie = MediaItem(id: "movie", title: "Daybreak", kind: .movie, productionYear: 2024)
         movie.overview = "A journey across the mountains"
         let model = HomeRowBrowseModel(title: "Featured", snapshot: [episode, movie])
         try await withWindow {
@@ -877,11 +877,13 @@ extension HomeRowArrangementHostedTests {
             let first = try await self.capture(window, name: "Protected list preview", scale: 2)
             XCTAssertFalse(first.contains { $0.0.contains("Secret ending") || $0.0.contains("hidden treasure") })
             XCTAssertTrue(first.contains { $0.0.contains("Northern Lights") })
+            XCTAssertFalse(first.contains { $0.0.contains("2024") })
             let row = try XCTUnwrap(first.first { $0.0.contains("Daybreak") }).1
             let point = CGPoint(x: row.midX * window.bounds.width, y: (1 - row.midY) * window.bounds.height)
             try await self.focus(try XCTUnwrap(self.focusableItem(at: point, in: window)), in: window)
             let second = try await self.capture(window, name: "Focused movie preview", scale: 2)
-            XCTAssertTrue(second.contains { $0.0.contains("journey across") }, "\(second.map(\.0))")
+            XCTAssertTrue(second.contains { $0.0.contains("2024") && $0.1.minX > 0.5 })
+            XCTAssertTrue(second.contains { $0.0.contains("journey across") && $0.1.minX > 0.5 }, "\(second.map(\.0))")
         }
     }
 

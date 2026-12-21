@@ -65,7 +65,7 @@ public struct TVMediaList<Header: View, Rows: View, Footer: View>: View {
                     }
                     .padding(.horizontal, 36)
                     .padding(.vertical, 16)
-                    .frame(width: width * 0.48)
+                    .frame(width: width * 0.36)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .focusSection()
                 }
@@ -80,9 +80,8 @@ public struct TVMediaList<Header: View, Rows: View, Footer: View>: View {
                 if let item {
                     TVMediaPreview(item: item, spoilers: spoilers)
                         .id(item.stablePresentationID)
-                        .frame(width: width * 0.46)
-                        .padding(.top, headerHeight + 48)
-                        .padding(.bottom, 40)
+                        .frame(width: width * 0.60)
+                        .padding(.vertical, headerHeight + 48)
                         .padding(.trailing, trailing)
                         .allowsHitTesting(false)
                 }
@@ -95,6 +94,7 @@ public struct TVMediaListRow: View {
     let item: MediaItem
     let spoilers: SpoilerSettings
     let select: () -> Void
+    @Environment(\.plozzMetrics) private var metrics
 
     public init(item: MediaItem, spoilers: SpoilerSettings, select: @escaping () -> Void) {
         self.item = item
@@ -107,11 +107,12 @@ public struct TVMediaListRow: View {
             HStack(spacing: 20) {
                 if item.kind == .folder { Image(systemName: "folder") }
                 item.listTitle(spoilers)
-                    .font(.headline)
+                    .font(PlozzTypography.font(size: metrics.posterTitleFontSize, weight: .semibold))
+                    .multilineTextAlignment(.leading)
                     .lineLimit(2)
                     .minimumScaleFactor(0.85)
                 Spacer(minLength: 0)
-                if let detail = item.seasonEpisodeLabel ?? item.productionYear.map(String.init) {
+                if let detail = item.seasonEpisodeLabel {
                     Text(verbatim: detail).font(.subheadline).monospacedDigit().opacity(0.7)
                         .fixedSize()
                 }
@@ -142,49 +143,48 @@ private struct TVMediaPreview: View {
         let presentation = HeroPresentation(item: item, artworkStyle: .landscape, surface: .home)
         let settings = hero?.settings ?? .default
         GeometryReader { geometry in
-            VStack(alignment: .leading, spacing: 24) {
-                HStack(alignment: .center, spacing: 32) {
-                    PosterCardView(item: item, style: .poster, spoilerSettings: spoilers) {}
-                        .artworkOnly(cornerRadius: 18, playbackTextSize: 22, playbackInset: 14)
-                        .aspectRatio(2 / 3, contentMode: .fit)
-                        .frame(width: min(geometry.size.width * 0.55, geometry.size.height * 0.53))
-                        .accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: 16) {
-                        if item.kind == .episode, item.parentTitle?.isEmpty == false, !spoilers.shouldHideText(for: item) {
-                            Text(verbatim: item.title).font(.headline).lineLimit(2)
-                        }
-                        let facts = HeroContentPolicy.detailFacts(focused: presentation)
-                        let genres = HeroContentPolicy.compactDetailGenres(focused: presentation, root: presentation)
-                        if !facts.isEmpty {
-                            Text(verbatim: facts.joined(separator: "  ·  "))
-                                .font(.headline).lineLimit(2).minimumScaleFactor(0.85)
-                        }
-                        if !genres.isEmpty {
-                            Text(verbatim: genres.joined(separator: "  ·  "))
-                                .font(.subheadline).plozzForeground(.secondary).lineLimit(2)
-                        }
-                        MediaBadgeRow(badges: [presentation.ratingBadge].compactMap { $0 } + presentation.technicalBadges)
-                        if settings.shouldShowRatings(for: item, spoilerSettings: spoilers) {
-                            RatingsBadgeRow(
-                                ratings: settings.ratingPreferences.headerRatings(
-                                    from: item.ratings, kind: item.kind, isAnime: presentation.isAnime, hidesRatings: false
-                                ),
-                                familyGuidanceAge: settings.ratingPreferences.headerFamilyGuidanceAge(
-                                    from: presentation.familyGuidanceAge, hidesRatings: false
-                                )
-                            )
-                        }
+            HStack(alignment: .center, spacing: 40) {
+                PosterCardView(item: item, style: .poster, spoilerSettings: spoilers) {}
+                    .artworkOnly(cornerRadius: 18, playbackTextSize: 22, playbackInset: 14)
+                    .aspectRatio(2 / 3, contentMode: .fit)
+                    .frame(width: min(geometry.size.width * 0.40, geometry.size.height * 2 / 3))
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 16) {
+                    if item.kind == .episode, item.parentTitle?.isEmpty == false, !spoilers.shouldHideText(for: item) {
+                        Text(verbatim: item.title).font(.headline).lineLimit(2)
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    let facts = HeroContentPolicy.detailFacts(focused: presentation)
+                    let genres = HeroContentPolicy.compactDetailGenres(focused: presentation, root: presentation)
+                    if !facts.isEmpty {
+                        Text(verbatim: facts.joined(separator: "  ·  "))
+                            .font(.headline).lineLimit(2).minimumScaleFactor(0.85)
+                    }
+                    if !genres.isEmpty {
+                        Text(verbatim: genres.joined(separator: "  ·  "))
+                            .font(.subheadline).plozzForeground(.secondary).lineLimit(2)
+                    }
+                    MediaBadgeRow(badges: [presentation.ratingBadge].compactMap { $0 } + presentation.technicalBadges)
+                    if settings.shouldShowRatings(for: item, spoilerSettings: spoilers) {
+                        RatingsBadgeRow(
+                            ratings: settings.ratingPreferences.headerRatings(
+                                from: item.ratings, kind: item.kind, isAnime: presentation.isAnime, hidesRatings: false
+                            ),
+                            familyGuidanceAge: settings.ratingPreferences.headerFamilyGuidanceAge(
+                                from: presentation.familyGuidanceAge, hidesRatings: false
+                            )
+                        )
+                    }
+                    if !spoilers.shouldHideText(for: item),
+                       let overview = presentation.overview ?? HeroContentPolicy.homeDescription(for: presentation) {
+                        Text(overview.overviewWithoutLinks)
+                            .font(.subheadline).lineLimit(7).lineSpacing(4)
+                            .layoutPriority(-1)
+                            .accessibilityIdentifier("browse-preview-description")
+                    }
                 }
-                if !spoilers.shouldHideText(for: item),
-                   let overview = presentation.overview ?? HeroContentPolicy.homeDescription(for: presentation) {
-                    Text(overview.overviewWithoutLinks)
-                        .font(.body).lineLimit(3).lineSpacing(4)
-                        .accessibilityIdentifier("browse-preview-description")
-                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         }
     }
 }

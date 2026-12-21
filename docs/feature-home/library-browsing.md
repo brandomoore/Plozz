@@ -12,8 +12,8 @@ Home row's **View All** page. The profile remembers this choice across both
 pages. **Grid** is the default; Recommended keeps its own layout.
 Move up or down to preview a title, select it to open it, or press and hold
 for the usual actions. The list follows the language's reading direction.
-The preview uses the current result's artwork and available metadata, with
-the same episode and ratings protection as the rest of the app.
+The year, synopsis, and enabled ratings appear beside the poster when
+available. The preview follows Home's ratings and spoiler settings.
 
 ## Browse by tag
 
