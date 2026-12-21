@@ -63,7 +63,7 @@ public struct TVMediaList<Header: View, Rows: View, Footer: View>: View {
                         rows
                         footer
                     }
-                    .padding(.horizontal, 36)
+                    .padding(.trailing, 36)
                     .padding(.vertical, 16)
                     .frame(width: width * 0.40)
                     .frame(maxWidth: .infinity, alignment: .leading)
