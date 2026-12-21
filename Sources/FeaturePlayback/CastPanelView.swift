@@ -95,8 +95,8 @@ struct CastPanelView: View {
     /// The stage's own size, so a card's frame can be expressed as a fraction.
     @State private var panelSize: CGSize = .zero
 
-    private var faceWidth: CGFloat {
-        MediaRailViewport(width: panelSize.width, spacing: metrics.columnSpacing)
+    private func faceWidth(in width: CGFloat) -> CGFloat {
+        MediaRailViewport(width: width, spacing: metrics.columnSpacing)
             .slot(preferred: metrics.castCardWidth, sideMargin: metrics.castHeadshotSideSpace, rounding: .up)
     }
 
@@ -323,7 +323,7 @@ struct CastPanelView: View {
         // the reported focus scale is deliberately not applied.
         let collapsed = openedCardFrame ?? CGRect(
             x: 0, y: 0,
-            width: faceWidth,
+            width: faceWidth(in: panelSize.width),
             height: metrics.cardHeight
         )
         let radius = isExpanded
@@ -433,7 +433,15 @@ struct CastPanelView: View {
         if metrics.isVertical {
             castList
         } else {
-            faceRow
+            #if os(tvOS)
+            // Size the lazy row on its first layout, before the drill's panelSize arrives.
+            GeometryReader { geometry in
+                faceRow(faceWidth: faceWidth(in: geometry.size.width))
+            }
+            .frame(height: metrics.cardHeight)
+            #else
+            faceRow(faceWidth: faceWidth(in: panelSize.width))
+            #endif
         }
     }
 
@@ -480,7 +488,7 @@ struct CastPanelView: View {
         }
     }
 
-    private var faceRow: some View {
+    private func faceRow(faceWidth: CGFloat) -> some View {
         ScrollView(.horizontal, showsIndicators: false) {
             // The row stays mounted beneath the detail, retaining its viewport
             // and return target without realizing every offscreen glass card.

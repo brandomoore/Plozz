@@ -21,7 +21,7 @@ public struct PlayerControlButton: View {
         Button(action: action) {
             Label(title, systemImage: systemImage).labelStyle(.iconOnly)
         }
-        .playerGlassButton(prominent: prominent)
+        .modifier(PlayerGlassButtonModifier(prominent: prominent, iconOnly: true))
         .accessibilityLabel(Text(title))
     }
 }
@@ -34,13 +34,14 @@ public extension View {
 
 private struct PlayerGlassButtonModifier: ViewModifier {
     let prominent: Bool
+    var iconOnly = false
     @Environment(\.plozzReducePanelGlass) private var reducePanelGlass
     @Environment(\.plozzReduceTransparency) private var reduceTransparency
 
     func body(content: Content) -> some View {
         Group {
             if reducePanelGlass || reduceTransparency {
-                content.buttonStyle(PlayerFrostedButtonStyle(prominent: prominent))
+                content.buttonStyle(PlayerFrostedButtonStyle(prominent: prominent, iconOnly: iconOnly))
             } else if #available(iOS 26.0, tvOS 26.0, *) {
                 if prominent {
                     content.buttonStyle(.glassProminent)
@@ -61,6 +62,9 @@ private struct PlayerGlassButtonModifier: ViewModifier {
 
 private struct PlayerFrostedButtonStyle: ButtonStyle {
     let prominent: Bool
+    let iconOnly: Bool
+    @ScaledMetric(relativeTo: .body) private var diameter = 64.0
+    @Environment(\.plozzReduceTransparency) private var reduceTransparency
     @Environment(\.isFocused) private var isFocused
     @Environment(\.colorScheme) private var colorScheme
 
@@ -69,16 +73,28 @@ private struct PlayerFrostedButtonStyle: ButtonStyle {
         configuration.label
             .font(.body.weight(.semibold))
             .foregroundStyle(isFocused ? (colorScheme == .light ? Color.white : .black) : .primary)
+            #if os(tvOS)
+            .frame(width: iconOnly ? diameter : nil, height: iconOnly ? diameter : nil)
+            .padding(.horizontal, iconOnly ? 0 : 24)
+            .padding(.vertical, iconOnly ? 0 : 14)
+            #else
             .padding(.horizontal, 24)
             .padding(.vertical, 14)
+            #endif
             .background {
                 if isFocused {
                     shape.fill(Color.primary)
                 } else {
+                    #if os(tvOS)
+                    Color.clear.playerTransportBackground(raised: prominent, reduceTransparency: reduceTransparency)
+                    #else
                     Color.clear.plozzFrostedBackground(shape, raised: prominent)
+                    #endif
                 }
             }
+            #if !os(tvOS)
             .plozzFrostedBorder(shape, visible: !isFocused)
+            #endif
             .contentShape(shape)
             .scaleEffect(configuration.isPressed ? 0.97 : 1)
             .animation(.easeOut(duration: 0.12), value: configuration.isPressed)

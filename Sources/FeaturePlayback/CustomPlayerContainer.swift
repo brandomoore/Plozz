@@ -121,7 +121,11 @@ struct CustomPlayerContainer: UIViewControllerRepresentable {
         controller.attachVideoSurface()
         controller.attachSubtitleOverlay(subtitleModel)
         if showsSharedControls {
-            controller.attachControls(themePalette: themePalette)
+            controller.attachControls(
+                themePalette: themePalette,
+                hardwareTier: context.environment.plozzHardwareTier,
+                reduceTransparency: context.environment.plozzReduceTransparency
+            )
         }
         return controller
     }
@@ -634,7 +638,11 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
     /// becomes interactive) when `focusContext == .controlBar`. Otherwise its
     /// interaction is off so indirect-touch scrub pans flow to the surface and it
     /// can't steal focus.
-    func attachControls(themePalette: ThemePaletteBox) {
+    func attachControls(
+        themePalette: ThemePaletteBox,
+        hardwareTier: HardwarePerformanceTier = .standard,
+        reduceTransparency: Bool = false
+    ) {
         // A disc menu can replace this host while retaining the controls model.
         // Focus and panel state belong to this new host, not the retired one.
         model.controlBarVisible = false
@@ -682,7 +690,15 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
                 self.requestControlBarFocusUpdate()
             }
         )
-        let host = UIHostingController(rootView: themePalette.makeControls(model, actions, exitToSurface))
+        let controls = themePalette.makeControls(model, actions, exitToSurface)
+        #if os(tvOS)
+        // The independent input host doesn't inherit the shell's presentation environment.
+        let host = UIHostingController(rootView: AnyView(controls
+            .environment(\.plozzHardwareTier, hardwareTier)
+            .environment(\.plozzReduceTransparency, reduceTransparency)))
+        #else
+        let host = UIHostingController(rootView: controls)
+        #endif
         host.view.backgroundColor = .clear
         // Off until the viewer drops focus into the bar (swipe-down / Down).
         host.view.isUserInteractionEnabled = false

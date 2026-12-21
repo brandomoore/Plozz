@@ -210,6 +210,7 @@ struct UpNextCardView: View {
 /// Shared Up Next/Cast focus treatment: keep the surface and mark focus with
 /// a contrasting ring and lift. The fallback follows the app's appearance.
 struct PlayerOverVideoCardStyle: ButtonStyle {
+    @Environment(\.plozzPrefersFlatCompositing) private var flatCompositing
     let focused: Bool
     let cornerRadius: CGFloat
     /// How far the card grows on focus.
@@ -228,6 +229,15 @@ struct PlayerOverVideoCardStyle: ButtonStyle {
     var pressScale: CGFloat = 0.94
     var mediaGlass = false
     var showsSurface = true
+
+    private var needsShadow: Bool {
+        #if os(tvOS)
+        // Native glass already provides depth. Avoid shadowing the entire video rail cell.
+        !mediaGlass && !flatCompositing
+        #else
+        true
+        #endif
+    }
 
     func makeBody(configuration: Configuration) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
@@ -251,7 +261,10 @@ struct PlayerOverVideoCardStyle: ButtonStyle {
             .scaleEffect(
                 configuration.isPressed ? focusScale * pressScale : (focused ? focusScale : 1.0), anchor: scaleAnchor
             )
-            .shadow(color: .black.opacity(focused ? 0.30 : 0.20), radius: focused ? 14 : 8, y: focused ? 7 : 4)
+            .shadow(
+                color: needsShadow ? .black.opacity(focused ? 0.30 : 0.20) : .clear,
+                radius: needsShadow ? (focused ? 14 : 8) : 0, y: focused ? 7 : 4
+            )
             .animation(.easeOut(duration: 0.18), value: focused)
             .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
     }
@@ -262,6 +275,7 @@ struct PlayerOverVideoCardStyle: ButtonStyle {
 /// that isn't a button — the cast detail, which the row's card grows into — can
 /// wear exactly the same one rather than an approximation of it.
 struct PlayerOverVideoSurface: View {
+    @Environment(\.plozzPrefersFlatCompositing) private var flatCompositing
     var focused: Bool = false
     let cornerRadius: CGFloat
     var mediaGlass = false
@@ -285,7 +299,13 @@ struct PlayerOverVideoSurface: View {
             ? PlozzFrostedSurface.fill(colorScheme: .light, raised: focused)
             : .black.opacity(focused ? 0.72 : 0.55))
         if reduceTransparency {
+            #if os(tvOS)
+            shape.fill(Color(white: focused ? 0.24 : 0.10))
+            #else
             scrim
+            #endif
+        } else if flatCompositing && reducePanelGlass {
+            shape.fill(PlozzFrostedSurface.fill(colorScheme: colorScheme, raised: focused))
         } else if reducePanelGlass {
             shape
                 .fill(.clear)

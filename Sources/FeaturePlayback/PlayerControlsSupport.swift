@@ -393,10 +393,11 @@ struct InfoActionButtonStyle: ButtonStyle {
 /// like two different controls on two platforms.
 public struct PlayerScrubTrackSurface: View {
     public let height: CGFloat
-    static let flatFillOpacity = 0.22
+    static let flatFillOpacity = PlozzFrostedSurface.transportOpacity
     static let glassBackingOpacity = 0.10
 
     @Environment(\.playerUsesNativeGlass) private var usesNativeGlass
+    @Environment(\.plozzReduceTransparency) private var reduceTransparency
     public init(height: CGFloat) {
         self.height = height
     }
@@ -414,9 +415,15 @@ public struct PlayerScrubTrackSurface: View {
                 }
             #endif
         } else {
+            #if os(tvOS)
+            Color.clear
+                .playerTransportBackground(raised: false, reduceTransparency: reduceTransparency)
+                .frame(height: height)
+            #else
             Capsule()
                 .fill(.white.opacity(Self.flatFillOpacity))
                 .frame(height: height)
+            #endif
         }
     }
 }
@@ -525,7 +532,7 @@ struct PlayerTabButtonStyle: ButtonStyle {
         configuration.label
             .font(.callout.weight(.semibold))
             .foregroundStyle(focused ? (colorScheme == .light ? Color.white : .black) : .primary)
-            .opacity(focused || selected ? 1 : 0.86)
+            .opacity(focused || selected || reducePanelGlass ? 1 : 0.86)
             .padding(.horizontal, 26)
             .padding(.vertical, 14)
             .background { background }
@@ -567,18 +574,14 @@ struct PlayerTabButtonStyle: ButtonStyle {
         if focused {
             shape.fill(Color.primary)
         } else if reducePanelGlass || reduceTransparency {
-            // The same material the panel behind these falls back to. Matching
-            // it is the whole point: a glass pill sitting on a frosted panel
-            // reads as two materials that do not belong together.
-            //
-            // Plus a hairline edge. Frost takes its brightness from what is
-            // behind it, so over a dark scene it very nearly disappears — glass
-            // has a specular edge of its own that does this for free, and
-            // without it these pills vanish against the letterboxing.
+            #if os(tvOS)
+            Color.clear.playerTransportBackground(raised: selected, reduceTransparency: reduceTransparency)
+            #else
             shape
                 .fill(.clear)
                 .plozzFrostedBackground(shape, raised: selected)
                 .plozzFrostedBorder(shape)
+            #endif
         } else if !reduceTransparency, #available(iOS 26.0, tvOS 26.0, *) {
             #if os(tvOS)
             PlayerNativeGlassSurface(shape, glass: selected ? .regular.tint(.white.opacity(0.30)) : .regular)

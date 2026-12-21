@@ -16,7 +16,7 @@ private struct PlozzReduceTransparencyKey: EnvironmentKey {
     static let defaultValue: Bool = false
 }
 
-/// An explicit surface override for previews; normal panels follow transparency.
+/// Playback can opt out of live glass independently of Reduce Transparency.
 private struct PlozzReducePanelGlassKey: EnvironmentKey {
     static let defaultValue: Bool? = nil
 }
@@ -37,9 +37,8 @@ public extension EnvironmentValues {
         set { self[PlozzReduceTransparencyKey.self] = newValue }
     }
 
-    /// Panels follow the same resolved accessibility/profile preference as small
-    /// controls. Hardware and source metadata no longer switch their material.
-    /// An explicit override remains available for material previews and tests.
+    /// Panels follow the resolved accessibility/profile preference unless
+    /// overridden by the legacy TV transport or a material preview.
     var plozzReducePanelGlass: Bool {
         get { self[PlozzReducePanelGlassKey.self] ?? plozzReduceTransparency }
         set { self[PlozzReducePanelGlassKey.self] = newValue }
@@ -143,6 +142,9 @@ private struct PlozzFrostedBorderModifier<S: InsettableShape>: ViewModifier {
 /// per-frame backdrop sample, NOT to stop being a surface — a flat black wash
 /// costs nothing and looks like a rectangle laid over the video.
 public enum PlozzFrostedSurface {
+    /// Resting transport controls and the unbuffered timeline over video.
+    public static let transportOpacity = 0.22
+
     /// For anything at rest: panels, cards, unfocused controls.
     ///
     /// A dark GREY rather than black, and deliberately so. Pure black at any

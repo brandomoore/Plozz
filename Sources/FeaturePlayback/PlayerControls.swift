@@ -342,7 +342,7 @@ struct PlayerControls: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.plozzHDRDisplayActive) private var hdrDisplayActive
-    @Environment(\.plozzReducePanelGlass) private var reducePanelGlass
+    @Environment(\.plozzPrefersFlatCompositing) private var flatCompositing
 
     @State private var openPanel: Category?
     @State private var subtitleScreen: SubtitleScreen = .tracks
@@ -427,6 +427,11 @@ struct PlayerControls: View {
 
     var body: some View {
         controlsSurface
+            #if os(tvOS)
+            .transformEnvironment(\.plozzReducePanelGlass) { reduced in
+                if flatCompositing { reduced = true }
+            }
+            #endif
             .onChange(of: player?.hasDiscVideos == true || player?.isDiscMenuPlayback == true, initial: true) {
                 model.controlBar.hasDiscActions = $1
             }
@@ -782,7 +787,7 @@ struct PlayerControls: View {
 
     /// The reveal's animation, honouring Reduce Motion.
     private var revealClock: Animation {
-        reduceMotion ? .easeInOut(duration: 0.2) : Self.infoReveal
+        reduceMotion ? .easeInOut(duration: 0.2) : .smooth(duration: flatCompositing ? 0.32 : 0.5)
     }
 
     /// Dismiss the Info card and hand focus back to the scrub bar.
@@ -1219,15 +1224,6 @@ struct PlayerControls: View {
     /// height, so this is exact.
     private static let infoCardLift: CGFloat =
         InfoPanelView.cardHeight + infoCardBottomPad + infoCardGap
-
-    /// The single clock the Info card's arrival and departure run on.
-    ///
-    /// A spring, not an ease: the card is a physical thing being pushed up into the
-    /// frame, and `.smooth` is the same family the series-detail hero reveal uses
-    /// (`SeriesHeroRevealTransition.ambient`) — shorter here because this is one
-    /// card, not a whole page.
-    private static let infoReveal: Animation = .smooth(duration: 0.5)
-
 
     /// Bottom tabs switch the shared card rather than opening a floating menu.
     private var tabRow: some View {

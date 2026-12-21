@@ -917,8 +917,9 @@ Density, Dynamic Type, and the minimum height follow the same shared metric.
   theme-color pairing does not replace native geometry, material or interaction.
   Playback uses `PlayerControlButton` for icon-only transport actions. Multiview
   keeps visible title-and-icon labels and uses the same `playerGlassButton`
-  treatment, including native menus. Only the existing reduced-transparency
-  playback path draws the shared frosted fallback.
+  treatment, including native menus. Legacy TV player controls share the
+  timeline's flat resting fill. With Liquid Glass off, the same shapes use
+  opaque gray instead of sampling the video.
   Mobile video chrome uses untinted clear Liquid Glass with white symbols and
   progress in both appearances; `playerControlForeground`/`playerControlTint`
   keep SwiftUI and UIKit controls consistent without overriding menu appearance.

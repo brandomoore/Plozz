@@ -28,6 +28,19 @@ public extension EnvironmentValues {
 }
 
 public extension View {
+    #if os(tvOS)
+    @ViewBuilder
+    func playerTransportBackground(raised: Bool, reduceTransparency: Bool) -> some View {
+        let shape = Capsule()
+        let intensity = raised ? 0.36 : PlozzFrostedSurface.transportOpacity
+        if reduceTransparency {
+            background { shape.fill(Color(white: intensity)) }
+        } else {
+            background { shape.fill(.white.opacity(intensity)) }
+        }
+    }
+    #endif
+
     /// Scope television playback chrome, not the window or the browsing theme.
     @ViewBuilder
     func playerPlatformAppearance() -> some View {
