@@ -57,8 +57,9 @@ extension XCTestCase {
     func controlFrame(_ id: String, in node: Any, depth: Int = 0) -> CGRect? {
         guard depth < 24 else { return nil }
         let element = node as AnyObject
+        let value: Any? = element.accessibilityValue?()
         if element.accessibilityIdentifier?() == id || element.accessibilityLabel?() == id ||
-            element.accessibilityTitle?() == id || (element.accessibilityValue?() as? String) == id,
+            element.accessibilityTitle?() == id || (value as? String) == id,
            let frame = element.accessibilityFrame?(), !frame.isEmpty { return frame }
         for child in element.accessibilityChildren?() ?? [] {
             if let frame = controlFrame(id, in: child, depth: depth + 1) { return frame }
