@@ -404,7 +404,7 @@ private struct MacSeriesEpisodeCard<Route: Hashable>: View {
         .macDownloadPresentation($download)
     }
 
-    private func caption(_ title: String) -> some View {
+    private func caption(_ title: String) -> some View { // l10n:content — episode display title
         let hidden = spoilers.shouldHideText(for: episode)
         let plain = hidden ? "" : HTMLText.plainText(from: episode.overview ?? "")
         return VStack(alignment: .leading, spacing: 3) {

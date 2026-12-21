@@ -257,7 +257,7 @@ private struct MacRequestForm<Content: View>: View {
             } message: { _ in
                 Text("This profile isn’t linked to a Seerr user. The request will use the unrestricted administrator account.")
             }
-            .alert(state.failure == nil ? Text("Seerr") : Text("Request Failed"), isPresented: Binding(
+            .alert(state.failure == nil ? Text(verbatim: "Seerr") : Text("Request Failed"), isPresented: Binding(
                 get: { state.message != nil || state.failure != nil }, set: { if !$0 { state.dismissFeedback() } }
             )) {
                 Button("OK", role: .cancel) { state.dismissFeedback() }
