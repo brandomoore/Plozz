@@ -21,6 +21,40 @@ final class ProfileNavigationInteractionTests: XCTestCase {
         super.tearDown()
     }
 
+    func testHomeProfileMenuKeepsActionsOffTheAvatarAndReopensSettingsAndEdit() {
+        app.launch()
+        let profile = app.buttons["home-profile-menu"]
+        let edit = app.buttons["home-profile-edit"]
+        let settings = app.buttons["home-profile-settings"]
+        let close = app.buttons["Close"]
+        let done = app.buttons["home-edit-done"]
+        var overlappedTrigger = false
+        func openMenu() {
+            XCTAssertTrue(profile.wait(for: \.isHittable, toEqual: true, timeout: 10))
+            let trigger = CGPoint(x: profile.frame.midX, y: profile.frame.midY)
+            profile.tap()
+            XCTAssertTrue(settings.wait(for: \.isHittable, toEqual: true, timeout: 5))
+            XCTAssertTrue(edit.isHittable)
+            if edit.frame.contains(trigger) || settings.frame.contains(trigger) {
+                overlappedTrigger = true
+            }
+        }
+        for attempt in 1...2 {
+            openMenu()
+            if attempt == 1 { capture("home-profile-menu") }
+            settings.tap()
+            XCTAssertTrue(close.wait(for: \.isHittable, toEqual: true, timeout: 5))
+            if attempt == 1 { capture("home-profile-settings") }
+            close.tap()
+            openMenu()
+            edit.tap()
+            XCTAssertTrue(done.wait(for: \.isHittable, toEqual: true, timeout: 5))
+            done.tap()
+        }
+        XCTAssertTrue(profile.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        XCTAssertFalse(overlappedTrigger, "A second tap on the avatar must not land on an action.")
+    }
+
     func testVerticalRailKeepsProfileInTheSamePlaceAcrossRootPages() {
         app.launch()
         XCTAssertTrue(app.staticTexts["profile-toolbar-layout"].wait(

@@ -148,7 +148,14 @@ private struct ProfileMenu: UIViewRepresentable {
 
     func makeUIView(context: Context) -> Control {
         let control = Control(type: .custom)
-        control.showsMenuAsPrimaryAction = true
+        let anchor = control.menuAnchor
+        anchor.isAccessibilityElement = false
+        anchor.accessibilityElementsHidden = true
+        anchor.showsMenuAsPrimaryAction = true
+        control.addSubview(anchor)
+        control.addAction(UIAction { [weak anchor] _ in
+            anchor?.performPrimaryAction()
+        }, for: .primaryActionTriggered)
         return control
     }
 
@@ -165,50 +172,32 @@ private struct ProfileMenu: UIViewRepresentable {
         }
         let edit = UIAction(title: localized(page.editTitle),
                             image: UIImage(systemName: "pencil")) { [weak control] _ in
-            control?.readyActions?.edit()
+            control?.actions?.edit()
         }
         edit.accessibilityIdentifier = "\(page.rawValue)-profile-edit"
         let settings = UIAction(title: localized("Settings"),
                                 image: UIImage(systemName: "gearshape")) { [weak control] _ in
-            control?.readyActions?.settings()
+            control?.actions?.settings()
         }
         settings.accessibilityIdentifier = "\(page.rawValue)-profile-settings"
-        control.menu = UIMenu(children: [edit, settings])
+        control.menuAnchor.menu = UIMenu(children: [edit, settings])
     }
 
     static func dismantleUIView(_ control: Control, coordinator: ()) {
         control.actions = nil
-        control.contextMenuInteraction?.dismissMenu()
+        control.menuAnchor.contextMenuInteraction?.dismissMenu()
     }
 
     final class Control: UIButton {
+        let menuAnchor = UIButton(type: .custom)
         var locale: Locale?
         var actions: ProfileMenu?
 
-        private var opening: UIContextMenuConfiguration?
-        private var ready = false
-        var readyActions: ProfileMenu? { ready ? actions : nil }
-
-        // UIKit can put the first action under the avatar before it is visible.
-        override func contextMenuInteraction(
-            _ interaction: UIContextMenuInteraction, willDisplayMenuFor configuration: UIContextMenuConfiguration,
-            animator: (any UIContextMenuInteractionAnimating)?
-        ) {
-            super.contextMenuInteraction(interaction, willDisplayMenuFor: configuration, animator: animator)
-            opening = configuration
-            ready = animator == nil
-            animator?.addCompletion { [weak self] in
-                guard let self, opening === configuration else { return }
-                ready = true
-            }
-        }
-
-        override func contextMenuInteraction(
-            _ interaction: UIContextMenuInteraction, willEndFor configuration: UIContextMenuConfiguration,
-            animator: (any UIContextMenuInteractionAnimating)?
-        ) {
-            opening = nil
-            super.contextMenuInteraction(interaction, willEndFor: configuration, animator: animator)
+        // UIKit can put Edit over the trigger even with a custom menuAttachmentPoint.
+        // Anchor below it instead of dropping choices during the opening animation.
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            menuAnchor.frame = bounds.offsetBy(dx: 0, dy: bounds.height + PlozziOSPageHeaderLayout.actionSpacing / 2)
         }
     }
 }

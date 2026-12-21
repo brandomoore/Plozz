@@ -34,6 +34,7 @@ public struct TVMediaList<Header: View, Rows: View, Footer: View>: View {
     let spoilers: SpoilerSettings
     let leading: CGFloat
     let trailing: CGFloat
+    let isPendingRemoval: Bool
     let header: Header
     let rows: Rows
     let footer: Footer
@@ -41,12 +42,14 @@ public struct TVMediaList<Header: View, Rows: View, Footer: View>: View {
 
     public init(
         item: MediaItem?, spoilers: SpoilerSettings, leading: CGFloat, trailing: CGFloat,
+        isPendingRemoval: Bool = false,
         @ViewBuilder header: () -> Header, @ViewBuilder rows: () -> Rows, @ViewBuilder footer: () -> Footer
     ) {
         self.item = item
         self.spoilers = spoilers
         self.leading = leading
         self.trailing = trailing
+        self.isPendingRemoval = isPendingRemoval
         self.header = header()
         self.rows = rows()
         self.footer = footer()
@@ -78,7 +81,7 @@ public struct TVMediaList<Header: View, Rows: View, Footer: View>: View {
             .scrollClipDisabled()
             .overlay(alignment: .trailing) {
                 if let item {
-                    TVMediaPreview(item: item, spoilers: spoilers)
+                    TVMediaPreview(item: item, spoilers: spoilers, isPendingRemoval: isPendingRemoval)
                         .id(item.stablePresentationID)
                         .frame(width: width * 0.56)
                         .padding(.vertical, headerHeight + 48)
@@ -93,12 +96,14 @@ public struct TVMediaList<Header: View, Rows: View, Footer: View>: View {
 public struct TVMediaListRow: View {
     let item: MediaItem
     let spoilers: SpoilerSettings
+    let isPendingRemoval: Bool
     let select: () -> Void
     @Environment(\.plozzMetrics) private var metrics
 
-    public init(item: MediaItem, spoilers: SpoilerSettings, select: @escaping () -> Void) {
+    public init(item: MediaItem, spoilers: SpoilerSettings, isPendingRemoval: Bool = false, select: @escaping () -> Void) {
         self.item = item
         self.spoilers = spoilers
+        self.isPendingRemoval = isPendingRemoval
         self.select = select
     }
 
@@ -112,6 +117,7 @@ public struct TVMediaListRow: View {
                     .lineLimit(2)
                     .minimumScaleFactor(0.85)
                 Spacer(minLength: 0)
+                if isPendingRemoval { ProgressView() }
                 if let detail = item.seasonEpisodeLabel {
                     Text(verbatim: detail).font(.subheadline).monospacedDigit().opacity(0.7)
                         .fixedSize()
@@ -137,6 +143,7 @@ private extension MediaItem {
 private struct TVMediaPreview: View {
     let item: MediaItem
     let spoilers: SpoilerSettings
+    let isPendingRemoval: Bool
     @Environment(HeroSettingsModel.self) private var hero: HeroSettingsModel?
     @Environment(\.plozzHeroBaseTextScale) private var appTextScale
 
@@ -150,7 +157,7 @@ private struct TVMediaPreview: View {
         )
         GeometryReader { geometry in
             HStack(alignment: .center, spacing: 40) {
-                PosterCardView(item: item, style: .poster, spoilerSettings: spoilers) {}
+                PosterCardView(item: item, style: .poster, spoilerSettings: spoilers, isPendingRemoval: isPendingRemoval) {}
                     .artworkOnly(cornerRadius: 18, playbackTextSize: 22, playbackInset: 14)
                     .aspectRatio(2 / 3, contentMode: .fit)
                     .frame(width: min(geometry.size.width * 0.43, geometry.size.height * 2 / 3))

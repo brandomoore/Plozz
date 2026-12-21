@@ -887,6 +887,47 @@ extension HomeRowArrangementHostedTests {
         }
     }
 
+    func testWatchlistListFocusAndPreviewFollowSavedSortAndLiveFilter() async throws {
+        let suite = "WatchlistList.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer {
+            defaults.removePersistentDomain(forName: suite)
+            UserDefaults.standard.removeObject(forKey: SettingsKey.scoped(WatchlistBrowsePreferencesStore.storageKey, namespace: suite))
+        }
+        let presentation = LibraryPresentationSettingsModel(store: LibraryPresentationSettingsStore(defaults: defaults))
+        presentation.settings.usesTVList = true
+        let show = MediaItem(id: "show", title: "Winter", kind: .series, productionYear: 2019)
+        let movie = MediaItem(id: "movie", title: "Daybreak", kind: .movie, productionYear: 2025)
+        WatchlistBrowsePreferencesStore(namespace: suite).save(.init(sort: .init(field: .name, direction: .ascending)))
+        let model = HomeViewModel(
+            accounts: [], profileNamespace: suite, layoutStore: InMemoryHomeLayoutStore(),
+            contentStore: InMemoryHomeContentStore(.init(watchlist: [show, movie])),
+            isLoadingAllowed: { false }, isSnapshotAccessAllowed: { true }
+        )
+        try await withWindow {
+            WatchlistBrowseView(viewModel: model, visibility: .default, onSelect: { _ in })
+                .environment(presentation)
+        } inspect: { window in
+            let initial = try await self.capture(window, name: "Watchlist list entry", scale: 2)
+            @MainActor func row(_ title: String) throws -> any UIFocusItem {
+                let rect = try XCTUnwrap(initial.first { $0.0.contains(title) && $0.1.midX < 0.5 }).1
+                let point = CGPoint(x: rect.midX * window.bounds.width, y: (1 - rect.midY) * window.bounds.height)
+                return try XCTUnwrap(self.focusableItem(at: point, in: window))
+            }
+            let first = try row(movie.title)
+            XCTAssertTrue(UIFocusSystem.focusSystem(for: window)?.focusedItem === first)
+            XCTAssertTrue(initial.contains { $0.0.contains("2025") && $0.1.minX > 0.5 })
+            try await self.focus(row(show.title), in: window)
+            let focused = try await self.capture(window, name: "Focused Watchlist show", scale: 2)
+            XCTAssertTrue(focused.contains { $0.0.contains("2019") && $0.1.minX > 0.5 })
+
+            model.watchlistBrowse.preferences.filter = .movies
+            let filtered = try await self.capture(window, name: "Watchlist movies", scale: 2)
+            XCTAssertFalse(filtered.contains { $0.0.contains("Winter") || $0.0.contains("2019") })
+            XCTAssertTrue(filtered.contains { $0.0.contains("2025") && $0.1.minX > 0.5 })
+        }
+    }
+
     func testHomeBrowseWaitsForFirstCardBeforeEnablingHeaderFocus() async throws {
         for style in CardStyle.allCases {
             let gate = HomeBrowsePageGate()

@@ -20,8 +20,8 @@ struct FeatureShot: View {
             ready(DownloadsInteractionFixture(pinnedArtwork: true))
         #endif
         #if os(tvOS)
-        case "view.media-list", "view.media-list-rtl", "view.row-list":
-            ready(MediaListFixture(library: name != "view.row-list")
+        case "view.media-list", "view.media-list-rtl", "view.row-list", "view.watchlist-list":
+            ready(MediaListFixture(name: name)
                 .environment(\.layoutDirection, name.hasSuffix("-rtl") ? .rightToLeft : .leftToRight))
         case "view.music-rail": ready(MusicAlbumProbe(style: .rail))
         case "view.music-top": ready(MusicAlbumProbe(style: .tabBar))
@@ -53,12 +53,12 @@ struct FeatureShot: View {
 
     #if os(tvOS)
     private struct MediaListFixture: View {
-        let library: Bool
+        let name: String
         @State private var presentation: LibraryPresentationSettingsModel
         private let items: [MediaItem]
 
-        init(library: Bool) {
-            self.library = library
+        init(name: String) {
+            self.name = name
             let settings = LibraryPresentationSettingsModel(store: LibraryPresentationSettingsStore(namespace: "probe-list"))
             settings.settings.usesTVList = true
             _presentation = State(initialValue: settings)
@@ -89,7 +89,9 @@ struct FeatureShot: View {
 
         var body: some View {
             NavigationStack {
-                if library {
+                if name == "view.watchlist-list" {
+                    WatchlistFixture(items: items)
+                } else if name != "view.row-list" {
                     LibraryBrowseView(
                         viewModel: LibraryBrowseViewModel(
                             provider: LibraryShowcaseProvider(logo: items[0].posterURL!, titles: items),
@@ -108,6 +110,25 @@ struct FeatureShot: View {
             .environment(presentation)
             .environment(\.themePalette, .dark)
             .environment(\.colorScheme, .dark)
+        }
+    }
+
+    private struct WatchlistFixture: View {
+        @State private var home: HomeViewModel
+
+        init(items: [MediaItem]) {
+            let titles = items.filter { $0.kind == .movie }
+            _home = State(initialValue: HomeViewModel(
+                accounts: [], profileNamespace: "probe-watchlist", layoutStore: InMemoryHomeLayoutStore(),
+                contentStore: InMemoryHomeContentStore(.init(watchlist: titles)),
+                isLoadingAllowed: { false }, isSnapshotAccessAllowed: { true }
+            ))
+        }
+
+        var body: some View {
+            WatchlistBrowseView(
+                viewModel: home, visibility: .default, spoilerSettings: SpoilerSettings(isEnabled: true), onSelect: { _ in }
+            )
         }
     }
     #endif

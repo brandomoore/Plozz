@@ -7,9 +7,10 @@ across on typical phones (375–440 pt wide). A short row starts at the same
 leading edge without enlarging its posters. Accessibility text sizes keep a
 single column.
 
-On Apple TV, choose **List** beside the browse controls in a library or a
-Home row's **View All** page. The profile remembers this choice across both
-pages. **Grid** is the default; Recommended keeps its own layout.
+On Apple TV, choose **List** beside the browse controls in a library, on a
+Home row's **View All** page, or in Watchlist. The profile remembers one
+choice across all three, whether you open Watchlist from navigation or Home.
+**Grid** is the default; Recommended keeps its own layout.
 Move up or down to preview a title, select it to open it, or press and hold
 for the usual actions. The list follows the language's reading direction.
 The year, synopsis, and enabled ratings appear beside the poster when
@@ -242,8 +243,8 @@ temporarily admitting a hidden navigation entry without changing the saved layou
 Both reuse the full profile-scoped Watchlist and its saved sorting/filtering
 preferences instead of creating a separate row browser.
 
-On TV, browser entry keeps query controls and later cards out of focus until
-the first grid item actually receives native focus. This also covers delayed
+On TV, browser entry keeps query controls and later titles out of focus until
+the first grid or list item actually receives native focus. This also covers delayed
 loads and nested Watchlist; empty and failed loads release the controls. Once
 entered, ordinary directional navigation and detail-return focus stay native.
 On iPhone and iPad, expanded rows use the same large, scrolling heading as
