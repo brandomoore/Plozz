@@ -1632,6 +1632,7 @@ final class HomeRowArrangementHostedTests: XCTestCase {
             let gate = HomeBrowsePageGate()
             defer { gate.finish(.failure(CancellationError())) }
             let model = HomeRowBrowseModel(title: "Delayed shelf", style: style, loaders: [{ _, _ in try await gate.page() }])
+            let metrics = PlozzMetrics.touch(density: .standard)
             var frames = [String: CGRect]()
             try await withWindow(size: CGSize(width: 390, height: 844)) {
                 NavigationStack {
@@ -1642,7 +1643,7 @@ final class HomeRowArrangementHostedTests: XCTestCase {
                 }
                 .environment(\.homeAmbientBackdrop, home)
                 .environment(\.gradientBackgroundsEnabled, gradient)
-                .environment(\.plozzMetrics, .touch(density: .standard))
+                .environment(\.plozzMetrics, metrics)
                 .environment(\.plozzCardStyle, cardStyle)
                 .environment(\.plozzCardCaptionsHidden, true)
                 .environment(\.shimmerAnimationsEnabled, false)
@@ -1653,6 +1654,10 @@ final class HomeRowArrangementHostedTests: XCTestCase {
                 gate.finish(.success(.init(items: items, nextOffset: nil)))
                 let ready = try await self.snapshot(window, name: "Home row ready \(style)")
                 XCTAssertEqual(model.items, items)
+                let first = try XCTUnwrap(frames["0"])
+                let artworkInset = cardStyle == .framed ? metrics.cardInset : metrics.borderlessCardSideMargin
+                XCTAssertEqual(first.minX + artworkInset, PlozziOSPageHeaderLayout.horizontalInset, accuracy: 1,
+                               "The first visible artwork must align with the scrolling heading.")
                 let bitmap = try XCTUnwrap(pending.cgImage)
                 let pixels = try self.rgba(bitmap)
                 let readyPixels = try self.rgba(XCTUnwrap(ready.cgImage))
@@ -1664,8 +1669,9 @@ final class HomeRowArrangementHostedTests: XCTestCase {
                     let frame = try XCTUnwrap(frames[item.id])
                     XCTAssertTrue(window.bounds.contains(frame))
                     guard window.bounds.contains(frame) else { continue }
-                    let gutter = rgb(pixels, 6, frame.midY)
-                    XCTAssertEqual(gutter, rgb(readyPixels, 6, frame.midY), "Loading must not switch backdrops.")
+                    // Sample the outer edge beyond the framed card's resting shadow.
+                    let gutter = rgb(pixels, 0, frame.midY)
+                    XCTAssertEqual(gutter, rgb(readyPixels, 0, frame.midY), "Loading must not switch backdrops.")
                     if gradient {
                         XCTAssertGreaterThan(gutter[0], gutter[1] + 8, "The pushed page should retain Home's red tint.")
                     } else {

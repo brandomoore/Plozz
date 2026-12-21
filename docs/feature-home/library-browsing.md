@@ -239,7 +239,9 @@ the first grid item actually receives native focus. This also covers delayed
 loads and nested Watchlist; empty and failed loads release the controls. Once
 entered, ordinary directional navigation and detail-return focus stay native.
 On iPhone and iPad, expanded rows use the same large, scrolling heading as
-pinned libraries. Back, Filter and Sort stay in the native toolbar, including
+pinned libraries. The grid and its loading placeholders use Home's artwork
+inset so the first poster aligns with the heading in both card styles.
+Back, Filter and Sort stay in the native toolbar, including
 the vertical rail on iPhone Duo. On TV, Filter and Sort sit at the trailing
 end of the heading.
 On iPhone and iPad, the expanded row keeps Home's ambient background (or the
