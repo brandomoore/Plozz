@@ -281,7 +281,6 @@ struct MacFilmographyGrid: View {
                     MacGrid(items: visible, library: library, captionView: .filmography)
                 }.padding(.vertical, MacPageLayout.verticalInset)
             }
-            .background { MacPageBackground() }
         } else {
             ContentUnavailableView("Person unavailable", systemImage: "person.crop.circle")
         }

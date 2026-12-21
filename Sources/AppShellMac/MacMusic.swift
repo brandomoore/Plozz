@@ -1279,7 +1279,6 @@ private struct MacAlbum: View {
             .padding(.vertical, MacPageLayout.verticalInset)
             .frame(maxWidth: .infinity)
         }
-        .background { MacPageBackground() }
     }
 
     private func loadTracks() async {

@@ -3109,7 +3109,9 @@ final class MacSetupPresentationTests: XCTestCase {
                     window.titleVisibility = .hidden
                     let beforePerson = await listener.requests.count
                     try click(window, at: credit)
-                    window.setContentSize(.init(width: 1728, height: 1040))
+                    window.styleMask.insert(.fullSizeContentView)
+                    window.titlebarAppearsTransparent = true
+                    window.setContentSize(.init(width: 1728, height: 1092))
                     _ = try await renderedPoint("Producer", in: host)
                     let heading = try await renderedPoint("Known for", in: host)
                     let more = try await renderedPoint("More", in: host, wordOnly: true)
@@ -3122,13 +3124,33 @@ final class MacSetupPresentationTests: XCTestCase {
                             return color.greenComponent > color.redComponent + 0.3
                         }
                     }
-                    let frame = try XCTUnwrap(host.superview)
-                    try captureControl(renderedShelf(frame), name: "Library-Person-\(scheme)-1728")
+                    let actor = try await compositedFixture(window)
+                    try captureControl(actor, name: "Library-Person-\(scheme)-1728")
+                    try assertContinuousBrowseBackground(actor, scale: scale)
                     try click(window, at: more)
                     let less = try await renderedPoint("Less", in: host, capture: "Biography-\(scheme)-1728", wordOnly: true)
                     try click(window, at: less)
+                    if scheme == .dark {
+                        window.setContentSize(.init(width: 760, height: 564))
+                        _ = try await renderedPoint("Known for", in: host)
+                        let compact = try await compositedFixture(window)
+                        try captureControl(compact, name: "Library-Person-dark-760")
+                        try assertContinuousBrowseBackground(compact, scale: scale)
+                        viewer.appearance.gradientEnabled = false
+                        try await waitFor("Solid background did not reach the actor page") {
+                            guard let image = capture(),
+                                  let top = image.colorAt(x: 240 * scale, y: 100 * scale)?.usingColorSpace(.sRGB),
+                                  let bottom = image.colorAt(x: 240 * scale, y: 515 * scale)?.usingColorSpace(.sRGB)
+                            else { return false }
+                            return abs(top.blueComponent - bottom.blueComponent) < 0.01
+                        }
+                        try captureControl(await compositedFixture(window), name: "Library-Person-solid-760")
+                        viewer.appearance.gradientEnabled = true
+                        window.setContentSize(.init(width: 1728, height: 1092))
+                    }
                     try click(window, at: await renderedPoint("Known for", in: host))
                     _ = try await renderedPoint("Known for 14", in: host, capture: "Library-Credits-\(scheme)-1728")
+                    window.styleMask.remove(.fullSizeContentView)
                     window.setContentSize(size)
                     let lookups = await listener.requests.dropFirst(beforePerson).filter { $0.target.contains("PersonIds=p") }
                     XCTAssertFalse(lookups.isEmpty)
@@ -6627,6 +6649,31 @@ final class MacSetupPresentationTests: XCTestCase {
         try attach(bitmap, name: composited && opaque ? "\(name)-opaque" : name)
         try inspect(bitmap)
         try await beforeClose()
+    }
+
+    private func assertContinuousBrowseBackground(_ image: NSBitmapImageRep, scale: Int) throws {
+        func rgb(_ x: Int, _ y: Int) throws -> [CGFloat] {
+            let color = try XCTUnwrap(image.colorAt(x: x * scale, y: y * scale)?.usingColorSpace(.sRGB))
+            XCTAssertGreaterThan(color.alphaComponent, 0.99)
+            return [color.redComponent, color.greenComponent, color.blueComponent]
+        }
+        // The native sidebar material tints the mesh. Neither column should restart
+        // it at the toolbar or the profile footer.
+        let height = image.pixelsHigh / scale
+        for x in [124, 400] {
+            for (toolbar, page) in zip(try rgb(x, 26), try rgb(x, 60)) {
+                XCTAssertEqual(toolbar, page, accuracy: 0.012, "Toolbar must not have a separate fill")
+            }
+        }
+        let sidebar = try rgb(124, height - 56)
+        for y in [height - 49, height - 48, height - 24] {
+            for (above, below) in zip(sidebar, try rgb(124, y)) {
+                XCTAssertEqual(above, below, accuracy: 0.012, "Profile footer seam at y=\(y)")
+            }
+        }
+        let top = try rgb(224, 100)
+        let bottom = try rgb(224, height - 24)
+        XCTAssertGreaterThan(top[2] - bottom[2], 0.04, "The theme gradient must remain visible")
     }
 
     private func assertWholeCards(_ image: NSBitmapImageRep, scale: Int, matches: (NSColor) -> Bool) throws -> CGFloat {

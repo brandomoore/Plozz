@@ -53,6 +53,7 @@ struct MacDownloadObservers: View {
 struct MacOfflineBrowser: View {
     let library: MacLibrary
     @Environment(MacSession.self) private var session
+    @Environment(\.themePalette) private var palette
     @State private var selection: Destination? = .home
     @State private var downloadNotificationID: UUID?
     @State private var query = ""
@@ -88,10 +89,9 @@ struct MacOfflineBrowser: View {
                     } header: { Text(verbatim: library.source(source.account.id)?.sourceName ?? source.account.server.name) }
                 }
             }
-            .macBrowseSidebar()
-            .safeAreaInset(edge: .bottom) {
+            .macBrowseSidebar {
                 VStack {
-                    Label("Offline Mode", systemImage: "wifi.slash").foregroundStyle(.secondary)
+                    Label("Offline Mode", systemImage: "wifi.slash").font(.headline).foregroundStyle(palette.primaryText)
                     Button("Go Online") { session.setOfflineMode(false) }
                     if session.selectableProfiles.count > 1 { MacProfilePicker() }
                     SettingsLink()
@@ -121,7 +121,6 @@ struct MacOfflineBrowser: View {
                     .listStyle(.plain)
                     .contentMargins(.horizontal, 0, for: .scrollContent)
                     .scrollContentBackground(.hidden)
-                    .background { MacPageBackground() }
                     .searchable(text: $query, prompt: "Search Downloads")
                     .overlay {
                         if failed { ContentUnavailableView("Couldn’t load downloads", systemImage: "exclamationmark.triangle") }
@@ -130,6 +129,7 @@ struct MacOfflineBrowser: View {
                 }.id(selection)
             }
         }
+        .background { MacPageBackground() }
         .task(id: session.downloadPresentationID) {
             guard !Task.isCancelled, session.offlineMode, let id = session.claimDownloadTab(in: library) else { return }
             downloadNotificationID = id

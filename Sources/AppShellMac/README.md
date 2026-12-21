@@ -544,8 +544,11 @@ Use **Toggle Sidebar** or Control-Command-S to hide or show the sidebar.
 In fullscreen, move the pointer to the top edge to reveal the toolbar.
 The sidebar gear opens Settings (Command-comma). The profile picture opens
 profile and server actions.
-Page backgrounds extend behind compact native window controls. Home and detail
-artwork reaches the top edge; other pages keep interactive rows clear of the controls.
+The sidebar, profile footer and content share one window background that
+extends behind the native window controls. **Gradient Backgrounds** uses
+the theme mesh across the whole window. Turn it off for a solid color.
+Home and detail artwork reaches the top edge; other
+pages keep interactive rows clear of the controls.
 Home shares the iPad-on-Mac top alignment, responsive height and mirrored
 slide motion, leaving the first row visible. Reduce Motion switches titles
 without sliding. The artwork and shading dissolve together into the page.

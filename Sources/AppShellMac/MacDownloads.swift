@@ -220,7 +220,6 @@ private struct MacDownloadDestination: View {
                 .modifier(MacDetailEntrance(covered: item != nil))
             }
         }
-        .background { MacPageBackground() }
         .tint(palette.accent)
         .navigationDestination(item: $item, destination: detail)
         .onChange(of: exists) { _, exists in
@@ -237,13 +236,11 @@ private struct MacDownloadDestination: View {
                     .environment(\.macBrowserPath, path)
                     .environment(\.macDownloadOrigin, record.status == .completed ? MacDownloadOrigin(downloads: downloads, record: record) : nil)
                     .modifier(MacDetailEntrance())
-                    .background { MacPageBackground() }
             } else if record.status == .completed {
                 MacOfflineDetail(item: item, playDownload: { restart in
                     Task { await downloads.play(record, session: session, restart: restart) }
                 })
                 .modifier(MacDetailEntrance())
-                .background { MacPageBackground() }
             } else {
                 ContentUnavailableView("Download unavailable", systemImage: "arrow.down.circle")
             }

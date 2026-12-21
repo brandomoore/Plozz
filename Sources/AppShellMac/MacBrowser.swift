@@ -101,15 +101,14 @@ struct MacBrowser: View {
                     if item.rows.count > 1 || item.id == NavigationLibraryLayout.musicKey {
                         Section {
                             ForEach(item.rows) { row in
-                                MacSidebarLabel(item: item, row: row, selected: current == row.id).tag(row.id)
+                                MacSidebarLabel(item: item, row: row).tag(row.id)
                             }
                         } header: { item.title.font(.subheadline.weight(.semibold)).foregroundStyle(.secondary) }
                     } else if let row = item.rows.first {
-                        MacSidebarLabel(item: item, row: row, selected: current == row.id).tag(row.id)
+                        MacSidebarLabel(item: item, row: row).tag(row.id)
                     }
                 }
             }
-            .macBrowseSidebar()
             .foregroundStyle(palette.primaryText)
             .tint(palette.accent)
             .toolbar(removing: .sidebarToggle)
@@ -131,7 +130,7 @@ struct MacBrowser: View {
                       library.liveCatalog.acceptsPreferencesChange(notification) else { return }
                 library.liveCatalog.model.reloadPreferences()
             }
-            .safeAreaInset(edge: .bottom, spacing: 0) {
+            .macBrowseSidebar {
                 let profile = session.roster.first { $0.id == session.profileID }
                 let profileMenu = Menu {
                     if session.selectableProfiles.count > 1 {
@@ -174,7 +173,7 @@ struct MacBrowser: View {
                                 if let item = plan.shortcuts[key] {
                                     ForEach(item.rows) { row in
                                         Button { page.wrappedValue = row.id } label: {
-                                            MacSidebarLabel(item: item, row: row, selected: false)
+                                            MacSidebarLabel(item: item, row: row)
                                         }
                                     }
                                 }
@@ -259,8 +258,6 @@ struct MacBrowser: View {
                 .padding(.leading, 14)
                 .padding(.trailing, 10)
                 .padding(.vertical, 6)
-                .background { MacPageBackground() }
-                .overlay(alignment: .top) { Divider() }
             }
             .navigationSplitViewColumnWidth(min: 160, ideal: 205, max: 300)
         } detail: {
@@ -332,7 +329,6 @@ struct MacBrowser: View {
                                 .environment(\.macBrowserPath, path)
                                 .environment(\.macPlaylistOrigin, route.playlistOrigin)
                                 .modifier(MacDetailEntrance())
-                                .background { MacPageBackground() }
                         }
                     } else {
                         ContentUnavailableView("Server unavailable", systemImage: "externaldrive.badge.xmark")
@@ -340,7 +336,6 @@ struct MacBrowser: View {
                 }
                 .navigationDestination(for: MacPersonRoute.self) { route in
                     MacPersonDetail(library: library, route: route)
-                        .background { MacPageBackground() }
                 }
                 .navigationDestination(for: MacDiscoverRoute.self) { route in
                     let page = MacDiscoverDestination(library: library, route: route)
@@ -349,15 +344,12 @@ struct MacBrowser: View {
                         else { page }
                     }
                     .environment(\.macBrowserPath, path)
-                    .background { MacPageBackground() }
                 }
                 .navigationDestination(for: HomeRowBrowseModel.self) { model in
                     MacTagGrid(library: library, model: model)
-                        .background { MacPageBackground() }
                 }
                 .navigationDestination(for: MacHomeBrowseRoute.self) { route in
                     MacHomeBrowseDestination(library: library, route: route)
-                        .background { MacPageBackground() }
                 }
                 .navigationDestination(for: MacRailRoute.self) { route in
                     route.destination(in: library)
@@ -370,7 +362,6 @@ struct MacBrowser: View {
             .id(activation)
             .transition(.opacity)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background { MacPageBackground() }
             .toolbar {
                 ToolbarItem(placement: .navigation) {
                     Button("Toggle Sidebar", systemImage: "sidebar.left") {
@@ -381,6 +372,7 @@ struct MacBrowser: View {
                 }
             }
         }
+        .background { MacPageBackground() }
         // Keep the dock outside the keyed stacks so navigation never replaces the active timeline.
         .overlay(alignment: .bottomTrailing) {
             MacMusicDock()
@@ -462,21 +454,17 @@ struct MacBrowser: View {
 private struct MacSidebarLabel: View {
     let item: MacNavigationPlan.Shortcut
     let row: MacNavigationPlan.Row
-    let selected: Bool
     @Environment(\.themePalette) private var palette
 
     var body: some View {
         Label {
             VStack(alignment: .leading, spacing: 2) {
-                (row.title ?? item.title).foregroundStyle(selected ? .white : palette.primaryText)
+                (row.title ?? item.title).foregroundStyle(palette.primaryText)
                 if let source = row.source {
-                    Text(verbatim: source).font(.caption).foregroundStyle(selected ? .white.opacity(0.85) : palette.secondaryText)
+                    Text(verbatim: source).font(.caption).foregroundStyle(palette.secondaryText)
                 }
             }
-        } icon: {
-            Image(systemName: item.symbol)
-                .foregroundStyle(selected ? .white : palette.primaryText)
-        }
+        } icon: { Image(systemName: item.symbol).foregroundStyle(palette.primaryText) }
         .listRowSeparator(.hidden)
         .help(row.title ?? item.title)
     }
@@ -708,7 +696,6 @@ struct MacLiveTV: View {
         }
         .onGeometryChange(for: Bool.self) { $0.size.width - 2 * MacPageLayout.inset >= 640 } action: { usesColumns = $0 }
         .scrollContentBackground(.hidden)
-        .background { MacPageBackground() }
         .searchable(text: $query, prompt: "Find a channel")
         .onChange(of: query) { page = 0 }
         .onChange(of: filter) { page = 0 }

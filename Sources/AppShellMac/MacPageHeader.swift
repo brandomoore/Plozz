@@ -19,13 +19,16 @@ enum MacPageLayout {
 }
 
 extension View {
-    func macBrowseSidebar() -> some View {
-        listStyle(.sidebar)
-            .font(.title3)
-            .imageScale(.large)
-            .environment(\.defaultMinListRowHeight, MacPageLayout.sidebarRowHeight)
-            .scrollContentBackground(.hidden)
-            .background { MacPageBackground() }
+    func macBrowseSidebar(@ViewBuilder footer: () -> some View) -> some View {
+        VStack(spacing: 0) {
+            self
+                .listStyle(.sidebar)
+                .font(.title3)
+                .imageScale(.large)
+                .environment(\.defaultMinListRowHeight, MacPageLayout.sidebarRowHeight)
+                .scrollContentBackground(.hidden)
+            footer()
+        }
     }
 
     func macPageControl() -> some View {

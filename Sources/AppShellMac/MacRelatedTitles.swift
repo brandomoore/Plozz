@@ -111,7 +111,6 @@ struct MacRelatedGrid: View {
                     MacGrid(items: visible, library: root, captionView: .related)
                 }.padding(.vertical, MacPageLayout.verticalInset)
             }
-            .background { MacPageBackground() }
         } else {
             ContentUnavailableView("Row unavailable", systemImage: "rectangle.stack")
         }
