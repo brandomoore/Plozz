@@ -540,6 +540,8 @@ and never hides age classifications.
 Mac uses the shared HeroKit selection, watch-history and identity rules for
 Continue Watching, Recently Added, Watchlist and random picks from enabled
 libraries. The selected title stays in place while it remains in the lineup.
+Home resolves the preferred backdrop or its fallback before sliding and keeps
+the same image when the slide lands.
 Use **Toggle Sidebar** or Control-Command-S to hide or show the sidebar.
 In fullscreen, move the pointer to the top edge to reveal the toolbar.
 Below the sidebar divider, the gear opens Settings (Command-comma) and

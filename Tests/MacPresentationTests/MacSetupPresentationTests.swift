@@ -5852,6 +5852,7 @@ final class MacSetupPresentationTests: XCTestCase {
         }
         let orange = try art(.orange), blue = try art(.blue)
         let server = try LoopbackHTTPServer { request in
+            if request.target == "/missing" { return .init(status: 404) }
             if request.target == "/blue" {
                 for await _ in gate.stream { break }
                 return .init(headers: ["Content-Type": "image/tiff"], body: blue)
@@ -5869,10 +5870,13 @@ final class MacSetupPresentationTests: XCTestCase {
         session.choosingServer = false
         let library = try XCTUnwrap(session.library)
         defer { library.deactivate() }
-        let titles = ["Golden hour", "Ocean currents", "Coastline"].enumerated().map { index, name in
+        var titles = ["Golden hour", "Ocean currents", "Coastline"].enumerated().map { index, name in
             MediaItem(id: name, title: name, kind: .movie, backdropURL: url.appendingPathComponent(index == 1 ? "blue" : "orange"))
                 .taggingSource(library.account.id)
         }
+        titles[1].artworkSelections = [.init(placement: .homeHero, references: [
+            .remote(url.appendingPathComponent("missing")), .remote(url.appendingPathComponent("blue"))
+        ])]
         _ = try await library.artwork.image(url: url.appendingPathComponent("orange"), maxPixels: 2560, library: library)
         var settings = HeroSettings.default
         settings.autoAdvance = true
@@ -5898,6 +5902,7 @@ final class MacSetupPresentationTests: XCTestCase {
             guard ContinuousClock.now < deadline else { return XCTFail("First move did not request artwork") }
             try await Task.sleep(for: .milliseconds(10))
         }
+        XCTAssertEqual(selected.id, titles[0].stablePresentationID, "Wait for the actual fallback before sliding")
         let left = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
             timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
             characters: "\u{f702}", charactersIgnoringModifiers: "\u{f702}", isARepeat: false, keyCode: 123))
@@ -5927,6 +5932,12 @@ final class MacSetupPresentationTests: XCTestCase {
         try click(window, at: .init(x: 730, y: y))
         try await waitFor("Held key repeats displaced the next deliberate input") { selected.changes >= 4 }
         XCTAssertEqual(selected.history.last, titles[1].stablePresentationID)
+        let landed = try await compositedFixture(window)
+        let pixel = try XCTUnwrap(landed.colorAt(x: landed.pixelsWide / 4, y: landed.pixelsHigh / 4)?.usingColorSpace(.sRGB))
+        XCTAssertGreaterThan(pixel.blueComponent - pixel.redComponent, 0.5)
+        try captureControl(landed, name: "Hero-landed")
+        let paths = await server.requests.map(\.target)
+        XCTAssertEqual(paths.filter { $0 == "/missing" }.count, 1, "Landing must not restart artwork selection")
     }
 
     func testPendingHeroArtworkCannotReplaceASupersedingSelection() async throws {

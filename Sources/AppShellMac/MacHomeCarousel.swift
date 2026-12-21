@@ -245,6 +245,7 @@ struct MacHomeCarousel: View {
     let obscured: Bool
     let reduceMotion: Bool
     @Environment(MacSession.self) private var session
+    @Environment(\.locale) private var locale
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @Environment(\.appearsActive) private var active
     @Binding var selectedID: String?
@@ -254,6 +255,7 @@ struct MacHomeCarousel: View {
     // The first selection owns preparation, backdrop motion and the foreground reveal.
     @State private var selections: [Selection] = []
     @State private var slide: MacHeroSlide?
+    @State private var landed: (selection: Selection, image: Image)?
     @State private var verified: (request: MacHeroLibraryRequest, copy: MediaItem)?
     @State private var foregroundVisible = true
     @FocusState private var focused: Bool
@@ -263,6 +265,8 @@ struct MacHomeCarousel: View {
         let target: String
         let forward: Bool
         let artwork: MacEpisodeArtwork
+        let lookup: MacArtworkLookup?
+        let owner: UUID?
         let automatic: Bool
     }
 
@@ -286,7 +290,9 @@ struct MacHomeCarousel: View {
             let valid = selections.first.map(isValid) ?? true
             let request = canPage && valid ? selections.first : nil
             let lookup = session.unlockRequest == nil ? MacHeroLibraryRequest(item, in: session.library) : nil
+            let backdrop = landed.flatMap { $0.selection.target == item.stablePresentationID && isValid($0.selection) ? $0.image : nil }
             let hero = MacHero(item: item, detail: false, libraryTarget: verified?.request == lookup ? verified?.copy : nil,
+                    preparedBackdrop: backdrop,
                     pager: titles.count > 1 ? MacHeroPager(
                 index: index, titles: titles, spoilers: session.spoilers,
                 gauge: pointer.frozenGauge ?? gauge(running: running, at: .now)
@@ -329,6 +335,7 @@ struct MacHomeCarousel: View {
                 if selectedID != id { cancelSlide(); commit(id) }
             }
             .onChange(of: valid) { if !valid { cancelSlide() } }
+            .onChange(of: backdrop == nil) { if backdrop == nil { landed = nil } }
             .onChange(of: session.library.map(ObjectIdentifier.init)) { cancelSlide() }
             .onChange(of: canPage) { if !canPage { cancelSlide() } }
             .onChange(of: reduceMotion) {
@@ -337,9 +344,20 @@ struct MacHomeCarousel: View {
                 if canPage, isValid(destination), destination.target != selectedID { commit(destination.target) }
             }
             .onDisappear { cancelSlide() }
-            .task(id: request) {
-                guard let request else { return }
-                await prepare(request)
+            .background {
+                if let request, slide == nil, request.target != selectedID,
+                   let destination = titles.first(where: { $0.stablePresentationID == request.target }) {
+                    MacPreferredArtwork(item: destination, area: .home, placements: [.homeHero],
+                                        local: request.artwork.candidates, loading: .waitForSelection) { candidates in
+                        MacArtwork(candidates: candidates, maxPixels: 2560, blurred: request.artwork.blurred) { bitmap, _, unavailable in
+                            Color.clear.onChange(of: bitmap != nil || unavailable, initial: true) { _, ready in
+                                if ready { prepare(request, bitmap: bitmap) }
+                            }
+                        }
+                    }
+                    .id(request.id)
+                    .allowsHitTesting(false)
+                }
             }
             .onChange(of: running) {
                 if !running, preparingAutomatic { cancelSlide() }
@@ -423,37 +441,41 @@ struct MacHomeCarousel: View {
             cancelSlide()
             commit(id)
         } else {
-            selections.append(Selection(target: id, forward: forward,
-                                        artwork: MacEpisodeArtwork(hero: item, spoilers: session.spoilers), automatic: automatic))
+            let artwork = MacEpisodeArtwork(hero: item, spoilers: session.spoilers)
+            selections.append(Selection(target: id, forward: forward, artwork: artwork,
+                                        lookup: lookup(item, artwork), owner: session.library?.artwork.id, automatic: automatic))
         }
+    }
+
+    private func lookup(_ item: MediaItem, _ artwork: MacEpisodeArtwork) -> MacArtworkLookup? {
+        MacArtworkLookup.lookup(item, area: .home, placements: [.homeHero], local: artwork.candidates,
+                                session: session, locale: locale)
     }
 
     private func isValid(_ request: Selection) -> Bool {
-        guard let item = titles.first(where: { $0.stablePresentationID == request.target }) else { return false }
+        guard let item = titles.first(where: { $0.stablePresentationID == request.target }),
+              session.library?.artwork.id == request.owner, session.library?.active == true,
+              lookup(item, request.artwork) == request.lookup else { return false }
+        for case let .networkFile(file) in request.artwork.candidates {
+            guard let library = session.library, library.shares?.artwork.owner(for: file, in: library) != nil else { return false }
+        }
         return MacEpisodeArtwork(hero: item, spoilers: session.spoilers) == request.artwork
     }
 
-    private func prepare(_ request: Selection) async {
-        guard !Task.isCancelled, selections.first == request else { return }
-        guard request.target != selectedID, let library = session.library else { cancelSlide(); return }
-        let artwork = request.artwork
-        guard let reference = artwork.candidates.first else { selections.removeFirst(); commit(request.target); return }
-        do {
-            // Keep the outgoing image and actions live until the next protected bitmap is resident.
-            let bitmap = try await library.artwork.image(reference: reference, maxPixels: 2560, library: library, blurred: artwork.blurred)
-            guard !Task.isCancelled, selections.first == request, session.library === library else { return }
-            slide = MacHeroSlide(id: request.id, image: Image(decorative: bitmap, scale: 1), forward: request.forward)
-            withAnimation(.easeInOut(duration: HomeHeroMotion.duration / 2)) { foregroundVisible = false }
-        } catch {
-            guard !Task.isCancelled, selections.first == request, session.library === library else { return }
-            PlozzLog.networking.error("Next Home backdrop unavailable.")
+    private func prepare(_ request: Selection, bitmap: CGImage?) {
+        guard selections.first == request, slide == nil, isValid(request) else { return }
+        guard let bitmap else {
             selections.removeFirst()
             commit(request.target)
+            return
         }
+        slide = MacHeroSlide(id: request.id, image: Image(decorative: bitmap, scale: 1), forward: request.forward)
+        withAnimation(.easeInOut(duration: HomeHeroMotion.duration / 2)) { foregroundVisible = false }
     }
 
     private func finishSlide(_ completed: MacHeroSlide) {
-        guard slide?.id == completed.id, let request = selections.first, request.id == completed.id else { return }
+        guard slide?.id == completed.id, let request = selections.first, request.id == completed.id, isValid(request) else { return }
+        landed = (request, completed.image)
         slide = nil
         selectedID = request.target
         withAnimation(HomeHeroMotion.reveal, completionCriteria: .removed) {
@@ -472,6 +494,7 @@ struct MacHomeCarousel: View {
     }
 
     private func commit(_ id: String) {
+        landed = nil
         selectedID = id
         restartSlideDwell()
     }

@@ -1725,6 +1725,7 @@ struct MacHero: View {
     var version: MediaVersion?
     var quality: StreamingQuality?
     var detailActions: MacDetailActions?
+    var preparedBackdrop: Image?
     var pager: MacHeroPager?
     var slide: MacHeroSlide?
     var ambientEnabled = false
@@ -1764,9 +1765,10 @@ struct MacHero: View {
             .overlay {
                 MacPreferredArtwork(item: item, area: detail ? .details : .home,
                                     placements: [detail ? .detailBackdrop : .homeHero],
-                                    local: artwork.candidates) { candidates in
+                                    local: artwork.candidates,
+                                    loading: preparedBackdrop == nil ? .showLibraryWhilePending : .alreadyPrepared) { candidates in
                   MacArtwork(candidates: candidates, maxPixels: 2560, blurred: artwork.blurred) { bitmap, _, _ in
-                    let image = bitmap.map { Image(decorative: $0, scale: 1) }
+                    let image = preparedBackdrop ?? bitmap.map { Image(decorative: $0, scale: 1) }
                     if image != nil || slide != nil || showingTrailer {
                         ZStack {
                             if let slide {

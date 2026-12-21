@@ -124,45 +124,61 @@ extension EnvironmentValues {
     @Entry var macArtworkSelectionPending = false
 }
 
-/// Identity and policy changes must withdraw old artwork immediately, while
-/// a pending online lookup always leaves the library image in place.
+struct MacArtworkLookup: Equatable {
+    let item: String
+    let account: String?
+    let owner: String?
+    let placements: [ArtworkPlacement]
+    let policy: MetadataProviderSettings
+    let revision: Int
+    let locale: String
+    let area: ArtworkArea
+    let identifiers: [String: String]
+    let title: String // l10n:content — provider title used for artwork matching
+    let year: Int?
+    let kind: MediaItemKind
+
+    @MainActor static func lookup(_ item: MediaItem, area: ArtworkArea, placements: [ArtworkPlacement],
+                                  local: [ArtworkReference], session: MacSession, locale: Locale) -> Self? {
+        let runtime = session.metadata
+        let preferences = session.viewer?.cards.artwork ?? .default
+        guard preferences.prefersOnlineArtwork(in: area, placement: placements.first) || local.isEmpty,
+              !session.spoilers.shouldHideThumbnail(for: item), item.supportsExternalArtworkLookup,
+              runtime.mayResolveArtwork(item, in: session) else { return nil }
+        return Self(item: item.stablePresentationID, account: item.sourceAccountID, owner: session.library?.contextID,
+                    placements: placements, policy: runtime.providers.settings,
+                    revision: runtime.credentialRevision, locale: locale.identifier, area: area,
+                    identifiers: item.providerIDs, title: item.title, year: item.productionYear, kind: item.kind)
+    }
+}
+
 struct MacPreferredArtwork<Content: View>: View {
+    enum Loading {
+        case showLibraryWhilePending
+        case waitForSelection
+        case alreadyPrepared
+    }
+
     let item: MediaItem
     let area: ArtworkArea
     let placements: [ArtworkPlacement]
     let local: [ArtworkReference]
+    var loading: Loading = .showLibraryWhilePending
     @ViewBuilder let content: ([ArtworkReference]) -> Content
     @Environment(MacSession.self) private var session
     @Environment(\.locale) private var locale
-    private struct Scope: Equatable {
-        let item: String
-        let account: String?
-        let owner: String?
-        let placements: [ArtworkPlacement]
-        let policy: MetadataProviderSettings
-        let revision: Int
-        let locale: String
-        let area: ArtworkArea
-        let identifiers: [String: String]
-        let title: String // l10n:content — provider title used for artwork matching
-        let year: Int?
-        let kind: MediaItemKind
-    }
-    @State private var resolved: (Scope, URL?)?
+    @State private var resolved: (MacArtworkLookup, URL?)?
 
     var body: some View {
         let runtime = session.metadata
-        let preferences = session.viewer?.cards.artwork ?? .default
-        let preferred = preferences.prefersOnlineArtwork(in: area, placement: placements.first)
-        let eligible = (preferred || local.isEmpty) && !session.spoilers.shouldHideThumbnail(for: item)
-            && item.supportsExternalArtworkLookup && runtime.mayResolveArtwork(item, in: session)
-        let scope = eligible ? Scope(item: item.stablePresentationID, account: item.sourceAccountID, owner: session.library?.contextID,
-                                     placements: placements, policy: runtime.providers.settings,
-                                     revision: runtime.credentialRevision, locale: locale.identifier, area: area,
-                                     identifiers: item.providerIDs, title: item.title, year: item.productionYear, kind: item.kind) : nil
+        let scope = loading == .alreadyPrepared ? nil : MacArtworkLookup.lookup(
+            item, area: area, placements: placements, local: local, session: session, locale: locale
+        )
         let supplemental = resolved.flatMap { $0.0 == scope ? $0.1 : nil }
-        content(supplemental.map { url in [.remote(url)] + local.filter { $0 != .remote(url) } } ?? local)
-            .environment(\.macArtworkSelectionPending, scope != nil && resolved?.0 != scope)
+        let pending = scope != nil && resolved?.0 != scope
+        let candidates = supplemental.map { url in [.remote(url)] + local.filter { $0 != .remote(url) } } ?? local
+        content(loading == .alreadyPrepared || (loading == .waitForSelection && pending) ? [] : candidates)
+            .environment(\.macArtworkSelectionPending, pending)
             .task(id: scope) {
                 guard let scope else { resolved = nil; return }
                 let url = await runtime.onlineArtwork(for: item, placements: placements,
