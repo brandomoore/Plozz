@@ -702,11 +702,10 @@ private struct PlozziOSSearchResultRow: View {
                 let status = libraryMark == .requested ? Text("Requested") : Text("Available to request")
                 return line.accessibilityLabel(Self.join(line, status))
             case .notInLibrary:
-                let status = Self.inlineMark(libraryMark.systemImage, title: Text(SearchSection.Kind.notInLibrary.title))
-                line = Self.join(line, status)
+                return Self.join(line, Text(libraryMark.accessibilityLabel))
             }
-        } else if outsideLibrary {
-            line = Self.join(line, Text(SearchSection.Kind.notInLibrary.title))
+        } else if outsideLibrary, !seerConnected {
+            return Self.join(line, Text(MediaLibraryMark.notInLibrary.accessibilityLabel))
         }
         if !regular, !outsideLibrary, let cue = SearchSection.availabilityCue(for: item) {
             let status = Self.inlineMark("rectangle.stack.badge.plus", title: Text(cue))

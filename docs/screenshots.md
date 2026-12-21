@@ -99,6 +99,15 @@ nonzero layout, not async loading: for a loaded state, use
 `--route iphone view.my-feature 'wait loaded-control'` with a unique marker.
 Use `--fixture view.my-feature` for the corresponding direct warm session.
 
+For TV music, use `view.music-rail`, `view.music-top` or `view.music-sidebar`
+with the same silent album. Check that Back restores the album, then its
+origin, without stopping playback. For Search, compare `search-results` and
+`search-results-seerr` with `--view --only tv iphone ipad duo`.
+
+```sh
+tools/feature-shots.py Album --route tv view.music-rail 'focus Northern Lights' select 'focus Play' select 'focus Pause' menu 'focus Play'
+```
+
 Never use real libraries, credentials, desktop recordings, audible playback,
 blind delays or a lookalike view. If a transition can't be verified,
 capture the target view directly and report the unverified transition.

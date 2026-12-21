@@ -33,6 +33,26 @@ struct MusicSearchFixture: View {
         SyncSetupFeatureFlag().isEnabled = false
         return PlozziOSAppModel(accountStore: AccountStore(secureStore: InMemorySecureStore()))
     }()
+    static var availabilityResults: some View {
+        let items = SearchFixtureCatalog.items.enumerated().map { i, sample in
+            MediaItem(id: "film-\(i)", title: sample.title, kind: i == 0 ? .series : .movie,
+                      productionYear: sample.productionYear, posterURL: sample.posterURL,
+                      allowsTitleBasedMetadataMatching: false,
+                      availability: i == 0 ? .unknown : (i == 1 ? .pending : nil),
+                      locallyValidatedPlayableSource: i == 2)
+        }
+        return NavigationStack {
+            PlozziOSSearchResults(sections: [
+                .init(kind: .topResults, items: items),
+                .init(kind: .notInLibrary, items: Array(items.prefix(2)))
+            ], selection: .topResults, headerHeight: 0,
+            recordItem: { _ in }, openPerson: { _ in }, openMusic: { _ in }, onSelect: { _ in })
+        }
+        .environment(appModel)
+        .environment(\.themePalette, .dark)
+        .environment(\.plozzMetrics, .touch(density: .standard))
+        .preferredColorScheme(.dark)
+    }
     #endif
     @State private var model: SearchViewModel
     @State private var controller = AudioPlaybackController()
@@ -89,7 +109,8 @@ struct MusicSearchFixture: View {
     }
 }
 
-private struct ArtistProvider: MediaProvider, MusicSearchProvider {
+struct ArtistProvider: MediaProvider, MusicSearchProvider {
+    var albumPlayback = false
     let kind = ProviderKind.jellyfin
     let session = UserSession(
         server: MediaServer(id: "music", name: "Music", baseURL: URL(string: "https://music.invalid")!, provider: .jellyfin),
@@ -97,6 +118,8 @@ private struct ArtistProvider: MediaProvider, MusicSearchProvider {
     )
 
     func musicItems(in containerID: String, kind: MusicItemKind, page: PageRequest) async throws -> MusicPage {
+        if albumPlayback, kind != .album { return MusicPage() }
+        if albumPlayback { return MusicPage(albums: [album], totalCount: 1) }
         if kind == .album, containerID == "artist" { return MusicPage(albums: [album], totalCount: 1) }
         guard kind == .artist else { throw AppError.notFound }
         let count = 181
@@ -108,11 +131,25 @@ private struct ArtistProvider: MediaProvider, MusicSearchProvider {
     }
 
     private var album: MusicAlbum {
-        MusicAlbum(id: "album", title: "The Gods We Can Touch", artistName: "Aurora", artworkURL: Self.artwork)
+        if albumPlayback {
+            return MusicAlbum(id: "album", title: "Northern Lights", artistName: "The Sky", year: 2026,
+                              artworkURL: Self.artwork, trackCount: 12, totalDuration: 1440)
+        }
+        return MusicAlbum(id: "album", title: "The Gods We Can Touch", artistName: "Aurora", artworkURL: Self.artwork)
     }
 
+    func recentlyPlayed(limit: Int) async throws -> [MusicAlbum] { albumPlayback ? [album] : [] }
+
     func tracks(in containerID: String) async throws -> [MusicTrack] {
-        [MusicTrack(id: "song", title: "Giving In to the Love", artistName: "Aurora", artworkURL: Self.artwork)]
+        if albumPlayback {
+            return ["Sunrise", "Cloud Trail", "Blue", "Snow", "Light", "Wings", "City", "Rain", "Night", "Tide", "Moon", "Dawn"]
+                .enumerated().map { index, title in
+                    MusicTrack(id: "track-\(index)", title: "\(title) (Instrumental)", albumTitle: album.title,
+                               albumID: album.id, artistName: album.artistName, trackNumber: index + 1,
+                               duration: 120, artworkURL: Self.artwork)
+                }
+        }
+        return [MusicTrack(id: "song", title: "Giving In to the Love", artistName: "Aurora", artworkURL: Self.artwork)]
     }
 
     func searchMusic(query: String, limit: Int, libraryIDs: [String]?) async throws -> MusicPage {
@@ -141,7 +178,16 @@ private struct ArtistProvider: MediaProvider, MusicSearchProvider {
     }
 
     func musicLibraries() async throws -> [MediaLibrary] { [] }
-    func audioPlaybackInfo(for trackID: String, queueContext: [String]?) async throws -> AudioPlaybackRequest { throw AppError.notFound }
+    func audioPlaybackInfo(for trackID: String, queueContext: [String]?) async throws -> AudioPlaybackRequest {
+        guard albumPlayback, let track = try await tracks(in: album.id).first(where: { $0.id == trackID }) else {
+            throw AppError.notFound
+        }
+        return try AudioPlaybackRequest(track: track, playbackSource: .authenticatedHTTP(.init(
+            provider: .jellyfin, accountID: "music", credentialRevision: .init(), itemID: trackID,
+            deliveryMode: .directFile, purpose: .audioStream,
+            resource: .init(pathBase: .serverRoot, path: "/Audio/\(trackID)")
+        )))
+    }
     func libraries() async throws -> [MediaLibrary] { [] }
     func continueWatching(limit: Int) async throws -> [MediaItem] { [] }
     func latest(limit: Int) async throws -> [MediaItem] { [] }

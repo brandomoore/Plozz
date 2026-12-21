@@ -122,6 +122,7 @@ public struct DiscoverBrowseView<RowContent: View, PageActions: View, ScrollHead
                     DiscoverRailPagination(isActive: isActive, endID: items.last?.stablePresentationID,
                                            pageCommitted: !row.items.isEmpty) { loadMore in
                         rowContent(row.feed, items, showsPlaceholders, loadMore)
+                            .environment(\.plozzShowsLibraryStatusText, true)
                     } load: {
                         await model.loadMoreVisibleItems(row.feed)
                     }

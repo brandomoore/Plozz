@@ -118,13 +118,13 @@ public struct MusicTabView<LandingActions: View>: View {
         // `NowPlayingCard` can trigger it without threading a closure through
         // every screen.
         .environment(\.openNowPlaying) { showNowPlaying = true }
-        // The full-screen player itself is hosted by `MainTabView` on the root
-        // TabView (see `showNowPlaying` above). We only trigger it here.
-        // Starting a song jumps straight into the full-screen player, like
-        // Apple Music. The card remains for re-opening it after dismissal.
+        // On TV only the selecting action opens the shell's cover. Retained
+        // Music and Search stacks must not replay a start when they reappear.
+        #if !os(tvOS)
         .onChange(of: controller.playbackStartToken) { _, _ in
             showNowPlaying = true
         }
+        #endif
         // Under the custom navigation rail, an album/artist/playlist page is a
         // detail page like any other: report the depth so the rail steps aside
         // instead of overlaying it (and stealing a Left press). A no-op under the
@@ -139,9 +139,7 @@ public struct MusicTabView<LandingActions: View>: View {
 
     /// Plays a single recently-played song from the landing rail. Resolves the
     /// owning provider from the track's source account so the same engine (stream
-    /// + lyrics resolvers) used by album/playlist playback drives it, then starts
-    /// a one-track queue — which also flips into the full-screen player via the
-    /// playbackStartToken observer above.
+    /// + lyrics resolvers) used by album/playlist playback drives it.
     private func playTrack(_ track: MusicTrack) {
         guard let provider = context.provider(for: track.sourceAccountID) else { return }
         controller.play(
@@ -155,6 +153,9 @@ public struct MusicTabView<LandingActions: View>: View {
             refreshLyrics: lyricsRefresher(for: provider),
             reportPlayback: playbackReporter(for: provider)
         )
+        #if os(tvOS)
+        showNowPlaying = true
+        #endif
     }
 
 }
@@ -209,7 +210,9 @@ public struct MusicSearchDestination: View {
         if selection.scope == context.landingCacheKey {
             page(selection.route)
                 .navigationDestination(item: $album) { page($0) }
+                #if !os(tvOS)
                 .onChange(of: controller.playbackStartToken) { showNowPlaying = true }
+                #endif
         } else {
             Color.clear.onAppear { dismiss() }
         }

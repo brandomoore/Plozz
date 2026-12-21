@@ -220,8 +220,8 @@ public final class AudioPlaybackController {
     /// panel and the lyrics toggle's enabled state.
     public private(set) var lyricsState: LyricsState = .idle
     /// Increments every time a *new* playback session begins (a `play` /
-    /// `playShuffled` call). The Music tab observes this to auto-present the
-    /// full-screen Now Playing player when the user starts a song.
+    /// `playShuffled` call). Mobile observes this to present Now Playing.
+    /// On tvOS only the selecting action presents it, never a retained tab.
     public private(set) var playbackStartToken: Int = 0
 
     package struct PresentationRequest: Identifiable {
@@ -948,7 +948,7 @@ public final class AudioPlaybackController {
         // its AirPlay 2 stream (advanceToNextItem alone makes it re-negotiate, and a
         // plain play() into that window silently drops the sink).
         if let prepared = preparedNext, prepared.occurrence == playOrder.occurrences[index],
-           let item = prepared.item,
+           let item = prepared.item, item.status != .failed,
            player.items().count >= 2, player.items()[1] === item {
             diag("start", "FAST-PATH gen=\(generation) track=\"\(track.title)\" route=\(routeSummary()) preState=[\(playerStateSummary())]")
             // Close the OUTGOING track's session (its skip point on a manual next,
@@ -970,7 +970,7 @@ public final class AudioPlaybackController {
                 player.pause()
                 player.advanceToNextItem()
                 observeEnd(of: item)
-                await reactivateAndStart(generation: generation, path: "FAST-PATH")
+                await reactivateAndStart(generation: generation, path: "FAST-PATH", expectedItem: item)
                 guard generation == trackTransitionGeneration else {
                     diag("start", "FAST-PATH superseded after restart gen=\(generation) current=\(trackTransitionGeneration)")
                     return
@@ -1050,7 +1050,7 @@ public final class AudioPlaybackController {
                 clearPreparedNext(removeFromPlayer: true)
                 player.insert(item, after: player.currentItem)
                 diag("start", "HARD-PATH inserted (attempt \(attempt)), waiting to buffer route=\(routeSummary())")
-                await waitUntilReadyToPlay(item)
+                await waitForQueuedBuffer(item)
                 // A rapid skip / new queue may have superseded us while buffering.
                 // Drop the item we speculatively queued and let the newer transition win.
                 guard generation == trackTransitionGeneration else {
@@ -1100,7 +1100,7 @@ public final class AudioPlaybackController {
             player.pause()
             player.advanceToNextItem()
             observeEnd(of: ready)
-            await reactivateAndStart(generation: generation, path: "HARD-PATH")
+            await reactivateAndStart(generation: generation, path: "HARD-PATH", expectedItem: ready)
             guard generation == trackTransitionGeneration else {
                 diag("start", "HARD-PATH superseded after restart gen=\(generation) current=\(trackTransitionGeneration)")
                 return
@@ -1208,20 +1208,14 @@ public final class AudioPlaybackController {
         preparedNext = nil
     }
 
-    /// Waits until `item` has both loaded (`.readyToPlay`) *and* buffered enough to
-    /// keep up before a hard `advanceToNextItem()`. Gating on `.readyToPlay` alone
-    /// is only local readiness; AirPlay has far higher startup latency, so advancing
-    /// with a locally-ready-but-AirPlay-empty buffer stalls the speaker and drops
-    /// the route. Runs on the main actor; `Task.sleep` suspends without blocking.
-    private func waitUntilReadyToPlay(_ item: AVPlayerItem, timeout: TimeInterval = 8.0) async {
-        let deadline = Date().addingTimeInterval(timeout)
-        while !Task.isCancelled, Date() < deadline {
-            if item.status == .failed { return }
-            if item.status == .readyToPlay,
-               item.isPlaybackLikelyToKeepUp || item.isPlaybackBufferFull {
-                return
-            }
-            try? await Task.sleep(nanoseconds: 100_000_000) // 100ms
+    /// A progressive item can buffer behind the current song but stay `.unknown`
+    /// until advanced. Check the AirPlay buffer here and render readiness after
+    /// advancing; requiring both here makes even a healthy stream hit the timeout.
+    private func waitForQueuedBuffer(_ item: AVPlayerItem) async {
+        let deadline = ContinuousClock.now + .seconds(8)
+        while !Task.isCancelled, ContinuousClock.now < deadline {
+            if item.status == .failed || item.isPlaybackLikelyToKeepUp || item.isPlaybackBufferFull { return }
+            try? await Task.sleep(for: .milliseconds(100))
         }
     }
 
@@ -1237,15 +1231,22 @@ public final class AudioPlaybackController {
     private func reactivateAndStart(
         generation: Int,
         path: String,
-        expectedItem: AVPlayerItem? = nil,
+        expectedItem: AVPlayerItem,
         requirePlaying: Bool = false
     ) async {
         func ownsRestart() -> Bool {
             !Task.isCancelled && generation == trackTransitionGeneration && nowPlaying.isActive
                 && (!requirePlaying || (isPlaying && hasActivePlayback))
-                && (expectedItem == nil || player.currentItem === expectedItem)
+                && player.currentItem === expectedItem
         }
         guard ownsRestart(), player.rate == 0 else { return }
+        // The newly current item needs a chance to become ready before preroll.
+        // Never reset the route for a superseded handoff or a cancelled resume.
+        let deadline = ContinuousClock.now + .seconds(1.5)
+        while expectedItem.status == .unknown, ContinuousClock.now < deadline {
+            try? await Task.sleep(for: .milliseconds(20))
+            guard ownsRestart(), player.rate == 0 else { return }
+        }
         let prerolled = await prepareBufferedOutput(player)
         guard ownsRestart() else { return }
         if prerolled {

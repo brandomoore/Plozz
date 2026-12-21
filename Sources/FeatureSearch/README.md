@@ -15,8 +15,10 @@ ranks them with a shared policy.
   even when the studio name isn't in the title. Credits come from the viewer's
   enabled libraries, not from discovery. Studio matches use the same per-account
   result limit as movie-name searches.
-  Requestable discovery titles retain
-  their own availability and detail route.
+  Requestable discovery titles retain their own availability and detail route.
+  Search and Discover show “Not in your library” for unowned titles without
+  Seerr. With Seerr connected, only the request plus or pending clock appears
+  on the poster. “More Seasons” remains a separate cue for partially available shows.
 - Search automatically includes enabled music libraries on Apple TV and in
   iPhone/iPad builds with [Music](../FeatureMusic/README.md) enabled.
   Music ranks exact names and titles first, including an album or song title

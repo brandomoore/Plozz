@@ -10,6 +10,11 @@ struct FeatureShot: View {
 
     var body: some View {
         switch name {
+        #if os(tvOS)
+        case "view.music-rail": ready(MusicAlbumProbe(style: .rail))
+        case "view.music-top": ready(MusicAlbumProbe(style: .tabBar))
+        case "view.music-sidebar": ready(MusicAlbumProbe(style: .sidebar))
+        #endif
         #if !os(macOS)
         case "view.music-artists":
             ready(MusicArtistGridFixture())
@@ -20,6 +25,15 @@ struct FeatureShot: View {
         #endif
         case "view.tracker-status":
             ready(TrackerConnectedStatus(username: "Viewer"))
+        #if os(tvOS)
+        case "view.search-results", "view.search-results-seerr":
+            AllSearchScopesFixture(onResults: mounted)
+                .environment(\.plozzSeerConnected, name.hasSuffix("-seerr"))
+        #elseif os(iOS)
+        case "view.search-results", "view.search-results-seerr":
+            ready(MusicSearchFixture.availabilityResults
+                .environment(\.plozzSeerConnected, name.hasSuffix("-seerr")))
+        #endif
         default:
             EmptyView()
         }

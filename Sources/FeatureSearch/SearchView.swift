@@ -138,7 +138,6 @@ public struct SearchView: View {
         let scopes = SearchSection.scopes(in: sections)
         let selected = scopes.contains(scope) ? scope : .topResults
         let section = sections.first { $0.kind == selected }
-        let outside = Set(SearchSection.results(in: sections, scope: .notInLibrary).map(\.stablePresentationID))
         return ScrollView {
             #if os(tvOS)
             if scopes.count > 1 {
@@ -147,7 +146,7 @@ public struct SearchView: View {
             #endif
             if let section {
                 SearchCards(
-                    section: section, outside: outside, spoilerSettings: spoilerSettings,
+                    section: section, spoilerSettings: spoilerSettings,
                     focusedID: $focusedResultID, onSelectPerson: onSelectPerson, musicCard: musicCard, onSelect: onSelect
                 )
                 .padding(.horizontal, PlozzTheme.Metrics.screenPadding)
@@ -228,7 +227,6 @@ private struct SearchCategoryTags: View {
 private struct SearchCards: View {
     let section: SearchSection
     private var items: [MediaItem] { section.items }
-    let outside: Set<String>
     let spoilerSettings: SpoilerSettings
     let focusedID: FocusState<String?>.Binding
     let onSelectPerson: ((SearchPerson) -> Void)?
@@ -295,13 +293,12 @@ private struct SearchCards: View {
     private func posters(_ items: ArraySlice<MediaItem>) -> some View {
         ForEach(items, id: \.stablePresentationID) { item in
             let subtitle = subtitle(for: item)
-            let cue = outside.contains(item.stablePresentationID)
-                ? MediaLibraryMark.notInLibrary.accessibilityLabel : SearchSection.availabilityCue(for: item)
             PosterCardView(
                 item: item, style: .poster, spoilerSettings: spoilerSettings,
                 captionSubtitle: subtitle, accessibilitySubtitle: subtitle,
-                statusCue: cue.map { Text($0) }
+                statusCue: SearchSection.availabilityCue(for: item).map { Text($0) }
             ) { onSelect(item) }
+            .environment(\.plozzShowsLibraryStatusText, true)
             .focused(focusedID, equals: item.stablePresentationID)
         }
     }

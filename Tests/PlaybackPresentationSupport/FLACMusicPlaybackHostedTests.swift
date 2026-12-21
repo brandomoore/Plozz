@@ -3,6 +3,9 @@ import CoreModels
 import CoreUI
 @testable import FeatureMusic
 import MediaPlayer
+#if os(tvOS)
+import SwiftUI
+#endif
 import UIKit
 import XCTest
 
@@ -13,6 +16,97 @@ final class FLACMusicPlaybackHostedTests: XCTestCase {
             UIApplication.shared.connectedScenes.contains { $0.activationState == .foregroundActive }
         }
     }
+
+    #if os(tvOS)
+    func testRetainedMusicAndSearchCannotReopenNowPlayingOnAlbumReturn() async throws {
+        struct OfflineResolver: AuthenticatedHTTPResourceResolving {
+            func resolve(_ locator: AuthenticatedHTTPPlaybackLocator) async throws -> URL { throw AppError.notFound }
+        }
+
+        let url = try fixture("music-flac-16-44100")
+        let publisher = SilentPublisher()
+        let controller = AudioPlaybackController(nowPlayingPublisher: publisher)
+        let navigation = MusicNavigation()
+        let chrome = NavigationChromeModel()
+        let settings = MusicPlayerSettingsModel()
+        let context = MusicContext(accounts: [])
+        let album = MusicRoute.album(MusicAlbum(id: "record", title: ""))
+        let search = MusicSearchSelection(route: album, scope: context.landingCacheKey)
+        let cover = MusicCoverProbe()
+        let browserPresentation = Binding(get: { cover.isPresented }, set: { value in
+            if value { XCTFail("A retained browser replayed a playback start") }
+            cover.isPresented = value
+        })
+        // The native sidebar can retain both stacks. Neither owns an app-wide
+        // start, even when one of its album pages comes back into view.
+        let root = ZStack {
+            NavigationStack {
+                MusicSearchDestination(selection: search, context: context, controller: controller,
+                                       authenticatedHTTPResolver: OfflineResolver(), showNowPlaying: browserPresentation)
+                    .onAppear { cover.searchMounted = true }
+            }
+            MusicTabView(accounts: [], profileID: UUID().uuidString, controller: controller,
+                         authenticatedHTTPResolver: OfflineResolver(), musicPlayer: settings,
+                         showNowPlaying: browserPresentation, navigation: navigation)
+                .environment(chrome)
+        }
+        .plozzFullScreenCover(isPresented: Bindable(cover).isPresented) {
+            NowPlayingView(controller: controller, musicPlayer: settings)
+        }
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previous = scene.windows.first(where: \.isKeyWindow)
+        let window = UIWindow(windowScene: scene)
+        let host = UIHostingController(rootView: root)
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        defer {
+            controller.stop()
+            window.isHidden = true
+            window.rootViewController = nil
+            previous?.makeKeyAndVisible()
+        }
+        try await waitUntil("Both music browsers must be mounted") { cover.searchMounted }
+        navigation.open(album)
+        try await waitUntil("Album must be pushed") { chrome.stackDepth == 1 }
+
+        controller.play(tracks: [MusicTrack(id: "song", title: "")], startIndex: 0,
+                        resolveStreamURL: { _ in .init(url: url) })
+        try await waitUntil("Playback must advance without a browser requesting presentation") {
+            self.hasStarted(publisher, trackID: "music-flac-16-44100")
+        }
+        XCTAssertFalse(cover.isPresented)
+        let player = try XCTUnwrap(publisher.player)
+        XCTAssertTrue(player.isMuted)
+        let item = try XCTUnwrap(player.currentItem)
+        cover.isPresented = true
+        try await waitUntil("The player must open over the album") {
+            host.presentedViewController?.isBeingPresented == false
+        }
+        let elapsed = player.currentTime().seconds
+        cover.isPresented = false
+        try await waitUntil("Closing Now Playing must reveal the album") { host.presentedViewController == nil }
+        XCTAssertEqual(navigation.path, [album])
+        XCTAssertEqual(navigation.path.popLast(), album)
+        try await waitUntil("One pop must reveal the origin while the same song continues") {
+            chrome.stackDepth == 0 && player.currentTime().seconds > elapsed
+        }
+        XCTAssertTrue(player.currentItem === item)
+        XCTAssertFalse(cover.isPresented)
+        cover.isPresented = true
+        try await waitUntil("Explicitly reopening the player must still work") {
+            host.presentedViewController?.isBeingPresented == false
+        }
+        XCTAssertTrue(player.currentItem === item)
+        cover.isPresented = false
+        try await waitUntil("The reopened player must close") { host.presentedViewController == nil }
+    }
+
+    @MainActor @Observable
+    final class MusicCoverProbe {
+        var searchMounted = false
+        var isPresented = false
+    }
+    #endif
 
     func testLocalFLACStartsWithRealPlaybackProgress() async throws {
         for name in ["music-flac-16-44100", "music-flac-24-96000", "music-flac-51-24-96000"] {
@@ -232,6 +326,38 @@ final class FLACMusicPlaybackHostedTests: XCTestCase {
     }
 
     #if os(tvOS)
+    func testBufferedJumpPreparesOnlyTheReadySelection() async throws {
+        let file = try fixture("music-flac-16-44100")
+        let size = try XCTUnwrap(file.resourceValues(forKeys: [.fileSizeKey]).fileSize)
+        let server = try IPTVTestHTTPServer { request in
+            .rangedFile(file, size: size, type: "audio/flac", request: request)
+        }
+        let base = try await server.start()
+        addTeardownBlock { await server.stop() }
+        let publisher = SilentPublisher()
+        let tracks = ["first", "queued", "selected"].map { MusicTrack(id: $0, title: $0) }
+        var prepared: [AVPlayerItem] = []
+        let controller = AudioPlaybackController(nowPlayingPublisher: publisher) { player in
+            XCTAssertEqual(player.rate, 0)
+            XCTAssertEqual(player.currentItem?.status, .readyToPlay)
+            if let item = player.currentItem { prepared.append(item) }
+            return false
+        }
+        defer { controller.stop() }
+        controller.play(tracks: tracks, startIndex: 0, resolveStreamURL: {
+            .init(url: base.appendingPathComponent("\($0.id).flac"))
+        })
+        try await waitUntil("First track must advance", timeout: 30) { self.hasStarted(publisher, trackID: tracks[0].id) }
+        let player = try XCTUnwrap(publisher.player)
+        controller.play(at: 2)
+        try await waitUntil("A buffered HTTP jump must play without waiting for the queue timeout", timeout: 5) {
+            self.hasStarted(publisher, trackID: tracks[2].id)
+        }
+        XCTAssertEqual(prepared.count, 1)
+        XCTAssertTrue(player.currentItem === prepared.first)
+        XCTAssertTrue(publisher.player === player)
+    }
+
     func testRemotePlayDoesNotRestartPlayingMusicOrReviveACancelledResume() async throws {
         let publisher = SilentPublisher()
         let entered = expectation(description: "Paused item entered route preparation")

@@ -43,6 +43,12 @@ when TV focus cannot reach the footer. Each source advances only after a
 successful page. A failed source can be retried without losing loaded cards
 or blocking other sources. Single-library artist grids keep the server's order.
 
+On Apple TV, album and playlist pages center the artwork, details, controls
+and optional Now Playing card together. The track list starts at the artwork's
+top edge under all three navigation styles. Selecting a song opens the shell's
+player directly. Back closes it without stopping playback; returning to a
+retained Music or Search page must not present it again.
+
 Development/TestFlight source selection also offers **Navidrome (Subsonic)**.
 It joins the same music browser and player without adding video destinations.
 Plex/Jellyfin/Emby music remains available through their normal account sign-in;

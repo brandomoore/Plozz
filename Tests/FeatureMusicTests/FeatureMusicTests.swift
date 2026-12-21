@@ -365,6 +365,12 @@ final class MusicNowPlayingOwnershipTests: XCTestCase {
         XCTAssertEqual(controller.queue, [song])
         XCTAssertEqual(presentations, 1)
         XCTAssertEqual(pushed, [.album(album)])
+        // Reselecting the same song after dismissal is a new presentation,
+        // not another page in Search or a second occurrence in the queue.
+        select(.track(song))
+        XCTAssertEqual(presentations, 2)
+        XCTAssertEqual(controller.queue, [song])
+        XCTAssertEqual(pushed, [.album(album)])
     }
 
     func testArtistPagesRetryTheSameCursorAndKeepServerOrder() async {

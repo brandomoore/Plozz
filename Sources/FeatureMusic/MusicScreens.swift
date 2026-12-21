@@ -860,6 +860,9 @@ struct AlbumDetailView: View {
     @State var viewModel: AlbumDetailViewModel
     let controller: AudioPlaybackController
     let authenticatedHTTPResolver: any AuthenticatedHTTPResourceResolving
+    #if os(tvOS)
+    @Environment(\.openNowPlaying) private var openNowPlaying
+    #endif
 
     /// Lands initial focus on the Play button rather than the top of the track
     /// list. Set once tracks load (Play is disabled until then).
@@ -884,7 +887,6 @@ struct AlbumDetailView: View {
             artworkFallback: viewModel.album.artworkURL,
             nowPlayingTrack: controller.currentTrack,
             isPlaying: controller.isPlaying,
-            hasNowPlaying: controller.hasActivePlayback,
             onPlayTrack: { play(from: $0) }
         ) {
             infoColumn
@@ -939,9 +941,11 @@ struct AlbumDetailView: View {
             // whenever something is playing (including a track from this very
             // album) so the user always has a quick way back to the player.
             #if os(tvOS)
-            NowPlayingCard(controller: controller, fillWidth: true)
-                .frame(width: columnWidth)
-                .padding(.top, 12)
+            if controller.currentTrack != nil {
+                NowPlayingCard(controller: controller, fillWidth: true)
+                    .frame(width: columnWidth)
+                    .padding(.top, 12)
+            }
             #endif
         }
     }
@@ -960,6 +964,9 @@ struct AlbumDetailView: View {
             refreshLyrics: lyricsRefresher(for: provider),
             reportPlayback: playbackReporter(for: provider)
         )
+        #if os(tvOS)
+        openNowPlaying()
+        #endif
     }
 
     private func shuffle() {
@@ -974,6 +981,9 @@ struct AlbumDetailView: View {
             refreshLyrics: lyricsRefresher(for: provider),
             reportPlayback: playbackReporter(for: provider)
         )
+        #if os(tvOS)
+        openNowPlaying()
+        #endif
     }
 }
 
@@ -983,6 +993,9 @@ struct PlaylistDetailView: View {
     @State var viewModel: PlaylistDetailViewModel
     let controller: AudioPlaybackController
     let authenticatedHTTPResolver: any AuthenticatedHTTPResourceResolving
+    #if os(tvOS)
+    @Environment(\.openNowPlaying) private var openNowPlaying
+    #endif
 
     /// Lands initial focus on the Play button rather than the top of the track
     /// list. Set once tracks load (Play is disabled until then).
@@ -1009,7 +1022,6 @@ struct PlaylistDetailView: View {
             showArtwork: true,
             nowPlayingTrack: controller.currentTrack,
             isPlaying: controller.isPlaying,
-            hasNowPlaying: controller.hasActivePlayback,
             onPlayTrack: { play(from: $0) }
         ) {
             infoColumn
@@ -1051,9 +1063,11 @@ struct PlaylistDetailView: View {
             // whenever something is playing (including a track from this very
             // playlist) so the user always has a quick way back to the player.
             #if os(tvOS)
-            NowPlayingCard(controller: controller, fillWidth: true)
-                .frame(width: columnWidth)
-                .padding(.top, 12)
+            if controller.currentTrack != nil {
+                NowPlayingCard(controller: controller, fillWidth: true)
+                    .frame(width: columnWidth)
+                    .padding(.top, 12)
+            }
             #endif
         }
     }
@@ -1072,6 +1086,9 @@ struct PlaylistDetailView: View {
             refreshLyrics: lyricsRefresher(for: provider),
             reportPlayback: playbackReporter(for: provider)
         )
+        #if os(tvOS)
+        openNowPlaying()
+        #endif
     }
 
     private func shuffle() {
@@ -1086,6 +1103,9 @@ struct PlaylistDetailView: View {
             refreshLyrics: lyricsRefresher(for: provider),
             reportPlayback: playbackReporter(for: provider)
         )
+        #if os(tvOS)
+        openNowPlaying()
+        #endif
     }
 }
 
@@ -1144,44 +1164,13 @@ struct MusicDetailLayout<InfoColumn: View>: View {
     var showArtwork: Bool = false
     var nowPlayingTrack: MusicTrack? = nil
     var isPlaying: Bool = false
-    /// Whether the Now Playing card is currently shown in the info column. When
-    /// it isn't, the (shorter) column is nudged down so it reads as more
-    /// vertically centred, while both column tops stay aligned.
-    var hasNowPlaying: Bool = false
     let onPlayTrack: (MusicTrack) -> Void
     @ViewBuilder var info: InfoColumn
 
-    /// Per-profile navigation chrome (injected at the app root as
-    /// `\.plozzNavigationStyle`). Drives the top-inset compensation below: the
-    /// `-80` only makes sense under the top tab bar (which reserves a top
-    /// safe-area inset). In sidebar mode the chrome sits on the leading edge and
-    /// there's no top inset to cancel, so the compensation is dropped or the
-    /// detail floats too high (mis-centred vertically).
-    @Environment(\.plozzNavigationStyle) private var navigationStyle
-
-    private var isSidebar: Bool {
-        navigationStyle == .sidebar
-    }
-
-    // Pull the whole detail up under tvOS's reserved top safe-area inset so the
-    // artwork + track list don't sit too low. With the Now Playing card present
-    // this yields even top/bottom padding; without it the column is ~one card
-    // shorter, so add roughly half a card's height back to re-centre it.
-    //
-    // NOTE: these constants are tuned for the *top-bar* tab style, whose reserved
-    // top safe-area inset they cancel. Under the sidebar there is no such inset,
-    // so `body` measures the info column and centres it geometrically instead of
-    // relying on these numbers (see `infoHeight` / `centeredTop`).
-    private var legacyTopPadding: CGFloat {
-        let base = PlozzTheme.Metrics.screenVerticalPadding - 80
-        return hasNowPlaying ? base : base + 54
-    }
-
-    /// Measured height of the info column (artwork + metadata + transport). Fed by
-    /// `onGeometryChange` so the sidebar layout can centre the column vertically
-    /// without hardcoding a top inset — the fix for the detail page riding high
-    /// under the sidebar tab style.
-    @State private var infoHeight: CGFloat = 0
+    #if !os(iOS)
+    @Namespace private var page
+    @State private var artworkTop: CGFloat = 0
+    #endif
 
     var body: some View {
         #if os(iOS)
@@ -1202,13 +1191,7 @@ struct MusicDetailLayout<InfoColumn: View>: View {
             // Give the album/playlist info column ~a third of the screen so the
             // Play and Shuffle buttons fit comfortably side by side.
             let infoWidth = max(480, geo.size.width * 0.33)
-            let bottomInset = PlozzTheme.Metrics.screenVerticalPadding
-            // Sidebar: genuinely centre the info column in the available height
-            // (both top and bottom gaps equal), clamped so it never rides above
-            // the top inset. Top bar: keep the original tuned offset so that mode
-            // is unchanged.
-            let centeredTop = max(bottomInset, (geo.size.height - infoHeight) / 2)
-            let topPadding = isSidebar ? centeredTop : legacyTopPadding
+            let verticalInset = PlozzTheme.Metrics.screenVerticalPadding
             // Side gutters inside the scroll view. The leading one gives the
             // focus scale + shadow room to grow without being clipped by the
             // scroll view's frame. The trailing one does the same AND leaves a
@@ -1223,18 +1206,15 @@ struct MusicDetailLayout<InfoColumn: View>: View {
             HStack(alignment: .top, spacing: 56 - leftGutter) {
                 info
                     .frame(width: infoWidth, alignment: .leading)
-                    // Measure the column's natural height (before the top/bottom
-                    // padding and the fill-height frame below) so the sidebar can
-                    // centre it. Cheap; only fires when the height actually changes.
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { infoHeight = $0 }
-                    // Position the info column with the shared top offset; the
-                    // track list uses the same value for its top content margin
-                    // so both tops stay aligned. The focus section spans the full
-                    // height so Left from any track row still reaches the
-                    // transport controls.
-                    .padding(.top, topPadding)
-                    .padding(.bottom, bottomInset)
-                    .frame(maxHeight: .infinity, alignment: .top)
+                    // Centre the entire visible column, including Now Playing, and
+                    // let the list follow the artwork without moving the controls.
+                    .onGeometryChange(for: CGFloat.self) { [page] in
+                        $0.frame(in: .named(page)).minY
+                    } action: {
+                        artworkTop = $0
+                    }
+                    .padding(.vertical, verticalInset)
+                    .frame(maxHeight: .infinity)
                     .focusSection()
                 ScrollView {
                     TrackListView(
@@ -1253,8 +1233,8 @@ struct MusicDetailLayout<InfoColumn: View>: View {
                 // with the artwork (same offset as the info column) and leave a
                 // little breathing room at the bottom.
                 .frame(maxHeight: .infinity)
-                .contentMargins(.top, topPadding, for: .scrollContent)
-                .contentMargins(.bottom, bottomInset + 24, for: .scrollContent)
+                .contentMargins(.top, artworkTop, for: .scrollContent)
+                .contentMargins(.bottom, verticalInset + 24, for: .scrollContent)
                 // Inset the rows from the scroll view's side edges so the focus
                 // scale + shadow have room to grow without being clipped, and the
                 // scroll indicator lands in the right-hand gutter, clear of the
@@ -1266,9 +1246,13 @@ struct MusicDetailLayout<InfoColumn: View>: View {
                 // column reliably enters the list regardless of row alignment.
                 .focusSection()
             }
+            .coordinateSpace(.named(page))
             .padding(.leading, PlozzTheme.Metrics.screenPadding)
             .padding(.trailing, trailingPad)
         }
+        // Top Bar keeps its root safe area even while hidden on a pushed page.
+        // All three shells give detail the full height; keep horizontal overscan.
+        .ignoresSafeArea(.container, edges: .vertical)
         #endif
     }
 }
