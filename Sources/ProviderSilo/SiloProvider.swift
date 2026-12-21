@@ -681,8 +681,8 @@ public final class SiloProvider: MediaProvider, CapabilityReporting, MediaSortFi
     func inheritingSeriesArtwork(_ episode: MediaItem, from series: MediaItem) -> MediaItem {
         guard episode.kind == .episode, series.kind == .series, episode.seriesID == series.id else { return episode }
         var item = episode
-        if item.logoURL == nil {
-            item.logoURL = series.logoURL
+        item.fillMissingSeriesArtwork(from: series)
+        if episode.logoURL == nil {
             artwork.record(item.logoURL, itemID: item.id, kind: .logo)
         }
         item.providerIDs.mergeSeriesProviderIDs(from: series.providerIDs)

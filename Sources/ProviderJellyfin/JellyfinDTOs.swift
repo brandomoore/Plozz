@@ -236,6 +236,11 @@ struct BaseItemDto: Decodable {
     let ImageTags: [String: String]?
     let PrimaryImageAspectRatio: Double?
     let BackdropImageTags: [String]?
+    let SeriesPrimaryImageTag: String?
+    let ParentBackdropItemId: String?
+    let ParentBackdropImageTags: [String]?
+    let ParentLogoItemId: String?
+    let ParentLogoImageTag: String?
     /// Emby exposes intro and credits markers as chapter entries.
     let Chapters: [ChapterInfoDto]?
     /// Trickplay (scrubbing-thumbnail) manifests, keyed by media-source id then

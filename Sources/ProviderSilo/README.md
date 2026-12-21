@@ -263,7 +263,7 @@ These Home and device-login contracts were checked at upstream revision
   hydration or progress inferred from rounded catalog runtime is used.
   Versions use the original Silo file ID.
   Parent series cards already present in the Home response fill missing episode
-  logos and `Series*` identities, including episodes also returned by progress.
+  series posters, backdrops, logos and `Series*` identities, including episodes also returned by progress.
   The exact series relationship is checked; resume state and playable episode
   IDs are not replaced. This reuses existing responses rather than adding a
   parent lookup per card. Series-detail resume uses the same inheritance.

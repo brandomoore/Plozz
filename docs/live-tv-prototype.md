@@ -549,6 +549,9 @@ through Files into the same disk-backed catalogue. File catalogues remain on
 the importing device; they are not copied by account sync. Use a playlist URL
 for a source that should refresh independently on multiple devices.
 
+Xtream episodes retain the series backdrop separately from the episode still
+so Continue Watching can show spoiler-safe artwork.
+
 Selecting **Playlist URL** does not require knowing the provider's protocol.
 An Xtream `player_api.php` link containing a username and password is recognized
 directly. For a server address or `get.php` link, Plozz first accepts a real

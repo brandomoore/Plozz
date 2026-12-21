@@ -1,4 +1,6 @@
 import CoreModels
+import CoreNetworking
+import ProviderJellyfin
 import SwiftUI
 import UIKit
 import Vision
@@ -468,6 +470,63 @@ final class ContinueWatchingArtworkHostedTests: XCTestCase {
         }
     }
 
+    func testEmbyResumeRefreshKeepsCurrentSeriesArtworkOverCachedPreviousRevision() async throws {
+        let show = UUID().uuidString
+        let server = try IPTVTestHTTPServer { request in
+            let json: String
+            if request.hasPrefix("GET /Users/fixture/Items/Resume?") {
+                json = """
+                {"Items":[{"Id":"episode","Name":"Episode","Type":"Episode","SeriesId":"\(show)",
+                "SeriesName":"Series","ParentBackdropItemId":"\(show)","ParentBackdropImageTags":["current"],
+                "UserData":{"PlaybackPositionTicks":1200000000,"Played":false}}],"TotalRecordCount":1}
+                """
+            } else if request.hasPrefix("GET /Shows/NextUp?") {
+                json = #"{"Items":[],"TotalRecordCount":0}"#
+            } else if request.hasPrefix("GET /Users/fixture/Items/\(show)") {
+                json = #"{"Id":"\#(show)","Type":"Series","Name":"Series","BackdropImageTags":["current"]}"#
+            } else {
+                return .init(status: 404)
+            }
+            return .init(data: Data(json.utf8), headers: ["Content-Type": "application/json"])
+        }
+        addTeardownBlock { await server.stop() }
+        let url = try await server.start()
+        let session = UserSession(
+            server: MediaServer(id: show, name: "Fixture", baseURL: url, provider: .emby),
+            userID: "fixture", userName: "Fixture", deviceID: "fixture", accessToken: "synthetic-token"
+        )
+        let transport = URLSession(configuration: .ephemeral)
+        defer { transport.invalidateAndCancel() }
+        let http = URLSessionHTTPClient(session: transport)
+        let provider = JellyfinProvider(session: session, http: http, interactiveHTTP: http, addressProbe: http)
+        let previous = try XCTUnwrap(provider.imageURL(itemID: show, kind: .backdrop, maxWidth: 1280))
+        _ = try await cacheImage(.blue, at: previous)
+        let series = try await provider.item(id: show)
+        let current = try XCTUnwrap(series.backdropURL)
+        _ = try await cacheImage(.red, at: current)
+        let items = try await provider.continueWatching(limit: 1, includeSeriesRecency: false)
+        let refreshed = try XCTUnwrap(items.first)
+        var initial = refreshed
+        initial.fallbackArtworkURL = current
+        let store = makeStore { _ in nil }
+        var phase = "Initial"
+        try await withCard(
+            initial, store: store, style: .borderless, settings: .init(overrides: [.continueWatching: .library]),
+            showsResumeChip: true, artworkArea: .continueWatching, refreshedItem: refreshed
+        ) { window in
+            try await waitUntil {
+                let colors = try self.coloredPixels(window)
+                return colors[0] > 500 || colors[2] > 500
+            }
+            _ = capture(window, attachmentName: "\(phase) Emby artwork")
+            let pixels = try coloredPixels(window)
+            XCTAssertGreaterThan(pixels[0], 500, phase)
+            XCTAssertEqual(pixels[2], 0, phase)
+            phase = "Refreshed"
+        }
+        XCTAssertEqual(refreshed.fallbackArtworkURL, current)
+    }
+
     func testLibraryOverrideSkipsTextlessLookupAndKeepsCuratedArtwork() async throws {
         let fixture = try await makeArtwork()
         let gate = TextlessLookupGate()
@@ -595,9 +654,10 @@ final class ContinueWatchingArtworkHostedTests: XCTestCase {
     }
 
     private func cacheImage(
-        _ color: UIColor?, size: CGSize = CGSize(width: 160, height: 90), footer: Bool = false
+        _ color: UIColor?, size: CGSize = CGSize(width: 160, height: 90), footer: Bool = false,
+        at source: URL? = nil
     ) async throws -> URL {
-        let url = try XCTUnwrap(URL(string: "https://example.invalid/textless-\(UUID()).png"))
+        let url = try XCTUnwrap(source ?? URL(string: "https://example.invalid/textless-\(UUID()).png"))
         let data: Data
         if let color {
             data = UIGraphicsImageRenderer(size: size).pngData {
@@ -614,9 +674,10 @@ final class ContinueWatchingArtworkHostedTests: XCTestCase {
             data = Data([0])
         }
         let cache = try XCTUnwrap(ArtworkSession.shared.configuration.urlCache)
-        let request = URLRequest(url: url)
+        let requestURL = ArtworkImageVariant.landscapeCard.requestURL(for: url)
+        let request = URLRequest(url: requestURL)
         let response = try XCTUnwrap(HTTPURLResponse(
-            url: url, statusCode: 200, httpVersion: nil,
+            url: requestURL, statusCode: 200, httpVersion: nil,
             headerFields: ["Content-Type": "image/png", "Cache-Control": "max-age=3600"]
         ))
         cache.storeCachedResponse(CachedURLResponse(response: response, data: data), for: request)
@@ -644,6 +705,7 @@ final class ContinueWatchingArtworkHostedTests: XCTestCase {
         playbackDetails: ContinueWatchingPlaybackDetails = .default,
         detailsChanges: [ContinueWatchingPlaybackDetails] = [],
         settingsChanges: [ArtworkSettings] = [],
+        refreshedItem: MediaItem? = nil,
         operation: (UIWindow) async throws -> Void
     ) async throws {
         try await waitUntil {
@@ -655,7 +717,7 @@ final class ContinueWatchingArtworkHostedTests: XCTestCase {
         let window = UIWindow(windowScene: scene)
         window.frame = CGRect(x: 0, y: 0, width: max(500, width + 200), height: shape == .poster ? 800 : 500)
         window.overrideUserInterfaceStyle = .dark
-        let makeView = { (settings: ArtworkSettings, details: ContinueWatchingPlaybackDetails) in
+        let makeView = { (settings: ArtworkSettings, details: ContinueWatchingPlaybackDetails, item: MediaItem) in
             PosterCardView(
                 item: item, style: shape, showsSeriesArtwork: showsSeriesArtwork,
                 showsResumeChip: showsResumeChip ?? (shape == .poster),
@@ -676,7 +738,7 @@ final class ContinueWatchingArtworkHostedTests: XCTestCase {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(.black)
         }
-        let host = UIHostingController(rootView: makeView(settings, playbackDetails))
+        let host = UIHostingController(rootView: makeView(settings, playbackDetails, item))
         host.safeAreaRegions = []
         window.rootViewController = host
         window.makeKeyAndVisible()
@@ -687,17 +749,22 @@ final class ContinueWatchingArtworkHostedTests: XCTestCase {
             previous?.makeKeyAndVisible()
         }
         try await operation(window)
+        if let refreshedItem {
+            host.rootView = makeView(settings, playbackDetails, refreshedItem)
+            window.layoutIfNeeded()
+            try await operation(window)
+        }
         for changedSettings in settingsChanges {
-            host.rootView = makeView(changedSettings, playbackDetails)
+            host.rootView = makeView(changedSettings, playbackDetails, item)
             try await operation(window)
         }
         for changedDetails in detailsChanges {
-            host.rootView = makeView(settings, changedDetails)
+            host.rootView = makeView(settings, changedDetails, item)
             try await operation(window)
         }
     }
 
-    private func recognizedText(_ window: UIWindow, attachmentName: String? = nil) throws -> [String] {
+    private func capture(_ window: UIWindow, attachmentName: String?) -> UIImage {
         window.layoutIfNeeded()
         let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
             window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
@@ -708,6 +775,11 @@ final class ContinueWatchingArtworkHostedTests: XCTestCase {
             attachment.lifetime = .keepAlways
             add(attachment)
         }
+        return image
+    }
+
+    private func recognizedText(_ window: UIWindow, attachmentName: String? = nil) throws -> [String] {
+        let image = capture(window, attachmentName: attachmentName)
         let request = VNRecognizeTextRequest()
         request.recognitionLevel = .accurate
         request.recognitionLanguages = ["en-US"]
