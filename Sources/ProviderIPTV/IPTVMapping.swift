@@ -105,7 +105,8 @@ enum IPTVMapping {
                 id: "episode:\(seriesID):\(nativeID)", title: title, kind: .episode,
                 parentTitle: series.item.title, seasonNumber: season.item.seasonNumber, episodeNumber: number,
                 seriesID: series.item.id, seasonID: season.item.id,
-                seriesPosterURL: series.item.posterURL, backdropURL: series.item.backdropURL, libraryID: "series"
+                seriesPosterURL: series.item.posterURL, backdropURL: series.item.backdropURL,
+                fallbackArtworkURL: series.item.backdropURL, libraryID: "series"
             ), parentID: season.item.id, streamID: nativeID, container: value.text("container_extension")
         )
         return enrich(result, with: value.object("info"))
