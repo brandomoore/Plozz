@@ -80,6 +80,7 @@ struct TVRowBrowser: View {
             }
             .navigationEntryFocus(.content)
         }
+        .tvListBrowsing(spoilers: spoilerSettings, select: onSelect)
         .onAppear { depth.pageAppeared(browser.id) }
         .onDisappear { depth.pageDismissed(browser.id) }
     }

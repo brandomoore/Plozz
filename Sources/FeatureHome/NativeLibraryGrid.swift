@@ -116,6 +116,7 @@ struct NativeLibraryFocusHost<Content: View>: UIViewControllerRepresentable {
             target[ShareScanStatusModel.self] = source[ShareScanStatusModel.self]
             target[HeroTrailerController.self] = source[HeroTrailerController.self]
             target[HeroBackgroundSettingsModel.self] = source[HeroBackgroundSettingsModel.self]
+            target[HeroSettingsModel.self] = source[HeroSettingsModel.self]
         })
     }
 

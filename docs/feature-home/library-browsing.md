@@ -7,6 +7,14 @@ across on typical phones (375–440 pt wide). A short row starts at the same
 leading edge without enlarging its posters. Accessibility text sizes keep a
 single column.
 
+On Apple TV, choose **List** beside the browse controls in a library or a
+Home row's **View All** page. The profile remembers this choice across both
+pages. **Grid** is the default; Recommended keeps its own layout.
+Move up or down to preview a title, select it to open it, or press and hold
+for the usual actions. The list follows the language's reading direction.
+The preview uses the current result's artwork and available metadata, with
+the same episode and ratings protection as the rest of the app.
+
 ## Browse by tag
 
 Select a tag on a title's details page to open the same sortable, filterable

@@ -5,6 +5,7 @@ final class LibraryPresentationSettingsTests: XCTestCase {
     func testDefaultsAndMissingFieldsPreserveExistingLibraryPresentation() throws {
         let settings = try JSONDecoder().decode(LibraryPresentationSettings.self, from: Data("{}".utf8))
         XCTAssertEqual(settings, .default)
+        XCTAssertFalse(settings.usesTVList)
         XCTAssertEqual(settings.visibleModes(supported: LibraryContentMode.allCases), LibraryContentMode.allCases)
         XCTAssertEqual(settings.logoSize, .default)
         let rows = [LibrarySection(id: "recent", title: "Recent"), .init(id: "hub", title: "Discovery")]
@@ -57,6 +58,7 @@ final class LibraryPresentationSettingsTests: XCTestCase {
             store: LibraryPresentationSettingsStore(defaults: defaults, namespace: "one")
         )
         model.settings.logoSize = HeroLogoSize(rawValue: 10)
+        model.settings.usesTVList = true
         model.settings.navigation = .init(order: ["titles", "recommended"], hidden: ["collections"])
         model.settings.recommendedRows["library"] = .init(order: ["recent", "hub"], hidden: ["hub"])
         model.settings.collectionCoverLayouts["covers"] = .landscape

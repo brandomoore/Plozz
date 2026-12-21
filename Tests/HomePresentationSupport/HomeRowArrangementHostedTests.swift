@@ -853,6 +853,38 @@ extension HomeRowArrangementHostedTests {
         }
     }
 
+    func testListBrowseProtectsUnfinishedEpisodeAndUpdatesPreviewOnFocus() async throws {
+        let suite = "ListBrowse.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let presentation = LibraryPresentationSettingsModel(store: LibraryPresentationSettingsStore(defaults: defaults))
+        presentation.settings.usesTVList = true
+        var episode = MediaItem(id: "episode", title: "Secret ending", kind: .episode,
+                                parentTitle: "Northern Lights", seasonNumber: 1, episodeNumber: 2)
+        episode.overview = "The hidden treasure"
+        episode.resumePosition = 60
+        episode.runtime = 1200
+        var movie = MediaItem(id: "movie", title: "Daybreak", kind: .movie)
+        movie.overview = "A journey across the mountains"
+        let model = HomeRowBrowseModel(title: "Featured", snapshot: [episode, movie])
+        try await withWindow {
+            HomeRowBrowseView(model: model, columns: PlozzMetrics.standard.posterColumns) { _ in
+                Text("Grid only")
+            }
+            .tvListBrowsing(spoilers: SpoilerSettings(isEnabled: true), select: { _ in })
+            .environment(presentation)
+        } inspect: { window in
+            let first = try await self.capture(window, name: "Protected list preview", scale: 2)
+            XCTAssertFalse(first.contains { $0.0.contains("Secret ending") || $0.0.contains("hidden treasure") })
+            XCTAssertTrue(first.contains { $0.0.contains("Northern Lights") })
+            let row = try XCTUnwrap(first.first { $0.0.contains("Daybreak") }).1
+            let point = CGPoint(x: row.midX * window.bounds.width, y: (1 - row.midY) * window.bounds.height)
+            try await self.focus(try XCTUnwrap(self.focusableItem(at: point, in: window)), in: window)
+            let second = try await self.capture(window, name: "Focused movie preview", scale: 2)
+            XCTAssertTrue(second.contains { $0.0.contains("journey across") }, "\(second.map(\.0))")
+        }
+    }
+
     func testHomeBrowseWaitsForFirstCardBeforeEnablingHeaderFocus() async throws {
         for style in CardStyle.allCases {
             let gate = HomeBrowsePageGate()

@@ -62,6 +62,7 @@ public struct LibraryContentLayout: Codable, Hashable, Sendable {
 }
 
 public struct LibraryPresentationSettings: Codable, Equatable, Sendable {
+    public var usesTVList: Bool = false
     public var logoSize: HeroLogoSize
     public var textSize: HeroTextSize
     public var navigation: LibraryContentLayout
@@ -85,7 +86,7 @@ public struct LibraryPresentationSettings: Codable, Equatable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case logoSize, textSize, navigation, recommendedRows, collectionCoverLayouts
+        case logoSize, textSize, navigation, recommendedRows, collectionCoverLayouts, usesTVList
     }
 
     public init(from decoder: Decoder) throws {
@@ -101,6 +102,7 @@ public struct LibraryPresentationSettings: Codable, Equatable, Sendable {
                 [String: CollectionCoverLayout].self, forKey: .collectionCoverLayouts
             ) ?? [:]
         )
+        usesTVList = try values.decodeIfPresent(Bool.self, forKey: .usesTVList) ?? false
     }
 
     public static func collectionCoverAddress(for row: HomeRowID) -> String {

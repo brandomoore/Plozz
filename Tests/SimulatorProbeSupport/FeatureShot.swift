@@ -2,6 +2,11 @@
 import CoreUI
 #endif
 import SwiftUI
+#if os(tvOS)
+import CoreModels
+import FeatureHome
+import FeatureHomeCore
+#endif
 
 /// Test-only entry point for production views that have no navigation path yet.
 struct FeatureShot: View {
@@ -15,6 +20,9 @@ struct FeatureShot: View {
             ready(DownloadsInteractionFixture(pinnedArtwork: true))
         #endif
         #if os(tvOS)
+        case "view.media-list", "view.media-list-rtl", "view.row-list":
+            ready(MediaListFixture(library: name != "view.row-list")
+                .environment(\.layoutDirection, name.hasSuffix("-rtl") ? .rightToLeft : .leftToRight))
         case "view.music-rail": ready(MusicAlbumProbe(style: .rail))
         case "view.music-top": ready(MusicAlbumProbe(style: .tabBar))
         case "view.music-sidebar": ready(MusicAlbumProbe(style: .sidebar))
@@ -42,6 +50,67 @@ struct FeatureShot: View {
             EmptyView()
         }
     }
+
+    #if os(tvOS)
+    private struct MediaListFixture: View {
+        let library: Bool
+        @State private var presentation: LibraryPresentationSettingsModel
+        private let items: [MediaItem]
+
+        init(library: Bool) {
+            self.library = library
+            let settings = LibraryPresentationSettingsModel(store: LibraryPresentationSettingsStore(namespace: "probe-list"))
+            settings.settings.usesTVList = true
+            _presentation = State(initialValue: settings)
+            let titles = ["Afterglow", "Blue Hour", "Cinder", "Daybreak", "Echoes", "Far North", "Glass Lake",
+                          "High Tide", "In Orbit", "Juniper", "Last Light", "Meridian", "Nightfall", "Outpost"]
+            let descriptions = [
+                "A photographer follows the last light of summer to a remote island, where a forgotten roll of film leads her home.",
+                "Two strangers cross paths on the last ferry of the night. By sunrise, neither will be headed where they planned.",
+                "When a dormant volcano stirs, a park ranger sets out to find the last hikers on the mountain."
+            ]
+            var catalog = SearchFixtureCatalog.posters(titles.enumerated().map { index, title in
+                var item = MediaItem(id: "list-\(index)", title: title, kind: .movie, productionYear: 2025 - index)
+                item.overview = descriptions[index % 3]
+                item.genres = [["Drama", "Adventure"], ["Romance", "Drama"], ["Thriller"]][index % 3]
+                item.runtime = TimeInterval(6720 + index * 300)
+                item.officialRating = index == 1 ? "PG" : "PG-13"
+                item.mediaInfo = .init(video: .init(height: 2160, videoRangeType: "HDR10"))
+                return (item, UIColor(hue: [0.59, 0.65, 0.02][index % 3], saturation: 0.7, brightness: 0.5, alpha: 1),
+                        [UIColor.systemOrange, .systemTeal, .systemYellow][index % 3])
+            })
+            var episode = MediaItem(id: "next", title: "Secret ending", kind: .episode,
+                                    parentTitle: "Winter", seasonNumber: 1, episodeNumber: 2)
+            episode.overview = "Hidden episode description"
+            episode.allowsTitleBasedMetadataMatching = false
+            catalog.append(episode)
+            items = catalog
+        }
+
+        var body: some View {
+            NavigationStack {
+                if library {
+                    LibraryBrowseView(
+                        viewModel: LibraryBrowseViewModel(
+                            provider: LibraryShowcaseProvider(logo: items[0].posterURL!, titles: items),
+                            containerID: "library", containerKind: .movie, initialContentMode: .titles, presentation: presentation
+                        ),
+                        title: Text("Movies"), spoilerSettings: SpoilerSettings(isEnabled: true), onSelect: { _ in }
+                    )
+                } else {
+                    HomeRowBrowseView(model: HomeRowBrowseModel(title: "Recently Added", snapshot: items),
+                                      columns: PlozzMetrics.standard.posterColumns) { item in
+                        PosterCardView(item: item) {}
+                    }
+                    .tvListBrowsing(spoilers: SpoilerSettings(isEnabled: true), select: { _ in })
+                }
+            }
+            .environment(presentation)
+            .environment(\.themePalette, .dark)
+            .environment(\.colorScheme, .dark)
+        }
+    }
+    #endif
 
     // Decorative components may have neither a focus target nor an accessibility element.
     private func ready(_ content: some View) -> some View {
