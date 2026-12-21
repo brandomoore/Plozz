@@ -504,7 +504,10 @@ final class MacSeriesTests: XCTestCase {
         let orange: (NSColor) -> Bool = { $0.redComponent > $0.blueComponent + 0.45 }
         _ = try await rendered("Series-Resume", matching: orange)
         window.setContentSize(CGSize(width: 1140, height: 1000))
-        window.center()
+        if ProcessInfo.processInfo.environment["PLOZZ_INTEL_UI_RUNNER"] == "1" {
+            window.center()
+            window.makeKeyAndOrderFront(nil)
+        }
         let target = try await rendered("Series-Resume", expectsPlaceholder: true, matching: orange)
         let requests = await listener.requests
         XCTAssertEqual(requests.filter { $0.target.hasPrefix("/Shows/show/Episodes") }.count, 2)
@@ -532,10 +535,13 @@ final class MacSeriesTests: XCTestCase {
                 XCTAssertTrue(records.isEmpty)
                 XCTAssertNil(downloads.failure)
             }
+            // Resolve the tab before the first sheet changes the accessibility tree.
+            let otherSeason = try await renderedPoint("Season 2", in: host, capture: "Season-Download", wordOnly: true)
             try await cancelDownload("Download", at: target)
             downloads.settings.preferences.asksBeforeDownloading = false
-            let frame = try XCTUnwrap(controlFrame("Season 2", in: host))
-            let otherSeason = window.convertPoint(fromScreen: CGPoint(x: frame.midX, y: frame.midY))
+            window.makeFirstResponder(nil)
+            host.layoutSubtreeIfNeeded()
+            window.displayIfNeeded()
             try await cancelDownload("Download Season", at: otherSeason)
             let selectionRequests = await listener.requests
             XCTAssertTrue(selectionRequests.contains { $0.target.hasPrefix("/Users/viewer/Items?") && $0.target.contains("ParentId=two") })

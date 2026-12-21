@@ -58,7 +58,7 @@ extension XCTestCase {
         guard depth < 24 else { return nil }
         let element = node as AnyObject
         let value: Any? = element.accessibilityValue?()
-        if element.accessibilityIdentifier?() == id || element.accessibilityLabel?() == id ||
+        if element.accessibilityIdentifier?() == id || element.accessibilityLabel?()?.replacingOccurrences(of: ", ", with: " ") == id ||
             element.accessibilityTitle?() == id || (value as? String) == id,
            let frame = element.accessibilityFrame?(), !frame.isEmpty { return frame }
         for child in element.accessibilityChildren?() ?? [] {
@@ -3306,10 +3306,14 @@ final class MacSetupPresentationTests: XCTestCase {
                 let violet: (NSColor) -> Bool = {
                     $0.redComponent > $0.greenComponent + 0.36 && $0.blueComponent > $0.greenComponent + 0.23
                 }
-                try await waitFor("Library cover had not reached the last card") {
+                try await waitFor("Library covers did not settle after the scrollbar appeared") {
                     guard let image = capture(), let edge = image.colorAt(x: image.pixelsWide - Int(25 * window.backingScaleFactor),
                         y: Int(77 * window.backingScaleFactor))?.usingColorSpace(.sRGB) else { return false }
-                    return edge.greenComponent > edge.redComponent + 0.3
+                    guard edge.greenComponent > edge.redComponent + 0.3 else { return false }
+                    let widths = try cardRuns(image, scale: image.pixelsWide / Int(size.width)) {
+                        $0.greenComponent > $0.redComponent + 0.3
+                    }
+                    return widths.count >= 2 && abs(widths[0] - 4 * widths[widths.count - 1]) <= 6 * Int(window.backingScaleFactor)
                 }
                 let home = try await rendered("Shelves", x: 278, y: 380, matches: violet)
                 let scale = home.pixelsWide / Int(size.width)
@@ -3359,7 +3363,10 @@ final class MacSetupPresentationTests: XCTestCase {
                     window.toolbarStyle = .unified
                     window.titleVisibility = .hidden
                     let beforePerson = await listener.requests.count
-                    try click(window, at: credit)
+                    try queueClick(window, at: CGPoint(x: credit.x, y: credit.y + 70))
+                    try await waitFor("Cast selection did not load the filmography") {
+                        self.controlFrame("Known for", in: host) != nil
+                    }
                     window.styleMask.insert(.fullSizeContentView)
                     window.titlebarAppearsTransparent = true
                     window.setContentSize(.init(width: 1728, height: 1092))
@@ -3408,7 +3415,7 @@ final class MacSetupPresentationTests: XCTestCase {
                         window.setContentSize(.init(width: 1728, height: 1092))
                     }
                     try click(window, at: await personControl("Known for"))
-                    _ = try await renderedPoint("Known for 14", in: host, capture: "Library-Credits-\(scheme)-1728")
+                    _ = try await personControl("Known for 14", capture: "Library-Credits-\(scheme)-1728")
                     window.styleMask.remove(.fullSizeContentView)
                     window.setContentSize(size)
                     let lookups = await listener.requests.dropFirst(beforePerson).filter { $0.target.contains("PersonIds=p") }
@@ -6953,11 +6960,13 @@ final class MacSetupPresentationTests: XCTestCase {
             }
         }
         let top = try rgb(224, 100)
+        // The non-Metal fallback runs diagonally, not down the left edge.
         let bottom = try rgb(224, height - 24)
-        XCTAssertGreaterThan(top[2] - bottom[2], 0.04, "The theme gradient must remain visible")
+        let trailing = try rgb(image.pixelsWide / scale - 44, 100)
+        XCTAssertGreaterThan(top[2] - min(bottom[2], trailing[2]), 0.04, "The theme gradient must remain visible")
     }
 
-    private func assertWholeCards(_ image: NSBitmapImageRep, scale: Int, matches: (NSColor) -> Bool) throws -> CGFloat {
+    private func cardRuns(_ image: NSBitmapImageRep, scale: Int, matches: (NSColor) -> Bool) throws -> [Int] {
         var runs: [Int] = []
         var width = 0
         var lastEdge = 0
@@ -6967,9 +6976,13 @@ final class MacSetupPresentationTests: XCTestCase {
             else if width > 0 { runs.append(width); width = 0 }
         }
         // A persistent vertical scroller ends the quarter-card before the bitmap edge.
-        if width == 0, image.pixelsWide - lastEdge <= Int(MacRailLayout.scrollerClearance + 2) * scale {
-            width = try XCTUnwrap(runs.popLast())
-        }
+        if width > 0 || image.pixelsWide - lastEdge > Int(MacRailLayout.scrollerClearance + 2) * scale { runs.append(width) }
+        return runs
+    }
+
+    private func assertWholeCards(_ image: NSBitmapImageRep, scale: Int, matches: (NSColor) -> Bool) throws -> CGFloat {
+        var runs = try cardRuns(image, scale: scale, matches: matches)
+        let width = try XCTUnwrap(runs.popLast())
         XCTAssertGreaterThanOrEqual(runs.count, 1)
         let first = try XCTUnwrap(runs.first)
         XCTAssertEqual(width * 4, first, accuracy: 6 * scale)
