@@ -82,10 +82,12 @@ targets:
     deploymentTarget: "15.0"
     sources:
       - path: App/PlozzMac
+        excludes:
+          - Info.plist
       - path: App/Shared/PlozzVideoIntents.swift
       - path: App/Shared/MediaVoiceIntents.swift
       - path: App/Shared/AudioSchemas.swift
-      - path: App/Resources/ReleaseNotes.json
+      - path: ${PLOZZ_MAC_NOTES_PATH}
       - path: Sources/CoreUI/Resources/BrandAssets.xcassets
       - path: Sources/CoreUI/Resources/ProviderAssets.xcassets
       - path: Sources/CoreUI/Resources/RatingAssets.xcassets

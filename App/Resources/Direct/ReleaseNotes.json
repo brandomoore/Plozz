@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "releases": [
+    {
+      "id": "release/080",
+      "version": "2026.12.20",
+      "marketingVersion": "2026.12.20",
+      "build": 80,
+      "releasedAt": "2026-12-20",
+      "sections": [
+        {
+          "category": "New",
+          "items": [
+            {"text": "The first Plozz beta for Intel Macs. Requires macOS 15 or later.", "platforms": ["macOS"]},
+            {"text": "Connect your servers and network shares, search your libraries, play movies and music, and open local files with Command-O.", "platforms": ["macOS"]},
+            {"text": "Watch up to four Live TV channels at once with Multiview.", "platforms": ["macOS"]},
+            {"text": "Download movies and shows for offline viewing from supported sources.", "platforms": ["macOS"]},
+            {"text": "Add Continue Watching and Upcoming widgets to your desktop.", "platforms": ["macOS"]},
+            {"text": "Sign in separately on this Mac. Profiles stay local. iCloud sync, push notifications and some third-party integrations are unavailable.", "platforms": ["macOS"]}
+          ]
+        }
+      ]
+    }
+  ]
+}

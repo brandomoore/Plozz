@@ -1,10 +1,16 @@
 import AppShellMac
 import SwiftUI
+#if PLOZZ_DIRECT
+import Sparkle
+#endif
 
 @main
 struct PlozzMacApp: App {
     @State private var session: MacSession
     @Environment(\.openWindow) private var openWindow
+    #if PLOZZ_DIRECT
+    private let updates = MacUpdates(start: !Self.isTesting)
+    #endif
 
     private static var isTesting: Bool {
         ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil || NSClassFromString("XCTestCase") != nil
@@ -52,9 +58,51 @@ struct PlozzMacApp: App {
         .onChange(of: session.voiceWindowRequest) { _, _ in
             if !Self.isTesting { openWindow(id: "main") }
         }
-        .commands { MacMediaCommands() }
+        .commands {
+            MacMediaCommands()
+            #if PLOZZ_DIRECT
+            CommandGroup(after: .appInfo) {
+                MacUpdateCommands(updates: updates)
+            }
+            #endif
+        }
         Settings { MacPlaybackSettings(session: session) }
             .windowStyle(.hiddenTitleBar)
+    }
+
+    #if PLOZZ_DIRECT
+    @MainActor
+    private final class MacUpdates: ObservableObject {
+        let controller: SPUStandardUpdaterController
+        @Published private(set) var canCheck = false
+        @Published private(set) var automatic = false
+
+        init(start: Bool) {
+            controller = SPUStandardUpdaterController(
+                startingUpdater: start, updaterDelegate: nil, userDriverDelegate: nil
+            )
+            controller.updater.publisher(for: \.canCheckForUpdates).assign(to: &$canCheck)
+            controller.updater.publisher(for: \.automaticallyChecksForUpdates).assign(to: &$automatic)
+        }
+    }
+
+    private struct MacUpdateCommands: View {
+        @ObservedObject var updates: MacUpdates
+        var body: some View {
+            Button(MacUpdateLabels.check) { updates.controller.checkForUpdates(nil) }
+                .disabled(!updates.canCheck)
+            Toggle(MacUpdateLabels.automatic, isOn: Binding(
+                get: { updates.automatic },
+                set: { updates.controller.updater.automaticallyChecksForUpdates = $0 }
+            ))
+        }
+    }
+    #endif
+
+    // The shared catalog is extracted with the standard (non-DMG) scheme.
+    private enum MacUpdateLabels {
+        static let check = LocalizedStringResource("Check for Updates…")
+        static let automatic = LocalizedStringResource("Automatically Check for Updates")
     }
 
     // Suppressing the sole Window scene terminates the test runner when a fixture

@@ -99,6 +99,14 @@ def bundled_binaries(app, info):
             resources = framework / "Resources" if mac else framework
             framework_info = plistlib.loads((resources / "Info.plist").read_bytes())
             binary = bundle_executable(framework, framework_info)
+            if (mac and container == app and framework.name == "Sparkle.framework"
+                    and info["CFBundleIdentifier"] == "com.thatcube.Plozz.Direct"):
+                version = framework / "Versions/B"
+                binaries.append((bundle_executable(version, {"CFBundleExecutable": "Autoupdate"}), container))
+                for helper in ("Updater.app", "XPCServices/Installer.xpc", "XPCServices/Downloader.xpc"):
+                    root = version / helper / "Contents"
+                    helper_info = plistlib.loads((root / "Info.plist").read_bytes())
+                    binaries.append((bundle_executable(root / "MacOS", helper_info), root))
             if framework.name.startswith("PlozzBDJ"):
                 if framework_info.get("CFBundlePackageType") != "FMWK" or binary.name != framework.stem:
                     raise ValueError(f"Invalid disc framework metadata: {framework.name}")
@@ -127,7 +135,7 @@ def bundled_binaries(app, info):
     return binaries
 
 
-def validate(app):
+def validate(app, *, require_arch=None):
     contents = app / "Contents" if (app / "Contents/Info.plist").is_file() else app
     info = plistlib.loads((contents / "Info.plist").read_bytes())
     supported = info["CFBundleSupportedPlatforms"]
@@ -140,6 +148,8 @@ def validate(app):
     failures = []
     for binary, executable_root in binaries:
         architectures = command("lipo", "-archs", str(binary)).split()
+        if require_arch and require_arch not in architectures:
+            failures.append(f"{binary.name}: missing {require_arch} slice")
         compatibility = contents != app and binary.name == "libswiftCompatibilitySpan.dylib"
         if not architectures or not set(architectures) <= (allowed | {"arm64e"} if compatibility else allowed):
             failures.append(f"{binary.name}: invalid device architecture")
@@ -180,9 +190,10 @@ def validate(app):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--app", type=Path, required=True)
+    parser.add_argument("--require-arch", choices=("arm64", "x86_64"))
     args = parser.parse_args()
     try:
-        count = validate(args.app.resolve())
+        count = validate(args.app.resolve(), require_arch=args.require_arch)
     except (ValueError, KeyError, OSError, subprocess.SubprocessError) as error:
         raise SystemExit(f"Disc distribution artifact validation failed: {error}") from error
     print(f"Native-only disc artifact checks passed for {count} binaries. Apple review and licensing remain separate gates.")

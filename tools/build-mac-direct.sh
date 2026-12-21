@@ -1,0 +1,198 @@
+#!/usr/bin/env bash
+# Direct-download Mac builds are separate from both Preview and App Store archives.
+set -euo pipefail
+umask 022
+cd "$(dirname "$0")/.."
+export GIT_CONFIG_PARAMETERS="'safe.bareRepository=all'"
+source tools/lib/apple-build-lease.sh
+acquire_apple_build_shared_lease "plozz/mac-direct"
+install_apple_build_lease_traps
+source tools/lib/local-build.sh
+source tools/lib/swift-package-storage.sh
+lock_plozz_build mac-direct write
+
+case "${1:-}" in
+    arm64) platform=AppleSilicon ;;
+    x86_64) platform=Intel ;;
+    *) echo "Usage: $0 arm64|x86_64 [--distribution]" >&2; exit 2 ;;
+esac
+arch=$1
+shift
+name="Plozz-$platform"
+derived="$PWD/.build/mac-direct"
+mkdir -p "$derived"
+version=2.11.0
+archive="$derived/Sparkle-$version.tar.xz"
+if [[ ! -f "$archive" ]]; then
+    curl -fsSL --retry 3 "https://github.com/sparkle-project/Sparkle/releases/download/$version/Sparkle-$version.tar.xz" -o "$archive.tmp"
+    mv "$archive.tmp" "$archive"
+fi
+echo "34940e60a4f8a0b1c3bcbb8a6ecc15a0708b55d0b667e9a3bfc732df354bb89e  $archive" | shasum -a 256 -c -
+sparkle="$(mktemp -d "$derived/sparkle-XXXXXXXX")"
+tar -xf "$archive" -C "$sparkle" Sparkle.framework bin LICENSE
+account=com.thatcube.Plozz.Direct
+
+if [[ $# == 0 ]]; then
+    unset PLOZZ_RELEASE_ID PLOZZ_RELEASE_CHANNEL PLOZZ_BUILD_NUMBER PLOZZ_MARKETING_VERSION
+    identity=-
+    name="$name-testing"
+    # A disposable pair exercises both signatures without touching the release Keychain.
+    pair="$(swift -e 'import CryptoKit
+        let key = Curve25519.Signing.PrivateKey()
+        print(key.publicKey.rawRepresentation.base64EncodedString(), key.rawRepresentation.base64EncodedString())')"
+    key="${pair%% *}"
+    prefix=https://example.invalid/testing/
+elif [[ $# == 1 && "$1" == --distribution ]]; then
+    : "${PLOZZ_RELEASE_ID:?Select an approved Mac release}"
+    : "${PLOZZ_BUILD_NUMBER:?Select the approved build number}"
+    [[ "$PLOZZ_RELEASE_ID" != release/080 ]] || { echo 'Build 80 already shipped without Sparkle. Select a new release.' >&2; exit 1; }
+    prefix="https://github.com/brandomoore/Plozz/releases/download/$PLOZZ_RELEASE_ID/"
+    if [[ -n "${PLOZZ_NOTARY_PROFILE:-}" ]]; then
+        notary_args=(--keychain-profile "$PLOZZ_NOTARY_PROFILE")
+    else
+        : "${ASC_KEY_PATH:?Select a notarytool profile or an existing App Store Connect team key}"
+        : "${ASC_KEY_ID:?Missing team key ID}" "${ASC_ISSUER_ID:?Missing team key issuer}"
+        [[ -r "$ASC_KEY_PATH" ]] || { echo 'Cannot read the configured team key' >&2; exit 1; }
+        notary_args=(--key "$ASC_KEY_PATH" --key-id "$ASC_KEY_ID" --issuer "$ASC_ISSUER_ID")
+        unset ASC_KEY_PATH ASC_KEY_ID ASC_ISSUER_ID
+    fi
+    [[ -z "$(git status --porcelain)" ]] || { echo 'Distribution requires a clean checkout' >&2; exit 1; }
+    export PLOZZ_RELEASE_CHANNEL=production
+    notes="$(python3 tools/release-notes.py --catalog App/Resources/Direct/ReleaseNotes.json render --release-id "$PLOZZ_RELEASE_ID" --platform macOS)"
+    [[ -n "$notes" ]] || { echo 'The selected release has no Mac notes' >&2; exit 1; }
+    identity="Developer ID Application"
+    key="$("$sparkle/bin/generate_keys" --account "$account" -p)"
+    [[ "$key" == "${PLOZZ_SPARKLE_PUBLIC_KEY:?Set the pinned direct release public key}" ]] || {
+        echo 'Sparkle signing identity changed' >&2; exit 1;
+    }
+else
+    echo "Usage: $0 arm64|x86_64 [--distribution]" >&2
+    exit 2
+fi
+
+[[ "$key" =~ ^[a-zA-Z0-9+/]{43}=$ ]] || { echo 'Invalid Sparkle public key' >&2; exit 1; }
+configure_plozz_package_resolution "$PWD/.build/package-workspaces/mac-direct"
+python3 - "$derived/ReleaseNotes.json" "$arch" <<'PY'
+import json
+from pathlib import Path
+import runpy
+import sys
+
+tool = runpy.run_path("tools/release-notes.py")
+catalog = tool["load_catalog"](Path("App/Resources/ReleaseNotes.json"))
+direct = tool["load_catalog"](Path("App/Resources/Direct/ReleaseNotes.json"))
+for release in direct["releases"]:
+    if release["id"] == "release/080" and sys.argv[2] != "x86_64":
+        continue
+    original = tool["selected_release"](catalog, release["id"], release["marketingVersion"], release["build"])
+    if original["version"] != release["version"]:
+        raise SystemExit("Direct and TestFlight public versions differ")
+    original["sections"] = release["sections"]
+path = Path(sys.argv[1])
+path.parent.mkdir(exist_ok=True, parents=True)
+path.write_text(json.dumps(tool["validate_catalog"](catalog), ensure_ascii=False) + "\n")
+PY
+export PLOZZ_SPARKLE_PATH="${sparkle#"$PWD/"}"
+restore_project() {
+    unset PLOZZ_RELEASE_ID PLOZZ_RELEASE_CHANNEL PLOZZ_BUILD_NUMBER PLOZZ_MARKETING_VERSION
+    tools/generate-project.sh >/dev/null
+}
+settings=(-project Plozz.xcodeproj -scheme PlozzMac -configuration Release
+          -destination 'generic/platform=macOS' -derivedDataPath "$derived"
+          "${PACKAGE_RESOLUTION_ARGS[@]}" "ARCHS=$arch" ONLY_ACTIVE_ARCH=NO
+          COMPILER_INDEX_STORE_ENABLE=NO DEAD_CODE_STRIPPING=YES
+          CODE_SIGN_STYLE=Manual "CODE_SIGN_IDENTITY=$identity"
+          PLOZZ_MAC_APP_ID=com.thatcube.Plozz.Direct
+          "PLOZZ_SPARKLE_KEY=$key" "PLOZZ_UPDATE_ARCH=$arch")
+# Keep local service credentials out of every downloadable image, including CI.
+settings+=(PLOZZ_SENTRY_DSN= OMDB_API_KEY= TMDB_BEARER_TOKEN= TMDB_PROXY_BASE_URL= TVDB_API_KEY=
+           TRAKT_CLIENT_ID= WETRAKR_CLIENT_ID= MDBLIST_DEVICE_CLIENT_ID= MDBLIST_PKCE_CLIENT_ID=
+           MAL_CLIENT_ID= SIMKL_CLIENT_ID= ANILIST_CLIENT_ID= ANILIST_CLIENT_SECRET=
+           LASTFM_API_KEY= LASTFM_SHARED_SECRET=)
+settings+=(ENABLE_HARDENED_RUNTIME=YES CODE_SIGN_INJECT_BASE_ENTITLEMENTS=NO)
+if [[ "$identity" != - ]]; then
+    # SwiftPM resource bundles do not inherit the app project's team.
+    team="$(awk '$1 == "DEVELOPMENT_TEAM:" { print $2 }' project.yml)"
+    [[ "$team" =~ ^[A-Z0-9]{10}$ ]] || { echo 'Expected one development team in project.yml' >&2; exit 1; }
+    settings+=("DEVELOPMENT_TEAM=$team" OTHER_CODE_SIGN_FLAGS=--timestamp)
+fi
+
+(
+    trap restore_project EXIT
+    tools/generate-project.sh --mac-direct
+    python3 tools/run-bounded.py 2400 'Direct Mac Release build' -- xcodebuild -quiet "${settings[@]}" build
+)
+app="$derived/Build/Products/Release/PlozzMac.app"
+python3 tools/validate-disc-runtime.py --app "$app" --require-arch "$arch"
+python3 tools/validate-mac-package.py --direct "$app" "${PLOZZ_RELEASE_ID:-}" "${PLOZZ_BUILD_NUMBER:-}" \
+    --arch "$arch" --public-key "$key"
+out="$(mktemp -d "$derived/package-XXXXXXXX")"
+mkdir "$out/volume"
+ditto "$app" "$out/volume/Plozz.app"
+licenses="$out/volume/Licenses"
+packages="$PWD/.build/package-workspaces/mac-direct/checkouts"
+mkdir "$licenses"
+cp LICENSE LICENSE-EXCEPTION.md NOTICE.md App/Resources/{LibassNotices,LibblurayNotices}.txt "$licenses/"
+cp "$packages/AetherEngine/LICENSE" "$licenses/AetherEngine.txt"
+cp "$packages/LibDovi/LICENSE" "$licenses/LibDovi.txt"
+cp "$sparkle/LICENSE" "$licenses/Sparkle.txt"
+ditto "$packages/FFmpegBuild/LICENSES" "$licenses/FFmpegBuild"
+git rev-parse HEAD > "$out/volume/Source-revision.txt"
+ln -s /Applications "$out/volume/Applications"
+dmg="$out/$name.dmg"
+hdiutil create -volname 'Plozz' -srcfolder "$out/volume" -format UDZO "$dmg"
+if [[ "$identity" != - ]]; then
+    codesign --sign "$identity" --timestamp "$dmg"
+    xcrun notarytool submit "$dmg" "${notary_args[@]}" --wait --timeout 30m --output-format json > "$out/notarization.json"
+    python3 - "$out/notarization.json" <<'PY'
+import json, sys
+with open(sys.argv[1]) as receipt:
+    result = json.load(receipt)
+if result.get("status") != "Accepted":
+    raise SystemExit(f"Notarization was not accepted: {result.get('status')} ({result.get('id')})")
+PY
+    xcrun stapler staple "$dmg"
+    xcrun stapler validate "$dmg"
+    spctl --assess --type open --context context:primary-signature "$dmg"
+else
+    echo "Testing only: ad-hoc signed, not notarized. Do not publish."
+fi
+hdiutil verify -quiet "$dmg"
+(cd "$out" && shasum -a 256 "$name.dmg" > "$name.dmg.sha256")
+sparkle_tool() {
+    local tool="$sparkle/bin/$1"
+    shift
+    if [[ "$identity" == - ]]; then
+        printf '%s' "${pair#* }" | "$tool" --ed-key-file - "$@"
+    else
+        "$tool" --account "$account" "$@"
+    fi
+}
+feed="$out/$arch.xml"
+printf '%s\n' "${notes:-Local update test}" > "$out/$name.txt"
+sparkle_tool generate_appcast --embed-release-notes --download-url-prefix "$prefix" -o "$feed" "$out"
+sparkle_tool sign_update --verify "$feed"
+signature="$(python3 - "$feed" "$dmg" "$prefix" "${PLOZZ_BUILD_NUMBER:-}" <<'PY'
+from pathlib import Path
+import sys
+import xml.etree.ElementTree as ET
+
+feed, dmg, prefix, build = sys.argv[1:]
+ns = "{http://www.andymatuschak.org/xml-namespaces/sparkle}"
+channel = ET.parse(feed).find("channel")
+item, = channel.findall("item")
+asset = item.find("enclosure")
+if (channel.findtext(ns + "bundleIdentifier") != "com.thatcube.Plozz.Direct"
+        or (build and item.findtext(ns + "version") != build)
+        or asset.get("url") != prefix + Path(dmg).name
+        or int(asset.get("length")) != Path(dmg).stat().st_size):
+    raise SystemExit("Appcast does not match the direct release")
+print(asset.attrib[ns + "edSignature"])
+PY
+)"
+sparkle_tool sign_update --verify "$dmg" "$signature"
+echo "Signed update feed: $feed"
+echo "Direct disk image: $dmg"
+if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
+    printf 'dmg=%s\n' "$dmg" >> "$GITHUB_OUTPUT"
+fi
