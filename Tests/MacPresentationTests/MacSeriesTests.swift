@@ -533,7 +533,7 @@ final class MacSeriesTests: XCTestCase {
             }
             try await cancelDownload("Download", at: target)
             downloads.settings.preferences.asksBeforeDownloading = false
-            let otherSeason = try await renderedPoint("Season 2", in: host)
+            let otherSeason = try await renderedPoint("Season 2", in: host, wordOnly: true)
             try await cancelDownload("Download Season", at: otherSeason)
             let selectionRequests = await listener.requests
             XCTAssertTrue(selectionRequests.contains { $0.target.hasPrefix("/Users/viewer/Items?") && $0.target.contains("ParentId=two") })

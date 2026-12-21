@@ -3144,11 +3144,11 @@ final class MacSetupPresentationTests: XCTestCase {
             let kind = index < 9 ? "Producer" : "Writer"
             return #"{"Id":"credit\#(index)","Name":"Coast \#(index)","Type":"Movie","ImageTags":{"Primary":"art"},"People":[{"Id":"p","Name":"Avery Hill","Type":"\#(kind)"}]}"#
         }.joined(separator: ",")
-        let portrait = try XCTUnwrap(ImageRenderer(content:
+        let portrait = try fixtureTIFF(
             LinearGradient(colors: [.teal, .indigo], startPoint: .topLeading, endPoint: .bottomTrailing)
                 .frame(width: 480, height: 480).overlay {
                     Image(systemName: "person.fill").font(.system(size: 240)).foregroundStyle(.white)
-                }).nsImage?.tiffRepresentation)
+                })
         let covers = [libraryArt, poster, savedArt, backdrop]
         let movie = """
         {"Id":"sun","Name":"The Midnight Sun","Type":"Movie","ImageTags":{"Primary":"one"},
@@ -3306,14 +3306,14 @@ final class MacSetupPresentationTests: XCTestCase {
                 let user = scheme == .dark ? "u2" : "u1"
                 let beforeGrid = await listener.requests.count
                 let secondOffset = cardWidth + 20
-                try click(window, at: .init(x: 265 + (user == "u2" ? secondOffset : 0), y: size.height - 90))
-                _ = try await rendered("Grid", x: 256, y: 120, matches: orange)
+                try click(window, at: .init(x: 292 + (user == "u2" ? secondOffset : 0), y: size.height - 90))
+                _ = try await rendered("Grid", x: 292, y: 120, matches: orange)
                 let gridRequests = await listener.requests.dropFirst(beforeGrid)
                 XCTAssertTrue(gridRequests.contains {
                     $0.target.hasPrefix("/Users/\(user)/Items?") && $0.target.contains("ParentId=0")
                 })
                 let requestCount = await listener.requests.count
-                try click(window, at: .init(x: 265, y: size.height - 124))
+                try click(window, at: .init(x: 292, y: size.height - 124))
                 let deadline = ContinuousClock.now + .seconds(5)
                 while !(await listener.requests.dropFirst(requestCount).contains {
                     $0.target.hasPrefix("/Users/\(user)/Items/sun/SpecialFeatures")
@@ -3387,7 +3387,7 @@ final class MacSetupPresentationTests: XCTestCase {
                 XCTAssertEqual(sidebar.selectedRowIndexes.count, 1)
                 sidebar.selectRowIndexes(IndexSet(integer: 2), byExtendingSelection: false)
                 // The outgoing Films grid is still mounted during the page transition.
-                let saved = try await rendered("Saved", x: 256, y: 120, matches: violet)
+                let saved = try await rendered("Saved", x: 292, y: 120, matches: violet)
                 XCTAssertEqual(sidebar.selectedRow, 2)
                 XCTAssertTrue(hasWeekendName(saved, width: size.width, scheme: scheme, custom: true))
                 sidebar.selectRowIndexes(IndexSet(integer: 1), byExtendingSelection: false)
@@ -3403,7 +3403,7 @@ final class MacSetupPresentationTests: XCTestCase {
                     guard ContinuousClock.now < searchDeadline else { return XCTFail("Search did not query both accounts") }
                     try await Task.sleep(for: .milliseconds(20))
                 }
-                _ = try await rendered("Search", x: 256, y: 100, matches: orange)
+                _ = try await rendered("Search", x: 292, y: 100, matches: orange)
                 let queries = await listener.requests.dropFirst(beforeSearch).filter { $0.target.contains("searchTerm=Midnight") }
                 XCTAssertEqual(Set(queries.map { String($0.target.prefix { $0 != "?" }) }), ["/Users/u1/Items", "/Users/u2/Items"])
             }
@@ -6924,10 +6924,15 @@ final class MacSetupPresentationTests: XCTestCase {
     private func assertWholeCards(_ image: NSBitmapImageRep, scale: Int, matches: (NSColor) -> Bool) throws -> CGFloat {
         var runs: [Int] = []
         var width = 0
+        var lastEdge = 0
         for x in 210 * scale ..< image.pixelsWide {
             let pixel = try XCTUnwrap(image.colorAt(x: x, y: 77 * scale)?.usingColorSpace(.sRGB))
-            if matches(pixel) { width += 1 }
+            if matches(pixel) { width += 1; lastEdge = x + 1 }
             else if width > 0 { runs.append(width); width = 0 }
+        }
+        // A persistent vertical scroller ends the quarter-card before the bitmap edge.
+        if width == 0, image.pixelsWide - lastEdge <= Int(MacRailLayout.scrollerClearance + 2) * scale {
+            width = try XCTUnwrap(runs.popLast())
         }
         XCTAssertGreaterThanOrEqual(runs.count, 1)
         let first = try XCTUnwrap(runs.first)

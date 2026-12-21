@@ -51,7 +51,7 @@ def validate_direct(app, release_id, build):
             if info.get("CFBundleVersion") != build:
                 raise ValueError(f"{bundle.name}: unexpected build.")
             subprocess.run(["codesign", "--verify", "--strict", "-R",
-                            f'anchor apple generic and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate leaf[subject.OU] = "{team}"',
+                            f'=anchor apple generic and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate leaf[subject.OU] = "{team}"',
                             bundle], check=True, timeout=60)
 
 
