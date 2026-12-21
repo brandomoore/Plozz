@@ -108,6 +108,8 @@ public struct TVMediaListRow: View {
                 if item.kind == .folder { Image(systemName: "folder") }
                 item.listTitle(spoilers)
                     .font(.headline)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.85)
                 Spacer(minLength: 0)
                 if let detail = item.seasonEpisodeLabel ?? item.productionYear.map(String.init) {
                     Text(verbatim: detail).font(.subheadline).monospacedDigit().opacity(0.7)
@@ -145,22 +147,21 @@ private struct TVMediaPreview: View {
                     PosterCardView(item: item, style: .poster, spoilerSettings: spoilers) {}
                         .artworkOnly(cornerRadius: 18, playbackTextSize: 22, playbackInset: 14)
                         .aspectRatio(2 / 3, contentMode: .fit)
-                        .frame(width: min(geometry.size.width * 0.43, geometry.size.height * 0.44))
+                        .frame(width: min(geometry.size.width * 0.55, geometry.size.height * 0.53))
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 16) {
-                        item.listTitle(spoilers)
-                            .font(.title2.bold()).lineLimit(3).minimumScaleFactor(0.75)
                         if item.kind == .episode, item.parentTitle?.isEmpty == false, !spoilers.shouldHideText(for: item) {
                             Text(verbatim: item.title).font(.headline).lineLimit(2)
                         }
                         let facts = HeroContentPolicy.detailFacts(focused: presentation)
                         let genres = HeroContentPolicy.compactDetailGenres(focused: presentation, root: presentation)
-                        if !facts.isEmpty || !genres.isEmpty {
-                            VStack(alignment: .leading, spacing: 6) {
-                                if !facts.isEmpty { Text(verbatim: facts.joined(separator: "  ·  ")) }
-                                if !genres.isEmpty { Text(verbatim: genres.joined(separator: "  ·  ")) }
-                            }
-                            .font(.subheadline).plozzForeground(.secondary).lineLimit(2)
+                        if !facts.isEmpty {
+                            Text(verbatim: facts.joined(separator: "  ·  "))
+                                .font(.headline).lineLimit(2).minimumScaleFactor(0.85)
+                        }
+                        if !genres.isEmpty {
+                            Text(verbatim: genres.joined(separator: "  ·  "))
+                                .font(.subheadline).plozzForeground(.secondary).lineLimit(2)
                         }
                         MediaBadgeRow(badges: [presentation.ratingBadge].compactMap { $0 } + presentation.technicalBadges)
                         if settings.shouldShowRatings(for: item, spoilerSettings: spoilers) {
@@ -179,7 +180,7 @@ private struct TVMediaPreview: View {
                 if !spoilers.shouldHideText(for: item),
                    let overview = presentation.overview ?? HeroContentPolicy.homeDescription(for: presentation) {
                     Text(overview.overviewWithoutLinks)
-                        .font(.body).lineLimit(5).lineSpacing(4)
+                        .font(.body).lineLimit(3).lineSpacing(4)
                         .accessibilityIdentifier("browse-preview-description")
                 }
             }
