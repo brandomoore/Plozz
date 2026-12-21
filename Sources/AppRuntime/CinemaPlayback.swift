@@ -2,6 +2,7 @@
 import CoreModels
 import CoreNetworking
 import FeaturePlayback
+import MetadataKit
 @_exported import PlaybackSelectionKit
 import SwiftUI
 
@@ -27,7 +28,7 @@ public extension CinemaPreviewSession {
         guard local == nil else { return }
         let discovery = CinemaPreviewDiscovery(
             settings: settings.cinemaPreviews, accounts: accounts, profileID: profileID,
-            isKids: isKids, disabledLibraryKeys: disabledLibraryKeys, isCurrent: isCurrent
+            isKids: isKids, disabledLibraryKeys: disabledLibraryKeys, metadata: .household, isCurrent: isCurrent
         )
         try await run(
             feature: feature,

@@ -670,6 +670,38 @@ final class PlexHomeUsersModelTests: XCTestCase {
         }
     }
 
+    func testSharedServerUsesSecondLoginsCloudTokenThenItsLibraryGrant() async throws {
+        let (model, hub, profiles) = try makeModel(accountIDs: ["a"])
+        let original = profiles.activeProfileID
+        profiles.setActiveAccountIDs(["a"], for: original)
+        let viewer = profiles.add(name: "Friend", activeAccountIDs: [])
+        profiles.select(viewer.id)
+        try hub.beginSourceAuthentication()
+        let http = PlexRecoveryHTTP(userID: "friend")
+        let service = PlexAuthService(deviceID: "device", http: http, probeHTTP: http)
+        let servers = try await service.servers(authToken: "friend-cloud")
+        let server = try XCTUnwrap(servers.first)
+        XCTAssertFalse(server.isOwned)
+        let session = try await service.makeSession(for: server, authToken: "friend-cloud")
+        let account = try hub.accountStore.registerAuthenticatedSession(session).account
+        hub.reloadAccounts()
+        XCTAssertEqual(account.server.id, plexAccount(id: "a").server.id)
+        XCTAssertNotEqual(account.id, "a")
+        model.plexHomeUsersFetch = { token, _ in
+            guard token == "friend-cloud" else { throw AppError.unauthorized }
+            return []
+        }
+        let request = model.beginOnboarding(accountIDs: [account.id], intent: .profileSetup)
+        guard case .libraries(let ids) = try await model.prepareOnboarding(request, isFirstRun: false) else {
+            return XCTFail("An independent login with no Home should proceed to libraries")
+        }
+        XCTAssertEqual(ids, [account.id])
+        XCTAssertEqual(model.resolvedToken(for: account.id), "SERVER-GRANT")
+        XCTAssertNil(model.resolvedToken(for: "a"))
+        XCTAssertEqual(profiles.storedActiveAccountIDs(for: original), ["a"])
+        XCTAssertEqual(profiles.storedActiveAccountIDs(for: viewer.id), [account.id])
+    }
+
     func testNewServerChoiceConnectsOnlyTheSelectedIdentityOrEveryIdentity() async throws {
         let sam = PlexHomeUser(id: "sam", name: "Sam", requiresPIN: true)
         let riley = PlexHomeUser(id: "riley", name: "Riley", requiresPIN: false)
@@ -1808,11 +1840,11 @@ final class PlexHomeUsersModelTests: XCTestCase {
             let (model, hub, profiles) = try makeModel(accountIDs: ["a"])
             model.plexHomeUsersFetch = { token, _ in
                 if token == "admin-a" { throw AppError.unauthorized }
-                XCTAssertEqual(token, "RECOVERED-ADMIN")
+                XCTAssertEqual(token, "LINKED")
                 return [PlexHomeUser(id: "parent", name: "Parent", requiresPIN: protected)]
             }
             model.plexHomeUserSwitch = { _, pin, token, _ in
-                XCTAssertEqual(token, "RECOVERED-ADMIN")
+                XCTAssertEqual(token, "LINKED")
                 XCTAssertEqual(pin, protected ? "2468" : nil)
                 return "HOME-CLOUD"
             }
@@ -1831,7 +1863,7 @@ final class PlexHomeUsersModelTests: XCTestCase {
             XCTAssertEqual(hub.accounts.map(\.id), [original.id])
             XCTAssertEqual(hub.activeAccountIDs, selected)
             XCTAssertEqual(profiles.activeProfile.homeUserBinding(forPlexAccount: "a")?.homeUserID, "parent")
-            XCTAssertEqual(hub.accountStore.token(for: "a"), "RECOVERED-ADMIN")
+            XCTAssertEqual(hub.accountStore.token(for: "a"), "SERVER-GRANT")
             XCTAssertNotEqual(hub.accounts.first?.credentialRevision, original.credentialRevision)
             if protected {
                 XCTAssertEqual(model.plexPINEntryAvailability, .available)
@@ -1892,9 +1924,11 @@ final class PlexHomeUsersModelTests: XCTestCase {
     }
 
     private actor PlexRecoveryHTTP: HTTPClient {
+        let userID: String
         let beforeUserResponse: @Sendable () async -> Void
 
-        init(beforeUserResponse: @escaping @Sendable () async -> Void = {}) {
+        init(userID: String = "user-a", beforeUserResponse: @escaping @Sendable () async -> Void = {}) {
+            self.userID = userID
             self.beforeUserResponse = beforeUserResponse
         }
 
@@ -1906,12 +1940,12 @@ final class PlexHomeUsersModelTests: XCTestCase {
             case "/api/v2/pins/1":
                 json = #"{"id":1,"code":"CODE","authToken":"LINKED"}"#
             case "/api/v2/resources":
-                json = #"[{"clientIdentifier":"srv-a","name":"Plex a","provides":"server","accessToken":"RECOVERED-ADMIN","connections":[{"uri":"https://a.plex.tv","local":true}]}]"#
+                json = #"[{"clientIdentifier":"srv-a","name":"Plex a","provides":"server","owned":false,"accessToken":"SERVER-GRANT","connections":[{"uri":"https://a.plex.tv","local":true}]}]"#
             case "/identity":
                 json = "{}"
             case "/api/v2/user":
                 await beforeUserResponse()
-                json = #"{"uuid":"user-a","username":"User a"}"#
+                json = #"{"uuid":"\#(userID)","username":"User a"}"#
             default:
                 throw AppError.notFound
             }

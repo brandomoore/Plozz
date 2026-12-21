@@ -163,33 +163,16 @@ final class LibraryPresentationTests: XCTestCase {
         }
     }
 
-    func testActiveFilterHasVisibleIndicatorInIconOnlyToolbar() async throws {
-        let appModel = PlozziOSAppModel()
-        var unfilteredPixels: Data?
-        for count in [0, 1] {
-            try await withPresentation(
-                Color.clear
-                    .toolbar {
-                        ToolbarItem(placement: .topBarTrailing) {
-                            BrowseFilterMenu(activeCount: count, summary: count == 0 ? "" : "Movies") {
-                                Text("All")
-                            }
-                            .labelStyle(.iconOnly)
-                        }
-                    },
-                appModel: appModel, size: CGSize(width: 390, height: 844), sizeClass: .compact
-            ) { window in
-                try await waitForHostedLayout(window)
-                let bar = try XCTUnwrap(self.navigationBar(in: window))
-                let button = try XCTUnwrap(self.descendants(bar).compactMap { $0 as? UIButton }.first)
-                _ = try self.captureImage(window, name: "toolbar-filter-active-\(count)")
-                let pixels = try self.imagePixels(in: button.convert(button.bounds, to: window).integral)
-                if count == 0 {
-                    unfilteredPixels = pixels
-                } else {
-                    XCTAssertNotEqual(pixels, unfilteredPixels, "An active filter must remain visible without its text label.")
-                }
-            }
+    func testIconOnlyFilterLabelKeepsPlainSymbolWithAndWithoutSelection() throws {
+        func render(_ label: some View) throws -> Data {
+            let renderer = ImageRenderer(content: label.labelStyle(.iconOnly).font(.title2))
+            return try XCTUnwrap(renderer.uiImage?.pngData())
+        }
+
+        let plain = try render(Label("Filter", systemImage: "line.3.horizontal.decrease"))
+        for (count, summary) in [(0, ""), (1, "Movies"), (2, "Movies, Unwatched")] {
+            let label = BrowseFilterLabel(activeCount: count, summary: summary)
+            XCTAssertEqual(try render(label), plain, "Unexpected filter icon for \(count) selections.")
         }
     }
 

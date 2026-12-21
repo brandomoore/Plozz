@@ -50,6 +50,13 @@ final class LiveCinemaSources {
             guard request.sourceProvider == account.server.provider,
                   request.suppressOrdinaryWatchReporting == preview else { throw Failure.identity }
             switch request.playbackSource {
+            case nil:
+                guard preview, account.server.provider == .plex, request.item.id == item.id,
+                      request.item.sourceAccountID == account.id, request.item.isTrailer,
+                      let url = request.streamURL, url.scheme == "https", url.host == "video.internetvideoarchive.net",
+                      url.path == "/video.mp4", !url.absoluteString.lowercased().contains("x-plex-token"),
+                      !url.absoluteString.contains(resolved.provider.session.accessToken)
+                else { throw Failure.identity }
             case .authenticatedHTTP(let locator):
                 guard request.item.id == item.id, locator.itemID == item.id, locator.accountID == account.id,
                       locator.provider == account.server.provider, locator.credentialRevision == account.credentialRevision,

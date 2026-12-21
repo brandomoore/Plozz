@@ -3032,8 +3032,7 @@ private struct MacSection: View {
                     }.pickerStyle(.segmented).labelsHidden()
                 }
                 if mode == .titles, let capabilities, let query = provider as? any MediaLibraryQueryProviding {
-                    Menu("Sort and Filter", systemImage: request.filters.isEmpty
-                         ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill") {
+                    Menu("Sort and Filter", systemImage: "line.3.horizontal.decrease") {
                         MacBrowseSort(sort: $request.sort, fields: query.supportedSortFields(in: section.id, kind: section.kind)
                             .filter { capabilities.nativeSortFields.contains($0) })
                         if capabilities.nativeFilters.count > 1 {
@@ -3405,8 +3404,7 @@ private struct MacWatchlist: View {
         }
         .toolbar {
             if (items?.count ?? 0) > 1 || query != .default {
-                Menu("Sort and Filter", systemImage: query.filter == .all
-                     ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill") {
+                Menu("Sort and Filter", systemImage: "line.3.horizontal.decrease") {
                     MacBrowseSort(sort: $browse.preferences.sort, fields: WatchlistBrowsePreferences.sortFields)
                     Picker("Filter", selection: $browse.preferences.filter) {
                         ForEach(WatchlistMediaFilter.allCases, id: \.self) { Text($0.displayName).tag($0) }

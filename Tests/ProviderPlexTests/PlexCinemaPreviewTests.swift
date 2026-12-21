@@ -75,6 +75,35 @@ final class PlexCinemaPreviewTests: XCTestCase {
         XCTAssertEqual(locator.resource.path, "library/parts/501/123/file.mp4")
     }
 
+    func testTheatricalPromotionRequiresMatchingAssetAndUsesNoServerCredentials() async throws {
+        let url = "https://video.internetvideoarchive.net/video.mp4?cmd=6&publishedid=123&customerid=1&fmt=4&videokbrate=1500&e=1&h=test"
+        let row = hostedTrailer.replacingOccurrences(of: "iva://provider/123", with: url)
+        let wrong = row.replacingOccurrences(of: "publishedid=123", with: "publishedid=456")
+        let foreign = row.replacingOccurrences(of: "video.internetvideoarchive.net", with: "other.example")
+        let http = StubHTTPClient()
+        http.stub(pathSuffix: "/playQueues", json: """
+        {"MediaContainer":{"Metadata":[\(wrong),\(foreign),\(row),\(movie)]}}
+        """)
+        http.stub(pathSuffix: "/library/metadata/21", json: #"{"MediaContainer":{"Metadata":[\#(row)]}}"#)
+        let provider = provider(http: http)
+        let previews = try await provider.cinemaPreviews(for: feature, trailerCount: 2)
+        XCTAssertEqual(previews.map(\.historyID), ["iva:123"])
+        XCTAssertNil(previews.first?.clip.providerIDs["PlexGuid"])
+        var options = StreamingPlaybackOptions(quality: .original)
+        options.isCinemaPreview = true
+        options.promotionalAssetID = previews.first?.promotionalAssetID
+        let request = try await provider.playbackInfo(for: "21", mediaSourceID: nil, forceTranscode: false, streaming: options)
+        XCTAssertEqual(request.streamURL?.absoluteString, url)
+        XCTAssertNil(request.playbackSource)
+        XCTAssertTrue(request.suppressOrdinaryWatchReporting)
+        XCTAssertEqual(http.sentPaths, ["/playQueues", "/library/metadata/21"])
+        options.promotionalAssetID = "iva:456"
+        do {
+            _ = try await provider.playbackInfo(for: "21", mediaSourceID: nil, forceTranscode: false, streaming: options)
+            XCTFail("A refreshed clip must still match the queued asset")
+        } catch StreamingQualityError.sourceUnavailable {}
+    }
+
     func testEpisodeDoesNotCreateANativeCinemaQueue() async throws {
         let http = StubHTTPClient()
         let episode = MediaItem(id: "42", title: "Episode", kind: .episode)

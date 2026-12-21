@@ -2,26 +2,118 @@ import Foundation
 import os
 
 #if os(tvOS)
-/// The receiver is connected to this Apple TV, not to the viewer's profile.
-public enum HDMIAudioPassthrough: String, CaseIterable, Sendable {
-    case off, standard, includeLossless
+public enum HDMIAudioFormat: String, CaseIterable, Sendable {
+    case ac3 = "AC-3"
+    case eac3 = "E-AC-3"
+    case dts = "DTS core"
+    case dtsHD = "DTS-HD"
+    case trueHD = "TrueHD"
 
-    public static let storageKey = "com.plozz.hdmiAudioPassthrough"
-
-    public var title: LocalizedStringResource {
+    var sampleResource: String {
         switch self {
-        case .off: "Off"
-        case .standard: "Standard"
-        case .includeLossless: "Standard + lossless"
+        case .ac3: "Room-ac3"
+        case .eac3: "Room-eac3"
+        case .dts: "Room-dts"
+        case .trueHD: "Room-truehd"
+        case .dtsHD: "Room-dtshd"
+        }
+    }
+}
+
+public enum SpeakerChannel: Sendable, Hashable {
+    case frontLeft, center, frontRight, surroundRight, rearRight, rearLeft, surroundLeft, subwoofer
+    case heightFrontLeft, heightFrontRight, heightRearRight, heightRearLeft
+}
+
+public enum ChannelLayout: String, Sendable {
+    case fiveOne = "5.1"
+    case sevenOne = "7.1"
+    case fiveOneFour = "5.1.4"
+
+    public var speakers: [SpeakerChannel] {
+        switch self {
+        case .fiveOne: [.frontLeft, .center, .frontRight, .surroundRight, .surroundLeft, .subwoofer]
+        case .sevenOne: [.frontLeft, .center, .frontRight, .surroundRight, .rearRight, .rearLeft, .surroundLeft, .subwoofer]
+        case .fiveOneFour: [.frontLeft, .center, .frontRight, .surroundRight, .surroundLeft,
+                            .heightFrontLeft, .heightFrontRight, .heightRearRight, .heightRearLeft, .subwoofer]
+        }
+    }
+}
+
+/// The source layout and cue order, not a claim about the connected receiver.
+public enum HDMIAudioSample: Sendable, Hashable {
+    case lpcm
+    case encoded(HDMIAudioFormat)
+    case height
+
+    public var passthroughFormat: HDMIAudioFormat? {
+        switch self {
+        case .lpcm: nil
+        case .encoded(let format): format
+        case .height: .dtsHD
         }
     }
 
-    public var menuTitle: LocalizedStringResource {
+    public var name: String {
+        passthroughFormat?.rawValue ?? "LPCM"
+    }
+
+    public var layout: ChannelLayout {
         switch self {
-        case .off: title
-        case .standard: "Standard (AC-3, E-AC-3, DTS core)"
-        case .includeLossless: "Standard + lossless (TrueHD, DTS-HD)"
+        case .lpcm: .sevenOne
+        case .encoded: .fiveOne
+        case .height: .fiveOneFour
         }
+    }
+
+    public var duration: TimeInterval { 8 + 2 * Double(layout.speakers.count) }
+
+    public func solo(at time: TimeInterval) -> SpeakerChannel? {
+        guard time >= 4, time < duration - 4 else { return nil }
+        return layout.speakers[Int((time - 4) / 2)]
+    }
+
+    public var assetName: String {
+        switch self {
+        case .lpcm: "Room-lpcm"
+        case .encoded(let format): format.sampleResource
+        case .height: "Room-height"
+        }
+    }
+
+    public func url(in bundle: Bundle) -> URL? {
+        bundle.url(forResource: assetName, withExtension: self == .lpcm ? "wav" : "mka", subdirectory: "HDMITests")
+    }
+}
+
+/// The receiver is connected to this Apple TV, not to the viewer's profile.
+public struct HDMIAudioPassthrough: RawRepresentable, Hashable, Sendable {
+    public static let storageKey = "com.plozz.hdmiAudioPassthrough"
+    public static let off = Self(formats: [])
+    public static let standard = Self(formats: [.ac3, .eac3, .dts])
+    public static let includeLossless = Self(formats: Set(HDMIAudioFormat.allCases))
+    public var formats: Set<HDMIAudioFormat>
+
+    public init(formats: Set<HDMIAudioFormat>) { self.formats = formats }
+
+    public init?(rawValue: String) {
+        switch rawValue {
+        case "off": self = .off
+        case "standard": self = .standard
+        case "includeLossless": self = .includeLossless
+        default:
+            let names = rawValue.components(separatedBy: ",")
+            let formats = Set(names.compactMap(HDMIAudioFormat.init(rawValue:)))
+            guard !formats.isEmpty, formats.count == names.count else { return nil }
+            self.init(formats: formats)
+        }
+    }
+
+    public var rawValue: String {
+        if formats.isEmpty { return "off" }
+        if formats == Self.standard.formats { return "standard" }
+        if formats == Self.includeLossless.formats { return "includeLossless" }
+        return HDMIAudioFormat.allCases.filter(formats.contains).map(\.rawValue).joined(separator: ",")
     }
 
     public static func load(defaults: UserDefaults = .standard) -> Self {
@@ -33,6 +125,16 @@ public enum HDMIAudioPassthrough: String, CaseIterable, Sendable {
         }
         return mode
     }
+}
+
+@MainActor
+public protocol HDMIAudioTestPlaying: AnyObject {
+    func play(_ sample: HDMIAudioSample, progress: @escaping @MainActor (TimeInterval) -> Void) async throws
+    func stop()
+}
+
+public enum HDMIAudioTestError: Error {
+    case noHDMI, unavailable, noSample, interrupted
 }
 #endif
 

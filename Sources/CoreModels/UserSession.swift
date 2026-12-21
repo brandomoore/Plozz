@@ -15,6 +15,8 @@ public struct UserSession: Codable, Hashable, Sendable {
     public var deviceID: String
     /// Secret bearer token. Treat as sensitive; do not log.
     public var accessToken: String
+    /// Plex Link credential for plex.tv, not the Media Server. Only AccountStore persists it.
+    public var plexAccountToken: String?
     /// Only the account Keychain persists this device's Connect exchange grant.
     public var embyConnectGrant: EmbyConnectGrant?
 

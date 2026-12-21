@@ -1,6 +1,7 @@
 import CoreModels
 import CoreNetworking
 import Foundation
+import MetadataKit
 
 /// One fresh play intent. Supply only resolved active accounts and revalidate
 /// authorization through the playback session or its `isCurrent` callback.
@@ -11,14 +12,16 @@ public final class CinemaPreviewDiscovery {
     private let isKids: Bool
     private let scope: LibraryMatchScope
     private let history: CinemaPreviewHistory
+    private let metadata: DetailMetadataResolver?
     private let isCurrent: @MainActor () -> Bool
 
     public init(
         settings: CinemaPreviewSettings, accounts: [ResolvedAccount], profileID: String,
         isKids: Bool, disabledLibraryKeys: Set<String>, defaults: UserDefaults = .standard,
-        isCurrent: @escaping @MainActor () -> Bool = { true }
+        metadata: DetailMetadataResolver? = nil, isCurrent: @escaping @MainActor () -> Bool = { true }
     ) {
         self.settings = settings
+        self.metadata = metadata
         self.accounts = accounts
         self.isKids = isKids
         scope = LibraryMatchScope(accountIDs: Set(accounts.map(\.account.id)), disabledKeys: disabledLibraryKeys)
@@ -37,28 +40,57 @@ public final class CinemaPreviewDiscovery {
 
         let catalog = CinemaPreviewCatalog(
             origin: origin, accounts: accounts.filter(Self.isOnlineVideo), scope: scope,
-            libraries: settings.libraries,
+            libraries: settings.libraries, metadata: metadata,
             checkCurrent: { try self.checkCurrent() }
         )
         var result: [CinemaPreview] = []
         let kind = origin.provider.kind
+        if settings.source == .discover || settings.source == .mixed {
+            let outside = try await discover(for: item, kind: kind, catalog: catalog)
+            try checkCurrent()
+            guard settings.source == .mixed, settings.trailerCount > 1 || outside.isEmpty else { return outside }
+            let local = try await curated(for: item, catalog: catalog)
+            try checkCurrent()
+            let combined = (0..<max(outside.count, local.count)).flatMap { index in
+                [outside, local].compactMap { $0.indices.contains(index) ? $0[index] : nil }
+            }
+            return queue(await catalog.authorized(combined), excluding: [], limit: settings.trailerCount)
+        }
         if settings.source != .plozz, kind.usesMediaBrowserAPI || (kind == .plex && item.kind == .movie) {
             let native: [CinemaPreview]
             do {
-                native = try await catalog.serverPreviews(for: item, trailerCount: settings.trailerCount)
+                let count = settings.source == .automatic && kind == .plex ? 5 : settings.trailerCount
+                native = try await catalog.serverPreviews(for: item, trailerCount: count)
             } catch AppError.notFound where settings.source == .automatic {
                 // An optional queue endpoint may not be installed. Do not treat
                 // cancellation or denied access as permission to try another source.
                 native = []
             }
-            let candidates = native.compactMap { validated($0, owner: owner, feature: item) }
+            let eligible = native.compactMap { validated($0, owner: owner, feature: item) }
+            let candidates = try await catalog.identifyingPromotions(eligible).filter {
+                $0.advertised.map { !Self.duplicate($0, item) } ?? true
+            }
             let watched = try await watchedCopies(of: candidates, catalog: catalog)
-            // Only Plex exposes a client-side count. The other servers own
-            // their complete intro sequence, including any unclassified bumpers.
-            let limit = origin.provider.kind == .plex ? settings.trailerCount : Int.max
+            let limit = settings.source == .server && kind == .plex ? settings.trailerCount : Int.max
             result = queue(candidates, excluding: watched, limit: limit)
         }
-        // A pre-roll is a complete server selection, not an invitation to top it up.
+        if settings.source == .automatic {
+            var trailers = result.filter(\.isTrailer)
+            if let folder = settings.trailerFolder {
+                trailers += try await standalone(in: folder, for: item, catalog: catalog)
+            }
+            if kind != .plex, result.isEmpty, trailers.isEmpty {
+                trailers += try await discover(for: item, kind: kind, catalog: catalog, includeOrigin: false)
+            }
+            try checkCurrent()
+            let authorized = await catalog.authorized(trailers)
+            var picks = queue(Self.prioritized(authorized), excluding: [], limit: settings.trailerCount)[...]
+            // Keep bumpers in their server-defined positions, independent of the trailer count.
+            result = result.compactMap { $0.isTrailer ? picks.popFirst() : $0 }
+            let insertion = result.lastIndex(where: \.isTrailer).map { $0 + 1 } ?? 0
+            result.insert(contentsOf: picks, at: insertion)
+            result = await catalog.authorized(result)
+        }
         if result.isEmpty, settings.source != .server {
             try checkCurrent()
             result = try await curated(for: item, catalog: catalog)
@@ -74,7 +106,7 @@ public final class CinemaPreviewDiscovery {
               let owner = preview.clip.sourceAccountID,
               let account = accounts.first(where: { $0.account.id == owner }), Self.isOnlineVideo(account),
               scope.allows(accountID: owner, libraryID: preview.clip.libraryID) else { return }
-        history.record(clipID: preview.clip.id, on: account)
+        history.record(clipID: preview.historyID, on: account)
     }
 
     private func checkCurrent() throws {
@@ -120,14 +152,92 @@ public final class CinemaPreviewDiscovery {
         let library = clip.libraryID ?? (trailer ? preview.advertised?.libraryID : feature.libraryID)
         guard scope.allows(accountID: owner, libraryID: library) else { return nil }
         if trailer, settings.hideWatchedTrailers,
-           clip.hasBeenPlayed || clip.isPlayed || history.contains(clipID: clip.id, on: account) { return nil }
+           clip.hasBeenPlayed || clip.isPlayed || history.contains(clipID: preview.historyID, on: account) { return nil }
         var playable = clip.taggingSource(owner).taggingLibrary(library)
         playable.isExtra = true
         playable.isTrailer = trailer
         playable.resumePosition = nil
         playable.sources = []
         playable.additionalSourceAccountIDs = []
-        return CinemaPreview(clip: playable, advertised: movie, isTrailer: trailer)
+        return CinemaPreview(clip: playable, advertised: movie, isTrailer: trailer,
+                             promotionalAssetID: preview.promotionalAssetID)
+    }
+
+    private static func prioritized(_ previews: [CinemaPreview]) -> [CinemaPreview] {
+        let today = Date()
+        func rank(_ preview: CinemaPreview) -> Int {
+            guard let movie = preview.advertised else { return 1 }
+            guard !movie.locallyValidatedPlayableSource else { return 0 }
+            return movie.releaseDate.map { $0 > today ? 3 : 2 } ?? 2
+        }
+        return previews.sorted { lhs, rhs in
+            let left = rank(lhs), right = rank(rhs)
+            if left != right { return left > right }
+            guard left >= 2 else { return false }
+            let a = lhs.advertised?.releaseDate ?? .distantPast
+            let b = rhs.advertised?.releaseDate ?? .distantPast
+            return left == 3 ? a < b : a > b
+        }
+    }
+
+    private func standalone(in folder: CinemaTrailerFolder, for feature: MediaItem, catalog: CinemaPreviewCatalog) async throws -> [CinemaPreview] {
+        let clips = try await catalog.standaloneTrailers(in: folder)
+        let eligible = clips.compactMap { preview -> CinemaPreview? in
+            guard let owner = preview.clip.sourceAccountID else { return nil }
+            return validated(preview, owner: owner, feature: feature)
+        }
+        let identified = try await catalog.identifyingFolderMovies(eligible).filter {
+            $0.advertised.map { !Self.duplicate($0, feature) } ?? true
+        }
+        let watched = try await watchedCopies(of: identified, catalog: catalog)
+        return queue(Self.prioritized(await catalog.authorized(identified)), excluding: watched, limit: settings.trailerCount)
+    }
+
+    private func discover(
+        for feature: MediaItem, kind: ProviderKind, catalog: CinemaPreviewCatalog, includeOrigin: Bool = true
+    ) async throws -> [CinemaPreview] {
+        func promotions(before item: MediaItem) async throws -> [CinemaPreview] {
+            guard let owner = item.sourceAccountID else { return [] }
+            let previews: [CinemaPreview]
+            do {
+                previews = try await catalog.serverPreviews(for: item, trailerCount: 5)
+            } catch AppError.notFound {
+                return []
+            }
+            let eligible = previews.compactMap { validated($0, owner: owner, feature: feature) }
+                .filter { $0.isTrailer && $0.advertised?.locallyValidatedPlayableSource != true }
+            let identified = try await catalog.identifyingPromotions(eligible)
+            try checkCurrent()
+            let candidates = identified.filter {
+                guard let movie = $0.advertised else { return false }
+                return movie.requestTMDbID != nil && !Self.duplicate(movie, feature)
+            }
+            guard !candidates.isEmpty else { return [] }
+            let copies: [MediaItem]
+            do {
+                copies = try await catalog.otherCopies(of: candidates.compactMap(\.advertised), forDiscovery: true)
+            } catch AppError.serverUnreachable {
+                return []
+            }
+            let missing = candidates.filter { preview in
+                guard let movie = preview.advertised else { return false }
+                return !copies.contains {
+                    Self.sameTitle(movie, $0) || (movie.productionYear == $0.productionYear &&
+                        MediaItemIdentity.normalizedTitle(movie.title) == MediaItemIdentity.normalizedTitle($0.title))
+                }
+            }
+            return queue(Self.prioritized(await catalog.authorized(missing)), excluding: [], limit: settings.trailerCount)
+        }
+        if includeOrigin, kind.usesMediaBrowserAPI || (kind == .plex && feature.kind == .movie) {
+            let native = try await promotions(before: feature)
+            if !native.isEmpty || kind == .plex { return native }
+        }
+        // A different server can supply its own authorized queue only for an
+        // exact copy. Never pass a foreign rating key or use a random movie.
+        guard feature.kind == .movie, !catalog.expired else { return [] }
+        let copies = try await catalog.otherCopies(of: [feature], forDiscovery: true, plexOnly: true)
+        guard let copy = copies.first(where: { Self.sameTitle(feature, $0) }) else { return [] }
+        return try await promotions(before: copy)
     }
 
     nonisolated private static func belongs(_ item: MediaItem, to accountID: String) -> Bool {
@@ -177,7 +287,7 @@ public final class CinemaPreviewDiscovery {
         var trailers = 0
         for candidate in candidates {
             guard let owner = candidate.clip.sourceAccountID else { continue }
-            let key = MediaItemSourceIdentity(accountID: owner, itemID: candidate.clip.id)
+            let key = MediaItemSourceIdentity(accountID: owner, itemID: candidate.historyID)
             guard !clips.contains(key) else { continue }
             if candidate.isTrailer {
                 guard trailers < limit else { continue }
@@ -235,12 +345,17 @@ public final class CinemaPreviewDiscovery {
     }
 
     private func curated(for feature: MediaItem, catalog: CinemaPreviewCatalog) async throws -> [CinemaPreview] {
+        var result: [CinemaPreview] = []
+        if settings.source != .automatic, let folder = settings.trailerFolder {
+            let clips = try await standalone(in: folder, for: feature, catalog: catalog)
+            result = queue(clips, excluding: [], limit: settings.trailerCount)
+            if result.count == settings.trailerCount { return result }
+        }
         let recent = try await catalog.recentMovies()
         var candidates = await Self.ranked(recent, for: feature, hideWatched: settings.hideWatchedMovies)
         var askedForRecommendations = false
         var attempted = Set<String>()
         var watched: [MediaItem] = []
-        var result: [CinemaPreview] = []
         while !catalog.expired, attempted.count < CinemaPreviewCatalog.probeLimit {
             try checkCurrent()
             if !askedForRecommendations && (candidates.isEmpty || attempted.count >= CinemaPreviewCatalog.probeLimit / 2) {

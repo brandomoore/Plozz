@@ -124,7 +124,7 @@ private struct MacDiscoverFilters: View {
                 Button("Clear Filters") { model.filters = .init() }
             }
         } label: {
-            Label("Filter", systemImage: model.filters.activeCount == 0 ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
+            Label("Filter", systemImage: "line.3.horizontal.decrease")
         }.fixedSize()
     }
 }

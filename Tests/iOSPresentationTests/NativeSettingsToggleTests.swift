@@ -488,7 +488,7 @@ final class NativeSettingsToggleTests: XCTestCase {
         }
     }
 
-    func testCinemaPreviewsEnablePlozzOnShareOnlyPhoneAndTabletProfiles() async throws {
+    func testCinemaPreviewsEnableAutomaticOnShareOnlyPhoneAndTabletProfiles() async throws {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
             .first { $0.activationState == .foregroundActive })
         let previous = scene.windows.first(where: \.isKeyWindow)
@@ -521,13 +521,14 @@ final class NativeSettingsToggleTests: XCTestCase {
             )
             window.makeKeyAndVisible()
             try await settle(window)
-            let initialControls = switches(in: window)
-            XCTAssertEqual(initialControls.count, 1)
-            let toggle = try XCTUnwrap(initialControls.first)
+            XCTAssertEqual(switches(in: window).count, 3)
+            model.settings.cinemaPreviews.isEnabled = false
+            try await settle(window)
+            let toggle = try XCTUnwrap(switches(in: window).first)
             toggle.setOn(true, animated: false)
             toggle.sendActions(for: .valueChanged)
             try await settle(window)
-            XCTAssertEqual(store.load().cinemaPreviews, .init(isEnabled: true, source: .plozz))
+            XCTAssertEqual(store.load().cinemaPreviews, .init(source: .automatic, trailerCount: 1))
             let controls = switches(in: window).sorted {
                 $0.convert($0.bounds, to: window).minY < $1.convert($1.bounds, to: window).minY
             }

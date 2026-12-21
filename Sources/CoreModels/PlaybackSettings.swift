@@ -262,7 +262,7 @@ public struct PlaybackSettings: Codable, Equatable, Sendable {
         autoPlayNextPlaylistItem: Bool = true,
         showUpNextCard: Bool = true,
         upNextLeadSeconds: Int = 30,
-        cinemaPreviews: CinemaPreviewSettings = .init(),
+        cinemaPreviews: CinemaPreviewSettings = .init(source: .automatic, trailerCount: 1),
         audioLanguagePreference: AudioLanguagePreference = .original,
         rememberAudioTrackPerSeries: Bool = true,
         rememberSubtitleTrackPerSeries: Bool = true,

@@ -77,7 +77,8 @@ final class MacCinemaPreviews {
         }
         let discovery = CinemaPreviewDiscovery(settings: viewer.playback.settings.cinemaPreviews,
             accounts: accounts, profileID: viewer.profileID, isKids: false,
-            disabledLibraryKeys: viewer.home.visibility.disabledKeys, defaults: viewer.defaults, isCurrent: isCurrent)
+            disabledLibraryKeys: viewer.home.visibility.disabledKeys, defaults: viewer.defaults,
+            metadata: session.metadata.details, isCurrent: isCurrent)
         let previews = try await queue.discover(isCurrent: isCurrent) {
             try await discovery.previews(for: feature, startPosition: startPosition)
         }
@@ -96,8 +97,8 @@ final class MacCinemaPreviews {
             advertised = preview.isTrailer ? preview.advertised : nil
             var preparationRelease: Task<Void, Never>?
             let command = await queue.waitForCommand(isCurrent: isCurrent, prepare: { [self] in
-                let clip = try await makePlayer(preview.clip, owner: owner, session: session, offset: landing.offset,
-                                                trailer: preview.isTrailer, isCurrent: isCurrent) { preparationRelease = $0 }
+                let clip = try await makePlayer(preview, owner: owner, session: session, offset: landing.offset,
+                                                isCurrent: isCurrent) { preparationRelease = $0 }
                 guard queue.awaitingCommand, queue.canContinue(isCurrent) else {
                     clip.stop()
                     throw CancellationError()
@@ -135,13 +136,16 @@ final class MacCinemaPreviews {
         }
     }
 
-    private func makePlayer(_ clip: MediaItem, owner: MacLibrary, session: MacSession, offset: TimeInterval, trailer: Bool,
+    private func makePlayer(_ preview: CinemaPreview, owner: MacLibrary, session: MacSession, offset: TimeInterval,
                             isCurrent: @MainActor () -> Bool, onRelease: (Task<Void, Never>) -> Void) async throws -> MacPlayer {
+        let clip = preview.clip
+        let trailer = preview.isTrailer
         let provider = owner.provider
         var request: PlaybackRequest
         if let streaming = provider as? any StreamingQualityProviding {
             var options = StreamingPlaybackOptions(quality: .original)
             options.isCinemaPreview = true
+            options.promotionalAssetID = preview.promotionalAssetID
             options.startPosition = offset
             request = try await streaming.playbackInfo(for: clip.id, mediaSourceID: clip.selectedVersionID,
                                                       forceTranscode: false, streaming: options)
@@ -245,10 +249,12 @@ struct MacCinemaSettings: View {
                     })) {
                         Text("Server").tag(CinemaPreviewSettings.Source.server)
                         Text("Automatic").tag(CinemaPreviewSettings.Source.automatic)
-                        Text(verbatim: "Plozz").tag(CinemaPreviewSettings.Source.plozz)
+                        Text("My Libraries").tag(CinemaPreviewSettings.Source.plozz)
+                        Text("Discover").tag(CinemaPreviewSettings.Source.discover)
+                        Text("Mixed").tag(CinemaPreviewSettings.Source.mixed)
                     }
                 }
-                if settings.source != .server || support.hasEpisodeServer {
+                if (settings.source != .server && settings.source != .discover) || support.hasEpisodeServer {
                     Picker("Play before", selection: $model.settings.cinemaPreviews.playBefore) {
                         Text("Movies").tag(CinemaPreviewSettings.PlayBefore.movies)
                         Text("Episodes").tag(CinemaPreviewSettings.PlayBefore.episodes)

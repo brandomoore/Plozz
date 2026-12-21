@@ -3,6 +3,23 @@ import XCTest
 
 final class LosslessAudioSettingsTests: XCTestCase {
     #if os(tvOS)
+    func testLegacyPresetsAndSelectiveReceiverFormats() throws {
+        try withDefaults { defaults in
+            let key = HDMIAudioPassthrough.storageKey
+            defaults.set("standard", forKey: key)
+            var choice = HDMIAudioPassthrough.load(defaults: defaults)
+            XCTAssertEqual(choice.formats, [.ac3, .eac3, .dts])
+            choice.formats.remove(.eac3)
+            choice.formats.insert(.trueHD)
+            defaults.set(choice.rawValue, forKey: key)
+            XCTAssertEqual(HDMIAudioPassthrough.load(defaults: defaults).formats, [.ac3, .dts, .trueHD])
+            defaults.set("includeLossless", forKey: key)
+            XCTAssertEqual(HDMIAudioPassthrough.load(defaults: defaults).formats, [.ac3, .eac3, .dts, .dtsHD, .trueHD])
+            defaults.set("AC-3,unknown", forKey: key)
+            XCTAssertEqual(HDMIAudioPassthrough.load(defaults: defaults), .off)
+        }
+    }
+
     func testPassthroughRequiresAnExplicitDeviceChoiceAndNeverTransfers() throws {
         try withDefaults { source in
             try withDefaults { target in
