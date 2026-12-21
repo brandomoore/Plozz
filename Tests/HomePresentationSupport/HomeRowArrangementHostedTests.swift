@@ -1699,9 +1699,7 @@ final class HomeRowArrangementHostedTests: XCTestCase {
                 _ = try await self.snapshot(window, name: "Home browse trailing toolbar \(width)")
                 func views(_ view: UIView) -> [UIView] { [view] + view.subviews.flatMap(views) }
                 let bar = try XCTUnwrap(views(window).compactMap { $0 as? UINavigationBar }.first)
-                XCTAssertEqual(bar.topItem?.title, model.title, "Keep the full title in the native navigation item.")
-                XCTAssertFalse(views(window).contains { $0.accessibilityIdentifier == "home-row-browser-title" },
-                               "Mobile must not repeat the title as a large content heading.")
+                XCTAssertTrue(bar.topItem?.title?.isEmpty ?? true, "The scrolling heading must not repeat in the toolbar.")
                 let controls = views(bar).compactMap { $0 as? UIButton }
                 XCTAssertEqual(controls.count, 2, "Both menus must be navigation-bar actions")
                 for control in controls {
