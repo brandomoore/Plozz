@@ -23,8 +23,8 @@ struct MacLibraryRecommendations: View {
         let address = LibraryPresentationSettings.rowAddress(accountID: owner.account.id, libraryID: section.id)
         let visible = owner.homePresentation.settings.visibleRows(rows ?? [], at: address)
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 18) {
-                MacBrowseHeading(title: section.displayName, count: nil)
+            LazyVStack(alignment: .leading, spacing: MacPageLayout.spacing) {
+                MacPageHeader(section.displayName)
                 if let failure { MacBrowseFailure(message: failure) { retry = UUID() } }
                 if rows == nil {
                     ProgressView().frame(maxWidth: .infinity)
@@ -35,14 +35,15 @@ struct MacLibraryRecommendations: View {
                     if row.id == "continueWatching" {
                         MacContinueWatchingRail(title: Text("Continue Watching"), items: row.items,
                             style: owner.home.continueWatchingArtworkStyle, details: owner.home.continueWatchingPlaybackDetails,
-                            action: owner.home.continueWatchingAction, openDetails: { path?.wrappedValue.append(MacTitleRoute(item: $0)) })
+                            action: owner.home.continueWatchingAction,
+                            openDetails: { path?.wrappedValue.append(MacTitleRoute(item: $0, opensSeries: true)) })
                     } else {
                         MacRail(title: row.localizedTitle ?? "Recommended", items: row.items,
                                 customTitle: row.localizedTitle == nil ? row.title : nil,
                                 appearance: .init(style: row.style == .landscape ? .landscape : .poster), captionView: .recommended)
                     }
                 }
-            }.padding(.vertical, 18)
+            }.padding(.vertical, MacPageLayout.verticalInset)
         }
         .task(id: request) {
             guard let root = session.library, root.source(owner.account.id) === owner, owner.authorized,

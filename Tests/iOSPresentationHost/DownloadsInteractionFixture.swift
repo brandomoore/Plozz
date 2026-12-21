@@ -19,7 +19,7 @@ struct DownloadsInteractionFixture: View {
     @State private var sidebar = PlozziOSSidebarGeometryModel()
     @State private var lookupGate: SeasonActionsLookupGate?
 
-    init() {
+    init(pinnedArtwork: Bool = false) {
         let sync = SyncSetupFeatureFlag()
         sync.isEnabled = false
         let accounts = AccountStore(secureStore: InMemorySecureStore())
@@ -98,13 +98,36 @@ struct DownloadsInteractionFixture: View {
         if ProcessInfo.processInfo.arguments.contains("--download-empty") {
             records = []
         }
+        let storage = PlatformDownloadStorageLocator(subdirectory: "DownloadsInteractionFixture")
+        if pinnedArtwork || ProcessInfo.processInfo.arguments.contains("--download-edit") {
+            do {
+                for index in records.indices {
+                    let cover = HomePreviewArtwork()
+                        .frame(width: 320, height: 180)
+                        .hueRotation(.degrees(Double(index) * 47))
+                    guard let data = ImageRenderer(content: cover).uiImage?.pngData() else {
+                        throw CocoaError(.fileWriteUnknown)
+                    }
+                    let folder = try storage.pinnedFolderURL(forKey: records[index].identityKey)
+                    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                    try data.write(to: folder.appendingPathComponent("cover.png"), options: .atomic)
+                    records[index].snapshot.artworkFileName = "cover.png"
+                }
+                // Keep the in-progress show visible above the fold on compact screens.
+                if let active = records.firstIndex(where: { $0.status.isActive }) {
+                    records[active].updatedAt = .now
+                }
+            } catch {
+                fatalError("Could not pin Downloads fixture artwork: \(error)")
+            }
+        }
         let registry = DownloadedMediaRegistry(store: InMemoryDownloadedMediaStore(.init(
             records: Dictionary(uniqueKeysWithValues: records.map { ($0.identityKey, $0) })
         )))
         _appModel = State(initialValue: app)
         _downloads = State(initialValue: PlozziOSDownloadsModel(
             profileID: "download-interaction-\(UUID())", registry: registry,
-            storage: PlatformDownloadStorageLocator(subdirectory: "DownloadsInteractionFixture"),
+            storage: storage,
             networkObserver: StaticDownloadNetworkObserver(),
             networkFileResolver: DownloadFixtureNetworkResolver(),
             providerKind: { _ in .emby }, preferredAudioLanguages: { _ in [] },

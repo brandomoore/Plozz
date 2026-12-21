@@ -1961,6 +1961,85 @@ final class PlexProviderMappingTests: XCTestCase {
         XCTAssertEqual(query.first(where: { $0.name == "includeGuids" })?.value, "1")
     }
 
+    func testMusicSearchEnforcesSectionProvenanceAndAudioPlaylistType() async throws {
+        let stub = StubHTTPClient()
+        stub.stub(pathSuffix: "/hubs/search", json: """
+        {"MediaContainer":{"Hub":[
+          {"type":"artist","Directory":[
+            {"type":"artist","ratingKey":"artist","title":"A & B","librarySectionID":2,"thumb":"/library/metadata/1/thumb/42"}
+          ]},
+          {"type":"album","Metadata":[
+            {"type":"album","ratingKey":"hidden","librarySectionID":3},
+            {"type":"album","ratingKey":"unknown"},
+            {"type":"album","ratingKey":"album","librarySectionID":2,"parentRatingKey":"artist"}
+          ]},
+          {"type":"track","Metadata":[
+            {"type":"track","ratingKey":"song","librarySectionID":2,"parentRatingKey":"album","duration":63000},
+            {"type":"track","ratingKey":"overflow","librarySectionID":2}
+          ]},
+          {"type":"playlist","Metadata":[
+            {"type":"playlist","ratingKey":"movie-list","playlistType":"video"},
+            {"type":"playlist","ratingKey":"unknown-list"},
+            {"type":"playlist","ratingKey":"list","playlistType":"audio","leafCount":4}
+          ]}
+        ]}}
+        """)
+        let provider = PlexProvider(session: makeSession(), http: stub)
+        let page = try await provider.searchMusic(query: " A & B ", limit: 1, libraryIDs: ["2"])
+        XCTAssertEqual(page.artists.map(\.id), ["artist"])
+        XCTAssertEqual(page.albums.map(\.id), ["album"])
+        XCTAssertEqual(page.albums.first?.artistID, "artist")
+        XCTAssertEqual(page.tracks.map(\.id), ["song"])
+        XCTAssertEqual(page.tracks.first?.albumID, "album")
+        XCTAssertEqual(page.playlists.map(\.id), ["list"])
+        XCTAssertEqual(page.totalCount, 4)
+        let art = try XCTUnwrap(page.artists.first?.artworkURL)
+        XCTAssertFalse(SyncURLSanitizer.containsCredential(art))
+        XCTAssertNotNil(provider.reauthenticatedImageURL(art, maxWidth: nil))
+        XCTAssertEqual(stub.sentPaths, ["/hubs/search"])
+        XCTAssertEqual(stub.sentHeaders.first?["X-Plex-Token"], makeSession().accessToken)
+        let query = try XCTUnwrap(stub.sentQueryItems.first)
+        XCTAssertTrue(query.contains(.init(name: "query", value: "A & B")))
+        XCTAssertTrue(query.contains(.init(name: "limit", value: "1")))
+    }
+
+    func testMusicSearchRecoversOnlyVisibleExactTitlesAfterPunctuationFailure() async throws {
+        let stub = StubHTTPClient()
+        stub.stubSequence(pathSuffix: "/hubs/search", responses: [("", 500), ("", 500), ("""
+        {"MediaContainer":{"Hub":[{"type":"track","Metadata":[
+          {"type":"track","ratingKey":"hit","title":"Blue (Sky)","librarySectionID":2},
+          {"type":"track","ratingKey":"other","title":"Blue Sky Tonight","librarySectionID":2},
+          {"type":"track","ratingKey":"hidden","title":"Blue (Sky)","librarySectionID":3}
+        ]}]}}
+        """, 200)])
+        stub.stub(pathSuffix: "/search", json: #"{"MediaContainer":{"Metadata":[]}}"#)
+        let provider = PlexProvider(session: makeSession(), http: stub)
+        let page = try await provider.searchMusic(query: "Blue (Sky)", limit: 5, libraryIDs: ["2"])
+        XCTAssertEqual(page.tracks.map(\.id), ["hit"])
+        XCTAssertEqual(stub.sentPaths, ["/hubs/search", "/hubs/search", "/search", "/hubs/search"])
+        XCTAssertEqual(stub.sentQueryItems.last?.first { $0.name == "query" }?.value, "Blue Sky")
+    }
+
+    func testMusicSearchUsesLegacyPageOnlyWhenHubsAreUnavailable() async throws {
+        let stub = StubHTTPClient()
+        let provider = PlexProvider(session: makeSession(), http: stub)
+        let disabled = try await provider.searchMusic(query: "song", limit: 1, libraryIDs: [])
+        XCTAssertEqual(disabled, MusicPage())
+        XCTAssertTrue(stub.sentPaths.isEmpty)
+        stub.stubSequence(pathSuffix: "/hubs/search", responses: [("", 404), ("", 403)])
+        stub.stub(pathSuffix: "/search", json: """
+        {"MediaContainer":{"Metadata":[{"type":"movie","ratingKey":"movie"},{"type":"track","ratingKey":"song"}]}}
+        """)
+        let page = try await provider.searchMusic(query: "song", limit: 1, libraryIDs: nil)
+        XCTAssertEqual(page.tracks.map(\.id), ["song"])
+        XCTAssertEqual(page.totalCount, 1)
+        do {
+            _ = try await provider.searchMusic(query: "song", limit: 1, libraryIDs: nil)
+            XCTFail("A denied search must not retry on the legacy endpoint")
+        } catch { XCTAssertEqual(error as? AppError, .unauthorized) }
+        XCTAssertEqual(stub.sentPaths, ["/hubs/search", "/search", "/hubs/search"])
+    }
+
     func testSearchIncludesGuidsAndMapsProviderIDs() async throws {
         let stub = StubHTTPClient()
         stub.stub(pathSuffix: "/search", json: """
@@ -2738,7 +2817,7 @@ final class PlexProviderMappingTests: XCTestCase {
     }
 
     func testFLACMusicUsesOriginalAuthenticatedFileAtItsNativeSampleRate() async throws {
-        for sampleRate in [44_100, 96_000] {
+        for (sampleRate, bitDepth, channels) in [(44_100, 16, 2), (96_000, 24, 2), (96_000, 24, 6)] {
             let stub = StubHTTPClient()
             stub.stub(pathSuffix: "/library/metadata/flac", json: """
             {"MediaContainer":{"Metadata":[
@@ -2746,7 +2825,7 @@ final class PlexProviderMappingTests: XCTestCase {
                "Media":[{"id":7,"container":"flac","audioCodec":"flac",
                  "Part":[{"id":8,"key":"/library/parts/8/music.flac","container":"flac",
                    "Stream":[{"id":9,"streamType":2,"codec":"flac",
-                     "samplingRate":\(sampleRate),"channels":2,"bitrate":1200}]}]}]}
+                     "samplingRate":\(sampleRate),"bitDepth":\(bitDepth),"channels":\(channels),"bitrate":1200}]}]}]}
             ]}}
             """)
             let provider = PlexProvider(session: makeSession(), accountID: "account", http: stub)
@@ -2763,10 +2842,41 @@ final class PlexProviderMappingTests: XCTestCase {
             XCTAssertEqual(request.quality?.isDirectPlay, true)
             XCTAssertEqual(request.quality?.codec, "flac")
             XCTAssertEqual(request.quality?.sampleRate, sampleRate)
-            XCTAssertEqual(request.quality?.channels, 2)
+            XCTAssertEqual(request.quality?.bitDepth, bitDepth)
+            XCTAssertEqual(request.quality?.channels, channels)
             XCTAssertFalse(locator.resource.queryItems.contains {
                 $0.name.localizedCaseInsensitiveContains("token")
             })
+        }
+    }
+
+    func testMusicPreservesEnhancedAC3OnlyInNativeCarriers() async throws {
+        for (container, codec, direct) in [
+            ("m4a", "eac3", true), ("mp4", "ec-3", true), ("ec3", "ec3", true), ("eac3", "eac3", true),
+            ("mka", "eac3", false), ("wav", "eac3", false), ("m4a", "truehd", false)
+        ] {
+            let stub = StubHTTPClient()
+            stub.stub(pathSuffix: "/library/metadata/music", json: """
+            {"MediaContainer":{"Metadata":[{"ratingKey":"music","type":"track","title":"Track",
+             "Media":[{"id":7,"audioCodec":"\(codec)","Part":[{"id":8,"key":"/library/parts/8/file.\(container)",
+              "Stream":[{"id":9,"streamType":2,"codec":"\(codec)","profile":"Atmos","channels":6,"samplingRate":48000}]}]}]}]}}
+            """)
+            let provider = PlexProvider(session: makeSession(), accountID: "account", http: stub)
+            let request = try await provider.audioPlaybackInfo(for: "music", queueContext: nil)
+            guard case .authenticatedHTTP(let locator) = request.playbackSource else {
+                return XCTFail("Expected authenticated music source")
+            }
+            XCTAssertEqual(locator.deliveryMode, direct ? .directFile : .serverTranscode)
+            XCTAssertEqual(locator.formatHint.container, direct ? container : "mp3")
+            XCTAssertEqual(request.quality?.isLossless, false)
+            if direct {
+                XCTAssertEqual(locator.resource.path, "library/parts/8/file.\(container)")
+                XCTAssertEqual(request.quality?.codec, "eac3")
+                XCTAssertEqual(request.quality?.channels, 6)
+            } else {
+                XCTAssertEqual(request.quality?.transcodeCodec, "mp3")
+                XCTAssertNil(request.quality?.channels)
+            }
         }
     }
 

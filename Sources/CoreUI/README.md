@@ -377,8 +377,8 @@ not a parallel menu design. `WatchlistBrowseControls` composes them for inline
 surfaces. On iPhone and iPad, Watchlist, library grids, and Home row browsers
 place their supported sort/filter actions in the trailing navigation toolbar,
 outside the scrolling content. Library content-mode tabs remain in the page;
-unsupported query actions stay hidden. Mobile filter icons fill when filters
-are active, including in icon-only toolbars.
+unsupported query actions stay hidden. Filter buttons use the plain three-line
+symbol with or without active filters, including in icon-only toolbars.
 Callers retain their query behavior and accessibility identifiers.
 Sort and filter buttons show their icon and current choice, without `Sort:` or
 `Filter:` prefixes. An unfiltered button shows `All`; compound filters keep their
@@ -1236,6 +1236,10 @@ Density, Dynamic Type, and the minimum height follow the same shared metric.
   It respects Reduce Motion when revealing a new selection and re-reveals after
   viewport, text-size, or option changes. Callers supply localized or verbatim
   labels and page keylines; native app tabs and tvOS focus controls are separate.
+  `SharedRendering.SeriesSeasonPicker` uses the same tabs on mobile and Mac.
+  The default scrolls horizontally. Menu always shows the current season with
+  a checked menu; Adaptive switches when the full row at selected weight no
+  longer fits. The single-season adaptive layout stays a tab.
 - **Container covers** — collection, playlist, and folder cards accept landscape
   and square primary covers on mobile and tvOS. Collection covers fill the shared
   card footprint proportionally, cropping excess artwork rather than leaving gaps.

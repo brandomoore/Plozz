@@ -92,7 +92,9 @@ public struct MusicTabView<LandingActions: View>: View {
             )
             .id(context.landingCacheKey)
             .navigationDestination(for: MusicRoute.self) { route in
-                destination(for: route)
+                MusicDestination(route: route, context: context, controller: controller,
+                                 authenticatedHTTPResolver: authenticatedHTTPResolver,
+                                 showNowPlaying: $showNowPlaying) { navigation.path.append($0) }
             }
             #if os(iOS)
             .background { AppBackground(palette: palette) }
@@ -116,13 +118,13 @@ public struct MusicTabView<LandingActions: View>: View {
         // `NowPlayingCard` can trigger it without threading a closure through
         // every screen.
         .environment(\.openNowPlaying) { showNowPlaying = true }
-        // The full-screen player itself is hosted by `MainTabView` on the root
-        // TabView (see `showNowPlaying` above). We only trigger it here.
-        // Starting a song jumps straight into the full-screen player, like
-        // Apple Music. The card remains for re-opening it after dismissal.
+        // On TV only the selecting action opens the shell's cover. Retained
+        // Music and Search stacks must not replay a start when they reappear.
+        #if !os(tvOS)
         .onChange(of: controller.playbackStartToken) { _, _ in
             showNowPlaying = true
         }
+        #endif
         // Under the custom navigation rail, an album/artist/playlist page is a
         // detail page like any other: report the depth so the rail steps aside
         // instead of overlaying it (and stealing a Left press). A no-op under the
@@ -137,9 +139,7 @@ public struct MusicTabView<LandingActions: View>: View {
 
     /// Plays a single recently-played song from the landing rail. Resolves the
     /// owning provider from the track's source account so the same engine (stream
-    /// + lyrics resolvers) used by album/playlist playback drives it, then starts
-    /// a one-track queue — which also flips into the full-screen player via the
-    /// playbackStartToken observer above.
+    /// + lyrics resolvers) used by album/playlist playback drives it.
     private func playTrack(_ track: MusicTrack) {
         guard let provider = context.provider(for: track.sourceAccountID) else { return }
         controller.play(
@@ -153,10 +153,90 @@ public struct MusicTabView<LandingActions: View>: View {
             refreshLyrics: lyricsRefresher(for: provider),
             reportPlayback: playbackReporter(for: provider)
         )
+        #if os(tvOS)
+        showNowPlaying = true
+        #endif
     }
 
-    @ViewBuilder
-    private func destination(for route: MusicRoute) -> some View {
+}
+
+/// Search keeps details on its own stack so Back returns to the query.
+public struct MusicSearchSelection: Hashable {
+    let route: MusicRoute
+    let scope: String
+
+    @MainActor
+    public static func open(
+        _ hit: MusicSearchHit, context: MusicContext, controller: AudioPlaybackController,
+        authenticatedHTTPResolver: any AuthenticatedHTTPResourceResolving,
+        isAuthorized: @escaping @MainActor () -> Bool, showNowPlaying: () -> Void,
+        push: (Self) -> Void
+    ) {
+        guard isAuthorized(), let source = context.musicAccounts.first(where: { $0.accountID == hit.accountID }) else { return }
+        let route: MusicRoute
+        switch hit {
+        case .artist(let artist): route = .artist(artist)
+        case .album(let album): route = .album(album)
+        case .playlist(let playlist): route = .playlist(playlist)
+        case .track(let track):
+            playMusicQueue([track], startingAt: 0, from: source, using: controller,
+                           authenticatedHTTPResolver: authenticatedHTTPResolver, isAuthorized: isAuthorized)
+            showNowPlaying()
+            return
+        }
+        push(Self(route: route, scope: context.landingCacheKey))
+    }
+}
+
+public struct MusicSearchDestination: View {
+    let selection: MusicSearchSelection
+    let context: MusicContext
+    let controller: AudioPlaybackController
+    let authenticatedHTTPResolver: any AuthenticatedHTTPResourceResolving
+    @Binding var showNowPlaying: Bool
+    @State private var album: MusicRoute?
+    @Environment(\.dismiss) private var dismiss
+
+    public init(selection: MusicSearchSelection, context: MusicContext, controller: AudioPlaybackController,
+                authenticatedHTTPResolver: any AuthenticatedHTTPResourceResolving, showNowPlaying: Binding<Bool>) {
+        self.selection = selection
+        self.context = context
+        self.controller = controller
+        self.authenticatedHTTPResolver = authenticatedHTTPResolver
+        _showNowPlaying = showNowPlaying
+    }
+
+    public var body: some View {
+        if selection.scope == context.landingCacheKey {
+            page(selection.route)
+                .navigationDestination(item: $album) { page($0) }
+                #if !os(tvOS)
+                .onChange(of: controller.playbackStartToken) { showNowPlaying = true }
+                #endif
+        } else {
+            Color.clear.onAppear { dismiss() }
+        }
+    }
+
+    private func page(_ route: MusicRoute) -> some View {
+        MusicDestination(route: route, context: context, controller: controller,
+                         authenticatedHTTPResolver: authenticatedHTTPResolver,
+                         showNowPlaying: $showNowPlaying) { album = $0 }
+    }
+}
+
+private struct MusicDestination: View {
+    let route: MusicRoute
+    let context: MusicContext
+    let controller: AudioPlaybackController
+    let authenticatedHTTPResolver: any AuthenticatedHTTPResourceResolving
+    @Binding var showNowPlaying: Bool
+    let push: (MusicRoute) -> Void
+    #if os(iOS)
+    @Environment(\.themePalette) private var palette
+    #endif
+
+    var body: some View {
         // Hide the top tab bar once the user drills one level in (grid, artist,
         // album, playlist, etc.) so detail screens get the full height; it
         // reappears automatically when they pop back to the landing screen.
@@ -166,7 +246,7 @@ public struct MusicTabView<LandingActions: View>: View {
                 MusicGridView(
                     viewModel: MusicGridViewModel(context: context, kind: kind),
                     controller: controller,
-                    onSelectRoute: { navigation.path.append($0) }
+                    onSelectRoute: push
                 )
                 #if os(iOS)
                 .background { AppBackground(palette: palette) }
@@ -175,7 +255,7 @@ public struct MusicTabView<LandingActions: View>: View {
                 ArtistDetailView(
                     viewModel: ArtistDetailViewModel(artist: artist, context: context),
                     controller: controller,
-                    onSelectAlbum: { navigation.path.append(MusicRoute.album($0)) }
+                    onSelectAlbum: { push(.album($0)) }
                 )
             case let .album(album):
                 AlbumDetailView(

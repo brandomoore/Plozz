@@ -684,9 +684,10 @@ lane :build do |options|
                  " -authenticationKeyID #{ENV['ASC_KEY_ID'].shellescape}" \
                  " -authenticationKeyIssuerID #{ENV['ASC_ISSUER_ID'].shellescape}"
   end
+  base_xcargs = "#{prov_args} COMPILER_INDEX_STORE_ENABLE=NO"
+  generate_project
   targets.each do |target|
     UI.header("Archiving #{target[:name]}")
-    generate_project
     mac = target == MAC_BETA_TARGET
     exported = build_app(
       project: XCODEPROJ,
@@ -698,7 +699,7 @@ lane :build do |options|
       archive_path: target[:archive_path],
       clean: false,
       # The Store lane remains Apple silicon only. Direct Intel builds use tools/build-mac-intel.sh.
-      xcargs: mac ? "#{prov_args} ARCHS=arm64 DEAD_CODE_STRIPPING=YES" : prov_args,
+      xcargs: mac ? "#{base_xcargs} ARCHS=arm64 DEAD_CODE_STRIPPING=YES" : base_xcargs,
       **(mac ? { destination: "generic/platform=macOS", export_options: { manageAppVersionAndBuildNumber: false } } : {}),
       **swift_package_build_options(target)
     )

@@ -471,22 +471,7 @@ struct PlozziOSProfilePickerView: View {
     }
 }
 
-struct PlozziOSProfilePickerLayout {
-    let contentWidth: CGFloat
-    let columnCount: Int
-    let avatarSize: CGFloat
-    let columnSpacing: CGFloat = 24
-
-    init(width: CGFloat, itemCount: Int, usesAccessibleText: Bool) {
-        contentWidth = max(1, min(640, width - 48))
-        let capacity = usesAccessibleText ? 1
-            : contentWidth >= 520 ? 4
-            : contentWidth >= 340 && itemCount > 6 ? 3 : 2
-        columnCount = min(max(1, itemCount), capacity)
-        let cellWidth = (contentWidth - CGFloat(columnCount - 1) * columnSpacing) / CGFloat(columnCount)
-        avatarSize = min(contentWidth >= 520 ? 104 : 96, max(64, cellWidth - 16))
-    }
-}
+typealias PlozziOSProfilePickerLayout = ProfilePickerGridLayout
 
 private struct PlozziOSProfilePickerGrid: View {
     @Environment(\.self) private var environment

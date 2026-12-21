@@ -1012,6 +1012,13 @@ public struct MediaItem: Codable, Hashable, Identifiable, Sendable {
         }
     }
 
+    package mutating func fillMissingSeriesArtwork(from series: MediaItem) {
+        guard kind == .episode, series.kind == .series, seriesID == series.id else { return }
+        if seriesPosterURL == nil { seriesPosterURL = series.libraryArtworkURL(series.posterURL) }
+        if fallbackArtworkURL == nil { fallbackArtworkURL = series.libraryArtworkURL(series.backdropURL) }
+        if logoURL == nil { logoURL = series.libraryArtworkURL(series.logoURL) }
+    }
+
     /// Series-only artwork for episode cards and system playback surfaces.
     /// The generic series-poster ladder also contains the episode's own still,
     /// which must not leak into a surface promising spoiler-safe show artwork.

@@ -53,7 +53,7 @@ def exercise_tv(send):
 
 def exercise_controls(send, platform):
     mac = platform == "mac"
-    name = "gradient-backgrounds" if mac else "Gradient Backgrounds"
+    name = "show-username" if mac else "Gradient Backgrounds"
     initial = send("attach")
     if mac:
         if initial.get("identifier") != name:

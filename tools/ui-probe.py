@@ -28,7 +28,7 @@ PLATFORMS = {
     "tv": ("tvos", "PlozzTVProbeTests", ("navigation", "rails", "detail", "appearance", "cards", "playback")),
     **dict.fromkeys(("iphone", "ipad", "duo"),
                     ("ios", "PlozziOSProbeTests", ("settings", "navigation", "detail", "appearance", "cards", "playback"))),
-    "mac": ("macos", "PlozzMacOffscreenTests", ("settings", "appearance", "cards", "playback")),
+    "mac": ("macos", "PlozzMacOffscreenTests", ("controls",)),
 }
 TV_HOST = "com.thatcube.Plozz.FocusHost"
 MOBILE_HOST = "com.thatcube.Plozz.PresentationHost"

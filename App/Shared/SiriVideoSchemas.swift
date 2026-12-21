@@ -11,11 +11,6 @@ private func representation(_ entry: SiriVideoCatalog.Entry) -> DisplayRepresent
     return .init(title: mediaValue(entry.item.title), subtitle: mediaValue(subtitle))
 }
 
-private func mediaValue(_ value: String) -> LocalizedStringResource {
-    LocalizedStringResource("siri.media.providerValue", defaultValue: "\(value)",
-                            comment: "Verbatim media title, person name, or server metadata from the viewer's library. Keep the placeholder as is.")
-}
-
 // The video schema requires artwork and credits types, even when the app doesn't
 // export them. Never donate provider artwork URLs, private biographies, or trailer URLs.
 @available(iOS 27.3, tvOS 27.3, *)

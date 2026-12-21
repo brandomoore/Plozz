@@ -297,6 +297,18 @@ public actor TrackerHistoryFeed {
                 return
             } catch InventoryLimit.tooLarge {}
             catch AppError.notFound {}
+            catch let error as AppError {
+                // Discard partial bulk pages and try the verified shows individually.
+                try failures.record(error)
+                if failures.stopped != nil { return }
+                // Count the failed optimization against the read budget, but a complete
+                // fallback can still prove that a shelf is empty.
+                failures.libraryFailure = nil
+                LibraryDiagnosticJournal.shared.record(.init(
+                    provider: provider.kind, operation: .homeContinueWatching,
+                    failures: [.init(section: .continueWatching, error: error)]
+                ))
+            }
         }
         for id in candidates.sorted() {
             // A later page can change the successor. Never rank an incomplete roster.
@@ -318,6 +330,7 @@ public actor TrackerHistoryFeed {
     private static func enriched(_ item: MediaItem, parent: MediaItem?, history: TrackerWatchHistory) -> MediaItem {
         var item = item
         if let parent {
+            item.fillMissingSeriesArtwork(from: parent)
             item.providerIDs.mergeSeriesProviderIDs(from: parent.providerIDs)
             if item.episodeOrdering == nil { item.episodeOrdering = parent.episodeOrdering }
         }

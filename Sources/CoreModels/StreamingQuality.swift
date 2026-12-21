@@ -333,6 +333,7 @@ public struct StreamingPlaybackOptions: Hashable, Sendable {
     public var usesSystemVideoPresentation = false
     /// Ask servers that persist progress at session creation to leave it to the client.
     public var isCinemaPreview = false
+    public var promotionalAssetID: String?
     public var preferredAudioLanguages: [String] = []
     public var rememberedMovieAudio: RememberedMovieAudio?
     public var rememberedSeriesAudio: RememberedSeriesAudio?

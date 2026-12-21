@@ -1015,7 +1015,7 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
                 deliveryMode: .serverTranscode,
                 formatHint: MediaFormatHint(container: "ts"),
                 purpose: .themeMusic,
-                resource: try client.audioStreamResource(itemID: song.Id),
+                resource: try client.audioStreamResource(itemID: song.Id, profile: .theme),
                 playSessionID: playSessionID
             )
             return ThemeMusic(
@@ -1558,16 +1558,19 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
     }
 
     public func searchIncludingCredits(query: String, limit: Int, excludingLibraries disabled: [String]) async throws -> MediaSearchPage {
-        let titles = try await search(query: query, limit: limit, excludingLibraries: disabled)
         let term = LibrarySearchQuery(query)
-        guard term.canSearchCredits, limit > 0 else { return .init(items: titles) }
         try Task.checkCancellation()
-        var candidates = titles
+        async let titleLookup = search(query: query, limit: limit, excludingLibraries: disabled)
+        guard term.canSearchCredits, limit > 0 else { return try await .init(items: titleLookup) }
+
+        var credits: [MediaItem] = []
         var records: [String: BaseItemDto] = [:]
+        var creditFailure: Error?
         do {
             let parents: [String?] = disabled.isEmpty ? [nil] : try await libraries()
                 .filter { !$0.isServerCollectionDirectory && !disabled.contains($0.id) }.map(\.id)
-            guard !parents.isEmpty else { return .init(items: titles) }
+            guard !parents.isEmpty else { return try await .init(items: titleLookup) }
+            try Task.checkCancellation()
             let people = try await client.matchingPeople(term.text, userID: session.userID, limit: min(limit, 6))
             records = Dictionary(people.filter { $0.Name.map(term.matchesPerson) == true }.map { ($0.Id, $0) },
                                  uniquingKeysWith: { first, _ in first })
@@ -1580,13 +1583,24 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
                     let item = map(item: dto).taggingLibrary(parent)
                     // Person records alone don't prove membership in an enabled library.
                     guard item.people.contains(where: { records[$0.id] != nil && term.matchesPerson($0.name) }) else { continue }
-                    if let index = candidates.firstIndex(where: { $0.id == item.id }) {
-                        candidates[index].people = item.people
-                    } else { candidates.append(item) }
+                    credits.append(item)
                 }
             }
+        } catch let denial as AppError where denial.deniesLibraryAccess {
+            throw denial
         } catch let error as AppError where !error.deniesLibraryAccess && !error.interruptsAccountReads {
             PlozzLog.networking.debug("MediaBrowser person search unavailable; retaining scoped title matches.")
+        } catch {
+            // A concurrent title denial takes precedence over a transient credit failure.
+            creditFailure = error
+        }
+        var candidates = try await titleLookup
+        try Task.checkCancellation()
+        if let creditFailure { throw creditFailure }
+        for item in credits {
+            if let index = candidates.firstIndex(where: { $0.id == item.id }) {
+                candidates[index].people = item.people
+            } else { candidates.append(item) }
         }
         var page = MediaSearchPage(candidates: candidates, query: term, limit: limit)
         for index in page.people.indices {
@@ -2872,12 +2886,14 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
             posterURL: Self.imageURL(for: dto, kind: .primary, maxWidth: 500, client: client),
             primaryImageAspectRatio: dto.PrimaryImageAspectRatio,
             seriesPosterURL: dto.SeriesId.flatMap {
-                client.imageURL(itemID: $0, kind: .primary, maxWidth: 500)
+                client.imageURL(itemID: $0, kind: .primary, maxWidth: 500, tag: dto.SeriesPrimaryImageTag)
             },
             backdropURL: Self.imageURL(for: dto, kind: .backdrop, maxWidth: 1280, client: client),
             heroBackdropURL: Self.imageURL(for: dto, kind: .backdrop, maxWidth: 3840, client: client),
-            fallbackArtworkURL: dto.SeriesId.flatMap {
-                client.imageURL(itemID: $0, kind: .backdrop, maxWidth: 1280)
+            fallbackArtworkURL: dto.SeriesId.flatMap { seriesID in
+                // Inherited images can belong to a season rather than the series.
+                let tag = dto.ParentBackdropItemId == seriesID ? dto.ParentBackdropImageTags?.first : nil
+                return client.imageURL(itemID: seriesID, kind: .backdrop, maxWidth: 1280, tag: tag)
             },
             logoURL: Self.logoURL(for: dto, client: client),
             ratings: Self.ratings(from: dto),
@@ -3188,14 +3204,13 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
     /// For a series or movie we point at the item's own `Logo` image, but only
     /// when it actually advertises one (`ImageTags["Logo"]`), avoiding a
     /// guaranteed 404. For an episode or season the logo belongs to the owning
-    /// series, so we use `SeriesId`; we can't see the series' image tags from
-    /// here, so the URL is provided unconditionally and a 404 simply falls
-    /// through to the TMDb/text fallback in the hero.
+    /// series. Keep the unversioned fallback when the feed omits its revision.
     private static func logoURL(for dto: BaseItemDto, client: JellyfinClient) -> URL? {
         switch kind(forItemType: dto.`Type`) {
         case .episode, .season:
-            return dto.SeriesId.flatMap {
-                client.imageURL(itemID: $0, kind: .logo, maxWidth: 720)
+            return dto.SeriesId.flatMap { seriesID in
+                let tag = dto.ParentLogoItemId == seriesID ? dto.ParentLogoImageTag : nil
+                return client.imageURL(itemID: seriesID, kind: .logo, maxWidth: 720, tag: tag)
             }
         default:
             guard let logoTag = dto.ImageTags?["Logo"] else { return nil }

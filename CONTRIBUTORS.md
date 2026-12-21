@@ -105,6 +105,25 @@ that every change in that PR was adopted.
   [7312c0f2a4](https://github.com/brandomoore/Plozz/commit/7312c0f2a4a6faa4358933747b7c16f971c75ca9)
   also references the PR.
 
+## mossline
+
+5 merged or adopted PRs. [Profile](https://github.com/mossline)
+
+- Identifying the song playing in a movie:
+  [#383](https://github.com/brandomoore/Plozz/pull/383).
+- Allowing display sleep while a hero trailer plays:
+  [#392](https://github.com/brandomoore/Plozz/pull/392).
+- In-player Continue Watching:
+  [#393](https://github.com/brandomoore/Plozz/pull/393), adapted to Home
+  preferences in
+  [2fe0dfc6b4](https://github.com/brandomoore/Plozz/commit/2fe0dfc6b43cb3f5094c6ee495408d342b311ef6).
+  The integration preserves the source PR and human co-author credit.
+- Restoring Picture in Picture to the player on app return:
+  [#398](https://github.com/brandomoore/Plozz/pull/398).
+- Adaptive season menu and layout tests:
+  [#522](https://github.com/brandomoore/Plozz/pull/522), shared by iPhone,
+  iPad and Mac as the Adaptive season picker.
+
 ## MargeyShah
 
 4 merged or adopted PRs. [Profile](https://github.com/MargeyShah)
@@ -138,22 +157,6 @@ that every change in that PR was adopted.
 
 The #457 source-to-integration reference above was added retrospectively:
 the published integration commit omitted it. Its history has not been rewritten.
-
-## mossline
-
-4 merged or adopted PRs. [Profile](https://github.com/mossline)
-
-- Identifying the song playing in a movie:
-  [#383](https://github.com/brandomoore/Plozz/pull/383).
-- Allowing display sleep while a hero trailer plays:
-  [#392](https://github.com/brandomoore/Plozz/pull/392).
-- In-player Continue Watching:
-  [#393](https://github.com/brandomoore/Plozz/pull/393), adapted to Home
-  preferences in
-  [2fe0dfc6b4](https://github.com/brandomoore/Plozz/commit/2fe0dfc6b43cb3f5094c6ee495408d342b311ef6).
-  The integration preserves the source PR and human co-author credit.
-- Restoring Picture in Picture to the player on app return:
-  [#398](https://github.com/brandomoore/Plozz/pull/398).
 
 ## lenisko
 

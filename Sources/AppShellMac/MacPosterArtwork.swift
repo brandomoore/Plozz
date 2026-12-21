@@ -92,7 +92,7 @@ struct MacPosterGridLoading: View {
 struct MacGridLayout {
     let landscape: Bool
     let scale: CGFloat
-    let inset: CGFloat = 28
+    let inset = MacPageLayout.inset
     var minimum: CGFloat { (landscape ? 220 : 135) * scale }
     var maximum: CGFloat { (landscape ? 340 : 210) * scale }
     var spacing: CGFloat { 16 * scale }

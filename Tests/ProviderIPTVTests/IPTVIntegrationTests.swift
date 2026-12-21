@@ -376,6 +376,8 @@ final class IPTVIntegrationTests: XCTestCase {
             )
             let resumed = try await provider.continueWatching(limit: 20)
             XCTAssertEqual(resumed.map(\.id), ["episode:30:31"])
+            XCTAssertEqual(resumed.first?.fallbackArtworkURL?.path, "/wide.jpg")
+            XCTAssertEqual(resumed.first?.backdropURL?.path, "/still.jpg")
             XCTAssertEqual(resumed.first?.resumePosition, 120)
             try await provider.removeFromContinueWatching(itemID: "episode:30:31")
             let dismissed = try await provider.continueWatching(limit: 20)
@@ -2981,7 +2983,11 @@ final class IPTVIntegrationTests: XCTestCase {
         case "get_series": payload = #"[{"series_id":30,"name":"Series"}]"#
         case "get_vod_info": payload = #"{"info":{"plot":"Movie plot"},"movie_data":{"container_extension":"mkv"}}"#
         case "get_series_info":
-            payload = #"{"info":{"plot":"Series plot"},"episodes":{"1":[{"id":31,"episode_num":1,"title":"Pilot","container_extension":"mp4","info":{"duration_secs":1800}}]}}"#
+            payload = """
+            {"info":{"plot":"Series plot","backdrop_path":["https://provider.test/wide.jpg"]},
+             "episodes":{"1":[{"id":31,"episode_num":1,"title":"Pilot","container_extension":"mp4",
+             "info":{"duration_secs":1800,"backdrop_path":"https://provider.test/still.jpg"}}]}}
+            """
         case "get_simple_data_table":
             payload = #"{"epg_listings":[{"id":"p1","title":"TmV3cw==","start_timestamp":"100","stop_timestamp":"400"}]}"#
         default: throw URLError(.unsupportedURL)

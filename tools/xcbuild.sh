@@ -12,7 +12,7 @@ usage() {
 
 platform="${1:-}"
 case "$platform" in
-  macos) scheme=PlozzMac; destination="platform=macOS,arch=arm64" ;;
+  macos) scheme=PlozzMacOffscreenTests; destination="platform=macOS,arch=arm64" ;;
   ios) scheme=PlozziOS; sdk="iOS Simulator" ;;
   tvos) scheme=Plozz; sdk="tvOS Simulator" ;;
   -h|--help) usage; exit 0 ;;
@@ -70,6 +70,8 @@ source tools/lib/swift-package-storage.sh
 source tools/lib/local-build.sh
 prepare_plozz_debug_project "$platform-debug" "$regen"
 plozz_debug_storage "$platform"
+configure_plozz_shared_build_caches
+configure_plozz_build_concurrency
 if [[ -n "$probe" ]]; then
   probe_dir="$PWD/.build/ui-probes/$probe"
   [[ -d "$probe_dir" && ! -L "$probe_dir" && ! -L .build/ui-probes ]] || exit 75
@@ -78,7 +80,10 @@ if [[ -n "$probe" ]]; then
 fi
 args=(-project Plozz.xcodeproj -scheme "$scheme" -configuration Debug
       -destination "$destination" -derivedDataPath "$PLOZZ_DEBUG_ROOT"
-      "${PACKAGE_RESOLUTION_ARGS[@]}" ARCHS=arm64 COMPILER_INDEX_STORE_ENABLE=NO)
+      "${PACKAGE_RESOLUTION_ARGS[@]}"
+      ${PLOZZ_SHARED_CACHE_ARGS[@]+"${PLOZZ_SHARED_CACHE_ARGS[@]}"}
+      ${PLOZZ_XCODE_JOBS_ARGS[@]+"${PLOZZ_XCODE_JOBS_ARGS[@]}"}
+      ARCHS=arm64 COMPILER_INDEX_STORE_ENABLE=NO DEBUG_INFORMATION_FORMAT=dwarf)
 if [[ "$action" != build ]]; then
   results="$PWD/.build/xcresults/$platform"
   mkdir -p "$results"
@@ -87,7 +92,8 @@ if [[ "$action" != build ]]; then
   args+=(-parallel-testing-enabled NO -resultBundlePath "$run/Test.xcresult")
 fi
 echo "Incremental Debug products: $PLOZZ_DEBUG_ROOT"
-python3 tools/run-bounded.py "${PLOZZ_BUILD_TIMEOUT:-2400}" "$scheme $action" -- \
+plozz_run_in_host_build_slot \
+  python3 tools/run-bounded.py "${PLOZZ_BUILD_TIMEOUT:-2400}" "$scheme $action" -- \
   xcodebuild "$action" "${args[@]}" ${filters[@]+"${filters[@]}"}
 if [[ -n "$probe" && "$platform" != macos ]]; then
   jpeg="${PLOZZ_JPEG_PREFIX:-/opt/homebrew/opt/jpeg-turbo}"

@@ -163,33 +163,16 @@ final class LibraryPresentationTests: XCTestCase {
         }
     }
 
-    func testActiveFilterHasVisibleIndicatorInIconOnlyToolbar() async throws {
-        let appModel = PlozziOSAppModel()
-        var unfilteredPixels: Data?
-        for count in [0, 1] {
-            try await withPresentation(
-                Color.clear
-                    .toolbar {
-                        ToolbarItem(placement: .topBarTrailing) {
-                            BrowseFilterMenu(activeCount: count, summary: count == 0 ? "" : "Movies") {
-                                Text("All")
-                            }
-                            .labelStyle(.iconOnly)
-                        }
-                    },
-                appModel: appModel, size: CGSize(width: 390, height: 844), sizeClass: .compact
-            ) { window in
-                try await waitForHostedLayout(window)
-                let bar = try XCTUnwrap(self.navigationBar(in: window))
-                let button = try XCTUnwrap(self.descendants(bar).compactMap { $0 as? UIButton }.first)
-                _ = try self.captureImage(window, name: "toolbar-filter-active-\(count)")
-                let pixels = try self.imagePixels(in: button.convert(button.bounds, to: window).integral)
-                if count == 0 {
-                    unfilteredPixels = pixels
-                } else {
-                    XCTAssertNotEqual(pixels, unfilteredPixels, "An active filter must remain visible without its text label.")
-                }
-            }
+    func testIconOnlyFilterLabelKeepsPlainSymbolWithAndWithoutSelection() throws {
+        func render(_ label: some View) throws -> Data {
+            let renderer = ImageRenderer(content: label.labelStyle(.iconOnly).font(.title2))
+            return try XCTUnwrap(renderer.uiImage?.pngData())
+        }
+
+        let plain = try render(Label("Filter", systemImage: "line.3.horizontal.decrease"))
+        for (count, summary) in [(0, ""), (1, "Movies"), (2, "Movies, Unwatched")] {
+            let label = BrowseFilterLabel(activeCount: count, summary: summary)
+            XCTAssertEqual(try render(label), plain, "Unexpected filter icon for \(count) selections.")
         }
     }
 
@@ -678,9 +661,8 @@ final class LibraryPresentationTests: XCTestCase {
                         try await self.settle(window)
                         let tabs = try XCTUnwrap(self.scrollViews(in: window).dropFirst().first)
                         let frame = tabs.convert(tabs.bounds, to: window)
-                        let text = try self.capture(window, name: "shared-library-\(sizeClass)-\(light)-\(selection)")
-                        try self.assertSelectedTab(selection, observations: text, window: window)
-                        libraryPixels = try self.imagePixels(in: frame)
+                        libraryPixels = try self.tabPixels(tabs, in: window, selected: selection,
+                                                          name: "shared-library-\(sizeClass)-\(light)-\(selection)")
                         libraryHeight = frame.height
                     }
                     let model = ItemDetailViewModel(provider: provider, itemID: "series")
@@ -696,11 +678,10 @@ final class LibraryPresentationTests: XCTestCase {
                     ) { window in
                         let tabs = try XCTUnwrap(self.scrollViews(in: window).dropFirst().first)
                         let frame = tabs.convert(tabs.bounds, to: window)
-                        let text = try self.capture(window, name: "shared-seasons-\(sizeClass)-\(light)-\(selection)")
-                        try self.assertSelectedTab(selection, observations: text, window: window)
+                        let seasonPixels = try self.tabPixels(tabs, in: window, selected: selection,
+                                                              name: "shared-seasons-\(sizeClass)-\(light)-\(selection)")
                         XCTAssertEqual(frame.height, libraryHeight, accuracy: 0.5)
                         XCTAssertGreaterThanOrEqual(frame.height, 44)
-                        let seasonPixels = try self.imagePixels(in: frame)
                         XCTAssertEqual(seasonPixels.count, libraryPixels.count)
                         // Independent native material captures can round in opposite directions by one 8-bit step.
                         let maximumDifference = zip(seasonPixels, libraryPixels)
@@ -905,6 +886,28 @@ final class LibraryPresentationTests: XCTestCase {
         XCTAssertLessThanOrEqual(tab.boundingBox.maxX, 1)
         XCTAssertLessThan((1 - tab.boundingBox.midY) * window.bounds.height, 230,
                           "Navigation remains at the top through every content state.")
+    }
+
+    private func tabPixels(_ tabs: UIScrollView, in window: UIWindow, selected: LibraryContentMode, name: String) throws -> Data {
+        let frame = tabs.convert(tabs.bounds, to: window)
+        XCTAssertLessThan(frame.maxY, 230, "Navigation remains at the top through every content state.")
+        let page = try captureImage(window, name: name, scale: 2)
+        let crop = try XCTUnwrap(page.cropping(to: frame.applying(.init(scaleX: 2, y: 2)).integral))
+        let request = VNRecognizeTextRequest()
+        request.recognitionLanguages = ["en-US"]
+        try VNImageRequestHandler(cgImage: crop).perform([request])
+        let tab = try recognizedLabelBounds(String(localized: selected.displayName), in: request.results ?? [])
+        XCTAssertGreaterThanOrEqual(tab.boundingBox.minX, 0)
+        XCTAssertLessThanOrEqual(tab.boundingBox.maxX, 1)
+        // Compare the tab layers, not noise or page content refracted by the window compositor.
+        let bounds = CGRect(origin: .zero, size: tabs.bounds.size)
+        let image = UIGraphicsImageRenderer(bounds: bounds).image { context in
+            tabs.layer.render(in: context.cgContext)
+        }
+        capturedImage = try XCTUnwrap(image.cgImage)
+        let pixels = try imagePixels(in: bounds.applying(.init(scaleX: image.scale, y: image.scale)))
+        XCTAssertTrue(pixels.contains { $0 > 128 }, "Missing rendered tab content")
+        return pixels
     }
 
     private func recognizedLabelBounds(

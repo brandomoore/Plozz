@@ -420,6 +420,11 @@ public protocol MediaProvider: Sendable {
 /// action without assuming a provider kind or a synthetic container id.
 public protocol MediaFileBrowsing: Sendable {
     var fileBrowserLibrary: MediaLibrary { get }
+    var rawFileBrowserRootID: String { get }
+}
+
+public extension MediaFileBrowsing {
+    var rawFileBrowserRootID: String { fileBrowserLibrary.id }
 }
 
 /// Additive capability for providers or container types that support only a

@@ -8,6 +8,11 @@ import FeatureMusic
 import CoreModels
 import Foundation
 
+func mediaValue(_ value: String) -> LocalizedStringResource {
+    LocalizedStringResource("siri.media.providerValue", defaultValue: "\(value)",
+                            comment: "Verbatim media title, person name, or server metadata from the viewer's library. Keep the placeholder as is.")
+}
+
 @MainActor
 enum MediaVoice {
     #if os(macOS)

@@ -1,6 +1,7 @@
 #if os(iOS)
 import CoreModels
 import CoreUI
+import DownloadRuntime
 import FeatureHomeCore
 import MediaDownloads
 import ProviderShare
@@ -345,17 +346,14 @@ struct PlozziOSDownloadSelectionContent: View {
                 Section {
                     if supportsReducedQuality {
                         Picker("Quality", selection: $quality) {
-                            Text("Original").tag(DownloadQuality.original)
-                            Text("1080p • 20 Mbps").tag(DownloadQuality.hd1080)
-                            Text("720p • 4 Mbps").tag(DownloadQuality.hd720)
-                            Text("480p • 1.5 Mbps").tag(DownloadQuality.sd480)
+                            ForEach(DownloadQuality.presets, id: \.self) { Text($0.menuTitle).tag($0) }
                             if let customQuality, let customQualityTitle {
                                 Text(customQualityTitle).tag(customQuality)
                             }
                         }
                     } else {
                         LabeledContent("Quality") {
-                            Text("Original")
+                            Text(DownloadQuality.original.menuTitle)
                         }
                     }
                     LabeledContent("Selected", value: selection.selectedOptions.count.formatted())

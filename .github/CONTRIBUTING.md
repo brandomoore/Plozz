@@ -199,7 +199,7 @@ For local command-line builds, use `tools/xcbuild.sh` instead of choosing a
 new DerivedData or package folder for each task:
 
 ```bash
-tools/xcbuild.sh macos
+tools/xcbuild.sh macos test -only-testing:PlozzMacOffscreenTests/OffscreenProbeTests
 tools/xcbuild.sh ios --regen
 tools/xcbuild.sh tvos
 PLOZZ_SIM_ID="$UDID" tools/xcbuild.sh ios -scheme PlozziOSPresentationTests test \
@@ -220,7 +220,7 @@ Builds using the same folder wait automatically. Independent worktrees can
 build in parallel. Within a worktree, regenerating or moving `Plozz.xcodeproj`
 also waits for other participating builds. Keep manual Xcode runs, standalone
 generation and specialized workflows that don't take these locks separate.
-Use the existing package, focus, device, Preview and archive runners for those
+Use the existing package, focus, device and archive runners for those
 purposes; don't point custom overrides at another writer's folders.
 
 For repeated simulator navigation and captures, use a

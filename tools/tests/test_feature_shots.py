@@ -44,7 +44,7 @@ class FeatureShotsTests(unittest.TestCase):
 
         targets = shots.routes({"tv": ["playback", "focus Autoplay next episode"],
                                 "mobile": ["appearance", "tap appearance-artwork", "wait artwork-preset-library"],
-                                "mac": ["appearance", "wait gradient-backgrounds"]}, shots.PLATFORMS)
+                                "mac": ["controls", "wait show-username"]}, shots.PLATFORMS)
         with patch.object(shots, "owned", owned), patch.object(shots, "simctl", return_value='{"runtimes":[]}'), \
                 patch.object(shots, "simulator_group", group), patch.object(shots.probe, "start", start), \
                 patch.object(shots.probe, "destination", side_effect=lambda key, device: device), \

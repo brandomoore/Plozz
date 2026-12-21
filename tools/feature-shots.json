@@ -1,20 +1,21 @@
 {
+  "downloads": {
+    "title": "Downloads",
+    "mobile": ["view.downloads", "wait Pause All"]
+  },
   "playback": {
     "title": "Playback settings",
     "tv": ["playback", "focus Autoplay next episode"],
-    "mobile": ["playback", "wait Autoplay next episode"],
-    "mac": ["playback", "wait Playback"]
+    "mobile": ["playback", "wait Autoplay next episode"]
   },
   "appearance": {
     "title": "Appearance",
     "tv": ["appearance", "focus Black"],
-    "mobile": ["appearance", "wait appearance-cards"],
-    "mac": ["appearance", "wait gradient-backgrounds"]
+    "mobile": ["appearance", "wait appearance-cards"]
   },
   "cards": {
     "title": "Cards",
     "tv": ["cards", "focus card-labels-recommended"],
-    "mobile": ["cards", "wait card-label-customization"],
-    "mac": ["cards", "wait watch-indicator-watched"]
+    "mobile": ["cards", "wait card-label-customization"]
   }
 }

@@ -34,7 +34,7 @@ Use `tools/ui-probe.py` for several interactions with **one running fixture**.
 It builds once through `tools/xcbuild.sh`, not once per action. It does not
 attach to an installed Plozz app.
 Use an explicitly owned, booted simulator UUID (never `booted` or a physical
-device), or the unhosted Mac test. Mac renders native settings controls in
+device), or the unhosted Mac test. Mac renders standalone SwiftUI views in
 an invisible, nonactivating panel. `press` invokes the control's accessibility
 action in process. It never moves the pointer, types into the desktop, launches
 the Mac app or captures the screen. This does not test real pointer hit testing,
@@ -47,7 +47,7 @@ tools/ui-probe.py start --regen --sim-id "$TV" tv \
   select 'focus handoff-page-settings' jpeg
 tools/ui-probe.py start --sim-id "$PHONE" iphone 'tap settings-category-appearance' 'wait appearance-cards' jpeg
 tools/ui-probe.py start --sim-id "$PAD" ipad 'tap settings-category-appearance' 'wait appearance-cards' 'toggle Gradient Backgrounds'
-tools/ui-probe.py start mac 'toggle gradient-backgrounds' 'tile gradient-backgrounds'
+tools/ui-probe.py start mac 'toggle show-username' 'tile show-username'
 ```
 
 Supply `--fixture NAME` before the platform to switch scenarios:
@@ -56,7 +56,7 @@ Supply `--fixture NAME` before the platform to switch scenarios:
 | --- | --- | --- |
 | `tv` | `navigation`, `rails`, `detail`, `appearance`, `cards`, `playback` | `left`, `right`, `up`, `down`, `select`, `menu`, `focus`, `focus NAME`, `wait NAME` |
 | `iphone`, `ipad`, `duo` | `settings`, `navigation`, `detail`, `appearance`, `cards`, `playback` | `tap NAME`, `toggle NAME`, `read NAME`, `wait NAME`, `tile NAME`, `jpeg` |
-| `mac` | `settings` (theme controls), `appearance`, `cards`, `playback` | `press NAME`, `toggle NAME`, `read NAME`, `wait NAME`, `tile NAME`, `jpeg`, `tree`, `shot` |
+| `mac` | `controls` (test switch and shared connection status), `view.NAME` | `press NAME`, `toggle NAME`, `read NAME`, `wait NAME`, `tile NAME`, `jpeg`, `tree`, `shot` |
 
 See [feature review](screenshots.md#feature-review) for standalone `view.NAME`
 fixtures, one-off routes and silent video. Use `duo`, not `iphone`, for the

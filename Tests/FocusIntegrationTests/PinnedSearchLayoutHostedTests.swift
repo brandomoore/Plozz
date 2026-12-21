@@ -120,6 +120,47 @@ final class PinnedSearchLayoutHostedTests: XCTestCase {
         XCTAssertEqual(fixture.model.search.query, "A different title")
     }
 
+    func testSearchPosterReplacesMissingTextWithSeerrMark() async throws {
+        func movieCard(_ view: UIView) -> NativePosterButton? {
+            if let card = view as? NativePosterButton, card.accessibilityLabel == "Movie" { return card }
+            for child in view.subviews {
+                if let card = movieCard(child) { return card }
+            }
+            return nil
+        }
+        func check(_ mark: MediaLibraryMark) async throws -> (text: Data, icon: Data?) {
+            let fixture = try await makeFixture(seerConnected: mark != .notInLibrary)
+            defer { fixture.close() }
+            if mark == .requested { fixture.model.search.query = "Mov" }
+            let status = String(localized: mark.accessibilityLabel)
+            try await waitFor {
+                guard let card = movieCard(fixture.window), card.accessibilityValue?.hasSuffix(status) == true,
+                      card.hostedOverlay?.bounds.isEmpty == false else {
+                    return false
+                }
+                return (card.indicatorView.image == nil) == (mark == .notInLibrary)
+            }
+            let card = try XCTUnwrap(movieCard(fixture.window))
+            XCTAssertTrue(card.canBecomeFocused)
+            XCTAssertTrue(card.accessibilityValue?.hasSuffix(status) == true, "\(mark): \(card.accessibilityValue ?? "")")
+            let overlay = try XCTUnwrap(card.hostedOverlay)
+            // The text cue is hosted top-leading; the plus/clock are a separate
+            // native bitmap. Neither one should be drawn on top of the other.
+            let region = CGRect(x: 0, y: 0, width: overlay.bounds.midX, height: overlay.bounds.height / 4)
+            let image = UIGraphicsImageRenderer(bounds: region).image { _ in
+                XCTAssertTrue(overlay.drawHierarchy(in: overlay.bounds, afterScreenUpdates: true))
+            }
+            return (try XCTUnwrap(image.pngData()), card.indicatorView.image?.pngData())
+        }
+        let missing = try await check(.notInLibrary)
+        let plus = try await check(.requestable)
+        let clock = try await check(.requested)
+        XCTAssertNil(missing.icon)
+        XCTAssertNotEqual(plus.text, missing.text)
+        XCTAssertNotEqual(clock.text, missing.text)
+        XCTAssertNotEqual(try XCTUnwrap(plus.icon), try XCTUnwrap(clock.icon))
+    }
+
     func testStudioSearchOpensFocusableMovieDirectlyFromTopResults() async throws {
         let fixture = try await makeFixture()
         defer { fixture.close() }
@@ -257,7 +298,7 @@ final class PinnedSearchLayoutHostedTests: XCTestCase {
         return view.subviews.lazy.compactMap { self.searchBar(in: $0) }.first
     }
 
-    private func makeFixture(isPinned: Bool = true, hasBrowse: Bool = false) async throws -> Fixture {
+    private func makeFixture(isPinned: Bool = true, hasBrowse: Bool = false, seerConnected: Bool = false) async throws -> Fixture {
         let deadline = ContinuousClock.now + .seconds(5)
         while !UIApplication.shared.connectedScenes.contains(where: { $0.activationState == .foregroundActive }),
               ContinuousClock.now < deadline {
@@ -265,7 +306,7 @@ final class PinnedSearchLayoutHostedTests: XCTestCase {
         }
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
             .first { $0.activationState == .foregroundActive })
-        let fixture = Fixture(scene: scene, isPinned: isPinned, hasBrowse: hasBrowse)
+        let fixture = Fixture(scene: scene, isPinned: isPinned, hasBrowse: hasBrowse, seerConnected: seerConnected)
         do {
             if hasBrowse {
                 try await waitFor { fixture.model.browseView?.window === fixture.window }
@@ -293,7 +334,8 @@ final class PinnedSearchLayoutHostedTests: XCTestCase {
         let previous: UIWindow?
         let host: UIHostingController<SearchRoot>
 
-        init(scene: UIWindowScene, isPinned: Bool, hasBrowse: Bool) {
+        init(scene: UIWindowScene, isPinned: Bool, hasBrowse: Bool, seerConnected: Bool) {
+            model.seerConnected = seerConnected
             if hasBrowse { model.search.query = "" }
             previous = scene.windows.first(where: \.isKeyWindow)
             window = UIWindow(windowScene: scene)
@@ -318,11 +360,15 @@ final class PinnedSearchLayoutHostedTests: XCTestCase {
         var selection = NavigationRailDestination.search
         var path = NavigationPath()
         var submittedTerm: String?
+        var seerConnected = false
         let search = SearchViewModel(
             accounts: [.init(account: .init(id: "fixture", from: SearchStudioFixture().session), provider: SearchStudioFixture())],
             debounceMilliseconds: 0,
             seerSearch: { query in
-                let movie = MediaItem(id: "movie", title: "Movie", kind: .movie)
+                let movie = MediaItem(id: "movie", title: "Movie", kind: .movie,
+                                      allowsTitleBasedMetadataMatching: false,
+                                      availability: query == "Mov" ? .pending : .unknown,
+                                      locallyValidatedPlayableSource: false)
                 guard query == "Alex Rivera" else { return .init(items: [movie]) }
                 let person = MediaPerson(id: "tmdb:person:42", name: "Alex Rivera")
                 return .init(items: [movie], people: [person], knownForIDs: [movie.id],
@@ -363,6 +409,7 @@ final class PinnedSearchLayoutHostedTests: XCTestCase {
                            }) { active in
                     BrowseProbe(model: model, active: active)
                 } onSelect: { _ in model.path.append(1) }
+                    .environment(\.plozzSeerConnected, model.seerConnected)
                     .modifier(NavigationRailSearchRootInset())
                     .navigationDestination(for: Int.self) { _ in
                         DetailProbe(model: model)

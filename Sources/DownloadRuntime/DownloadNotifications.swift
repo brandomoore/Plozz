@@ -166,24 +166,20 @@ package final class DownloadNotifications {
 
     package func request(for notice: DownloadNotification) -> UNNotificationRequest {
         let content = UNMutableNotificationContent()
-        #if os(macOS)
-        content.title = String(localized: notice.kind == .failed ? "Download Failed" : "Download Complete")
-        #else
-        let title: LocalizedStringResource
+        let title: LocalizedStringResource = notice.kind == .failed ? "Download Failed" : "Download Complete"
+        content.title = String(localized: title) // l10n:content — notification API requires resolved text.
+        #if os(iOS)
         let body: LocalizedStringResource
         switch notice.kind {
         case .failed:
-            title = "Download Failed"
             body = "\(notice.title ?? "") could not be downloaded."
         case .completed, .batchCompleted:
-            title = "Download Complete"
             if let title = notice.title {
                 body = "\(title) is available offline."
             } else {
                 body = "Downloads are available offline."
             }
         }
-        content.title = String(localized: title) // l10n:content — notification API requires resolved text.
         content.body = String(localized: body) // l10n:content — notification API requires resolved text.
         content.sound = .default
         #endif

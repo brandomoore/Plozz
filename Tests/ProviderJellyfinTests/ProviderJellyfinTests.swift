@@ -1408,6 +1408,24 @@ final class JellyfinProviderMappingTests: XCTestCase {
         }
     }
 
+    func testPersonLookupCannotAuthorizeTitlesOrDiscardThemOnAnOrdinaryFailure() async throws {
+        for (status, titleStatus) in [(403, 200), (404, 200), (403, 500)] {
+            let stub = StubHTTPClient()
+            stub.stub(pathSuffix: "/Users/u1/Items", json: #"{"Items":[{"Id":"movie","Name":"Blue Sky","Type":"Movie"}]}"#,
+                      status: titleStatus)
+            stub.stub(pathSuffix: "/Persons", json: "", status: status)
+            let provider = JellyfinProvider(session: makeSession(), http: stub)
+            do {
+                let page = try await provider.searchIncludingCredits(query: "Blue Sky", limit: 10, excludingLibraries: [])
+                XCTAssertEqual(status, 404)
+                XCTAssertEqual(page.items.map(\.id), ["movie"])
+            } catch {
+                XCTAssertEqual(status, 403)
+                XCTAssertEqual(error as? AppError, .unauthorized)
+            }
+        }
+    }
+
     func testCrowdedEpisodePageCannotHideExactFilmOrSeriesOnJellyfinAndEmby() async throws {
         for kind in [ProviderKind.jellyfin, .emby] {
             var session = makeSession()

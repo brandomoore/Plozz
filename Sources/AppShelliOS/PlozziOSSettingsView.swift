@@ -363,7 +363,8 @@ extension PlozziOSAppModel {
     var cinemaPreviewSupport: CinemaPreviewSettingsSupport? {
         CinemaPreviewSettingsSupport(
             isKids: profiles.activeProfile.isKids, accounts: accountsProviders.resolvedActiveAccounts.map(\.account),
-            libraries: settings.discoveredLibraries.state, disabledLibraryKeys: settings.homeVisibility.visibility.disabledKeys
+            libraries: settings.discoveredLibraries.state, disabledLibraryKeys: settings.homeVisibility.visibility.disabledKeys,
+            resolvedAccounts: accountsProviders.resolvedActiveAccounts
         )
     }
 }
@@ -2306,6 +2307,11 @@ private struct PlozziOSDetailPageSettingsView: View {
                 .settingsSearchAnchor("detail-size")
             }
             .settingsSearchGroup(["detail-size", "detail-logo-size", "detail-text-size"])
+            SettingsSectionGroup("TV Shows") {
+                SeasonPickerSetting(selection: $detailPage.settings.seasonPickerStyle)
+                    .settingsSearchAnchor("detail-seasons")
+            }
+            .settingsSearchGroup(["detail-seasons"])
             SettingsSectionGroup("Ratings") {
                 Toggle("Show ratings", isOn: $detailPage.settings.showsHeaderRatings)
                     .settingsSearchAnchor("detail-ratings")

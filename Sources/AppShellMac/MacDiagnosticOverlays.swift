@@ -48,7 +48,7 @@ private struct MacHomeMetrics: View {
         MacDiagnosticPanel {
             if let pacing {
                 Text("Display link: \(pacing.fps, format: .number.precision(.fractionLength(1))) fps")
-                Text("Late callbacks: \(pacing.lateCallbacks)")
+                Text("Late callbacks: \(pacing.lateCallbacks, format: .number)")
                 Text("Longest gap: \(pacing.worstMilliseconds, format: .number.precision(.fractionLength(1))) ms")
             } else {
                 Text("Gathering metrics…")

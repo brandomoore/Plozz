@@ -19,10 +19,18 @@ if [[ $# == 0 || ( $# == 1 && "$1" == --build-tests ) ]]; then
 elif [[ $# == 1 && "$1" == --distribution ]]; then
     : "${PLOZZ_RELEASE_ID:?Select an approved Mac release}"
     : "${PLOZZ_BUILD_NUMBER:?Select the approved build number}"
-    : "${PLOZZ_NOTARY_PROFILE:?Select an existing notarytool keychain profile}"
+    if [[ -n "${PLOZZ_NOTARY_PROFILE:-}" ]]; then
+        notary_args=(--keychain-profile "$PLOZZ_NOTARY_PROFILE")
+    else
+        : "${ASC_KEY_PATH:?Select a notarytool profile or an existing App Store Connect team key}"
+        : "${ASC_KEY_ID:?Missing team key ID}" "${ASC_ISSUER_ID:?Missing team key issuer}"
+        [[ -r "$ASC_KEY_PATH" ]] || { echo 'Cannot read the configured team key' >&2; exit 1; }
+        notary_args=(--key "$ASC_KEY_PATH" --key-id "$ASC_KEY_ID" --issuer "$ASC_ISSUER_ID")
+        unset ASC_KEY_PATH ASC_KEY_ID ASC_ISSUER_ID
+    fi
     [[ -z "$(git status --porcelain)" ]] || { echo 'Distribution requires a clean checkout' >&2; exit 1; }
     export PLOZZ_RELEASE_CHANNEL=production
-    notes="$(python3 tools/release-notes.py render --release-id "$PLOZZ_RELEASE_ID" --platform macOS)"
+    notes="$(python3 tools/release-notes.py --catalog App/Resources/Intel/ReleaseNotes.json render --release-id "$PLOZZ_RELEASE_ID" --platform macOS)"
     [[ -n "$notes" ]] || { echo 'The selected release has no Mac notes' >&2; exit 1; }
     identity="Developer ID Application"
     name=Plozz-Intel
@@ -33,6 +41,25 @@ fi
 
 derived="$PWD/.build/mac-intel"
 configure_plozz_package_resolution "$PWD/.build/package-workspaces/mac-intel"
+export PLOZZ_MAC_NOTES_PATH=".build/mac-intel/ReleaseNotes.json"
+python3 - "$PLOZZ_MAC_NOTES_PATH" <<'PY'
+import json
+from pathlib import Path
+import runpy
+import sys
+
+tool = runpy.run_path("tools/release-notes.py")
+catalog = tool["load_catalog"](Path("App/Resources/ReleaseNotes.json"))
+direct = tool["load_catalog"](Path("App/Resources/Intel/ReleaseNotes.json"))
+for release in direct["releases"]:
+    original = tool["selected_release"](catalog, release["id"], release["marketingVersion"], release["build"])
+    if original["version"] != release["version"]:
+        raise SystemExit("Intel and TestFlight public versions differ")
+    original["sections"] = release["sections"]
+path = Path(sys.argv[1])
+path.parent.mkdir(exist_ok=True, parents=True)
+path.write_text(json.dumps(tool["validate_catalog"](catalog), ensure_ascii=False) + "\n")
+PY
 tools/generate-project.sh
 settings=(-project Plozz.xcodeproj -scheme PlozzMac -configuration "$configuration"
           -destination 'generic/platform=macOS' -derivedDataPath "$derived"
@@ -101,7 +128,14 @@ dmg="$out/$name.dmg"
 hdiutil create -volname 'Plozz for Intel Mac' -srcfolder "$out/volume" -format UDZO "$dmg"
 if [[ "$identity" != - ]]; then
     codesign --sign "$identity" --timestamp "$dmg"
-    xcrun notarytool submit "$dmg" --keychain-profile "$PLOZZ_NOTARY_PROFILE" --wait --timeout 30m
+    xcrun notarytool submit "$dmg" "${notary_args[@]}" --wait --timeout 30m --output-format json > "$out/notarization.json"
+    python3 - "$out/notarization.json" <<'PY'
+import json, sys
+with open(sys.argv[1]) as receipt:
+    result = json.load(receipt)
+if result.get("status") != "Accepted":
+    raise SystemExit(f"Notarization was not accepted: {result.get('status')} ({result.get('id')})")
+PY
     xcrun stapler staple "$dmg"
     xcrun stapler validate "$dmg"
     spctl --assess --type open --context context:primary-signature "$dmg"

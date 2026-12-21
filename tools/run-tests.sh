@@ -93,6 +93,8 @@ PLOZZ_DERIVED_DATA="${PLOZZ_DERIVED_DATA:-$PWD/.build/test-derived-data}"
 PLOZZ_TEST_RESULTS_DIR="${PLOZZ_TEST_RESULTS_DIR:-$PWD/.build/test-results}"
 PLOZZ_CLONED_SOURCE_PACKAGES="${PLOZZ_CLONED_SOURCE_PACKAGES:-$PLOZZ_DERIVED_DATA/SourcePackages}"
 configure_plozz_package_resolution "$PLOZZ_CLONED_SOURCE_PACKAGES"
+configure_plozz_shared_build_caches
+configure_plozz_build_concurrency
 PLOZZ_HANG_SECS="${PLOZZ_HANG_SECS:-180}"
 # Cold Swift batch compilation can stay quiet longer than a running test.
 PLOZZ_COMPILE_HANG_SECS="${PLOZZ_COMPILE_HANG_SECS:-600}"
@@ -358,12 +360,15 @@ _xcb_build_and_test() {
     echo "run-tests.sh: missing scheme for build-for-testing." >&2
     return 1
   fi
-  xcodebuild build-for-testing "$@" \
+  plozz_run_in_host_build_slot xcodebuild build-for-testing "$@" \
     -resultBundlePath "$result_dir/Build.xcresult" \
     -destination "platform=tvOS Simulator,id=$PLOZZ_SIM_ID" \
     -parallel-testing-enabled "$PARALLEL" \
     -derivedDataPath "$PLOZZ_DERIVED_DATA" \
-    "${PACKAGE_RESOLUTION_ARGS[@]}" "${LEAN_SETTINGS[@]}" \
+    "${PACKAGE_RESOLUTION_ARGS[@]}" \
+    ${PLOZZ_SHARED_CACHE_ARGS[@]+"${PLOZZ_SHARED_CACHE_ARGS[@]}"} \
+    ${PLOZZ_XCODE_JOBS_ARGS[@]+"${PLOZZ_XCODE_JOBS_ARGS[@]}"} \
+    ${LEAN_SETTINGS[@]+"${LEAN_SETTINGS[@]}"} \
     CODE_SIGNING_ALLOWED=NO || return $?
 
   for arg in "$PLOZZ_DERIVED_DATA/Build/Products/${scheme}_"*.xctestrun; do

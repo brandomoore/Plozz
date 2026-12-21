@@ -736,7 +736,7 @@ public final class PlexHomeUsersModel {
         guard let owner = accountsProviders.accounts.first(where: { $0.id == first }),
               !owner.userID.isEmpty, owner.userID != "plex-user",
               targets.allSatisfy({ request.sources[$0]?.userID == owner.userID }),
-              let token = accountsProviders.accountStore.token(for: first) else { throw AppError.unauthorized }
+              let token = accountsProviders.accountStore.plexAccountToken(for: first) else { throw AppError.unauthorized }
         let users: [PlexHomeUser]
         do {
             users = try await plexHomeUsersFetch(token, accountsProviders.deviceID)
@@ -747,7 +747,7 @@ public final class PlexHomeUsersModel {
         }
         try Task.checkCancellation()
         _ = try currentOnboardingRequest(id)
-        guard accountsProviders.accountStore.token(for: first) == token,
+        guard accountsProviders.accountStore.plexAccountToken(for: first) == token,
               try targets.allSatisfy(needsDecision) else {
             throw CancellationError()
         }
@@ -993,7 +993,7 @@ public final class PlexHomeUsersModel {
     public func plexHomeUsers(forAccountID accountID: String) async -> [PlexHomeUser] {
         guard let account = accountsProviders.accounts.first(where: { $0.id == accountID }),
               account.server.provider == .plex,
-              let adminToken = accountsProviders.accountStore.token(for: accountID) else { return [] }
+              let adminToken = accountsProviders.accountStore.plexAccountToken(for: accountID) else { return [] }
         // Log a fetch failure instead of swallowing it silently — an empty picker
         // then reads as a real error, not indistinguishable from "no Home users".
         // Contract unchanged: still returns [] on failure.
@@ -1394,7 +1394,7 @@ public final class PlexHomeUsersModel {
             && bindingMatches(context)
             && accountsProviders.accounts.first(where: { $0.id == context.request.accountID }).map(CredentialSource.init)
                 == context.credentialSource
-            && accountsProviders.accountStore.token(for: context.request.accountID) == adminToken
+            && accountsProviders.accountStore.plexAccountToken(for: context.request.accountID) == adminToken
             && plexAccountIdentityGenerations[context.request.accountID, default: 0] == context.identityGeneration
     }
 
@@ -1409,7 +1409,7 @@ public final class PlexHomeUsersModel {
 
     private func refreshPlexPINRequirement(_ context: PINRequirementContext, suppliedPIN: String?) async {
         let request = context.request
-        guard let adminToken = accountsProviders.accountStore.token(for: request.accountID) else {
+        guard let adminToken = accountsProviders.accountStore.plexAccountToken(for: request.accountID) else {
             PlozzLog.auth.error("Plex PIN status refresh has no account credential acct=\(request.accountID)")
             if pendingPlexPINRequest == request {
                 plexPINError = AppError.unauthorized.userMessage
@@ -1627,7 +1627,7 @@ public final class PlexHomeUsersModel {
         guard !targets.isEmpty else { return .unavailable }
 
         for target in targets {
-            guard let adminToken = accountsProviders.accountStore.token(
+            guard let adminToken = accountsProviders.accountStore.plexAccountToken(
                 for: target.accountID
             ) else { return .unavailable }
             do {
@@ -1804,7 +1804,7 @@ public final class PlexHomeUsersModel {
             return .failure(CancellationError())
         }
         PlozzLog.auth.debug("performPlexSwitch acct=\(accountID) home=\(homeUserID) pin?=\(pin != nil)")
-        guard let adminToken = accountsProviders.accountStore.token(for: accountID) else {
+        guard let adminToken = accountsProviders.accountStore.plexAccountToken(for: accountID) else {
             // Surface a user-visible error instead of silently returning; otherwise a
             // PIN submission with no cached admin token vanishes (no dismissal, no error)
             // and the user can't tell whether the PIN was accepted.
@@ -1821,7 +1821,7 @@ public final class PlexHomeUsersModel {
                 && (change.map(isCurrentBindingChange) ?? (pendingBindingChange?.request.accountID != accountID))
                 && accountsProviders.accounts.first(where: { $0.id == accountID }).map(CredentialSource.init)
                     == CredentialSource(account)
-                && accountsProviders.accountStore.token(for: accountID) == adminToken
+                && accountsProviders.accountStore.plexAccountToken(for: accountID) == adminToken
                 && (expectedGeneration == nil || expectedGeneration == plexAccountIdentityGenerations[accountID, default: 0])
                 && (sharedAuthorization == nil
                     || sharedHomeAuthorization(for: account, homeUserID: homeUserID) == sharedAuthorization)

@@ -3,6 +3,9 @@ import CoreModels
 import CoreUI
 @testable import FeatureMusic
 import MediaPlayer
+#if os(tvOS)
+import SwiftUI
+#endif
 import UIKit
 import XCTest
 
@@ -14,8 +17,99 @@ final class FLACMusicPlaybackHostedTests: XCTestCase {
         }
     }
 
+    #if os(tvOS)
+    func testRetainedMusicAndSearchCannotReopenNowPlayingOnAlbumReturn() async throws {
+        struct OfflineResolver: AuthenticatedHTTPResourceResolving {
+            func resolve(_ locator: AuthenticatedHTTPPlaybackLocator) async throws -> URL { throw AppError.notFound }
+        }
+
+        let url = try fixture("music-flac-16-44100")
+        let publisher = SilentPublisher()
+        let controller = AudioPlaybackController(nowPlayingPublisher: publisher)
+        let navigation = MusicNavigation()
+        let chrome = NavigationChromeModel()
+        let settings = MusicPlayerSettingsModel()
+        let context = MusicContext(accounts: [])
+        let album = MusicRoute.album(MusicAlbum(id: "record", title: ""))
+        let search = MusicSearchSelection(route: album, scope: context.landingCacheKey)
+        let cover = MusicCoverProbe()
+        let browserPresentation = Binding(get: { cover.isPresented }, set: { value in
+            if value { XCTFail("A retained browser replayed a playback start") }
+            cover.isPresented = value
+        })
+        // The native sidebar can retain both stacks. Neither owns an app-wide
+        // start, even when one of its album pages comes back into view.
+        let root = ZStack {
+            NavigationStack {
+                MusicSearchDestination(selection: search, context: context, controller: controller,
+                                       authenticatedHTTPResolver: OfflineResolver(), showNowPlaying: browserPresentation)
+                    .onAppear { cover.searchMounted = true }
+            }
+            MusicTabView(accounts: [], profileID: UUID().uuidString, controller: controller,
+                         authenticatedHTTPResolver: OfflineResolver(), musicPlayer: settings,
+                         showNowPlaying: browserPresentation, navigation: navigation)
+                .environment(chrome)
+        }
+        .plozzFullScreenCover(isPresented: Bindable(cover).isPresented) {
+            NowPlayingView(controller: controller, musicPlayer: settings)
+        }
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previous = scene.windows.first(where: \.isKeyWindow)
+        let window = UIWindow(windowScene: scene)
+        let host = UIHostingController(rootView: root)
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        defer {
+            controller.stop()
+            window.isHidden = true
+            window.rootViewController = nil
+            previous?.makeKeyAndVisible()
+        }
+        try await waitUntil("Both music browsers must be mounted") { cover.searchMounted }
+        navigation.open(album)
+        try await waitUntil("Album must be pushed") { chrome.stackDepth == 1 }
+
+        controller.play(tracks: [MusicTrack(id: "song", title: "")], startIndex: 0,
+                        resolveStreamURL: { _ in .init(url: url) })
+        try await waitUntil("Playback must advance without a browser requesting presentation") {
+            self.hasStarted(publisher, trackID: "music-flac-16-44100")
+        }
+        XCTAssertFalse(cover.isPresented)
+        let player = try XCTUnwrap(publisher.player)
+        XCTAssertTrue(player.isMuted)
+        let item = try XCTUnwrap(player.currentItem)
+        cover.isPresented = true
+        try await waitUntil("The player must open over the album") {
+            host.presentedViewController?.isBeingPresented == false
+        }
+        let elapsed = player.currentTime().seconds
+        cover.isPresented = false
+        try await waitUntil("Closing Now Playing must reveal the album") { host.presentedViewController == nil }
+        XCTAssertEqual(navigation.path, [album])
+        XCTAssertEqual(navigation.path.popLast(), album)
+        try await waitUntil("One pop must reveal the origin while the same song continues") {
+            chrome.stackDepth == 0 && player.currentTime().seconds > elapsed
+        }
+        XCTAssertTrue(player.currentItem === item)
+        XCTAssertFalse(cover.isPresented)
+        cover.isPresented = true
+        try await waitUntil("Explicitly reopening the player must still work") {
+            host.presentedViewController?.isBeingPresented == false
+        }
+        XCTAssertTrue(player.currentItem === item)
+        cover.isPresented = false
+        try await waitUntil("The reopened player must close") { host.presentedViewController == nil }
+    }
+
+    @MainActor @Observable
+    final class MusicCoverProbe {
+        var searchMounted = false
+        var isPresented = false
+    }
+    #endif
+
     func testLocalFLACStartsWithRealPlaybackProgress() async throws {
-        for name in ["music-flac-16-44100", "music-flac-24-96000"] {
+        for name in ["music-flac-16-44100", "music-flac-24-96000", "music-flac-51-24-96000"] {
             let url = try fixture(name)
             let audio = try AVAudioFile(forReading: url)
             let buffer = try XCTUnwrap(AVAudioPCMBuffer(
@@ -23,7 +117,11 @@ final class FLACMusicPlaybackHostedTests: XCTestCase {
             ))
             try audio.read(into: buffer)
             let samples = try XCTUnwrap(buffer.floatChannelData)
-            XCTAssertGreaterThan((0..<Int(buffer.frameLength)).map { abs(samples[0][$0]) }.max() ?? 0, 0.01)
+            let channels: UInt32 = name.contains("-51-") ? 6 : 2
+            XCTAssertEqual(buffer.format.channelCount, channels)
+            for channel in 0..<Int(buffer.format.channelCount) {
+                XCTAssertGreaterThan((0..<Int(buffer.frameLength)).map { abs(samples[channel][$0]) }.max() ?? 0, 0.01)
+            }
 
             let publisher = SilentPublisher()
             let controller = AudioPlaybackController(nowPlayingPublisher: publisher)
@@ -35,10 +133,114 @@ final class FLACMusicPlaybackHostedTests: XCTestCase {
             try await waitUntil("Local FLAC must advance: \(name)") {
                 self.hasStarted(publisher, trackID: name)
             }
-            try await assertFLAC(publisher, sampleRate: audio.fileFormat.sampleRate)
+            try await assertFLAC(publisher, sampleRate: audio.fileFormat.sampleRate, channels: channels)
             try await waitUntil("Local FLAC duration must load") { controller.duration > 0 }
             XCTAssertEqual(controller.duration, 8, accuracy: 0.1)
+            try await waitUntil("The player must identify the delivered FLAC without server hints") {
+                controller.currentQuality?.isLossless == true && controller.currentQuality?.channels == Int(channels)
+            }
+            XCTAssertEqual(controller.currentQuality?.detectedFormat, .lossless)
         }
+    }
+
+    func testLateArrivingMultichannelEAC3IsNotAtmos() async throws {
+        let url = try XCTUnwrap(Bundle(for: Self.self).url(
+            forResource: "music-eac3-51", withExtension: "m4a", subdirectory: "Fixtures"
+        ))
+        let size = try XCTUnwrap(url.resourceValues(forKeys: [.fileSizeKey]).fileSize)
+        let ready = ContinuousClock.now + .seconds(6)
+        let server = try IPTVTestHTTPServer { request in
+            var response = IPTVTestHTTPServer.Response.rangedFile(url, size: size, type: "audio/mp4", request: request)
+            response.delay = max(.zero, ContinuousClock.now.duration(to: ready))
+            return response
+        }
+        let base = try await server.start()
+        addTeardownBlock { await server.stop() }
+        let publisher = SilentPublisher()
+        let controller = AudioPlaybackController(nowPlayingPublisher: publisher)
+        defer { controller.stop() }
+        controller.play(tracks: [MusicTrack(id: "music-eac3-51", title: "Surround")], startIndex: 0,
+                        resolveStreamURL: { _ in .init(url: base.appendingPathComponent(url.lastPathComponent)) })
+        try await waitUntil("Plain E-AC-3 must play and identify its six channels") {
+            self.hasStarted(publisher, trackID: "music-eac3-51") && controller.currentQuality?.channels == 6
+        }
+        XCTAssertEqual(controller.currentQuality?.detectedFormat, .codec("E-AC-3"))
+    }
+
+    func testMultichannelFLACToSpatialMusicAndServerFallback() async throws {
+        let source = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "live-boost-joc", withExtension: "mp4"))
+        let asset = AVURLAsset(url: source)
+        let audioTracks = try await asset.loadTracks(withMediaType: .audio)
+        let composition = AVMutableComposition()
+        let audio = try XCTUnwrap(composition.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid))
+        try audio.insertTimeRange(CMTimeRange(start: .zero, duration: CMTime(seconds: 8, preferredTimescale: 48_000)),
+                                  of: XCTUnwrap(audioTracks.first), at: .zero)
+        let exporter = try XCTUnwrap(AVAssetExportSession(asset: composition, presetName: AVAssetExportPresetPassthrough))
+        let spatial = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).mp4")
+        defer { try? FileManager.default.removeItem(at: spatial) }
+        try await exporter.export(to: spatial, as: .mp4)
+
+        let flac = try fixture("music-flac-51-24-96000")
+        let aac = try XCTUnwrap(Bundle(for: Self.self).url(
+            forResource: "song-performance", withExtension: "m4a", subdirectory: "Fixtures"
+        ))
+        let files = try [flac, spatial, aac].map { ($0, try XCTUnwrap($0.resourceValues(forKeys: [.fileSizeKey]).fileSize)) }
+        let server = try IPTVTestHTTPServer { request in
+            let index = request.contains("/spatial/") ? 1 : request.contains("/fallback/") ? 2 : 0
+            let (file, size) = files[index]
+            return .rangedFile(file, size: size, type: index == 0 ? "audio/flac" : "audio/mp4", request: request)
+        }
+        let base = try await server.start()
+        addTeardownBlock { await server.stop() }
+        let publisher = SilentPublisher()
+        let controller = AudioPlaybackController(nowPlayingPublisher: publisher)
+        defer { controller.stop() }
+        let tracks = ["surround", "spatial", "fallback"].map { MusicTrack(id: $0, title: $0) }
+        controller.play(tracks: tracks, startIndex: 0, resolveStreamURL: { track in
+            .init(url: base.appendingPathComponent("Audio/\(track.id)/universal"),
+                  quality: track.id == "spatial"
+                    ? .init(isDirectPlay: false, transcodeCodec: "aac")
+                    : .init(isDirectPlay: true, codec: "flac", channels: 2))
+        })
+        try await waitUntil("Multichannel FLAC must play") {
+            self.hasStarted(publisher, trackID: "surround") && controller.currentQuality?.channels == 6
+        }
+        try await assertFLAC(publisher, sampleRate: 96_000, channels: 6)
+        XCTAssertEqual(controller.currentQuality?.detectedFormat, .lossless)
+        XCTAssertTrue(AVAudioSession.sharedInstance().supportsMultichannelContent)
+        let player = try XCTUnwrap(publisher.player)
+        XCTAssertTrue(player.isMuted)
+        controller.next()
+        XCTAssertNil(controller.currentQuality?.detectedFormat)
+        try await waitUntil("The next item must retain its E-AC-3 carrier") {
+            self.hasStarted(publisher, trackID: "spatial") && controller.currentQuality?.codec == "eac3"
+        }
+        let item = try XCTUnwrap(player.currentItem)
+        XCTAssertTrue(item.allowedAudioSpatializationFormats.contains(.multichannel))
+        let video = try await item.asset.loadTracks(withMediaType: .video)
+        XCTAssertTrue(video.isEmpty)
+        let tracksOnItem = try await item.asset.loadTracks(withMediaType: .audio)
+        let track = try XCTUnwrap(tracksOnItem.first)
+        let descriptions = try await track.load(.formatDescriptions)
+        let description = try XCTUnwrap(descriptions.first)
+        XCTAssertEqual(CMFormatDescriptionGetMediaSubType(description), kAudioFormatEnhancedAC3)
+        XCTAssertEqual(description.audioStreamBasicDescription?.mChannelsPerFrame, 6)
+        XCTAssertTrue(description.audioFormatList.contains { $0.mChannelLayoutTag == kAudioChannelLayoutTag_Atmos_7_1_4 },
+                      "E-AC-3 alone does not demonstrate retained object metadata")
+        XCTAssertEqual(controller.currentQuality?.sampleRate, 48_000)
+        XCTAssertEqual(controller.currentQuality?.isDirectPlay, true)
+        XCTAssertNil(controller.currentQuality?.transcodeCodec)
+        XCTAssertEqual(controller.currentQuality?.isLossless, false)
+        XCTAssertEqual(controller.currentQuality?.detectedFormat, .atmos)
+        await controller.seek(to: 6.5)
+        try await waitUntil("Seek must land on the spatial item") { player.currentItem === item && player.currentTime().seconds > 6 }
+        try await waitUntil("A server AAC fallback must not retain a predicted lossless badge") {
+            self.hasStarted(publisher, trackID: "fallback") && controller.currentQuality?.transcodeCodec == "aac"
+        }
+        XCTAssertEqual(controller.currentQuality?.isLossless, false)
+        XCTAssertEqual(controller.currentQuality?.channels, 1)
+        XCTAssertEqual(controller.currentQuality?.detectedFormat, .codec("AAC"))
+        XCTAssertTrue(publisher.player === player)
     }
 
     func testHTTPFLACPlaysSeeksPausesAndAdvances() async throws {
@@ -124,6 +326,38 @@ final class FLACMusicPlaybackHostedTests: XCTestCase {
     }
 
     #if os(tvOS)
+    func testBufferedJumpPreparesOnlyTheReadySelection() async throws {
+        let file = try fixture("music-flac-16-44100")
+        let size = try XCTUnwrap(file.resourceValues(forKeys: [.fileSizeKey]).fileSize)
+        let server = try IPTVTestHTTPServer { request in
+            .rangedFile(file, size: size, type: "audio/flac", request: request)
+        }
+        let base = try await server.start()
+        addTeardownBlock { await server.stop() }
+        let publisher = SilentPublisher()
+        let tracks = ["first", "queued", "selected"].map { MusicTrack(id: $0, title: $0) }
+        var prepared: [AVPlayerItem] = []
+        let controller = AudioPlaybackController(nowPlayingPublisher: publisher) { player in
+            XCTAssertEqual(player.rate, 0)
+            XCTAssertEqual(player.currentItem?.status, .readyToPlay)
+            if let item = player.currentItem { prepared.append(item) }
+            return false
+        }
+        defer { controller.stop() }
+        controller.play(tracks: tracks, startIndex: 0, resolveStreamURL: {
+            .init(url: base.appendingPathComponent("\($0.id).flac"))
+        })
+        try await waitUntil("First track must advance", timeout: 30) { self.hasStarted(publisher, trackID: tracks[0].id) }
+        let player = try XCTUnwrap(publisher.player)
+        controller.play(at: 2)
+        try await waitUntil("A buffered HTTP jump must play without waiting for the queue timeout", timeout: 5) {
+            self.hasStarted(publisher, trackID: tracks[2].id)
+        }
+        XCTAssertEqual(prepared.count, 1)
+        XCTAssertTrue(player.currentItem === prepared.first)
+        XCTAssertTrue(publisher.player === player)
+    }
+
     func testRemotePlayDoesNotRestartPlayingMusicOrReviveACancelledResume() async throws {
         let publisher = SilentPublisher()
         let entered = expectation(description: "Paused item entered route preparation")
@@ -176,7 +410,7 @@ final class FLACMusicPlaybackHostedTests: XCTestCase {
         ))
     }
 
-    private func assertFLAC(_ publisher: SilentPublisher, sampleRate: Double) async throws {
+    private func assertFLAC(_ publisher: SilentPublisher, sampleRate: Double, channels: UInt32 = 2) async throws {
         let player = try XCTUnwrap(publisher.player)
         let item = try XCTUnwrap(player.currentItem)
         XCTAssertEqual(item.status, .readyToPlay)
@@ -188,7 +422,7 @@ final class FLACMusicPlaybackHostedTests: XCTestCase {
         XCTAssertEqual(CMFormatDescriptionGetMediaSubType(description), kAudioFormatFLAC)
         let format = try XCTUnwrap(CMAudioFormatDescriptionGetStreamBasicDescription(description))
         XCTAssertEqual(format.pointee.mSampleRate, sampleRate)
-        XCTAssertEqual(format.pointee.mChannelsPerFrame, 2)
+        XCTAssertEqual(format.pointee.mChannelsPerFrame, channels)
     }
 
     private func hasStarted(_ publisher: SilentPublisher, trackID: String) -> Bool {

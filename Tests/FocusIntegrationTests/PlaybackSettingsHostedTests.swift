@@ -350,14 +350,22 @@ final class PlaybackSettingsHostedTests: XCTestCase {
             userID: "viewer", userName: "Viewer", deviceID: "test"
         )
         let playback = PlaybackSettingsModel(store: PlaybackSettingsStore(defaults: defaults))
-        let libraries = ["Movies", "Classics"].map {
+        let share = Account(
+            server: MediaServer(id: "nas", name: "NAS", baseURL: URL(string: "smb://example.invalid")!, provider: .mediaShare),
+            userID: "viewer", userName: "Viewer", deviceID: "test"
+        )
+        var libraries = ["Movies", "Classics"].map {
             AggregatedLibrary(
                 accountID: plex.id, accountName: "Viewer", serverName: "Server", providerKind: .plex,
                 library: MediaLibrary(id: $0, title: $0, kind: .movie)
             )
         }
+        libraries.append(AggregatedLibrary(
+            accountID: share.id, accountName: "Viewer", serverName: "NAS", providerKind: .mediaShare,
+            library: MediaLibrary(id: "root", title: "Upcoming", kind: .folder)
+        ))
         let support = try XCTUnwrap(CinemaPreviewSettingsSupport(
-            isKids: false, accounts: [plex], libraries: .loaded(libraries), disabledLibraryKeys: []
+            isKids: false, accounts: [plex, share], libraries: .loaded(libraries), disabledLibraryKeys: []
         ))
         let background = HeroBackgroundSettingsModel(store: InMemoryHeroBackgroundSettingsStore(
             HeroBackgroundSettings(detailMode: .off, trailerSources: .off)
@@ -389,11 +397,18 @@ final class PlaybackSettingsHostedTests: XCTestCase {
         let frame = try XCTUnwrap(nativeFocusFrame(focused, in: window))
         XCTAssertEqual(frame.midY, try XCTUnwrap(profileFocusFrames(in: window).dropFirst().first).midY, accuracy: 1)
         navigation.push(.trailersAndMusic)
-        try await checkFocusTargets(3) // Enable, source and Plex trailer count.
-        playback.settings.cinemaPreviews.source = .automatic
-        try await checkFocusTargets(7) // One library disclosure, not a target per library.
+        try await checkFocusTargets(8)
+        playback.settings.cinemaPreviews.trailerFolder = .init(libraryKey: try XCTUnwrap(libraries.last?.key))
+        _ = try visibleText(in: window, attachment: "Automatic-trailers-TV")
+        playback.settings.cinemaPreviews = .init(source: .server)
+        try await checkFocusTargets(3)
         playback.settings.cinemaPreviews.source = .plozz
-        try await checkFocusTargets(7)
+        try await checkFocusTargets(8)
+        playback.settings.cinemaPreviews.source = .discover
+        try await checkFocusTargets(5)
+        _ = try visibleText(in: window, attachment: "Discover-trailers-TV")
+        playback.settings.cinemaPreviews.source = .mixed
+        try await checkFocusTargets(8)
     }
 
     func testPlayerTabsShareOneSettingsGroupWithoutAnInfoToggle() async throws {
@@ -583,12 +598,10 @@ final class PlaybackSettingsHostedTests: XCTestCase {
         try await Task.sleep(for: .milliseconds(400))
         let text = try visibleText(in: window, attachment: "Playback-audio-output-group")
         for label in ["Prefer lossless audio", "regular HDMI ARC", "Only applies when audio needs conversion",
-                      "HDMI audio passthrough", "Experimental", "HDMI only", "Apple TV Settings", "Video and Audio",
-                      "turn off Enhance Dialogue and Reduce Loud Sounds", "Audio Format",
-                      "turn off Continuous Audio Connection", "turn on Dolby Atmos"] {
+                      "HDMI audio passthrough", "Experimental"] {
             XCTAssertTrue(text.contains(label), text)
         }
-        for label in ["Spatial audio", "height channel support", "TrueHD Atmos",
+        for label in ["HDMI only", "Apple TV Settings", "Spatial audio", "height channel support", "TrueHD Atmos",
                       "DTS:X", "Rendering layout", "DTS core", "DTS-HD"] {
             XCTAssertFalse(text.contains(label), text)
         }

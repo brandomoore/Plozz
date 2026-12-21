@@ -3155,15 +3155,15 @@ public struct MacPlaybackSettings: View {
         case navigation, ratingsAndSpoilers, editHome, libraryPresentation, detail, musicPlayer
         case profiles, sync, language, metadata, support, seerr
 
-        var title: LocalizedStringResource {
+        var title: Text {
             switch self {
-            case .support: "Help & Diagnostics"
-            case .metadata: "Metadata Providers"
-            case .libraryPresentation: SettingsCopy.libraries
-            case .musicPlayer: "Music player"
-            case .profiles: "Profiles"
-            case .seerr: "Seerr"
-            default: ProfileSettingsCategory(rawValue: rawValue)?.localizedTitle ?? "iCloud Sync"
+            case .support: Text("Help & Diagnostics")
+            case .metadata: Text("Metadata Providers")
+            case .libraryPresentation: Text(SettingsCopy.libraries)
+            case .musicPlayer: Text("Music player")
+            case .profiles: Text("Profiles")
+            case .seerr: Text(verbatim: "Seerr")
+            default: Text(ProfileSettingsCategory(rawValue: rawValue)?.localizedTitle ?? "iCloud Sync")
             }
         }
 
@@ -3454,6 +3454,10 @@ private struct MacScreenPreferences: View {
                     MacHeaderControls(logo: $detail.settings.logoSize, text: $detail.settings.textSize,
                                       ratings: $detail.settings, expanded: ratingsExpanded, library: session.library)
                     if session.library != nil, viewer.hero.allowsDiscovery { MacRelatedControl(preference: viewer.related) }
+                }
+                MacSettingsSection(title: "TV Shows", systemImage: "tv") {
+                    SeasonPickerSetting(selection: $detail.settings.seasonPickerStyle)
+                        .macSetting("detail-seasons")
                 }
             } else {
                 @Bindable var spoilers = viewer.spoilers

@@ -568,23 +568,11 @@ final class PlozziOSDownloadsModel {
     }
 
     var customDownloadQuality: DownloadQuality? {
-        guard case .constrained = downloadQuality,
-              ![
-                  DownloadQuality.hd1080,
-                  .hd720,
-                  .sd480
-              ].contains(downloadQuality) else {
-            return nil
-        }
-        return downloadQuality
+        DownloadQuality.presets.contains(downloadQuality) ? nil : downloadQuality
     }
 
     var customDownloadQualityTitle: LocalizedStringResource? {
-        guard case .constrained(let constraint) = customDownloadQuality else {
-            return nil
-        }
-        let megabits = Double(constraint.maximumVideoBitrateBps) / 1_000_000
-        return "Custom • \(constraint.maximumHeight)p • \(megabits.formatted(.number.precision(.fractionLength(1)))) Mbps"
+        customDownloadQuality?.menuTitle
     }
 
     func refreshReducedQualitySupport(
@@ -1471,38 +1459,12 @@ final class PlozziOSDownloadsModel {
         records.reduce(0) { $0 + $1.bytesDownloaded }
     }
 
-    /// Records with a transfer still in progress, queued, or paused.
-    var activeTransfers: [DownloadedMediaRecord] {
-        records.filter {
-            $0.status == .downloading
-                || $0.status == .queued
-                || $0.status == .preparing
-                || $0.status == .paused
-        }
+    var transferSummary: DownloadTransferSummary {
+        DownloadTransferSummary(records: records, metrics: transferMetricsByKey)
     }
 
-    var hasActiveTransfers: Bool { !activeTransfers.isEmpty }
-
-    var remainingActiveBytes: Int64? {
-        guard activeTransfers.allSatisfy({ $0.status == .downloading }) else {
-            return nil
-        }
-        let known = activeTransfers.compactMap { record -> Int64? in
-            guard let total = record.totalBytes, total > 0 else { return nil }
-            return max(0, total - record.bytesDownloaded)
-        }
-        guard known.count == activeTransfers.count else { return nil }
-        return known.reduce(0, +)
-    }
-
-    var aggregateETA: TimeInterval? {
-        guard aggregateBytesPerSecond > 0,
-              let remainingActiveBytes else {
-            return nil
-        }
-        return TimeInterval(remainingActiveBytes)
-            / TimeInterval(aggregateBytesPerSecond)
-    }
+    var activeTransfers: [DownloadedMediaRecord] { records.filter(DownloadTransferSummary.includes) }
+    var hasActiveTransfers: Bool { records.contains(where: DownloadTransferSummary.includes) }
 
     var activeLimitDescription: LocalizedStringResource {
         if let limit = maximumDownloadMegabitsPerSecond {

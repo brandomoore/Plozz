@@ -49,6 +49,7 @@ export PLOZZ_ID_SUFFIX="${PLOZZ_ID_SUFFIX:-}"
 export PLOZZ_NAME_SUFFIX="${PLOZZ_NAME_SUFFIX:-}"
 export PLOZZ_PAIRING_SERVICE_TYPE="${PLOZZ_PAIRING_SERVICE_TYPE:-_plozz-pair._tcp}"
 export PLOZZ_URL_SCHEME="${PLOZZ_URL_SCHEME:-plozz}"
+export PLOZZ_MAC_NOTES_PATH="${PLOZZ_MAC_NOTES_PATH:-App/Resources/ReleaseNotes.json}"
 # tvOS entitlements paths — canonical by default. A --branded build overrides
 # these with the stripped variants (User Management + App Group removed) so a
 # fresh per-branch App ID can sign without those special capabilities.
@@ -87,6 +88,7 @@ generation_signature="$(
       "PLOZZ_NAME_SUFFIX=${PLOZZ_NAME_SUFFIX}" \
       "PLOZZ_PAIRING_SERVICE_TYPE=${PLOZZ_PAIRING_SERVICE_TYPE}" \
       "PLOZZ_URL_SCHEME=${PLOZZ_URL_SCHEME}" \
+      "PLOZZ_MAC_NOTES_PATH=${PLOZZ_MAC_NOTES_PATH}" \
       "PLOZZ_TV_APP_ENTITLEMENTS=${PLOZZ_TV_APP_ENTITLEMENTS}" \
       "PLOZZ_TV_TOPSHELF_ENTITLEMENTS=${PLOZZ_TV_TOPSHELF_ENTITLEMENTS}" \
       "PLOZZ_IOS_APP_ENTITLEMENTS=${PLOZZ_IOS_APP_ENTITLEMENTS}" \

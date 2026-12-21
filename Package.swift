@@ -104,7 +104,8 @@ let package = Package(
         // See docs/playback-engines.md for integration and fork corrections.
         //
         // Pinned to the playback-corrected fork integrating upstream 7.84.0
-        // (da31ca6ab0286ae2363c6a53b728f7379e81bd76). This retains Plozz's
+        // (da31ca6ab0286ae2363c6a53b728f7379e81bd76) with the Remote IO
+        // HDMI changes through upstream 8d0c3245. This retains Plozz's
         // AAC timing, ASS duration, dynamic linkage, frame/cache APIs and privacy manifest,
         // plus bounded position-aware compressed-source preparation and older-runtime cleanup.
         //
@@ -276,7 +277,7 @@ let package = Package(
         // 7.78.0 keeps Plozz's bounded native subtitle reads and gates MetalFX at tvOS 27.2.
         localASSEngine.map { .package(path: $0, traits: ["DolbyVisionFelCurves"]) } ?? .package(
             url: "https://github.com/brandomoore/AetherEngine",
-            revision: "b249e243f322f91d148027169e55cf3d761f7e42",
+            revision: "9da105339a825b5bb3aac72a9addfd1e4cf34f89",
             traits: ["DolbyVisionFelCurves"]
         ),
         // NOTE: FFmpegBuild (FFmpeg n9.1 media libraries) and LibDovi (Dolby Vision
@@ -522,7 +523,7 @@ let package = Package(
         ),
         .target(
             name: "PlaybackSelectionKit",
-            dependencies: ["CoreModels", "CoreNetworking"]
+            dependencies: ["CoreModels", "CoreNetworking", "MetadataKit"]
         ),
         .target(
             name: "HomeBrowseKit",

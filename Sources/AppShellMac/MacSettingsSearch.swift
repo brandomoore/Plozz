@@ -63,7 +63,7 @@ struct MacSettingsCatalog {
         if viewer.discovery?.authorized == true {
             add(.navigation, ["discover-in-search"])
             add(.seerr, ["mac-seerr"])
-            nativeEntries.append(.init("mac-seerr", page: .seerr, title: "Seerr",
+            nativeEntries.append(.init("mac-seerr", page: .seerr, title: .verbatim("Seerr"),
                                        keywords: "requests account connections quality server"))
         }
         if !profile.isKids, let sources = library?.downloadSources, !sources.isEmpty {
@@ -103,7 +103,7 @@ struct MacSettingsCatalog {
             }
         }
         add(.appearance, ["theme", "plozz-logo", "gradient-backgrounds", "progress-bars", "card-labels"])
-        add(.detail, ["detail-ratings", "detail-logo-size", "detail-text-size", "detail-age"])
+        add(.detail, ["detail-ratings", "detail-logo-size", "detail-text-size", "detail-age", "detail-seasons"])
         add(.ratingsAndSpoilers, ["content-ratings", "hide-ratings", "spoilers"])
         if viewer.detailPage.settings.showsHeaderRatings { addRatings(.detail, prefix: "detail", section: .detail) }
         if viewer.spoilers.settings.isEnabled { add(.ratingsAndSpoilers, ["spoiler-treatment"]) }
@@ -212,13 +212,13 @@ struct MacSettingsCatalog {
         entries = (SettingsSearchCatalog.entries + nativeEntries).compactMap { entry in
             guard let route = routes[entry.id], canManage || (route != .editHome && route != .libraries),
                   entry.platform == nil || route == .trackers || route == .downloads || entry.page == .artwork ||
-                      entry.id == "circadian-schedule-mobile" || entry.id.hasPrefix("quality-"),
+                      entry.id == "circadian-schedule-mobile" || entry.id == "detail-seasons" || entry.id.hasPrefix("quality-"),
                   !(profile.isKids && entry.requiresAdultProfile),
                   !entry.page.requiresParentalAuthorization || (!profile.isKids && !session.needsUnlock) else { return nil }
             guard let title = titles[entry.id] else { return entry }
-            let queries = entry.id == "home-row-arrangement"
-                ? [Page.editHome.title, HomeRowCustomization.Defaults.matchServer.title,
-                   HomeRowCustomization.Defaults.combined.title, "Preset"]
+            let queries: [LocalizedStringResource] = entry.id == "home-row-arrangement"
+                ? [ProfileSettingsCategory.editHome.localizedTitle, HomeRowCustomization.Defaults.matchServer.title,
+                   HomeRowCustomization.Defaults.combined.title, "Preset"].compactMap { $0 }
                 : entry.preferredQueries
             return SettingsSearchEntry(entry.id, page: entry.page, title: title, keywords: entry.keywords,
                                        minimumOSVersion: entry.minimumOSVersion, requiresAdultProfile: entry.requiresAdultProfile,
@@ -229,8 +229,8 @@ struct MacSettingsCatalog {
 
     func location(for entry: SettingsSearchEntry) -> Text {
         guard let page = pages[entry.id] else { return Text(verbatim: "") }
-        if let account = entry.page.trackerAccount { return Text(page.title) + Text(verbatim: " › \(account.name)") }
-        let base = Text(page.title)
+        if let account = entry.page.trackerAccount { return page.title + Text(verbatim: " › \(account.name)") }
+        let base = page.title
         let section: LocalizedStringResource?
         switch entry.page {
         case .allScreens: section = nil
@@ -342,7 +342,6 @@ struct MacSettingsNavigation<Destination: View>: View {
                 }
             }
             .frame(width: 200)
-            .background(.bar, ignoresSafeAreaEdges: .all)
             Divider()
             VStack(spacing: 0) {
                 MacSettingsHeader(page: visible?.page, account: visible?.tracker?.trackerAccount?.name,
@@ -426,7 +425,7 @@ struct MacSettingsNavigation<Destination: View>: View {
                 .labelStyle(.iconOnly).controlSize(.large).buttonBorderShape(.capsule).fixedSize()
                 Group {
                     if let account { Text(verbatim: account) }
-                    else if let page { Text(page.title) }
+                    else if let page { page.title }
                     else { Text("Search results") }
                 }
                 .font(.title2.bold()).accessibilityAddTraits(.isHeader)
@@ -502,7 +501,7 @@ private struct MacSettingsSidebar: View {
                                 .foregroundStyle(palette.primaryText)
                                 .frame(width: 21, height: 21)
                                 .accessibilityHidden(true)
-                            Text(page.title).fixedSize(horizontal: false, vertical: true)
+                            page.title.fixedSize(horizontal: false, vertical: true)
                         }
                         .padding(.vertical, 2)
                         .listRowSeparator(.hidden)

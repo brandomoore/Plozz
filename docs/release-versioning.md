@@ -139,8 +139,11 @@ See [Mac functional coverage](../Sources/AppShellMac/README.md#intel-functional-
 
 For a separately authorized direct release, start with a clean, committed
 candidate, approved Mac notes and matching `PLOZZ_RELEASE_ID` and
-`PLOZZ_BUILD_NUMBER`. Use an existing Developer ID Application identity
-and set `PLOZZ_NOTARY_PROFILE` to an existing notarytool keychain profile.
+`PLOZZ_BUILD_NUMBER`. The Intel build overlays the matching approved
+`App/Resources/Intel/ReleaseNotes.json` entry without changing the TestFlight
+catalog. Use an existing Developer ID Application identity and either an
+existing `PLOZZ_NOTARY_PROFILE` or the `ASC_KEY_PATH`, `ASC_KEY_ID` and
+`ASC_ISSUER_ID` environment variables for an existing team key.
 Run `tools/build-mac-intel.sh --distribution`. It signs with hardened runtime,
 notarizes and staples the DMG, checks Gatekeeper and writes the final checksum.
 It does not upload to GitHub or edit the website.

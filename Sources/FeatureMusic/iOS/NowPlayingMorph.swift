@@ -1825,12 +1825,11 @@ struct NowPlayingMorphContainer: View {
 
     private var scrubber: some View {
         let snapshot = playback.snapshot
-        let formatLabel = playback.currentTrack?.format.nowPlayingLabel
         return SeekBar(
             elapsed: snapshot.elapsed,
             duration: snapshot.duration,
             trackID: snapshot.currentTrackID,
-            formatLabel: formatLabel
+            quality: playback.currentTrack?.quality
         ) { target in
             playback.seek(to: target)
         }

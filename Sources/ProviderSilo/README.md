@@ -31,7 +31,9 @@ Silo's [native item detail](https://github.com/Silo-Server/silo-server/blob/66b8
 lists local trailer and teaser files in `extras`. Plozz plays the extra's own
 `content_id`, not the parent title or `file_id`. YouTube trailers and teasers
 in `videos` are external links; they never autoplay. Browsing a title does
-not trigger a server metadata refresh.
+not trigger a server metadata refresh. The trailers capability describes
+per-item refresh, not a feed of upcoming movies. Discover can use another
+connected Plex server's queue for a verified copy of the same movie.
 
 Nearby-server search probes Silo's standard HTTP port 8090 on directly connected
 private IPv4 LANs. It validates the native v2 system identity and pairing
@@ -261,7 +263,7 @@ These Home and device-login contracts were checked at upstream revision
   hydration or progress inferred from rounded catalog runtime is used.
   Versions use the original Silo file ID.
   Parent series cards already present in the Home response fill missing episode
-  logos and `Series*` identities, including episodes also returned by progress.
+  series posters, backdrops, logos and `Series*` identities, including episodes also returned by progress.
   The exact series relationship is checked; resume state and playable episode
   IDs are not replaced. This reuses existing responses rather than adding a
   parent lookup per card. Series-detail resume uses the same inheritance.

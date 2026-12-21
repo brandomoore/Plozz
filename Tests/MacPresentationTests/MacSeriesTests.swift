@@ -3,6 +3,7 @@ import CoreModels
 import CoreSecureStore
 @testable import EnginePlozzigenMac
 import FeatureAuthCore
+import MediaDownloads
 import SharedRendering
 import SwiftUI
 import Vision
@@ -11,6 +12,203 @@ import XCTest
 
 @MainActor
 final class MacSeriesTests: XCTestCase {
+    func testContinueWatchingOpensOwningSeriesAcrossLiveThemeChanges() async throws {
+        let cover = LinearGradient(colors: [.blue, .indigo], startPoint: .leading, endPoint: .trailing)
+            .overlay { Image(systemName: "water.waves").font(.largeTitle).foregroundStyle(.white) }
+            .frame(width: 480, height: 270)
+        let art = try XCTUnwrap(ImageRenderer(content: cover).nsImage?.tiffRepresentation)
+        let listener = try LoopbackHTTPServer { request in
+            let path = request.target.prefix { $0 != "?" }
+            switch path {
+            case "/Users/viewer/Items" where request.target.contains("Ids=episode-0"):
+                return .json("""
+                {"Items":[{"Id":"episode-0","Type":"Episode","Name":"The bay","SeriesId":"animated",
+                 "ParentIndexNumber":1,"IndexNumber":1,"Overview":"Beyond the lighthouse."}]}
+                """)
+            case "/Users/viewer/Items" where request.target.contains("Ids=animated"):
+                return .json("""
+                {"Items":[{"Id":"animated","Type":"Series","Name":"Coastlines","ProductionYear":2005,
+                 "Overview":"Tracing the changing edge of the sea.","BackdropImageTags":["original"],
+                 "LocalTrailerCount":0,"SpecialFeatureCount":0}]}
+                """)
+            case "/Users/viewer/Items" where request.target.contains("ParentId=animated"):
+                return .json("""
+                {"Items":[{"Id":"one","Type":"Season","IndexNumber":1,"Name":"Season 1"},
+                          {"Id":"two","Type":"Season","IndexNumber":2,"Name":"Season 2"},
+                          {"Id":"three","Type":"Season","IndexNumber":3,"Name":"Season 3"},
+                          {"Id":"four","Type":"Season","IndexNumber":4,"Name":"Season 4"},
+                          {"Id":"five","Type":"Season","IndexNumber":5,"Name":"Season 5"},
+                          {"Id":"extras","Type":"Season","IndexNumber":0,"Name":"Specials"}]}
+                """)
+            case "/Shows/animated/Episodes":
+                let second = request.target.contains("SeasonId=two")
+                let titles = second ? ["First light", "On the rocks", "Tide pools", "Coral gardens", "At sea",
+                                       "Hidden cove", "Sunset", "After dark"] : ["The bay", "Tidal waters", "Distant shores"]
+                let items = titles.enumerated().map { index, title in
+                    """
+                    {"Id":"\(title == "Hidden cove" ? "cove" : "episode-\(index)")","Type":"Episode","SeriesId":"animated",
+                     "Name":"\(title)","ParentIndexNumber":\(second ? 2 : 1),"IndexNumber":\(index + 1),
+                     "RunTimeTicks":18000000000,"ImageTags":{"Primary":"still"}}
+                    """
+                }
+                return .json("{\"Items\":[\(items.joined(separator: ","))]}")
+            case let image where image.contains("/Images/"):
+                return .init(headers: ["Content-Type": "image/tiff"], body: art)
+            default: return .json(#"{"Items":[],"TotalRecordCount":0}"#)
+            }
+        }
+        addTeardownBlock { await listener.stop() }
+        let address = try await listener.start()
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let state = try DurableLocalStateStore(secureStore: InMemorySecureStore())
+        let session = MacSession(defaults: defaults, initialVolume: 0, localState: state)
+        session.restore { AccountStore(secureStore: InMemorySecureStore()) }
+        session.choosingServer = true
+        let server = MediaServer(id: "sea", name: "Cinema", baseURL: address, provider: .jellyfin)
+        try session.connect(.init(server: server, userID: "viewer", userName: "Viewer", deviceID: "test", accessToken: "fixture"))
+        let library = try XCTUnwrap(session.library)
+        defer { library.deactivate() }
+        let viewer = library.viewer
+        viewer.hero.settings.isEnabled = false
+        viewer.appearance.theme = .light
+        viewer.appearance.gradientEnabled = false
+        viewer.spoilers.settings = .init(isEnabled: false)
+        library.loaded = true
+        let episode = MediaItem(id: "cove", title: "Hidden cove", kind: .episode, parentTitle: "Coastlines",
+                                seasonNumber: 2, episodeNumber: 6, seriesID: "animated", seasonID: "two",
+                                runtime: 1800, resumePosition: 900, sourceAccountID: library.account.id)
+        library.continuing = [episode]
+        library.home.setContinueWatchingAction(.openDetails)
+        library.home.applyRows(.init(enabled: [.global(.continueWatching)], disabled: [.global(.recentlyAdded), .global(.watchlist)]),
+                               choices: MacHome.choices(for: library))
+        let host = NSHostingView(rootView: MacBrowser(library: library).environment(session)
+            .defaultAppStorage(defaults).environment(\.locale, Locale(identifier: "en_US"))
+            .environment(\.macTransparencyPreference, .off)
+            .environment(\._accessibilityReduceMotion, true).macAppearance(viewer.appearance))
+        host.sizingOptions = []
+        let window = offscreenWindow(size: .init(width: 1060, height: 800))
+        window.contentView = host
+        window.orderBack(nil)
+        defer { window.close() }
+        _ = try await renderedPoint("Continue Watching", in: host, capture: "Home-Light")
+        XCTAssertEqual(window.appearance?.name, .aqua)
+        viewer.appearance.theme = .dark
+        let heading = try await renderedPoint("Continue Watching", in: host, capture: "Home-Dark")
+        XCTAssertEqual(window.appearance?.name, .darkAqua)
+        try click(window, at: CGPoint(x: heading.x, y: heading.y - 92))
+        _ = try await renderedPoint("Hidden cove", in: host, capture: "Show-Dark")
+        let season = try await renderedPoint("Season 1", in: host)
+        let control = try XCTUnwrap(host.hitTest(host.convert(season, from: nil)))
+        XCTAssertEqual(control.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]), .darkAqua)
+        let target = try XCTUnwrap(MacContinueWatchingTarget(item: episode, root: library) { true })
+        let resume = MacHeroPlayback.knownTarget(for: try XCTUnwrap(target.show), session: session)
+        XCTAssertEqual(resume?.id, episode.id)
+        XCTAssertEqual(resume?.resumePosition, episode.resumePosition)
+        try click(window, at: season)
+        viewer.appearance.theme = .pureBlack
+        _ = try await renderedPoint("The bay", in: host, capture: "Show-Black")
+        XCTAssertEqual(control.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]), .darkAqua)
+        viewer.appearance.theme = .light
+        _ = try await renderedPoint("The bay", in: host, capture: "Show-Light")
+        XCTAssertEqual(control.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]), .aqua)
+        viewer.detailPage.settings.seasonPickerStyle = .menu
+        let menu = try await renderedPoint("Season 1", in: host, capture: "Season-Menu")
+        try await choose("Season 2", inspect: { menu in
+            XCTAssertEqual(menu.items.map(\.title).filter { !$0.isEmpty },
+                           ["Specials", "Season 1", "Season 2", "Season 3", "Season 4", "Season 5"])
+            XCTAssertEqual(menu.item(withTitle: "Season 1")?.state, .on)
+        }) { try click(window, at: menu) }
+        _ = try await renderedPoint("Hidden cove", in: host, capture: "Season-Menu-Switched")
+        viewer.detailPage.settings.seasonPickerStyle = .adaptive
+        _ = try await renderedPoint("Specials", in: host, capture: "Adaptive-Wide")
+        window.setContentSize(.init(width: 680, height: 800))
+        let visibleEpisode = try await renderedPoint("Hidden cove", in: host)
+        let image = try renderedShelf(host)
+        let scale = CGFloat(image.pixelsWide) / host.bounds.width
+        let y = Int((host.bounds.height - visibleEpisode.y - 40) * scale)
+        let artwork = try (0..<image.pixelsWide).filter { x in
+            let color = try XCTUnwrap(image.colorAt(x: x, y: y)?.usingColorSpace(.sRGB))
+            return color.blueComponent > color.redComponent + 0.25
+        }
+        XCTAssertEqual(CGFloat(try XCTUnwrap(artwork.last) + 1) / scale, host.bounds.width, accuracy: 1)
+        let narrow = try await renderedPoint("Season 2", in: host, capture: "Adaptive-Narrow")
+        let x = Int(narrow.x * scale)
+        let titleY = Int((host.bounds.height - narrow.y) * scale)
+        let cardTop = try XCTUnwrap((titleY..<max(titleY, y)).first { row in
+            guard let color = image.colorAt(x: x, y: row)?.usingColorSpace(.sRGB) else { return false }
+            return color.blueComponent > color.redComponent + 0.25
+        })
+        XCTAssertEqual(CGFloat(cardTop - titleY) / scale, 24, accuracy: 2, "Match the other media row headings")
+        try await choose("Season 1", inspect: { menu in
+            XCTAssertEqual(menu.item(withTitle: "Season 2")?.state, .on)
+        }) { try click(window, at: narrow) }
+        let bay = try await renderedPoint("The bay", in: host)
+        let firstEdge = CGFloat(try XCTUnwrap(IndexSet(artwork).rangeView.first { $0.contains(x) }).lowerBound) / scale
+        let layout = MacRailLayout(width: host.bounds.width - firstEdge, preferredWidth: 260, scale: 1)
+        try await choose("Episode Details", inspect: { menu in
+            XCTAssertEqual(menu.item(withTitle: "Download")?.isEnabled, true)
+        }) {
+            try click(window, at: .init(x: firstEdge + layout.cardWidth - 22, y: bay.y - 24))
+        }
+        _ = try await renderedPoint("Beyond the lighthouse", in: host)
+        let requests = await listener.requests
+        XCTAssertTrue(requests.contains { $0.target.contains("/Items/animated/Images/Backdrop") })
+        XCTAssertFalse(requests.contains { $0.target.contains("Ids=cove") || $0.target.contains("PlaybackInfo") })
+        XCTAssertNil(session.player)
+    }
+
+    func testSwitchingEpisodeCopiesResolvesTheSelectedServersParentEvenWhenEpisodeIDsMatch() async throws {
+        let listener = try LoopbackHTTPServer { request in
+            if request.target.hasPrefix("/Users/alternate/Items?") {
+                if request.target.contains("Ids=pilot") {
+                    return .json(#"{"Items":[{"Id":"pilot","Type":"Episode","Name":"Pilot","SeriesId":"local","SeriesName":"Coastlines"}]}"#)
+                }
+                if request.target.contains("Ids=local") {
+                    return .json(#"{"Items":[{"Id":"local","Type":"Series","Name":"Coastlines","Overview":"The original series."}]}"#)
+                }
+            }
+            return .json(#"{"Items":[],"TotalRecordCount":0}"#)
+        }
+        addTeardownBlock { await listener.stop() }
+        let address = try await listener.start()
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let session = MacSession(defaults: defaults, initialVolume: 0)
+        session.restore { AccountStore(secureStore: InMemorySecureStore()) }
+        for user in ["alternate", "original"] {
+            session.choosingServer = true
+            let server = MediaServer(id: user, name: user, baseURL: address, provider: .jellyfin)
+            try session.connect(.init(server: server, userID: user, userName: user, deviceID: "test", accessToken: "fixture"))
+        }
+        let root = try XCTUnwrap(session.library)
+        defer { root.deactivate() }
+        let alternate = try XCTUnwrap(root.additional.first { $0.account.userID == "alternate" })
+        let episode = MediaItem(id: "pilot", title: "Pilot", kind: .episode, seriesID: "foreign", sourceAccountID: root.account.id)
+        let copy = episode.selectingSource(.init(accountID: alternate.account.id, itemID: "pilot", kind: .episode), explicit: true)
+        let host = NSHostingView(rootView: NavigationStack {
+            MacEpisodeDestination(library: alternate, original: episode, episode: copy)
+                .background { MacPageBackground() }
+        }.environment(session).macAppearance(root.viewer.appearance))
+        host.sizingOptions = []
+        let window = offscreenWindow(size: .init(width: 900, height: 760))
+        window.contentView = host
+        window.orderBack(nil)
+        defer { window.close() }
+        let deadline = ContinuousClock.now + .seconds(4)
+        while await !listener.requests.contains(where: { $0.target.contains("ParentId=local") }),
+              ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        let requests = await listener.requests
+        XCTAssertTrue(requests.contains { $0.target.contains("Ids=pilot") })
+        XCTAssertTrue(requests.contains { $0.target.contains("Ids=local") })
+        XCTAssertTrue(requests.contains { $0.target.contains("ParentId=local") })
+        XCTAssertFalse(requests.contains { $0.target.contains("foreign") || $0.target.contains("/Users/original/Items") })
+    }
+
     func testSeasonRejectsUnplayableAndConflictingChildrenWithoutReassigningTheirSource() throws {
         let series = MediaItem(id: "show", title: "Coastlines", kind: .series, sourceAccountID: "owner")
         let season = MediaItem(id: "one", title: "Season 1", kind: .season, seasonNumber: 1, seriesID: series.id)
@@ -86,6 +284,61 @@ final class MacSeriesTests: XCTestCase {
         try await exerciseWatchedThrough(rejectResumeEpisode: false)
     }
 
+    func testPosterDownloadMenuConfirmsOnlyTheSelectedVersionAndHonorsCancel() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let state = try DurableLocalStateStore(secureStore: InMemorySecureStore())
+        let session = MacSession(defaults: defaults, initialVolume: 0, localState: state)
+        session.restore { AccountStore(secureStore: InMemorySecureStore()) }
+        session.choosingServer = true
+        let server = MediaServer(id: suite, name: "Cinema", baseURL: try XCTUnwrap(URL(string: "https://fixture.invalid")),
+                                 provider: .plex)
+        try session.connect(.init(server: server, userID: "viewer", userName: "Viewer", deviceID: suite, accessToken: "fixture"))
+        let library = try XCTUnwrap(session.library)
+        defer { library.deactivate() }
+        let downloads = try XCTUnwrap(library.downloads)
+        let account = library.account
+        let movie = MediaItem(id: "film", title: "Crossing", kind: .movie, sourceAccountID: account.id, versions: [
+            .init(id: "hd", sourceItemID: "film", sourceAccountID: account.id),
+            .init(id: "4k", sourceItemID: "film", sourceAccountID: account.id)
+        ]).selectingVersion("4k")
+        let records = movie.versions.map { version in
+            DownloadedMediaRecord(identity: .sameItemID(movie.id), versionID: version.id, sourceKind: .managedHTTP,
+                                  status: version.id == "4k" ? .completed : .paused,
+                                  managedHTTPSource: .init(provider: .plex, accountID: account.id, itemID: movie.id,
+                                                           mediaSourceID: version.id),
+                                  localFileName: "saved.mp4", snapshot: .init(item: movie, sourceUserID: account.userID))
+        }
+        _ = try await downloads.registry.beginDownloads(records)
+        await downloads.reload()
+        XCTAssertEqual(downloads.detailRecord(for: movie, version: movie.selectedVersion)?.status, .completed)
+        let host = NSHostingView(rootView: NavigationStack {
+            ScrollView { MacPoster(item: movie).frame(width: 180) }
+        }.environment(session).environment(\.locale, Locale(identifier: "en_US")))
+        host.sizingOptions = []
+        let window = heroActionPanel(size: .init(width: 360, height: 380))
+        window.contentView = host
+        window.makeKeyAndOrderFront(nil)
+        defer { window.close() }
+        let caption = try await renderedPoint("Crossing", in: host)
+        let point = CGPoint(x: caption.x, y: caption.y + 80)
+        try await choose("Remove Download", inspect: { menu in
+            XCTAssertNil(menu.item(withTitle: "Resume Download"))
+            XCTAssertNil(menu.item(withTitle: "Download"))
+        }) {
+            window.sendEvent(try XCTUnwrap(NSEvent.mouseEvent(
+                with: .rightMouseDown, location: point, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                context: nil, eventNumber: 1, clickCount: 1, pressure: 1)))
+        }
+        try await waitForSheet(window, open: true)
+        try XCTUnwrap(window.attachedSheet).cancelOperation(nil)
+        try await waitForSheet(window, open: false)
+        let remaining = await downloads.registry.all()
+        XCTAssertEqual(Set(remaining.map(\.identityKey)), Set(records.map(\.identityKey)))
+    }
+
     func testPartialWatchedThroughKeepsResumeOnlyOnTheRejectedEpisode() async throws {
         try await exerciseWatchedThrough(rejectResumeEpisode: true)
     }
@@ -120,6 +373,12 @@ final class MacSeriesTests: XCTestCase {
              "ImageTags":{"Primary":"sun"},"RunTimeTicks":350000000,
              "UserData":{"Played":\(coastPlayed),"PlaybackPositionTicks":\(coastPlayed ? 0 : 140000000)}}
             """
+            let alpine = """
+            {"Id":"alpine","Type":"Episode","SeriesId":"show","SeasonId":"two","SeriesName":"Coastlines",
+            "ParentIndexNumber":2,"IndexNumber":1,"Name":"A northern passage","RunTimeTicks":16200000000,
+            "ImageTags":{"Primary":"mountain"},"UserData":{"Played":true},
+            "Overview":"A team of naturalists follows the fjords north through the islands."}
+            """
             switch path {
             case "/Users/viewer/Items" where request.target.contains("Ids=show"):
                 return .json("""
@@ -131,15 +390,12 @@ final class MacSeriesTests: XCTestCase {
                 {"Items":[{"Id":"one","Type":"Season","ParentId":"show","IndexNumber":1,"Name":"Season 1"},
                           {"Id":"two","Type":"Season","ParentId":"show","IndexNumber":2,"Name":"Season 2"}]}
                 """)
+            case "/Users/viewer/Items" where request.target.contains("ParentId=two") || request.target.contains("Ids=alpine"):
+                return .json(#"{"Items":[\#(alpine)]}"#)
             case "/Shows/show/Episodes" where !request.target.contains("UserId=viewer"):
                 return .init(status: 403)
             case "/Shows/show/Episodes" where request.target.contains("SeasonId=two"):
-                return .json("""
-                {"Items":[{"Id":"alpine","Type":"Episode","SeriesId":"show","SeasonId":"two","SeriesName":"Coastlines",
-                "ParentIndexNumber":2,"IndexNumber":1,"Name":"A northern passage","RunTimeTicks":16200000000,
-                "ImageTags":{"Primary":"mountain"},"UserData":{"Played":true},
-                "Overview":"A team of naturalists follows the fjords north through the islands."}]}
-                """)
+                return .json(#"{"Items":[\#(alpine)]}"#)
             case "/Shows/show/Episodes" where request.target.contains("SeasonId=one"):
                 return .json("""
                 {"Items":[{"Id":"future","Type":"Episode","SeriesId":"show","SeasonId":"one",
@@ -150,12 +406,15 @@ final class MacSeriesTests: XCTestCase {
             case "/Users/viewer/Items" where request.target.contains("Ids=coast"):
                 return .json(#"{"Items":[\#(episode)]}"#)
             case "/Users/viewer/Items/coast": return .json(episode)
+            case "/Users/viewer/Items/alpine": return .json(alpine)
             case "/Items/coast/Refresh": return .init(status: 204)
             case "/Users/viewer/PlayedItems/coast", "/Users/viewer/PlayedItems/future":
                 guard request.method == "POST", let id = path.split(separator: "/").last else { return .init(status: 405) }
                 if rejectResumeEpisode && id == "coast" { return .init(status: 404) }
                 await history.mark(String(id))
                 return .json("{}")
+            case "/Items/alpine/PlaybackInfo":
+                return .json(#"{"MediaSources":[{"Id":"alpine-hd","Container":"mp4","SupportsDirectPlay":true}]}"#)
             case "/Items/coast/PlaybackInfo":
                 return .json("""
                 {"MediaSources":[{"Id":"coast-hd","Container":"mp4","SupportsDirectPlay":true,
@@ -172,7 +431,8 @@ final class MacSeriesTests: XCTestCase {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
-        let session = MacSession(defaults: defaults, initialVolume: 0)
+        let state = try DurableLocalStateStore(secureStore: InMemorySecureStore())
+        let session = MacSession(defaults: defaults, initialVolume: 0, localState: rejectResumeEpisode ? nil : state)
         session.restore { AccountStore(secureStore: InMemorySecureStore()) }
         for user in ["viewer", "other"] {
             session.choosingServer = true
@@ -202,22 +462,11 @@ final class MacSeriesTests: XCTestCase {
         .environment(\.locale, Locale(identifier: "en_US"))
         .tint(palette.accent).transaction { $0.disablesAnimations = true })
         host.sizingOptions = []
-        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 540, height: 860), styleMask: [.borderless],
-                              backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.animationBehavior = .none
+        let window = backgroundFixturePanel(size: .init(width: 540, height: 860))
         window.appearance = NSAppearance(named: .darkAqua)
         window.contentView = host
-        window.orderFront(nil)
+        window.orderBack(nil)
         defer { window.close() }
-
-        func picker(in view: NSView) -> NSSegmentedControl? {
-            if let control = view as? NSSegmentedControl, !control.isHiddenOrHasHiddenAncestor { return control }
-            for child in view.subviews {
-                if let control = picker(in: child) { return control }
-            }
-            return nil
-        }
 
         var placeholderPoint: CGPoint?
         func rendered(_ name: String, expectsPlaceholder: Bool = false, matching: (NSColor) -> Bool) async throws -> CGPoint {
@@ -229,19 +478,20 @@ final class MacSeriesTests: XCTestCase {
                 host.cacheDisplay(in: host.bounds, to: bitmap)
                 let scale = bitmap.pixelsWide / Int(host.bounds.width)
                 var episodeY: Int?
-                for y in 470..<Int(host.bounds.height) {
-                    guard let color = bitmap.colorAt(x: 55 * scale, y: y * scale)?.usingColorSpace(.sRGB) else { continue }
+                let layout = MacRailLayout(width: host.bounds.width - MacRailLayout.inset, preferredWidth: 260, scale: 1)
+                let x = Int(MacRailLayout.inset + 32)
+                for y in 400..<Int(host.bounds.height) {
+                    guard let color = bitmap.colorAt(x: x * scale, y: y * scale)?.usingColorSpace(.sRGB) else { continue }
                     if episodeY == nil, matching(color) { episodeY = y }
-                    guard let episodeY, !expectsPlaceholder || color.blueComponent > color.redComponent + 0.4 else { continue }
+                    guard let episodeY else { continue }
                     if expectsPlaceholder {
-                        placeholderPoint = CGPoint(x: 55, y: host.bounds.height - CGFloat(y + 20))
+                        let secondX = x + Int(layout.pitch)
+                        guard let second = bitmap.colorAt(x: secondX * scale, y: (episodeY + 20) * scale)?.usingColorSpace(.sRGB),
+                              second.blueComponent > second.redComponent + 0.4 else { continue }
+                        placeholderPoint = CGPoint(x: CGFloat(secondX), y: host.bounds.height - CGFloat(episodeY + 20))
                     }
-                    let data = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
-                    let attachment = XCTAttachment(data: data, uniformTypeIdentifier: "public.png")
-                    attachment.name = "\(name)-dark-\(Int(host.bounds.width))"
-                    attachment.lifetime = .keepAlways
-                    add(attachment)
-                    return CGPoint(x: 55, y: host.bounds.height - CGFloat(episodeY + 20))
+                    try captureControl(await compositedFixture(window), name: "\(name)-dark-\(Int(host.bounds.width))")
+                    return CGPoint(x: CGFloat(x), y: host.bounds.height - CGFloat(episodeY + 20))
                 }
                 try await Task.sleep(for: .milliseconds(40))
             }
@@ -249,12 +499,9 @@ final class MacSeriesTests: XCTestCase {
             throw AppError.invalidResponse
         }
         _ = try await rendered("Series-Watched") { $0.greenComponent > $0.redComponent + 0.28 && $0.greenComponent > $0.blueComponent }
-        let control = try XCTUnwrap(picker(in: host))
-        XCTAssertEqual(control.selectedSegment, 1)
-        control.selectedSegment = 0
-        XCTAssertTrue(control.sendAction(control.action, to: control.target))
+        try click(window, at: try await renderedPoint("Season 1", in: host))
         let orange: (NSColor) -> Bool = { $0.redComponent > $0.blueComponent + 0.45 }
-        _ = try await rendered("Series-Resume", expectsPlaceholder: true, matching: orange)
+        _ = try await rendered("Series-Resume", matching: orange)
         window.setContentSize(CGSize(width: 1140, height: 1000))
         window.center()
         let target = try await rendered("Series-Resume", expectsPlaceholder: true, matching: orange)
@@ -271,9 +518,33 @@ final class MacSeriesTests: XCTestCase {
                 with: .rightMouseUp, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
                 windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 0)))
         }
+        if !rejectResumeEpisode {
+            let downloads = try XCTUnwrap(owner.downloads)
+            func cancelDownload(_ title: String, at point: CGPoint) async throws {
+                try await choose(title) { try openMenu(at: point) }
+                try await waitForSheet(window, open: true)
+                let sheet = try XCTUnwrap(window.attachedSheet)
+                _ = try await renderedPoint("Selected: 1", in: XCTUnwrap(sheet.contentView))
+                sheet.cancelOperation(nil)
+                try await waitForSheet(window, open: false)
+                let records = await downloads.registry.all()
+                XCTAssertTrue(records.isEmpty)
+                XCTAssertNil(downloads.failure)
+            }
+            try await cancelDownload("Download", at: target)
+            downloads.settings.preferences.asksBeforeDownloading = false
+            let otherSeason = try await renderedPoint("Season 2", in: host)
+            try await cancelDownload("Download Season", at: otherSeason)
+            let selectionRequests = await listener.requests
+            XCTAssertTrue(selectionRequests.contains { $0.target.hasPrefix("/Users/viewer/Items?") && $0.target.contains("ParentId=two") })
+            XCTAssertFalse(selectionRequests.contains { $0.target.hasPrefix("/Users/other/Items?") && $0.target.contains("Ids=coast") })
+        }
         try await choose("Refresh Metadata", inspect: { menu in
             XCTAssertNil(menu.item(withTitle: "Mark Watched Up to Here"))
+            XCTAssertEqual(menu.item(withTitle: "Download") != nil, !rejectResumeEpisode)
             XCTAssertNotNil(menu.item(withTitle: "Start Over"))
+            XCTAssertNotNil(menu.item(withTitle: "Episode Details"))
+            XCTAssertNotNil(menu.item(withTitle: "Season Details"))
         }) { try openMenu(at: target) }
         let refreshDeadline = ContinuousClock.now + .seconds(4)
         while await !listener.requests.contains(where: { $0.method == "POST" && $0.target.hasPrefix("/Items/coast/Refresh?") }) {
@@ -292,13 +563,21 @@ final class MacSeriesTests: XCTestCase {
         XCTAssertTrue(writes.allSatisfy { $0.method == "POST" })
         XCTAssertEqual(writes.map { String($0.target.prefix { $0 != "?" }) },
                        ["/Users/viewer/PlayedItems/coast", "/Users/viewer/PlayedItems/future"])
-        let second = try XCTUnwrap(placeholderPoint)
-        let resume = try await verifyEpisodeRows(host, first: target, second: second, hasResume: rejectResumeEpisode)
-        XCTAssertEqual(picker(in: host)?.selectedSegment, 0)
+        _ = try await renderedPoint("Unexpected discovery", in: host)
+        if !rejectResumeEpisode { _ = try await renderedPoint("The secret cove", in: host) }
+        let image = try await compositedFixture(window)
+        try captureControl(image, name: rejectResumeEpisode ? "Series-Partial" : "Series-Reloaded")
+        let scan = VNRecognizeTextRequest()
+        try VNImageRequestHandler(cgImage: XCTUnwrap(image.cgImage)).perform([scan])
+        let labels = (scan.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: " ")
+        XCTAssertFalse(labels.contains("Start Over") || labels.contains("Resume"), labels)
+        XCTAssertEqual(labels.contains("The secret cove"), !rejectResumeEpisode, labels)
+        let lastSeason = await listener.requests.last { $0.target.hasPrefix("/Shows/show/Episodes") }
+        XCTAssertTrue(lastSeason?.target.contains("SeasonId=one") == true)
         XCTAssertTrue(session.library === root)
         XCTAssertEqual(session.failure, rejectResumeEpisode ? AppError.notFound.userMessage : nil)
         session.failure = nil
-        try click(window, at: resume ?? target)
+        try click(window, at: target)
         let deadline = ContinuousClock.now + .seconds(8)
         while session.player == nil, session.failure == nil, ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(20))
@@ -323,44 +602,4 @@ final class MacSeriesTests: XCTestCase {
         XCTAssertEqual(player.engine.volume, 0)
     }
 
-    private func verifyEpisodeRows(_ host: NSView, first: CGPoint, second: CGPoint, hasResume: Bool) async throws -> CGPoint? {
-        let deadline = ContinuousClock.now + .seconds(8)
-        // The two thumbnail click points are 20 points below each row's top edge.
-        let rowSpacing = first.y - second.y
-        let top = first.y + 20
-        XCTAssertGreaterThan(rowSpacing, 0)
-        var rows = ["", ""]
-        repeat {
-            try await Task.sleep(for: .milliseconds(40))
-            let bitmap = try renderedShelf(host)
-            let scan = VNRecognizeTextRequest()
-            scan.recognitionLanguages = ["en-US"]
-            try VNImageRequestHandler(cgImage: XCTUnwrap(bitmap.cgImage)).perform([scan])
-            rows = ["", ""]
-            var resume: CGPoint?
-            for observation in scan.results ?? [] {
-                guard let text = observation.topCandidates(1).first else { continue }
-                let y = observation.boundingBox.midY * host.bounds.height
-                guard y < top, y > top - 2 * rowSpacing else { continue }
-                let index = y > top - rowSpacing ? 0 : 1
-                rows[index] += " " + text.string
-                if index == 0, let range = text.string.range(of: "Resume"),
-                   let box = try text.boundingBox(for: range)?.boundingBox {
-                    resume = .init(x: box.midX * host.bounds.width, y: box.midY * host.bounds.height)
-                }
-            }
-            guard rows[1].contains("Unexpected discovery"), rows[1].contains("Watched"),
-                  !rows[1].contains("Resume"), rows[0].contains("Watched") == !hasResume,
-                  rows[0].contains("The secret cove") == !hasResume, rows[0].contains("Resume") == hasResume,
-                  (resume != nil) == hasResume else { continue }
-            let image = XCTAttachment(data: try XCTUnwrap(bitmap.representation(using: .png, properties: [:])),
-                                      uniformTypeIdentifier: "public.png")
-            image.name = hasResume ? "Series-Partial" : "Series-Reloaded"
-            image.lifetime = .keepAlways
-            add(image)
-            return resume
-        } while ContinuousClock.now < deadline
-        XCTFail("Unexpected episode badges and resume actions after reload: \(rows)")
-        throw AppError.invalidResponse
-    }
 }

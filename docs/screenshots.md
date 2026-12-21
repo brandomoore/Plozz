@@ -45,6 +45,7 @@ replacement for behavioral tests. Use the smallest applicable command:
 ```sh
 tools/feature-shots.py playback --regen
 tools/feature-shots.py cards --only tv
+tools/feature-shots.py downloads --only iphone ipad
 tools/feature-shots.py Artwork --route iphone appearance 'tap appearance-artwork' 'wait artwork-preset-library'
 tools/feature-shots.py tracker-status --view --only mac
 tools/feature-shots.py appearance --only iphone ipad --device iphone="$PHONE" --device ipad="$PAD"
@@ -59,8 +60,9 @@ owned, booted simulator UUIDs to avoid repeated boots. Fresh simulators boot
 one at a time to limit contention. Direct mobile targets still share one
 build and can capture in parallel. Mobile swipes and Duo taps/toggles select XCTest
 up front; these cost more and can miss intermediate animation frames
-while XCTest waits for an action to finish. Mac
-renders actual controls offscreen, not an active desktop window. Duo
+while XCTest waits for an action to finish. Mac renders standalone views
+offscreen. The Playback, Appearance and Cards presets cover TV and mobile
+only; they do not substitute a mock desktop settings screen. Duo
 captures the active portrait panel matching the fixture's viewport; this
 doesn't exercise folding or landscape.
 
@@ -72,7 +74,7 @@ replays setup actions or quits a session it didn't start.
 
 ```sh
 tools/feature-shots.py appearance --live tv="$TV_RUN" --live iphone="$PHONE_RUN" \
-  --live ipad="$PAD_RUN" --live duo="$DUO_RUN" --live mac="$MAC_RUN"
+  --live ipad="$PAD_RUN" --live duo="$DUO_RUN"
 ```
 
 ### Targeting a new view
@@ -88,13 +90,27 @@ for a one-off. Missing routes requested by `--only` are errors.
 For a standalone component, even one with no focus or accessibility target,
 add one case in [FeatureShot.swift](../Tests/SimulatorProbeSupport/FeatureShot.swift):
 `case "view.my-feature": ready(MyFeature(...))`. Supply synthetic inputs and
-the real environment. Use `#if os(...)` for platform-specific views. Then run
+the real environment. Use `#if os(...)` for platform-specific views. For
+Mac, include the component and its dependencies in `PlozzMacOffscreenTests`
+in `project.yml`, then regenerate with `--regen`. Then run
 `tools/feature-shots.py my-feature --view --only iphone` or omit `--only` for
 all five. No shipping route, JSON entry or driver changes are needed. This
 mounts compiled Swift, not an arbitrary type name. The mount signal confirms
 nonzero layout, not async loading: for a loaded state, use
 `--route iphone view.my-feature 'wait loaded-control'` with a unique marker.
 Use `--fixture view.my-feature` for the corresponding direct warm session.
+
+For TV music, use `view.music-rail`, `view.music-top` or `view.music-sidebar`
+with the same silent album and playlist rows. From Northern Lights, press
+Down to Daybreak and open it. Check the first push in a fresh process: neither
+row should resize or flash gray as the sidebar hides. In the album playback
+route below, check that Back restores the album, then its origin, without
+stopping playback. For Search, compare `search-results` and
+`search-results-seerr` with `--view --only tv iphone ipad duo`.
+
+```sh
+tools/feature-shots.py Album --route tv view.music-rail 'focus Northern Lights' select 'focus Play' select 'focus Pause' menu 'focus Play'
+```
 
 Never use real libraries, credentials, desktop recordings, audible playback,
 blind delays or a lookalike view. If a transition can't be verified,
@@ -109,7 +125,7 @@ from the same run. For example:
 ```sh
 tools/feature-shots.py Artwork --video --route iphone appearance 'tap appearance-artwork' 'wait artwork-preset-library'
 tools/feature-shots.py Playback --video --route tv playback down 'focus Autoplay next playlist item'
-tools/feature-shots.py Gradient --video --route mac appearance 'toggle gradient-backgrounds' 'wait gradient-backgrounds'
+tools/feature-shots.py Status --video --route mac controls 'toggle show-username' 'wait show-username'
 ```
 
 Use a short route that finishes at rest. The recorder samples the fixture

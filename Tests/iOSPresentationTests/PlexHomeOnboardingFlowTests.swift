@@ -175,6 +175,47 @@ final class PlexHomeOnboardingFlowTests: XCTestCase {
         XCTAssertEqual(store.loadAccounts().count, 1)
     }
 
+    func testSettingsAddsSharedPlexServerUnderIndependentLogin() async throws {
+        let suite = "PlexSharedLogin.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = AccountStore(secureStore: InMemorySecureStore())
+        let server = MediaServer(id: "shared", name: "Server", baseURL: URL(string: "https://plex.invalid")!, provider: .plex)
+        let owner = Account(server: server, userID: "owner", userName: "Owner", deviceID: "fixture")
+        try store.add(owner, token: "owner-token")
+        let profileStore = ProfileStore(defaults: defaults)
+        let profiles = ProfilesModel(store: profileStore)
+        profiles.markFirstRunProfileSetupComplete()
+        let original = profiles.activeProfileID
+        profiles.setActiveAccountIDs([owner.id], for: original)
+        let viewer = profiles.add(name: "Friend", activeAccountIDs: [], isAwaitingSetup: false)
+        profiles.select(viewer.id)
+        let app = PlozziOSAppModel(appAdmissionStore: AppAdmissionStore(defaults: defaults), accountStore: store,
+                                   profileStore: profileStore)
+        defer { app.downloads.beginProfileTransition() }
+        app.selectProfile(viewer.id)
+        app.plexHomeUsers.plexHomeUsersFetch = { token, _ in
+            guard token == "friend-cloud" else { throw AppError.unauthorized }
+            return []
+        }
+        var session = UserSession(server: server, userID: "friend", userName: "Friend", deviceID: "fixture",
+                                  accessToken: "friend-server")
+        session.plexAccountToken = "friend-cloud"
+        let id = Account.stableID(for: session)
+        app.beginManagedServerPresentation()
+        XCTAssertTrue(app.persist([session]))
+        app.finishManagedServerPresentation()
+        let deadline = ContinuousClock.now + .seconds(3)
+        while app.pendingLibrarySelection == nil, app.accountError == nil, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertNil(app.accountError)
+        XCTAssertEqual(app.pendingLibrarySelection?.accountIDs, [id])
+        XCTAssertEqual(app.plexHomeUsers.resolvedToken(for: id), "friend-server")
+        XCTAssertEqual(try app.profiles.confirmedSourceMembership(for: viewer.id), [id])
+        XCTAssertEqual(try app.profiles.confirmedSourceMembership(for: original), [owner.id])
+    }
+
     func testDeselectingTheLastSourceDismissesLibrariesWithoutStrandingSetup() async throws {
         for standalone in [false, true] {
             let suite = "ProfileLibrarySelection.\(UUID())"

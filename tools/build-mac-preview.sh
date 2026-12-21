@@ -7,8 +7,6 @@ acquire_apple_build_shared_lease "plozz/mac-preview"
 install_apple_build_lease_traps
 
 source tools/lib/swift-package-storage.sh
-source tools/lib/local-build.sh
-lock_plozz_build mac-preview write
 configure_plozz_package_resolution "$PWD/.build/package-workspaces/mac-preview"
 unset PLOZZ_RELEASE_ID PLOZZ_RELEASE_CHANNEL PLOZZ_BUILD_NUMBER PLOZZ_MARKETING_VERSION
 tools/generate-project.sh

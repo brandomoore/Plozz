@@ -89,7 +89,7 @@ package struct MacCaptionStack: View {
     private var displayedPrimary: [SubtitleCue] {
         guard let samplePage, primary.isEmpty, secondary.isEmpty else { return primary }
         let formatted = samplePage == .formatting
-        let sample = String(localized: "Subtitle preview", locale: locale)
+        let sample = LocalizedStringResource("Subtitle preview").macString(locale: locale)
         let line = SubtitleText(runs: [.init(sample, color: formatted ? .yellow : nil)],
                                 isItalic: formatted, isBold: formatted,
                                 layout: formatted ? .init(alignment: .topCenter) : nil)
@@ -98,7 +98,7 @@ package struct MacCaptionStack: View {
 
     private var displayedSecondary: [SubtitleCue] {
         guard samplePage == .dual, secondary.isEmpty else { return secondary }
-        let line = SubtitleText(String(localized: "Second language", locale: locale))
+        let line = SubtitleText(LocalizedStringResource("Second language").macString(locale: locale))
         return [.init(id: 1, start: 0, end: 1, body: .text(line))]
     }
 

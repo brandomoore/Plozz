@@ -1,18 +1,7 @@
-#if canImport(UIKit)
+#if os(iOS) || os(macOS)
 import SwiftUI
+#if os(iOS)
 import UIKit
-
-/// Explicit themes also style UIKit menus and sheets. System must leave the
-/// window unspecified so the root can keep observing real device changes.
-private struct WindowInterfaceStyleModifier: ViewModifier {
-    let colorScheme: ColorScheme?
-
-    func body(content: Content) -> some View {
-        content.background(WindowInterfaceStyleApplier(style: colorScheme.map {
-            $0 == .light ? .light : .dark
-        } ?? .unspecified))
-    }
-}
 
 private struct WindowInterfaceStyleApplier: UIViewRepresentable {
     let style: UIUserInterfaceStyle
@@ -51,10 +40,48 @@ private struct WindowInterfaceStyleApplier: UIViewRepresentable {
     }
 }
 
-extension View {
+#else
+import AppKit
+
+private struct WindowInterfaceStyleApplier: NSViewRepresentable {
+    let style: NSAppearance.Name?
+
+    func makeNSView(context: Context) -> StyleApplierView { StyleApplierView() }
+
+    func updateNSView(_ view: StyleApplierView, context: Context) {
+        view.style = style
+    }
+
+    final class StyleApplierView: NSView {
+        var style: NSAppearance.Name? {
+            didSet { apply() }
+        }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            apply()
+        }
+
+        private func apply() {
+            guard let window, window.appearance?.name != style else { return }
+            window.appearance = style.flatMap(NSAppearance.init(named:))
+        }
+    }
+}
+#endif
+
+public extension View {
     /// Pass the selected theme's preference, never the resolved device scheme.
     func syncsWindowInterfaceStyle(_ colorScheme: ColorScheme?) -> some View {
-        modifier(WindowInterfaceStyleModifier(colorScheme: colorScheme))
+        #if os(iOS)
+        background(WindowInterfaceStyleApplier(style: colorScheme.map {
+            $0 == .light ? .light : .dark
+        } ?? .unspecified))
+        #else
+        background(WindowInterfaceStyleApplier(style: colorScheme.map {
+            $0 == .light ? .aqua : .darkAqua
+        }))
+        #endif
     }
 }
 #endif

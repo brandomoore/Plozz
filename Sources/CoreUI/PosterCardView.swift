@@ -55,7 +55,8 @@ public struct PosterCardView: View {
     /// slot, leaving watch state (top-trailing) and progress (bottom) untouched.
     ///
     /// Callers distinguish localized copy from preformatted content with `Text`.
-    private let statusCueText: Text?
+    private var statusCueText: Text?
+    private var libraryMark: MediaLibraryMark?
     /// When `true`, selecting the card starts playback immediately (Continue
     /// Watching, landscape library rows) rather than opening a detail page. Such
     /// cards show the resume chip — play glyph + progress bar + time-remaining —
@@ -106,6 +107,8 @@ public struct PosterCardView: View {
     @Environment(\.themePalette) private var palette
     @Environment(\.plozzArtworkSourceReady) private var artworkSourceReady
     @Environment(\.locale) private var locale
+    @Environment(\.plozzShowsLibraryStatusText) private var showsLibraryStatusText
+    @Environment(\.plozzSeerConnected) private var seerConnected
     @Environment(\.plozzShowsUnwatchedEpisodeCount) private var showsUnwatchedEpisodeCount
     @Environment(\.plozzShowsProgressBars) private var showsProgressBars
     /// Per-profile card presentation (framed glass card vs borderless artwork).
@@ -195,7 +198,7 @@ public struct PosterCardView: View {
     }
 
     private var hidesPlaybackStatus: Bool {
-        hideThumbnail || presentationArtworkPolicy.area == .continueWatching
+        hideThumbnail || presentationArtworkPolicy.area == .continueWatching || libraryMark == .notInLibrary
     }
 
     /// A poster-shaped episode card is masked by *narrowing its sources*, not by
@@ -233,6 +236,13 @@ public struct PosterCardView: View {
     }
 
     private var cardAccessibilityValue: String? {
+        guard var label = libraryMark?.accessibilityLabel else { return cardAccessibilitySubtitle }
+        label.locale = locale
+        let status = String(localized: label) // l10n:content — native poster accessibility boundary
+        return [cardAccessibilitySubtitle, status].compactMap { $0 }.joined(separator: ", ")
+    }
+
+    private var cardAccessibilitySubtitle: String? {
         if var accessibilitySubtitle {
             accessibilitySubtitle.locale = locale
             return String(localized: accessibilitySubtitle) // l10n:content — native accessibility boundary
@@ -282,6 +292,14 @@ public struct PosterCardView: View {
         // Share the lookup identity across this rendering and its callbacks, not
         // the answer: preparation may settle between first paint and the next read.
         var card = self
+        if showsLibraryStatusText, statusCueText == nil, artworkOnlyConfiguration == nil {
+            card.libraryMark = MediaPlaybackIndicatorState(item).visibleLibraryMark(
+                hidesStatus: hidesPlaybackStatus, seerConnected: seerConnected
+            )
+            if card.libraryMark == .notInLibrary {
+                card.statusCueText = Text(MediaLibraryMark.notInLibrary.accessibilityLabel)
+            }
+        }
         if usesLogoArtwork, seriesSource.prefersTextlessBackdrop {
             let key = TextlessBackdropStore.key(for: item)
             card.textlessKey = key
@@ -751,6 +769,7 @@ public struct PosterCardView: View {
         #endif
         .focusableCard(
             isFocused: $isFocused, cornerRadius: borderlessCornerRadius,
+            accessibilityLabel: libraryMark == nil ? nil : cardAccessibilityTitle,
             accessibilityValue: cardAccessibilityValue, action: selectCard)
         // A borderless card's focus halo + scale bloom extend *beyond* the layout
         // bounds. `compositingGroup` composites them as one unit without clipping;
@@ -1497,7 +1516,9 @@ public struct PosterCardView: View {
             statusCueText
                 .font(.system(size: metrics.cardStatusCueFontSize, weight: .semibold))
                 .foregroundStyle(.white)
-                .lineLimit(1)
+                .lineLimit(libraryMark == .notInLibrary ? 2 : 1)
+                .multilineTextAlignment(.center)
+                .minimumScaleFactor(libraryMark == .notInLibrary ? 0.8 : 1)
                 .padding(.horizontal, metrics.cardStatusCueHorizontalPadding)
                 .padding(.vertical, metrics.cardStatusCueVerticalPadding)
                 .background(.black.opacity(0.72), in: Capsule(style: .continuous))

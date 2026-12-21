@@ -54,7 +54,9 @@ struct MacNewProfile: View {
                 } footer: { Text(KidsProfileCopy.explanation) }
                 if !session.accounts.isEmpty {
                     Section("Servers") {
-                        MacProfileAccounts(accounts: session.accounts, selected: $selected)
+                        ForEach(session.accounts) { account in
+                            MacProfileAccount(account: account, selected: $selected)
+                        }
                     }
                 }
             }
@@ -74,17 +76,30 @@ struct MacNewProfile: View {
     }
 }
 
-private struct MacProfileAccounts: View {
-    let accounts: [Account]
+private struct MacProfileAccount: View {
+    let account: Account
     var profile: Profile?
     @Binding var selected: Set<String>
 
     var body: some View {
-        ForEach(accounts) { account in
-            Toggle(isOn: Binding(get: { selected.contains(account.id) }, set: { enabled in
-                if enabled { selected.insert(account.id) } else { selected.remove(account.id) }
-            })) { Text(verbatim: "\(profile?.sourceDisplayName(for: account) ?? account.server.name) · \(account.userName)") }
-        }
+        Toggle(isOn: Binding(get: { selected.contains(account.id) }, set: { enabled in
+            if enabled { selected.insert(account.id) } else { selected.remove(account.id) }
+        })) { Text(verbatim: "\(profile?.sourceDisplayName(for: account) ?? account.server.name) · \(account.userName)") }
+    }
+}
+
+private extension View {
+    // Keep each switch in its own reusable list row, even within a group.
+    func profileAccessRow(first: Bool = true, last: Bool = true) -> some View {
+        let top = first ? CardGeometry.contentRadius : 0
+        let bottom = last ? CardGeometry.contentRadius : 0
+        return padding(.horizontal, 12)
+            .frame(minHeight: 40)
+            .overlay(alignment: .bottom) { if !last { Divider().padding(.horizontal, 12) } }
+            .background(.quinary, in: .rect(topLeadingRadius: top, bottomLeadingRadius: bottom,
+                                             bottomTrailingRadius: bottom, topTrailingRadius: top))
+            .listRowInsets(EdgeInsets())
+            .listRowSeparator(.hidden)
     }
 }
 
@@ -104,31 +119,39 @@ struct MacProfileManagement: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading) {
-            HStack {
-                Text(session.canManageProfiles ? "Manage Profiles" : "Edit Profile").font(.title2.bold())
-                Spacer()
-                Button("Close") { dismiss() }.keyboardShortcut(.cancelAction)
-            }
+        VStack(alignment: .leading, spacing: 12) {
             if let household, session.viewer === household.viewer, !session.switchingProfile,
                let profile = household.profiles.first(where: { $0.id == (selected ?? session.profileID) }),
                let edit = try? household.edit(profile) {
-                MacProfileDraft(session: session, edit: edit, accounts: household.accounts) {
+                HStack(spacing: 12) {
+                    Text(session.canManageProfiles ? "Manage Profiles" : "Edit Profile")
+                        .font(.title2.bold()).accessibilityAddTraits(.isHeader)
+                    Spacer()
                     if household.profiles.count > 1 {
                         Picker("Profile", selection: Binding(get: { profile.id }, set: { selected = $0 })) {
                             ForEach(household.profiles) { Text(verbatim: $0.name).tag($0.id) }
                         }
+                        .labelsHidden().frame(maxWidth: 200, alignment: .trailing)
+                        .disabled(session.player != nil || session.busy)
                     }
-                } householdActions: {
+                }
+                .controlSize(.large)
+                MacProfileDraft(session: session, edit: edit, accounts: household.accounts) {
                     if household.managesHousehold, session.activeProfile?.isKids == false {
                         Section {
-                            if !household.hasParentalPIN {
-                                Button { pin = .create } label: { Text(KidsProfileCopy.parentalPINCreate) }
-                            } else {
-                                Button { pin = .change } label: { Text(KidsProfileCopy.parentalPINChange) }
-                                Button { pin = .remove } label: { Text(KidsProfileCopy.parentalPINRemove) }
+                            VStack(alignment: .leading, spacing: 6) {
+                                if !household.hasParentalPIN {
+                                    Button { pin = .create } label: { Text(KidsProfileCopy.parentalPINCreate) }
+                                } else {
+                                    Button { pin = .change } label: { Text(KidsProfileCopy.parentalPINChange) }
+                                    Button { pin = .remove } label: { Text(KidsProfileCopy.parentalPINRemove) }
+                                }
+                                MacProfileExplanation(text: KidsProfileCopy.parentalPINExplanation)
                             }
-                            MacProfileExplanation(text: KidsProfileCopy.parentalPINExplanation)
+                            .buttonStyle(.bordered)
+                            .padding(.vertical, 10)
+                            .profileAccessRow()
+                            .padding(.top, 12)
                         }
                     }
                     let sources = household.accounts.filter { $0.server.provider == .plex }
@@ -142,14 +165,16 @@ struct MacProfileManagement: View {
                         }
                     }
                 }
-                .disabled(session.player != nil || session.busy)
                 // Scope the draft and PIN proof above the list, not to its reusable rows.
                 .id(profile.id)
                 .id(ObjectIdentifier(household))
+            } else {
+                if failed { Text("Couldn’t open your accounts.") }
+                else { ProgressView() }
+                Button("Close") { dismiss() }.keyboardShortcut(.cancelAction)
             }
-            if failed { Text("Couldn’t open your accounts.") }
         }
-        .padding(20).frame(width: 510, height: 480)
+        .padding(20).frame(width: 510, height: 560)
         .task { reload() }
         .onChange(of: session.viewer.map(ObjectIdentifier.init)) { _, _ in dismiss() }
         .sheet(item: $pin, onDismiss: reload) { action in
@@ -215,10 +240,9 @@ private struct MacProfileUnlock: View {
     }
 }
 
-private struct MacProfileDraft<ProfilePicker: View, HouseholdActions: View>: View {
+private struct MacProfileDraft<HouseholdActions: View>: View {
     let session: MacSession
     let accounts: [Account]
-    let profilePicker: ProfilePicker
     let householdActions: HouseholdActions
     @Environment(\.dismiss) private var dismiss
     @State private var edit: MacHousehold.Edit
@@ -232,10 +256,9 @@ private struct MacProfileDraft<ProfilePicker: View, HouseholdActions: View>: Vie
     @State private var confirmDelete = false
 
     init(session: MacSession, edit: MacHousehold.Edit, accounts: [Account],
-         @ViewBuilder profilePicker: () -> ProfilePicker, @ViewBuilder householdActions: () -> HouseholdActions) {
+         @ViewBuilder householdActions: () -> HouseholdActions) {
         self.session = session
         self.accounts = accounts
-        self.profilePicker = profilePicker()
         self.householdActions = householdActions()
         _edit = State(initialValue: edit)
         _name = State(initialValue: edit.profile.name)
@@ -245,7 +268,6 @@ private struct MacProfileDraft<ProfilePicker: View, HouseholdActions: View>: Vie
 
     var body: some View {
         List {
-            profilePicker
             if edit.needsPIN {
                 MacProfileUnlock(session: session, edit: $edit)
             } else {
@@ -253,8 +275,10 @@ private struct MacProfileDraft<ProfilePicker: View, HouseholdActions: View>: Vie
             }
             householdActions
         }
-        .listStyle(.inset)
-        .environment(\.defaultMinListRowHeight, 37)
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .environment(\.defaultMinListRowHeight, 38)
+        .disabled(session.player != nil || session.busy)
         .lineLimit(nil)
         .textFieldStyle(.roundedBorder)
         .toggleStyle(MacSettingsSwitchStyle())
@@ -262,17 +286,20 @@ private struct MacProfileDraft<ProfilePicker: View, HouseholdActions: View>: Vie
             if edit.canEditAccess { access = session.libraryAccess(for: edit.profile) }
         }
         // A shortcut on a lazy list row only exists while that row is mounted.
-        if !edit.needsPIN {
-            HStack {
-                if let failure { Text(failure) }
-                Spacer()
+        HStack(spacing: 12) {
+            if let failure { Text(failure) }
+            Spacer()
+            Button("Close", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
+            if !edit.needsPIN {
                 Button("Save", action: save)
                     .keyboardShortcut("s")
-                    .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
+                    .disabled(session.player != nil || session.busy ||
+                              name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
                               (name == edit.profile.name && avatar == nil && selected == Set(edit.membership ?? []) &&
                                kids == edit.profile.isKids && libraryChanges.isEmpty))
             }
         }
+        .controlSize(.large).buttonBorderShape(.capsule)
     }
 
     private func save() {
@@ -285,24 +312,32 @@ private struct MacProfileDraft<ProfilePicker: View, HouseholdActions: View>: Vie
     }
 
     @ViewBuilder private var draft: some View {
-        Section {
-            LabeledContent("Name") { TextField("Name", text: $name).labelsHidden() }
-            MacManagedAvatar(profile: edit.profile, choice: $avatar)
-        }
+        MacManagedAvatar(profile: edit.profile, name: $name, choice: $avatar)
+            .listRowSeparator(.hidden)
         if edit.canEditAccess {
-            Section {
+            VStack(alignment: .leading, spacing: 6) {
                 Toggle(isOn: $kids) { Text(KidsProfileCopy.title) }
                     .disabled(!kids && !edit.hasOtherManager)
                 MacProfileExplanation(text: KidsProfileCopy.explanation)
             }
+            .padding(.vertical, 10)
+            .profileAccessRow()
             if !accounts.isEmpty {
                 Section("Servers") {
-                    ForEach(accounts.filter { selected.contains($0.id) && edit.isMapped($0) }) { account in
-                        LabeledContent {
-                            Text(verbatim: edit.profile.homeUserBinding(forPlexAccount: account.id)?.name ?? edit.profile.name)
-                        } label: { Label(edit.profile.sourceDisplayName(for: account), systemImage: "lock") }
+                    let mapped = accounts.filter { selected.contains($0.id) && edit.isMapped($0) }
+                    let visible = mapped + accounts.filter { !edit.isMapped($0) }
+                    ForEach(visible) { account in
+                        Group {
+                            if edit.isMapped(account) {
+                                LabeledContent {
+                                    Text(verbatim: edit.profile.homeUserBinding(forPlexAccount: account.id)?.name ?? edit.profile.name)
+                                } label: { Label(edit.profile.sourceDisplayName(for: account), systemImage: "lock") }
+                            } else {
+                                MacProfileAccount(account: account, profile: edit.profile, selected: $selected)
+                            }
+                        }
+                        .profileAccessRow(first: account.id == visible.first?.id, last: account.id == visible.last?.id)
                     }
-                    MacProfileAccounts(accounts: accounts.filter { !edit.isMapped($0) }, profile: edit.profile, selected: $selected)
                 }
             }
             if let access {
@@ -328,8 +363,20 @@ private struct MacProfileDraft<ProfilePicker: View, HouseholdActions: View>: Vie
 
 private struct MacManagedAvatar: View {
     let profile: Profile
+    @Binding var name: String
     @Binding var choice: MacAvatarChoice?
-    @State private var emoji = false
+    @State private var emoji: Bool
+    @State private var editing = false
+    @State private var hovering = false
+    @FocusState private var focused: Bool
+    @Environment(\.macReduceTransparency) private var opaque
+
+    init(profile: Profile, name: Binding<String>, choice: Binding<MacAvatarChoice?>) {
+        self.profile = profile
+        _name = name
+        _choice = choice
+        _emoji = State(initialValue: profile.avatarEmoji != nil)
+    }
 
     private var preview: Profile {
         var copy = profile
@@ -338,21 +385,50 @@ private struct MacManagedAvatar: View {
     }
 
     var body: some View {
-        DisclosureGroup {
-            Picker("Picture", selection: $emoji) {
-                Text(ProfileAvatarCopy.symbols).tag(false)
-                Text(ProfileAvatarCopy.emoji).tag(true)
-            }.pickerStyle(.segmented)
-            MacAvatarGrid(profile: preview, emoji: emoji, selection: $choice).frame(height: 180)
-            if preview.avatarImageURL == nil && preview.avatarPhotoSource == nil {
-                MacAvatarBackground(profile: preview, accounts: [], selection: $choice)
+        let avatar = preview
+        VStack(spacing: 8) {
+            Button { editing.toggle() } label: {
+                MacProfileAvatar(profile: avatar, size: 100)
+                    .overlay(alignment: .bottom) {
+                        if hovering || focused || editing {
+                            Text(editing ? "Done" : "Edit")
+                                .font(.headline).foregroundStyle(.white)
+                                .lineLimit(1).minimumScaleFactor(0.75)
+                                .frame(maxWidth: .infinity, minHeight: 32)
+                                .background(.black.opacity(opaque ? 1 : 0.6))
+                        }
+                    }
+                    .clipShape(.circle)
+                    .contentShape(.circle)
             }
-        } label: {
-            HStack {
-                MacProfileAvatar(profile: preview, size: 32)
-                Text("Picture")
+            .buttonStyle(.plain)
+            .focused($focused)
+            .onHover { hovering = $0 }
+            .accessibilityLabel(editing ? "Done" : "Picture")
+            .help(editing ? "Done" : "Picture")
+            TextField("Name", text: $name)
+                .labelsHidden().textFieldStyle(.plain)
+                .multilineTextAlignment(.center)
+                .font(.title2.bold())
+                .accessibilityIdentifier("profile-name")
+            if editing {
+                Picker("Picture", selection: $emoji) {
+                    Text(ProfileAvatarCopy.symbols).tag(false)
+                    Text(ProfileAvatarCopy.emoji).tag(true)
+                }
+                .pickerStyle(.segmented).labelsHidden()
+                VStack(alignment: .leading, spacing: 8) {
+                    MacAvatarGrid(profile: avatar, emoji: emoji, selection: $choice)
+                        .id(emoji)
+                }
+                .frame(height: 128)
+                if avatar.avatarImageURL == nil && avatar.avatarPhotoSource == nil {
+                    MacAvatarBackground(profile: avatar, accounts: [], selection: $choice)
+                }
             }
         }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 10)
     }
 }
 
@@ -366,13 +442,15 @@ private struct MacProfileLibraries: View {
     var body: some View {
         let sources = session.accounts.filter { selected.contains($0.id) && edit.canEditLibraries(of: $0) }
         ForEach(sources) { account in
-            if let owner = session.library?.source(account.id), !owner.accountLibraries.isEmpty {
+            if let owner = session.library?.source(account.id), !owner.libraries.isEmpty {
+                let libraries = owner.accountLibraries
                 Section {
-                    ForEach(owner.accountLibraries) { entry in
+                    ForEach(libraries) { entry in
                         Toggle(isOn: Binding(get: { changes[entry.key] ?? access.isEnabled(entry.key) },
                                              set: { changes[entry.key] = $0 })) {
                             entry.library.displayName
                         }
+                        .profileAccessRow(first: entry.key == libraries.first?.key, last: entry.key == libraries.last?.key)
                     }
                 } header: { Text(verbatim: edit.profile.sourceDisplayName(for: account)) }
             }

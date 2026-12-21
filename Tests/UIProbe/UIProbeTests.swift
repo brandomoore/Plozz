@@ -28,12 +28,7 @@ final class UIProbeTests: XCTestCase {
         #if os(macOS)
         let app = try OffscreenProbe(test: self, fixture: fixture)
         defer { app.close() }
-        let ready = switch fixture {
-        case "cards": "watch-indicator-watched"
-        case "playback": "Playback"
-        case let name where name.hasPrefix("view."): name
-        default: "gradient-backgrounds"
-        }
+        let ready = fixture == "controls" ? "show-username" : fixture
         _ = try await app.execute("wait \(ready)")
         #else
         let app = XCUIApplication()

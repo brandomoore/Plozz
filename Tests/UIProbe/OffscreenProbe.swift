@@ -1,11 +1,20 @@
 #if os(macOS)
 import AppKit
-import CoreModels
-import CoreSecureStore
-import FeatureAuthCore
 import SwiftUI
 import XCTest
-@testable import AppShellMac
+
+private struct ProbeControls: View {
+    @State private var showUsername = true
+
+    var body: some View {
+        VStack(spacing: 20) {
+            TrackerConnectedStatus(username: showUsername ? "Viewer" : nil)
+            Toggle("Show username", isOn: $showUsername)
+                .toggleStyle(.checkbox)
+                .accessibilityIdentifier("show-username")
+        }
+    }
+}
 
 /// Unhosted XCTest: no app launch, global input, desktop capture or AX permission.
 @MainActor
@@ -14,13 +23,12 @@ final class OffscreenProbe {
     private let host: NSView
     private let suite = "Plozz.OffscreenProbe.\(UUID().uuidString)"
     private let defaults: UserDefaults
-    private var playbackSession: MacSession?
     private final class Mount {
         var name: String?
     }
     private let mount = Mount()
 
-    init(test: XCTestCase, fixture: String = "settings") throws {
+    init(test: XCTestCase, fixture: String = "controls") throws {
         let application = NSApplication.shared
         if application.activationPolicy() != .prohibited {
             application.setActivationPolicy(.prohibited)
@@ -30,78 +38,31 @@ final class OffscreenProbe {
         }
         let storage = try XCTUnwrap(UserDefaults(suiteName: suite))
         defaults = storage
-        let size: CGSize
-        if fixture.hasPrefix("view.") {
-            size = CGSize(width: 960, height: 780)
-            host = NSHostingView(rootView: FeatureShot(name: fixture) { [mount] in mount.name = fixture }
-                .frame(width: size.width, height: size.height)
-                .background(.background)
-                .defaultAppStorage(storage)
-                .environment(\.accessibilityEnabled, true)
-                .environment(\.locale, Locale(identifier: "en_US")))
-        } else if fixture == "playback" {
-            let session = MacSession(defaults: storage, initialVolume: 0,
-                                     localState: try DurableLocalStateStore(secureStore: InMemorySecureStore()))
-            session.restore { AccountStore(secureStore: InMemorySecureStore()) }
-            session.choosingServer = true
-            let server = MediaServer(id: "fixture", name: "Cinema",
-                                     baseURL: try XCTUnwrap(URL(string: "https://example.invalid")), provider: .jellyfin)
-            try session.connect(UserSession(server: server, userID: "u", userName: "Viewer", deviceID: "test", accessToken: "fixture"))
-            playbackSession = session
-            let viewer = try XCTUnwrap(session.viewer)
-            viewer.appearance.theme = .dark
-            let view = NSHostingView(rootView: MacPlaybackSettings(session: session, page: .playback)
-                .defaultAppStorage(storage)
-                .transaction { $0.disablesAnimations = true }
-                .environment(\.accessibilityEnabled, true)
-                .environment(\.locale, Locale(identifier: "en_US")))
-            view.sizingOptions = []
-            host = view
-            size = CGSize(width: 960, height: 780)
-        } else {
-            switch fixture {
-            case "settings": size = CGSize(width: 540, height: 240)
-            case "cards": size = CGSize(width: 650, height: 530)
-            case "appearance": size = CGSize(width: 650, height: 300)
-            default: throw ProbeError("Unsupported fixture: \(fixture)")
-            }
-            host = Self.appearanceHost(fixture: fixture, size: size, storage: storage)
+        guard fixture == "controls" || fixture.hasPrefix("view.") else {
+            throw ProbeError("Unsupported fixture: \(fixture)")
         }
+        let size = fixture == "controls" ? CGSize(width: 540, height: 240) : CGSize(width: 960, height: 780)
+        host = NSHostingView(rootView: Group { [mount] in
+            if fixture == "controls" {
+                ProbeControls()
+            } else {
+                FeatureShot(name: fixture) { mount.name = fixture }
+            }
+        }
+        .frame(width: size.width, height: size.height)
+        .background(.background)
+        .defaultAppStorage(storage)
+        .transaction { $0.disablesAnimations = true }
+        .environment(\.accessibilityEnabled, true)
+        .environment(\.locale, Locale(identifier: "en_US")))
         panel = test.offscreenWindow(size: size)
         panel.appearance = NSAppearance(named: .darkAqua)
         panel.ignoresMouseEvents = true
         panel.contentView = host
     }
 
-    private static func appearanceHost(fixture: String, size: CGSize, storage: UserDefaults) -> NSView {
-        let viewer = MacViewer(profileID: "guest", defaults: storage)
-        let model = viewer.appearance
-        model.theme = .dark
-        model.gradientEnabled = true
-        return NSHostingView(rootView: VStack(spacing: 12) {
-            if fixture == "cards" {
-                MacCardAppearanceControls(watch: viewer.watchStatus, density: viewer.density)
-                MacCardStyleControl(cards: viewer.cards, watchStatus: viewer.watchStatus)
-            } else {
-                MacThemeControls(model: model)
-                if fixture == "appearance" {
-                    MacTransparencyControl(model: viewer.transparency)
-                }
-            }
-        }
-        .padding(20)
-        .frame(width: size.width, height: size.height)
-        .background { MacPageBackground() }
-        .macAppearance(model)
-        .defaultAppStorage(storage)
-        .transaction { $0.disablesAnimations = true }
-        .environment(\.accessibilityEnabled, true)
-        .environment(\.locale, Locale(identifier: "en_US")))
-    }
-
     func close() {
         panel.close()
-        playbackSession?.library?.deactivate()
         defaults.removePersistentDomain(forName: suite)
     }
 
@@ -201,7 +162,7 @@ final class OffscreenProbe {
 
 @MainActor
 final class OffscreenProbeTests: XCTestCase {
-    func testJPEGTileRendersTheLiveSwitchWithoutShowingThePanel() async throws {
+    func testJPEGTileRendersTheCheckboxWithoutShowingThePanel() async throws {
         let probe = try OffscreenProbe(test: self)
         defer { probe.close() }
         @MainActor
@@ -217,12 +178,12 @@ final class OffscreenProbeTests: XCTestCase {
             return image
         }
 
-        _ = try await probe.execute("wait gradient-backgrounds")
+        _ = try await probe.execute("wait show-username")
         let full = try await capture("jpeg")
-        let before = try await capture("tile gradient-backgrounds")
+        let before = try await capture("tile show-username")
         XCTAssertLessThan(before.pixelsWide * before.pixelsHigh, full.pixelsWide * full.pixelsHigh)
-        _ = try await probe.execute("press gradient-backgrounds")
-        let after = try await capture("tile gradient-backgrounds")
+        _ = try await probe.execute("press show-username")
+        let after = try await capture("tile show-username")
         guard before.pixelsWide == after.pixelsWide, before.pixelsHigh == after.pixelsHigh else {
             return XCTFail("The switch tile changed size after pressing")
         }
@@ -236,11 +197,11 @@ final class OffscreenProbeTests: XCTestCase {
     func testPressChangesOnlyTheHiddenFixtureWithoutActivating() async throws {
         let probe = try OffscreenProbe(test: self)
         defer { probe.close() }
-        let before = try await probe.execute("read gradient-backgrounds")
-        _ = try await probe.execute("press gradient-backgrounds")
-        let after = try await probe.execute("read gradient-backgrounds")
+        let before = try await probe.execute("read show-username")
+        _ = try await probe.execute("press show-username")
+        let after = try await probe.execute("read show-username")
         XCTAssertNotEqual(try XCTUnwrap(before["value"] as? String), try XCTUnwrap(after["value"] as? String))
-        let toggled = try await probe.execute("toggle gradient-backgrounds")
+        let toggled = try await probe.execute("toggle show-username")
         XCTAssertEqual(toggled["previous"] as? String, after["value"] as? String)
         XCTAssertEqual(toggled["value"] as? String, before["value"] as? String)
         XCTAssertFalse(NSApp.isActive)
