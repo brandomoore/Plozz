@@ -293,7 +293,7 @@ print(json.dumps(dict(result="Passed", totalTestCount=1, passedTests=1, failedTe
         self.assertIn(f"MODULE_CACHE_DIR={expected_mod}", first)
         self.assertIn("COMPILER_INDEX_STORE_ENABLE=NO", first)
         self.assertIn("DEBUG_INFORMATION_FORMAT=dwarf", first)
-        self.assertEqual(first[first.index("-jobs") + 1], "8")
+        self.assertEqual(first[first.index("-jobs") + 1], "5")
 
         other = self.root / "second-checkout"
         shutil.copytree(self.root / "tools", other / "tools")
