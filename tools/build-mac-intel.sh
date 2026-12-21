@@ -99,7 +99,10 @@ if [[ "$configuration" == Debug ]]; then
 fi
 settings+=(ENABLE_HARDENED_RUNTIME=YES CODE_SIGN_INJECT_BASE_ENTITLEMENTS=NO)
 if [[ "$identity" != - ]]; then
-    settings+=(OTHER_CODE_SIGN_FLAGS=--timestamp)
+    # SwiftPM resource bundles do not inherit the app project's team.
+    team="$(awk '$1 == "DEVELOPMENT_TEAM:" { print $2 }' project.yml)"
+    [[ "$team" =~ ^[A-Z0-9]{10}$ ]] || { echo 'Expected one development team in project.yml' >&2; exit 1; }
+    settings+=("DEVELOPMENT_TEAM=$team" OTHER_CODE_SIGN_FLAGS=--timestamp)
 fi
 
 python3 tools/run-bounded.py 2400 'Intel Mac Release build' -- xcodebuild -quiet "${settings[@]}" build
