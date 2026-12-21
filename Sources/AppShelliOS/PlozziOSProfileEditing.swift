@@ -148,14 +148,8 @@ private struct ProfileMenu: UIViewRepresentable {
 
     func makeUIView(context: Context) -> Control {
         let control = Control(type: .custom)
-        let anchor = control.menuAnchor
-        anchor.isAccessibilityElement = false
-        anchor.accessibilityElementsHidden = true
-        anchor.showsMenuAsPrimaryAction = true
-        control.addSubview(anchor)
-        control.addAction(UIAction { [weak anchor] _ in
-            anchor?.performPrimaryAction()
-        }, for: .primaryActionTriggered)
+        control.showsMenuAsPrimaryAction = true
+        control.addGestureRecognizer(PressFeedback())
         return control
     }
 
@@ -170,9 +164,13 @@ private struct ProfileMenu: UIViewRepresentable {
             resource.locale = locale
             return String(localized: resource) // l10n:content - UIKit menu titles rebuild when the environment locale changes.
         }
-        let edit = UIAction(title: localized(page.editTitle),
-                            image: UIImage(systemName: "pencil")) { [weak control] _ in
-            control?.actions?.edit()
+        // UIKit can place Edit directly over the avatar. A retry should leave the menu open.
+        let edit = UIAction(
+            title: localized(page.editTitle), image: UIImage(systemName: "pencil"), attributes: .keepsMenuPresented
+        ) { [weak control] _ in
+            guard let control, !control.consumeAvatarRetry() else { return }
+            control.contextMenuInteraction?.dismissMenu()
+            control.actions?.edit()
         }
         edit.accessibilityIdentifier = "\(page.rawValue)-profile-edit"
         let settings = UIAction(title: localized("Settings"),
@@ -180,24 +178,80 @@ private struct ProfileMenu: UIViewRepresentable {
             control?.actions?.settings()
         }
         settings.accessibilityIdentifier = "\(page.rawValue)-profile-settings"
-        control.menuAnchor.menu = UIMenu(children: [edit, settings])
+        control.menu = UIMenu(children: [edit, settings])
     }
 
     static func dismantleUIView(_ control: Control, coordinator: ()) {
         control.actions = nil
-        control.menuAnchor.contextMenuInteraction?.dismissMenu()
+        control.stopObserving()
+        control.contextMenuInteraction?.dismissMenu()
     }
 
-    final class Control: UIButton {
-        let menuAnchor = UIButton(type: .custom)
+    // The transparent menu button has no image for UIKit to dim. Show touch-down
+    // feedback without waiting for scroll tracking or recognizing a gesture.
+    private final class PressFeedback: UIGestureRecognizer {
+        override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+            guard let view else { return }
+            view.layer.cornerRadius = min(view.bounds.width, view.bounds.height) / 2
+            view.backgroundColor = .label.withAlphaComponent(0.18)
+        }
+
+        override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
+            state = .failed
+        }
+
+        override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) {
+            state = .failed
+        }
+
+        override func reset() {
+            view?.backgroundColor = .clear
+            super.reset()
+        }
+    }
+
+    final class Control: UIButton, UIGestureRecognizerDelegate {
         var locale: Locale?
         var actions: ProfileMenu?
+        private var isAvatarRetry = false
 
-        // UIKit can put Edit over the trigger even with a custom menuAttachmentPoint.
-        // Anchor below it instead of dropping choices during the opening animation.
-        override func layoutSubviews() {
-            super.layoutSubviews()
-            menuAnchor.frame = bounds.offsetBy(dx: 0, dy: bounds.height + PlozziOSPageHeaderLayout.actionSpacing / 2)
+        private lazy var retryObserver: UITapGestureRecognizer = {
+            let tap = UITapGestureRecognizer()
+            tap.delegate = self
+            return tap
+        }()
+
+        // The menu receives the second touch, not the button. Observe UIKit's
+        // tap sequence without claiming touches or delaying other selections.
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            isAvatarRetry = touch.tapCount > 1 && bounds.contains(touch.location(in: self))
+            return false
+        }
+
+        func consumeAvatarRetry() -> Bool {
+            defer { isAvatarRetry = false }
+            return isAvatarRetry
+        }
+
+        func stopObserving() {
+            retryObserver.view?.removeGestureRecognizer(retryObserver)
+            isAvatarRetry = false
+        }
+
+        override func contextMenuInteraction(
+            _ interaction: UIContextMenuInteraction, willDisplayMenuFor configuration: UIContextMenuConfiguration,
+            animator: (any UIContextMenuInteractionAnimating)?
+        ) {
+            super.contextMenuInteraction(interaction, willDisplayMenuFor: configuration, animator: animator)
+            window?.addGestureRecognizer(retryObserver)
+        }
+
+        override func contextMenuInteraction(
+            _ interaction: UIContextMenuInteraction, willEndFor configuration: UIContextMenuConfiguration,
+            animator: (any UIContextMenuInteractionAnimating)?
+        ) {
+            stopObserving()
+            super.contextMenuInteraction(interaction, willEndFor: configuration, animator: animator)
         }
     }
 }
