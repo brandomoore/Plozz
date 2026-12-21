@@ -70,7 +70,7 @@ struct MacCustomRowResults: View {
                         Menu("Sort By", systemImage: "arrow.up.arrow.down") {
                             HomeContentSortOptions(query: query)
                         }.fixedSize()
-                        Menu("Filter", systemImage: "line.3.horizontal.decrease.circle") {
+                        Menu("Filter", systemImage: "line.3.horizontal.decrease") {
                             HomeContentFilterOptions(query: query)
                         }.fixedSize()
                     }

@@ -62,7 +62,7 @@ final class ServerPhotoRefresh {
                     try check()
                     let aliases = PhotoAliases(accounts: hub.accounts, profiles: profiles.profiles)
                     if account.server.provider == .plex {
-                        guard let token = hub.accountStore.token(for: account.id) else { throw AppError.unauthorized }
+                        guard let token = hub.accountStore.plexAccountToken(for: account.id) else { throw AppError.unauthorized }
                         let client = plexClient(account.deviceID)
                         var needsSavedAccountPhoto = false
                         do {

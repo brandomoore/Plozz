@@ -46,11 +46,11 @@ final class MacPlexHome {
 
     func users(for account: Account, store: AccountStore) async throws -> [PlexHomeUser] {
         guard account.server.provider == .plex, store.loadAccounts().contains(account),
-              let token = store.token(for: account.id) else { throw AppError.accessRestricted }
+              let token = store.plexAccountToken(for: account.id) else { throw AppError.accessRestricted }
         try OfflineMode.shared.requireNetworkAccess()
         let users = try await client(store.deviceID()).homeUsers(authToken: token)
         try Task.checkCancellation()
-        guard store.loadAccounts().contains(account), store.token(for: account.id) == token,
+        guard store.loadAccounts().contains(account), store.plexAccountToken(for: account.id) == token,
               Set(users.map(\.id)).count == users.count else { throw AppError.accessRestricted }
         return users
     }
@@ -79,7 +79,7 @@ final class MacPlexHome {
             }
             guard let user = roster.first(where: { $0.id == userID }), user.pinRequirementVerified == true,
                   !profile.isKids || binding != nil || imported != nil || user.isRestricted,
-                  let ownerToken = store.token(for: account.id) else { throw AppError.accessRestricted }
+                  let ownerToken = store.plexAccountToken(for: account.id) else { throw AppError.accessRestricted }
             let response = challenge == account && user.requiresPIN ? pin : nil
             if user.requiresPIN && response == nil { return account }
             let auth = client(store.deviceID())
@@ -88,7 +88,7 @@ final class MacPlexHome {
             guard let serverToken = try await auth.serverAccessToken(forServerID: account.server.id, authToken: token)
             else { throw AppError.accessRestricted }
             try check()
-            guard store.token(for: account.id) == ownerToken else { throw AppError.accessRestricted }
+            guard store.plexAccountToken(for: account.id) == ownerToken else { throw AppError.accessRestricted }
             request.grants[account.id] = .init(source: account, user: user, discoverToken: token, serverToken: serverToken)
         }
         return nil
