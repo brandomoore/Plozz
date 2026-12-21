@@ -118,6 +118,11 @@ struct ArtistProvider: MediaProvider, MusicSearchProvider {
     )
 
     func musicItems(in containerID: String, kind: MusicItemKind, page: PageRequest) async throws -> MusicPage {
+        if albumPlayback, kind == .playlist {
+            let playlists = ["Daybreak", "Evening", "Focus", "Midnight", "Radio", "Summer", "Travel", "Weekend"]
+                .map { MusicPlaylist(id: $0, title: $0, artworkURL: Self.playlistCover, trackCount: 12, totalDuration: 1440) }
+            return MusicPage(playlists: playlists, totalCount: playlists.count)
+        }
         if albumPlayback, kind != .album { return MusicPage() }
         if albumPlayback { return MusicPage(albums: [album], totalCount: 1) }
         if kind == .album, containerID == "artist" { return MusicPage(albums: [album], totalCount: 1) }
@@ -138,7 +143,12 @@ struct ArtistProvider: MediaProvider, MusicSearchProvider {
         return MusicAlbum(id: "album", title: "The Gods We Can Touch", artistName: "Aurora", artworkURL: Self.artwork)
     }
 
-    func recentlyPlayed(limit: Int) async throws -> [MusicAlbum] { albumPlayback ? [album] : [] }
+    func recentlyPlayed(limit: Int) async throws -> [MusicAlbum] {
+        guard albumPlayback else { return [] }
+        return [album] + ["Sunrise", "Twilight", "Cloud Nine", "Dusk", "Skyline", "White Night"].map {
+            MusicAlbum(id: $0, title: $0, artistName: "The Sky", artworkURL: Self.artwork)
+        }
+    }
 
     func tracks(in containerID: String) async throws -> [MusicTrack] {
         if albumPlayback {
@@ -160,6 +170,7 @@ struct ArtistProvider: MediaProvider, MusicSearchProvider {
     }
 
     private static let artwork = image(symbol: "music.mic", color: .systemIndigo, height: 180)
+    private static let playlistCover = image(symbol: "music.note.list", color: .systemOrange, height: 180)
     private static let movie = image(symbol: "film", color: .systemTeal, height: 270)
     private static let show = image(symbol: "tv", color: .systemPurple, height: 270)
 

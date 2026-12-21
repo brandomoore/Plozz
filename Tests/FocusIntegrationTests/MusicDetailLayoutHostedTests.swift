@@ -1,6 +1,6 @@
 @testable import AppShell
 import CoreModels
-import CoreUI
+@testable import CoreUI
 import FeatureMusic
 import SwiftUI
 import UIKit
@@ -12,10 +12,64 @@ final class MusicDetailLayoutHostedTests: XCTestCase {
     func testTopBarAlbumLayout() async throws { try await checkAlbum(in: .tabBar) }
     func testNativeSidebarDestinationAlbumLayout() async throws { try await checkAlbum(in: .sidebar) }
 
+    func testHidingPinnedRailKeepsMusicLandingArtworkInPlace() async throws {
+        try await withMusic(in: .rail, openAlbum: false) { window, _, chrome, _ in
+            func covers(in view: UIView) -> [NativePosterButton] {
+                if let poster = view as? NativePosterButton { return [poster] }
+                return view.subviews.flatMap { covers(in: $0) }
+            }
+            let deadline = ContinuousClock.now + .seconds(5)
+            var previous: [CGRect] = []
+            var stable = 0
+            while stable < 3, ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(30))
+                let posters = covers(in: window)
+                let frames = posters.map { $0.convert($0.bounds, to: window) }
+                let loaded = posters.allSatisfy { $0.image != nil && $0.image !== NativePosterArtworkBitmap.placeholder }
+                stable = loaded && frames.count >= 2 && frames == previous ? stable + 1 : 0
+                previous = frames
+            }
+            guard stable == 3 else { return XCTFail("Music rows did not settle.") }
+            let snapshots = try covers(in: window).map { poster in
+                (poster, try XCTUnwrap(poster.image), poster.convert(poster.bounds, to: window))
+            }
+            // Isolate the shell's depth change from UIKit's whole-page transition.
+            for depth in [1, 0] {
+                chrome.setStackDepth(depth)
+                let end = ContinuousClock.now + .milliseconds(500)
+                repeat {
+                    try await Task.sleep(for: .milliseconds(16))
+                    for (poster, image, frame) in snapshots {
+                        guard poster.window === window, poster.image === image,
+                              poster.convert(poster.bounds, to: window) == frame else {
+                            return XCTFail("Hiding the sidebar moved or repainted the retained Music artwork.")
+                        }
+                    }
+                } while ContinuousClock.now < end
+            }
+        }
+    }
+
     private func checkAlbum(in style: NavigationStyle) async throws {
+        try await withMusic(in: style, openAlbum: true) { window, controller, _, library in
+            let before = try await measure(window, style: style, playing: false)
+            // Install a paused queue without resolving a stream or opening the player.
+            controller.play(tracks: library.tracks, startIndex: 0, resolveStreamURL: { _ in nil })
+            controller.pause()
+            let after = try await measure(window, style: style, playing: true)
+            XCTAssertLessThan(after.top, before.top)
+            XCTAssertEqual(before.top - after.top, (after.height - before.height) / 2, accuracy: 2)
+        }
+    }
+
+    private func withMusic(
+        in style: NavigationStyle, openAlbum: Bool,
+        check: (UIWindow, AudioPlaybackController, NavigationChromeModel, AlbumLibrary) async throws -> Void
+    ) async throws {
         let library = AlbumLibrary(cover: try await cachedCover())
         let navigation = MusicNavigation()
-        navigation.open(.album(library.album))
+        if openAlbum { navigation.open(.album(library.album)) }
+        let chrome = NavigationChromeModel()
         let controller = AudioPlaybackController()
         let music = MusicTabView(
             accounts: [ResolvedAccount(account: Account(id: "music", from: library.session), provider: library)],
@@ -29,7 +83,7 @@ final class MusicDetailLayoutHostedTests: XCTestCase {
         window.frame = scene.screen.bounds
         window.overrideUserInterfaceStyle = .dark
         window.rootViewController = UIHostingController(rootView:
-            MusicDetailShell(style: style, music: AnyView(music))
+            MusicDetailShell(style: style, music: AnyView(music), chrome: chrome)
                 .environment(\.plozzNavigationStyle, style)
                 .environment(\.themePalette, .dark)
         )
@@ -41,13 +95,7 @@ final class MusicDetailLayoutHostedTests: XCTestCase {
             previous?.makeKeyAndVisible()
         }
 
-        let before = try await measure(window, style: style, playing: false)
-        // Install a paused queue without resolving a stream or opening the player.
-        controller.play(tracks: library.tracks, startIndex: 0, resolveStreamURL: { _ in nil })
-        controller.pause()
-        let after = try await measure(window, style: style, playing: true)
-        XCTAssertLessThan(after.top, before.top)
-        XCTAssertEqual(before.top - after.top, (after.height - before.height) / 2, accuracy: 2)
+        try await check(window, controller, chrome, library)
     }
 
     private func measure(
@@ -138,7 +186,7 @@ final class MusicDetailLayoutHostedTests: XCTestCase {
 private struct MusicDetailShell: View {
     let style: NavigationStyle
     let music: AnyView
-    @State private var chrome = NavigationChromeModel()
+    let chrome: NavigationChromeModel
     @State private var handoff = NavigationDestinationFocusHandoff()
     @State private var selection = NavigationRailDestination.music
     private let destinations: [NavigationRailDestination] = [.home, .music, .search]
@@ -197,7 +245,11 @@ private struct AlbumLibrary: MediaProvider, MusicProvider {
     func tracks(in containerID: String) async throws -> [CoreModels.MusicTrack] { tracks }
     func musicLibraries() async throws -> [MediaLibrary] { [] }
     func musicItems(in containerID: String, kind: MusicItemKind, page: PageRequest) async throws -> MusicPage {
-        kind == .album ? MusicPage(albums: [album]) : MusicPage()
+        switch kind {
+        case .album: MusicPage(albums: [album])
+        case .playlist: MusicPage(playlists: [MusicPlaylist(id: "list", title: "Summer", artworkURL: cover)])
+        default: MusicPage()
+        }
     }
     func audioPlaybackInfo(for trackID: String, queueContext: [String]?) async throws -> AudioPlaybackRequest { throw AppError.notFound }
     func libraries() async throws -> [MediaLibrary] { [] }

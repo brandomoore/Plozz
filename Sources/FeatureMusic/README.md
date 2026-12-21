@@ -43,7 +43,9 @@ when TV focus cannot reach the footer. Each source advances only after a
 successful page. A failed source can be retried without losing loaded cards
 or blocking other sources. Single-library artist grids keep the server's order.
 
-On Apple TV, album and playlist pages center the artwork, details, controls
+On Apple TV, the Music landing page keeps the root sidebar inset during pushes
+and returns so visible covers keep their size while the rail hides. Pushed
+pages use the full width. Album and playlist pages center the artwork, details, controls
 and optional Now Playing card together. The track list starts at the artwork's
 top edge under all three navigation styles. Selecting a song opens the shell's
 player directly. Back closes it without stopping playback; returning to a

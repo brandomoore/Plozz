@@ -24,6 +24,9 @@ private enum MusicLayout {
 struct MusicLandingView<LandingActions: View>: View {
     @State var viewModel: MusicLandingViewModel
     @State private var retryRevision = 0
+    #if os(tvOS)
+    @Environment(\.plozzNavigationRootContentInset) private var rootInset
+    #endif
     let controller: AudioPlaybackController
     let onSelectRoute: (MusicRoute) -> Void
     let onPlayTrack: (MusicTrack) -> Void
@@ -93,6 +96,10 @@ struct MusicLandingView<LandingActions: View>: View {
         )
         #if os(tvOS)
         ScrollView { sections }
+            // Hiding the rail must not resize and rebake every visible cover mid-push.
+            .transformEnvironment(\.plozzNavigationContentInset) { inset in
+                if let rootInset { inset = rootInset }
+            }
             .scrollClipDisabled()
             .scrollsTopNavigation()
         #else

@@ -100,8 +100,11 @@ nonzero layout, not async loading: for a loaded state, use
 Use `--fixture view.my-feature` for the corresponding direct warm session.
 
 For TV music, use `view.music-rail`, `view.music-top` or `view.music-sidebar`
-with the same silent album. Check that Back restores the album, then its
-origin, without stopping playback. For Search, compare `search-results` and
+with the same silent album and playlist rows. From Northern Lights, press
+Down to Daybreak and open it. Check the first push in a fresh process: neither
+row should resize or flash gray as the sidebar hides. In the album playback
+route below, check that Back restores the album, then its origin, without
+stopping playback. For Search, compare `search-results` and
 `search-results-seerr` with `--view --only tv iphone ipad duo`.
 
 ```sh
