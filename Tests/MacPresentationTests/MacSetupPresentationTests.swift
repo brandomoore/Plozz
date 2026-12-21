@@ -2693,6 +2693,155 @@ final class MacSetupPresentationTests: XCTestCase {
         XCTAssertFalse(requests.contains { $0.target.hasPrefix("/Audio/") })
     }
 
+    private func sidebarPanel(_ size: CGSize) -> NSPanel {
+        let window = backgroundFixturePanel(size: size)
+        window.styleMask.insert(.fullSizeContentView)
+        window.titleVisibility = .hidden
+        window.titlebarAppearsTransparent = true
+        window.setContentSize(size)
+        return window
+    }
+
+    func testSidebarArtworkAndSettingsBackground() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let session = MacSession(defaults: defaults, initialVolume: 0)
+        session.restore { AccountStore(secureStore: InMemorySecureStore()) }
+        session.choosingServer = true
+        let server = MediaServer(id: "home", name: "Cinema", baseURL: try XCTUnwrap(URL(string: "https://example.invalid")), provider: .plex)
+        try session.connect(.init(server: server, userID: "u", userName: "Viewer", deviceID: "test", accessToken: "fixture"))
+        session.choosingServer = false
+        let library = try XCTUnwrap(session.library)
+        defer { library.deactivate() }
+        let viewer = library.viewer
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(suite + ".tiff")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let art = LinearGradient(colors: [.indigo, .purple, .orange], startPoint: .bottomLeading, endPoint: .topTrailing)
+            .overlay(alignment: .trailing) {
+                Image(systemName: "mountain.2.fill").resizable().scaledToFit()
+                    .foregroundStyle(.white.opacity(0.4)).padding(60)
+            }.frame(width: 1280, height: 720)
+        try XCTUnwrap(ImageRenderer(content: art).nsImage?.tiffRepresentation).write(to: url)
+        for pixels in [560, 2560] {
+            _ = try await library.artwork.image(url: url, maxPixels: pixels, library: library)
+        }
+        viewer.hero.settings.sources = [.continueWatching]
+        viewer.hero.settings.autoAdvance = false
+        viewer.heroBackground.settings.homeTrailerEnabled = false
+        library.loaded = true
+        library.home.setGlobalRowEnabled(false, for: .watchlist)
+        library.continuing = (1...10).map { index in
+            MediaItem(id: "\(index)", title: "Daybreak \(index)", kind: .movie,
+                      overview: "A journey through the mountains to the ocean.", productionYear: 2026,
+                      genres: ["Adventure"], runtime: 5400, resumePosition: 1200,
+                      backdropURL: url).taggingSource(library.account.id)
+        }
+        viewer.appearance.theme = .dark
+        let home = sidebarPanel(.init(width: 1240, height: 800))
+        defer { home.close() }
+        home.toolbarStyle = .unified
+        func content() -> some View {
+            MacBrowser(library: library)
+                .environment(session).defaultAppStorage(defaults).macAppearance(viewer.appearance)
+                .macAppearancePreferences(viewer).environment(\._accessibilityReduceMotion, true)
+        }
+        let browser = NSHostingView(rootView: content())
+        browser.sizingOptions = []
+        home.contentView = browser
+        home.orderBack(nil)
+        _ = try await renderedPoint("Continue Watching", in: browser)
+        let hero = try await compositedFixture(home)
+        try attach(hero, name: "Sidebar-Hero")
+        let scale = hero.pixelsWide / 1240
+        func purple(_ image: NSBitmapImageRep, x: Int, y: Int) throws -> CGFloat {
+            let pixel = try XCTUnwrap(image.colorAt(x: x * scale, y: y * scale)?.usingColorSpace(.sRGB))
+            return pixel.blueComponent - pixel.greenComponent
+        }
+        if #available(macOS 26, *), !NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency {
+            XCTAssertGreaterThan(try purple(hero, x: 140, y: 200), 0.12)
+        }
+        viewer.transparency.preference = .off
+        browser.rootView = content()
+        _ = try await renderedPoint("Continue Watching", in: browser)
+        let opaque = try await compositedFixture(home)
+        try attach(opaque, name: "Sidebar-Reduced")
+        XCTAssertLessThan(try purple(opaque, x: 140, y: 200), 0.08)
+        viewer.transparency.preference = .system
+        home.orderOut(nil)
+        try await checkPosterPaging(session: session, library: library, url: url)
+        try await checkSettingsBackground(session: session, viewer: viewer, defaults: defaults)
+    }
+
+    private func checkPosterPaging(session: MacSession, library: MacLibrary, url: URL) async throws {
+        let posters = (0..<20).map { index in
+            let item = library.continuing[index % library.continuing.count]
+            var poster = item
+            poster.id = "poster-\(index)"
+            poster.title = "Daybreak \(index + 1)"
+            poster.posterURL = url
+            return poster
+        }
+        let row = NSHostingView(rootView: MacCardRail(title: Text("Watchlist"), customTitle: nil, hovered: true) { width in
+            ForEach(posters, id: \.stablePresentationID) { item in
+                MacPoster(item: item, captionView: .watchlist, open: { _ in XCTFail("Arrow opened a poster") })
+                    .frame(width: width)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background { MacPageBackground() }
+        .environment(session).macAppearance(library.viewer.appearance).environment(\._accessibilityReduceMotion, true))
+        row.sizingOptions = []
+        let railWindow = backgroundFixturePanel(size: .init(width: 1357, height: 305))
+        defer { railWindow.close() }
+        railWindow.contentView = row
+        railWindow.orderBack(nil)
+        _ = try await renderedPoint("Daybreak 1", in: row)
+        let rail = try XCTUnwrap(firstView(NSScrollView.self, in: row))
+        let firstX = rail.contentView.bounds.minX
+        let midpoint = rail.convert(rail.bounds, to: nil).maxY - 105
+        try click(railWindow, at: .init(x: 1357 - 18, y: midpoint + 18))
+        try await waitFor("Poster arrow did not advance a page") { rail.contentView.bounds.minX - firstX > 1270 }
+        _ = try await renderedPoint("Daybreak 10", in: row)
+        try attach(await compositedFixture(railWindow), name: "Sidebar-Posters")
+        try click(railWindow, at: .init(x: 18, y: midpoint + 18))
+        try await waitFor("Poster arrow did not restore the first card") { abs(rail.contentView.bounds.minX - firstX) < 1 }
+        try attach(await compositedFixture(railWindow), name: "Sidebar-Watchlist")
+        for width in [555, 1035, 1523] {
+            railWindow.setContentSize(.init(width: width, height: 305))
+            let layout = MacRailLayout(width: CGFloat(width) - MacRailLayout.inset, scale: 1)
+            try await waitFor("Poster layout did not settle after resize") {
+                guard let document = rail.documentView else { return false }
+                return abs(document.bounds.width - (CGFloat(posters.count) * layout.pitch - layout.spacing + layout.trailingInset)) < 1
+            }
+            _ = try await renderedPoint("Daybreak 1", in: row)
+            try attach(await compositedFixture(railWindow), name: "Sidebar-Watchlist-\(width)")
+        }
+    }
+
+    private func checkSettingsBackground(session: MacSession, viewer: MacViewer, defaults: UserDefaults) async throws {
+        for theme in [AppTheme.dark, .light, .pureBlack] {
+            viewer.appearance.theme = theme
+            viewer.appearance.gradientEnabled = theme != .pureBlack
+            let settings = sidebarPanel(.init(width: 800, height: 650))
+            defer { settings.close() }
+            let host = NSHostingView(rootView: MacPlaybackSettings(session: session).defaultAppStorage(defaults)
+                .environment(\.locale, Locale(identifier: "en_US")).environment(\._accessibilityReduceMotion, true))
+            host.sizingOptions = []
+            settings.contentView = host
+            settings.orderBack(nil)
+            _ = try await renderedPoint("Gradient Backgrounds", in: host)
+            let image = try await compositedFixture(settings)
+            try attach(image, name: "Settings-\(theme.rawValue)")
+            let factor = image.pixelsWide / 800
+            for y in [30, 620] {
+                let left = try XCTUnwrap(image.colorAt(x: 193 * factor, y: y * factor)?.usingColorSpace(.sRGB))
+                let right = try XCTUnwrap(image.colorAt(x: 208 * factor, y: y * factor)?.usingColorSpace(.sRGB))
+                XCTAssertEqual(left.blueComponent, right.blueComponent, accuracy: 0.015, "Settings sidebar obscures the background")
+            }
+        }
+    }
+
     func testConnectedLibraryAppearanceAndProfileSteps() async throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -3121,7 +3270,8 @@ final class MacSetupPresentationTests: XCTestCase {
                         return [278, 1710].allSatisfy { point in
                             guard let color = image.colorAt(x: Int(CGFloat(point) * window.backingScaleFactor), y: y)?
                                 .usingColorSpace(.sRGB) else { return false }
-                            return color.greenComponent > color.redComponent + 0.3
+                            return point == 278 ? color.greenComponent > color.redComponent + 0.3
+                                : color.redComponent > color.blueComponent + 0.3
                         }
                     }
                     let actor = try await compositedFixture(window)
@@ -6666,7 +6816,9 @@ final class MacSetupPresentationTests: XCTestCase {
             }
         }
         let sidebar = try rgb(124, height - 56)
-        for y in [height - 49, height - 48, height - 24] {
+        let divider = try rgb(124, height - 49)
+        XCTAssertGreaterThan(abs(sidebar[0] - divider[0]), 0.025, "Missing divider above the profile")
+        for y in [height - 51, height - 45, height - 24] {
             for (above, below) in zip(sidebar, try rgb(124, y)) {
                 XCTAssertEqual(above, below, accuracy: 0.012, "Profile footer seam at y=\(y)")
             }

@@ -27,6 +27,7 @@ extension View {
                 .imageScale(.large)
                 .environment(\.defaultMinListRowHeight, MacPageLayout.sidebarRowHeight)
                 .scrollContentBackground(.hidden)
+            Divider()
             footer()
         }
     }

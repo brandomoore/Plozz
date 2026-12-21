@@ -102,6 +102,7 @@ struct MacResumeCardFace: View {
             VStack(alignment: .leading, spacing: spacing) {
                 artwork.aspectRatio(style.macCardAspect, contentMode: .fit)
                     .fixedSize(horizontal: false, vertical: true)
+                    .anchorPreference(key: MacPlayerArtworkBounds.self, value: .bounds) { $0 }
                 caption
             }
             .fixedSize(horizontal: false, vertical: true)

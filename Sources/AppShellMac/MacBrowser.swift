@@ -1584,7 +1584,7 @@ struct MacHomeRowEditor: View {
 extension CollectionSection.CardStyle {
     var macWidth: CGFloat {
         switch self {
-        case .poster: 160
+        case .poster: 144
         case .landscape: 260
         case .featured: 340
         }
@@ -1689,6 +1689,18 @@ struct MacHeroPager: View {
     }
 }
 
+private struct MacHeroSidebarExtension: ViewModifier {
+    @Environment(\.macReduceTransparency) private var opaque
+
+    func body(content: Content) -> some View {
+        if #available(macOS 26, *) {
+            content.backgroundExtensionEffect(isEnabled: !opaque)
+        } else {
+            content
+        }
+    }
+}
+
 private struct MacHeroPull: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -1777,6 +1789,7 @@ struct MacHero: View {
             .mask {
                 HeroArtworkFade.gradient(isLight: palette.isLight, start: HeroArtworkFade.start(isLight: palette.isLight))
             }
+            .modifier(MacHeroSidebarExtension())
             .modifier(MacHeroPull())
             .allowsHitTesting(false)
             .overlay(alignment: .bottomLeading) {
@@ -2408,10 +2421,9 @@ extension EnvironmentValues {
 }
 
 struct MacRailLayout: Equatable {
-    // Keep the entire button clear of the expanded overlay scroller on either side.
     static let scrollerClearance: CGFloat = 16
     static let arrowWidth: CGFloat = 28
-    static let inset = scrollerClearance + arrowWidth + 4
+    static let inset: CGFloat = 48
     let count: Int
     let spacing: CGFloat
     let cardWidth: CGFloat
@@ -2459,13 +2471,15 @@ struct MacRailArrow: View {
         Button(action: action) {
             Image(systemName: forward ? "chevron.compact.right" : "chevron.compact.left")
                 .flipsForRightToLeftLayoutDirection(true)
-                .font(.system(size: 32, weight: .semibold))
-                .foregroundStyle(palette.primaryText)
-                .frame(width: MacRailLayout.arrowWidth, height: 64)
-                .background {
-                    Capsule().fill(.regularMaterial)
-                }
+                .font(.system(size: 26, weight: .medium))
+                .foregroundStyle(palette.primaryText.opacity(hovered || focused ? 1 : 0.75))
+                .frame(width: MacRailLayout.arrowWidth, height: 52)
+                .background { Capsule().fill(.regularMaterial) }
                 .opacity(rowHovered || hovered || focused ? 1 : 0)
+                .frame(width: MacRailLayout.inset)
+                // Keep the outer strip available to the expanding system scroller.
+                .frame(width: MacRailLayout.inset - MacRailLayout.scrollerClearance,
+                       alignment: forward ? .leading : .trailing)
                 .contentShape(.rect)
         }
         .buttonStyle(.plain)
@@ -2536,6 +2550,7 @@ struct MacCardRail<Cards: View>: View {
     var browse: MacRailDestination?
     var loadingCard: MacPosterSkeleton?
     var loadMore: (@MainActor () async -> Void)?
+    @State var hovered = false
     @ViewBuilder let cards: (CGFloat) -> Cards
     private let inset = MacRailLayout.inset
     @Environment(\.macCardScale) private var scale
@@ -2545,7 +2560,6 @@ struct MacCardRail<Cards: View>: View {
     @State private var pagingAnimation = false
     @State private var pendingPage: Subview.ID?
     @State private var viewportWidth: CGFloat?
-    @State private var hovered = false
     @State private var visible = false
 
     var body: some View {
@@ -2636,18 +2650,23 @@ struct MacCardRail<Cards: View>: View {
         .task(id: boundary) {
             if boundary != nil { await loadMore?() }
         }
-        .overlay(alignment: .leading) {
-            if let previous = paging.previous {
-                MacRailArrow(forward: false, heading: heading, rowHovered: hovered) {
-                    scroll(to: cells[previous].id)
+        .overlayPreferenceValue(MacPlayerArtworkBounds.self) { bounds in
+            GeometryReader { proxy in
+                let center = bounds.map { proxy[$0].midY } ?? proxy.size.height / 2
+                HStack(spacing: 0) {
+                    if let previous = paging.previous {
+                        MacRailArrow(forward: false, heading: heading, rowHovered: hovered) {
+                            scroll(to: cells[previous].id)
+                        }
+                    }
+                    Spacer(minLength: 0)
+                    if let next = paging.next {
+                        MacRailArrow(forward: true, heading: heading, rowHovered: hovered) {
+                            scroll(to: cells[next].id)
+                        }
+                    }
                 }
-            }
-        }
-        .overlay(alignment: .trailing) {
-            if let next = paging.next {
-                MacRailArrow(forward: true, heading: heading, rowHovered: hovered) {
-                    scroll(to: cells[next].id)
-                }
+                .position(x: proxy.size.width / 2, y: center)
             }
         }
     }
@@ -2720,6 +2739,7 @@ struct MacPoster: View {
         let card = VStack(alignment: .leading, spacing: 8) {
             MacCardFace(item: item, style: style, titleLogo: appearance.titleLogo, showsCaption: showsCaption,
                         area: captionView.artworkArea, seerConnected: status.seerConnected)
+                .anchorPreference(key: MacPlayerArtworkBounds.self, value: .bounds) { $0 }
             if showsCaption {
                 Text(verbatim: title).font(.headline).lineLimit(1)
                 if let source { Text(verbatim: source).lineLimit(1).foregroundStyle(.secondary) }

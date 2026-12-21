@@ -542,13 +542,14 @@ Continue Watching, Recently Added, Watchlist and random picks from enabled
 libraries. The selected title stays in place while it remains in the lineup.
 Use **Toggle Sidebar** or Control-Command-S to hide or show the sidebar.
 In fullscreen, move the pointer to the top edge to reveal the toolbar.
-The sidebar gear opens Settings (Command-comma). The profile picture opens
-profile and server actions.
+Below the sidebar divider, the gear opens Settings (Command-comma) and
+the profile picture opens profile and server actions.
 The sidebar, profile footer and content share one window background that
 extends behind the native window controls. **Gradient Backgrounds** uses
 the theme mesh across the whole window. Turn it off for a solid color.
-Home and detail artwork reaches the top edge; other
-pages keep interactive rows clear of the controls.
+On macOS 26 and later, Home and detail artwork extends behind the
+translucent sidebar. Reducing transparency turns off the reflection.
+Other pages keep interactive rows clear of the window controls.
 Home shares the iPad-on-Mac top alignment, responsive height and mirrored
 slide motion, leaving the first row visible. Reduce Motion switches titles
 without sliding. The artwork and shading dissolve together into the page.
@@ -559,7 +560,9 @@ manual move to finish before starting a fresh countdown. It uses
 the shared Core Animation fill. Pointer movement pauses progress; playback,
 inactive windows, keyboard focus, Reduce Motion and VoiceOver stop rotation.
 Click a row title or its chevron to open the full row when available.
-Hover over a browse row to reveal arrows just inside the scrollbar.
+Hover over a browse row to reveal paging arrows centered on the artwork,
+not the captions. Poster rows fit around a 144-point preferred width at
+the default display size, with 20 points between posters.
 Click an arrow to move one page, or scroll horizontally with the trackpad.
 Rows snap to the leading card after scrolling. Movie
 and episode cards in Continue Watching reserve the same artwork and caption
@@ -634,7 +637,8 @@ server refresh from the context menu of a supported library title or episode.
 The Watchlist remembers its sort order and media filter
 for each profile. Renaming the Watchlist row in Customize Home also changes
 the sidebar label and page heading. Clear the row name to restore Watchlist.
-Settings shows the active profile below search. Use its menu to switch profiles.
+Settings shares one background across its sidebar and controls. The
+active profile appears below search. Use its menu to switch profiles.
 Watching, Personalization and Connections follow the shared category order.
 Manage Plozz groups Profiles, iCloud Sync and Metadata Providers. Only available
 pages appear. Playback follows the same section order as iPad and Apple TV:

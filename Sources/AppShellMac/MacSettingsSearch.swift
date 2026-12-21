@@ -342,7 +342,6 @@ struct MacSettingsNavigation<Destination: View>: View {
                 }
             }
             .frame(width: 200)
-            .background(.bar, ignoresSafeAreaEdges: .all)
             Divider()
             VStack(spacing: 0) {
                 MacSettingsHeader(page: visible?.page, account: visible?.tracker?.trackerAccount?.name,

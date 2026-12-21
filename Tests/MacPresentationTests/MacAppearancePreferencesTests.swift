@@ -283,7 +283,7 @@ final class MacAppearancePreferencesTests: XCTestCase {
         window.contentView = host
         window.orderBack(nil)
         defer { window.close() }
-        for width in [CGFloat(760), 1240] {
+        for width in [CGFloat(555), 760, 835, 1035, 1240, 1342, 1357, 1523, 1900] {
             window.setContentSize(.init(width: width, height: 96))
             var columns: [Int] = []
             var grid: [CGFloat] = []
@@ -313,6 +313,10 @@ final class MacAppearancePreferencesTests: XCTestCase {
                 }
                 let first = try XCTUnwrap(runs.first)
                 XCTAssertTrue(runs.allSatisfy { abs($0 - first) <= 2 }, "\(width) \(density): \(runs)")
+                if density == .standard, width == 1342 || width == 1357 {
+                    XCTAssertEqual(runs.count, 8)
+                    XCTAssertEqual(CGFloat(first) / window.backingScaleFactor, 140, accuracy: 3)
+                }
                 columns.append(runs.count)
                 grid.append(gridWidth)
             }

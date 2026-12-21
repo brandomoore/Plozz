@@ -30,9 +30,9 @@ final class MacHomePolishTests: XCTestCase {
     }
 
     func testPagingReturnsFromAnOverlappingLastPageAndStopsAtBothEnds() {
-        let posters = MacRailLayout(width: 1508 - MacRailLayout.inset, scale: 1)
+        let posters = MacRailLayout(width: 1357 - MacRailLayout.inset, scale: 1)
         XCTAssertEqual(posters.count, 8)
-        XCTAssertEqual(8 * posters.pitch + posters.cardWidth / 4 + MacRailLayout.inset, 1508, accuracy: 0.01)
+        XCTAssertEqual(8 * posters.pitch + posters.cardWidth / 4 + MacRailLayout.inset, 1357, accuracy: 0.01)
         func page(_ first: Int) -> MacRailPaging {
             MacRailPaging(first: first, total: 8, count: 3)
         }
@@ -56,13 +56,14 @@ final class MacHomePolishTests: XCTestCase {
             func ink(hovered: Bool) throws -> CGRect {
                 let arrow = MacRailArrow(forward: forward, heading: Text("Movies"), rowHovered: hovered) {}
                     .environment(\.themePalette, .dark)
+                    .environment(\.colorScheme, .dark)
                     .background(.black)
                 let image = NSBitmapImageRep(cgImage: try XCTUnwrap(ImageRenderer(content: arrow).cgImage))
                 var bounds = CGRect.null
                 for x in 0..<image.pixelsWide {
                     for y in 0..<image.pixelsHigh {
                         let pixel = try XCTUnwrap(image.colorAt(x: x, y: y)?.usingColorSpace(.sRGB))
-                        if pixel.brightnessComponent > 0.85 {
+                        if pixel.brightnessComponent > 0.65 {
                             bounds = bounds.union(CGRect(x: x, y: y, width: 1, height: 1))
                         }
                     }
@@ -71,8 +72,8 @@ final class MacHomePolishTests: XCTestCase {
             }
             XCTAssertTrue(try ink(hovered: false).isNull)
             let glyph = try ink(hovered: true)
-            XCTAssertEqual(glyph.height, 29, accuracy: 3)
-            XCTAssertEqual(glyph.midX, forward ? 14 : 30, accuracy: 2)
+            XCTAssertEqual(glyph.height, 23, accuracy: 3)
+            XCTAssertEqual(glyph.midX, 24, accuracy: 2)
         }
     }
 
@@ -266,11 +267,11 @@ final class MacHomePolishTests: XCTestCase {
         }
         XCTAssertEqual(Set(artworkBounds).count, 1)
         XCTAssertEqual(opened, ["0", "1", "2"])
-        let midY = clip.convert(clip.bounds, to: nil).midY
-        try click(window, at: .init(x: host.bounds.width - 8, y: midY))
+        let midY = host.bounds.height - CGFloat(artworkBounds[0].lowerBound + artworkBounds[0].count / 2)
+        try click(window, at: .init(x: host.bounds.width - 13, y: midY))
         await Task.yield()
         XCTAssertEqual(clip.bounds.minX, initialX, "The scrollbar strip must not page the row")
-        try click(window, at: .init(x: host.bounds.width - 30, y: midY))
+        try click(window, at: .init(x: host.bounds.width - 18, y: midY + 16))
         let nextX = initialX + 3 * layout.pitch
         let next = try await capture(at: nextX)
         XCTAssertEqual(clip.bounds.minX, nextX, accuracy: 1)
