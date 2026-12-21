@@ -438,7 +438,7 @@ private struct MacDownloadSection: View {
         let ids = Set(records.map(\.downloadDestination))
         let selection = selected.intersection(ids)
         return HStack {
-            Text("Selected: \(selection.count)").foregroundStyle(.secondary).monospacedDigit()
+            Text("Selected: \(selection.count.formatted())").foregroundStyle(.secondary).monospacedDigit()
             Spacer()
             Button("Select All") { selected = ids }.downloadCapsule()
             Button("Remove Selected", role: .destructive) {
@@ -737,7 +737,6 @@ private struct MacDownloadEpisodeCount: View {
     var body: some View {
         let size = bytes.formatted(.byteCount(style: .file))
         if seasons > 1 { Text("\(episodes) episodes • \(seasons) seasons • \(size)") }
-        else if episodes == 1 { Text("1 episode • \(size)") }
         else { Text("\(episodes) episodes • \(size)") }
     }
 }

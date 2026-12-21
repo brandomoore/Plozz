@@ -475,7 +475,7 @@ struct MacSeriesDownloadsSheet: View {
     }
 
     @ViewBuilder private func seasonPage(_ seasons: SeriesDownloadSeasons) -> some View {
-        bulkAction(item: series, title: Text(verbatim: series.title), detail: Text("Seasons: \(seasons.rows.count)"))
+        bulkAction(item: series, title: Text(verbatim: series.title), detail: Text("Seasons: \(seasons.rows.count.formatted())"))
         MacSeriesSeasonRows(rows: seasons.rows, series: series, open: { row in
             episodes = .idle
             selected = row
@@ -488,7 +488,7 @@ struct MacSeriesDownloadsSheet: View {
     @ViewBuilder private func episodePage(_ row: SeriesDownloadSeason, items: [MediaItem]) -> some View {
         let groups = EpisodeDownloadSelection.groupedItems(items)
         let item = row.librarySeasons.count == 1 && row.looseEpisodes.isEmpty ? row.librarySeasons[0] : series
-        bulkAction(item: item, title: row.macTitle, detail: Text("Episodes: \(groups.count)"), items: items)
+        bulkAction(item: item, title: row.macTitle, detail: Text("Episodes: \(groups.count.formatted())"), items: items)
         episodeRows(groups)
     }
 
@@ -653,7 +653,7 @@ struct MacDownloadPicker: View {
                 }
             }
             HStack(spacing: 12) {
-                Text("Selected: \(selection.selectedIDs.count)").monospacedDigit()
+                Text("Selected: \(selection.selectedIDs.count.formatted())").monospacedDigit()
                 if let bytes = selectedBytes {
                     Text("Estimated: \(bytes, format: .byteCount(style: .file))")
                         .foregroundStyle(palette.secondaryText).monospacedDigit()

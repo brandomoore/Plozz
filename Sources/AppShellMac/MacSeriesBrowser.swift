@@ -192,8 +192,8 @@ struct MacSeriesSeasonRows<Accessory: View>: View {
                 HStack(spacing: 6) {
                     Label { Text(row.statusTitle) } icon: { Image(systemName: row.statusSystemImage) }
                     if let count = row.requestState?.episodesToCover, count > 0 {
-                        if count == 1 { Text("· 1 episode") }
-                        else { Text("· \(count) episodes") }
+                        Text(verbatim: "·")
+                        Text("\(count) episodes")
                     }
                 }.foregroundStyle(.secondary)
             }

@@ -590,7 +590,7 @@ private struct MacRequestEpisodeRow: View {
             .clipShape(.rect(cornerRadius: 6))
             VStack(alignment: .leading, spacing: 4) {
                 if let number = row.episodeNumber, let name {
-                    Text("Episode \(number) · \(name)").font(.headline).lineLimit(2)
+                    Text("Episode \(number.formatted()) · \(name)").font(.headline).lineLimit(2)
                 } else if let number = row.episodeNumber {
                     Text("Episode \(number)").font(.headline)
                 } else if let name {
