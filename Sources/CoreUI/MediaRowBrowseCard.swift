@@ -65,7 +65,7 @@ public struct MediaRowBrowseCard: View {
         if let featuredSize {
             if focusStyle.usesSystemEffect {
                 NativeTVPoster(
-                    image: nil, treatment: .solid, aspectRatio: aspectRatio, fallbackWidth: width,
+                    image: nil, treatment: .original, aspectRatio: aspectRatio, fallbackWidth: width,
                     title: .localized("See all"), subtitle: nil, overlay: label,
                     overlayContentToken: NativePosterOverlayContentToken(showsCaption),
                     focus: $focused, action: action
@@ -81,7 +81,7 @@ public struct MediaRowBrowseCard: View {
             let artworkWidth = width - 2 * metrics.borderlessCardSideMargin
             VStack(spacing: metrics.nativePosterCaptionSpacing) {
                 NativeTVPoster(
-                    image: nil, treatment: .solid, aspectRatio: aspectRatio, fallbackWidth: artworkWidth,
+                    image: nil, treatment: .original, aspectRatio: aspectRatio, fallbackWidth: artworkWidth,
                     title: .localized("See all"), subtitle: nil, overlay: label,
                     overlayContentToken: NativePosterOverlayContentToken(showsCaption),
                     focus: $focused, action: action

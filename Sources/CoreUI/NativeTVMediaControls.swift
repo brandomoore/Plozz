@@ -307,7 +307,7 @@ private struct NativeCardBackground: View {
 }
 
 enum NativePosterImageTreatment: Equatable {
-    case original, solid, blurred, extended, fitted
+    case original, blurred, extended, fitted
     case extendedPortrait(blurredReflection: Bool)
     case upcoming(Color)
 }
@@ -316,7 +316,13 @@ enum LegacyTVFocusShape {
     // On A8/A10X, tvOS 26 lifts a nearly square surface instead of rounding its corners.
     static let needsExplicitCorners: Bool = {
         if #available(tvOS 27, *) { return false }
-        if #available(tvOS 26, *) { return HardwarePerformanceTier.resolve(override: nil).isLegacy }
+        if #available(tvOS 26, *) {
+            #if targetEnvironment(simulator)
+            return HardwarePerformanceTier.resolve().isLegacy
+            #else
+            return HardwarePerformanceTier.resolve(override: nil).isLegacy
+            #endif
+        }
         return false
     }()
 
@@ -328,8 +334,13 @@ enum LegacyTVFocusShape {
         // surface only, not the artwork or the attached badge.
         let upper = PlozzTheme.Metrics.nativePosterArtworkCornerRadius + 4
         let lower = PlozzTheme.Metrics.nativePosterArtworkCornerRadius + 14
-        let scale = min(0.25, 160 / max(size.width, size.height))
-        let bounds = CGRect(x: 0, y: 0, width: ceil(size.width * scale), height: ceil(size.height * scale))
+        // A quarter-size landscape mask can distort the short axis enough
+        // for UIKit to project tilted badges past the artwork.
+        let landscape = size.width > size.height
+        let scale = min(landscape ? 1 : 0.25, 160 / max(size.width, size.height))
+        let rounding: FloatingPointRoundingRule = landscape ? .toNearestOrAwayFromZero : .up
+        let bounds = CGRect(x: 0, y: 0, width: max(1, (size.width * scale).rounded(rounding)),
+                            height: max(1, (size.height * scale).rounded(rounding)))
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
         format.preferredRange = .standard
@@ -349,6 +360,7 @@ enum LegacyTVFocusShape {
 
 final class NativePosterImageView: UIImageView {
     let indicatorView = UIImageView()
+    weak var fullBleedOverlay: UIView?
     var preservesArtworkTransparency = false
     private var indicatorPlacement: NativePosterOverlayPlacement?
     private var indicatorLayoutDirection = LayoutDirection.leftToRight
@@ -359,10 +371,13 @@ final class NativePosterImageView: UIImageView {
             // including opaque portrait cards in a lazy rail.
             if artworkFocused {
                 clipsToBounds = false
+                // The nearer live plane can extend past the image's alpha on legacy tvOS.
+                // Round that plane, not the image view's stationary bounds or shadow.
+                fullBleedOverlay?.clipsToBounds = true
                 if !adjustsImageWhenAncestorFocused, let artwork = image, let focusSilhouette {
                     image = focusSilhouette
                     adjustsImageWhenAncestorFocused = true
-                    image = artwork
+                    image = focusedArtwork(artwork)
                 } else {
                     adjustsImageWhenAncestorFocused = true
                 }
@@ -393,12 +408,22 @@ final class NativePosterImageView: UIImageView {
         return LegacyTVFocusShape.silhouette(for: bounds.size)
     }
 
+    // Only the focused card needs a shaped backing while loading or if no image resolves.
+    private func focusedArtwork(_ artwork: UIImage) -> UIImage {
+        guard artwork === NativePosterArtworkBitmap.placeholder else { return artwork }
+        return NativePosterArtworkBitmap.placeholder(size: bounds.size, scale: 1)
+    }
+
     func setArtwork(_ artwork: UIImage) {
         guard image !== artwork else { return }
-        if adjustsImageWhenAncestorFocused, let focusSilhouette {
-            image = focusSilhouette
+        guard adjustsImageWhenAncestorFocused, let focusSilhouette else {
+            image = artwork
+            return
         }
-        image = artwork
+        let replacement = focusedArtwork(artwork)
+        guard image !== replacement else { return }
+        image = focusSilhouette
+        image = replacement
     }
 
     override func layoutSubviews() {
@@ -415,6 +440,7 @@ final class NativePosterImageView: UIImageView {
         } completion: { [weak self] in
             guard let self, focusTransition == transition, !artworkFocused else { return }
             clipsToBounds = true
+            fullBleedOverlay?.clipsToBounds = false
             adjustsImageWhenAncestorFocused = false
         }
     }
@@ -892,10 +918,8 @@ struct NativeTVPoster<Overlay: View>: UIViewRepresentable {
                 original = nil
                 prepared = nil
             }
-            // On a solid action like See all, the placeholder is the final artwork.
             let placeholder = NativePosterArtworkBitmap.placeholder(
-                size: size, scale: scale,
-                clipsToArtwork: preservesTransparency || (treatment == .solid && LegacyTVFocusShape.needsExplicitCorners)
+                size: size, scale: scale, clipsToArtwork: preservesTransparency
             )
             if image == nil, key.indicators == nil {
                 presentedImage = placeholder
@@ -1048,6 +1072,10 @@ struct NativeTVPoster<Overlay: View>: UIViewRepresentable {
         view.hostedOverlay = overlayConfiguration(in: context).makeContentView()
         _ = context.coordinator.needsOverlayReconfiguration(overlayKey(in: context))
         if let overlay = view.hostedOverlay {
+            if !clipsOverlayToArtwork, LegacyTVFocusShape.needsExplicitCorners {
+                overlay.layer.cornerRadius = PlozzTheme.Metrics.nativePosterArtworkCornerRadius
+                view.artworkView.fullBleedOverlay = overlay
+            }
             // Edge backgrounds stay baked; the separately aligned indicator
             // foreground and async logos use UIKit's live overlay surface.
             Self.applyRasterization(

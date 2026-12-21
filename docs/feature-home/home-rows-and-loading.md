@@ -892,9 +892,11 @@ server addresses, credentials, media IDs/titles or response bodies.
   resolution supplies the native image and its live composition. Artwork,
   video, scrim and metadata use the public image overlay surface with its shared
   outer clip; do not add individual image/video clips or rasterize live video.
-  Featured disables the ordinary overlay's additional rounded clip so its
-  scrim covers bright backing artwork through the corners throughout focus
-  transitions. The native image surface alone supplies the outer silhouette.
+  Featured and Upcoming disable the ordinary overlay's permanent rounded clip
+  so their scrim covers bright backing artwork through the corners at rest.
+  On legacy tvOS 26 the lifted live overlay extends past the rounded image;
+  the shared native poster rounds that moving overlay until defocus completes.
+  Other devices keep the native image surface as the sole outer silhouette.
   The TV scrim extends 40pt beyond each edge without moving its fade stops or
   changing the image, video and metadata layout. This covers oversized
   aspect-fill pixels during native settling; the live composition must not
