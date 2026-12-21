@@ -3,6 +3,33 @@ import XCTest
 
 @MainActor
 final class TrackerHistoryFeedTests: XCTestCase {
+    func testFailedBulkEpisodeReadFallsBackToVerifiedShowsWithoutServerHistory() async throws {
+        let shows = (1...25).map { "series-\($0)" }
+        let provider = try catalog(failures: ["inventory": .serverUnreachable], shows: shows)
+        let feed = TrackerHistoryFeed(provider: provider, accountID: "active")
+        let rows = try await feed.items(.nextUp, inLibraries: ["shows"])
+        XCTAssertEqual(Set(rows.map(\.id)), Set(shows.map { "\($0)-next" }))
+        let resume = try await feed.items(.resume, inLibraries: ["shows"])
+        XCTAssertTrue(resume.isEmpty, "Complete individual rosters also verify an empty Resume shelf")
+        let requests = await provider.requests.values
+        XCTAssertEqual(requests.filter { $0 == "inventory" }.count, 1)
+        XCTAssertFalse(requests.contains("server"))
+    }
+
+    func testBulkTimeoutStillCountsTowardTheReadFailureLimit() async throws {
+        let shows = (1...25).map { "series-\($0)" }
+        let provider = try catalog(failures: [
+            "inventory": .serverUnreachable, "roster:series-1": .serverUnreachable
+        ], shows: shows)
+        let feed = TrackerHistoryFeed(provider: provider, accountID: "active")
+        do {
+            _ = try await feed.items(.nextUp, inLibraries: ["shows"])
+            XCTFail("Repeated timeouts must not look like an empty shelf")
+        } catch AppError.serverUnreachable {}
+        let requests = await provider.requests.values
+        XCTAssertEqual(requests.filter { $0.hasPrefix("roster:") }, ["roster:series-1"])
+    }
+
     func testFailedRosterDropsItsPartialPagesButKeepsOtherShowsAndMovies() async throws {
         let provider = try catalog(failures: ["roster:b:2": .serverUnreachable])
         let feed = TrackerHistoryFeed(provider: provider, accountID: "active")
@@ -85,10 +112,12 @@ final class TrackerHistoryFeedTests: XCTestCase {
         return history
     }
 
-    private func catalog(failures: [String: AppError], movies: [String] = ["movie"]) throws -> FeedCatalog {
+    private func catalog(
+        failures: [String: AppError], movies: [String] = ["movie"], shows: [String] = ["a", "b", "c"]
+    ) throws -> FeedCatalog {
         let history = try makeHistory()
         let index = IdentityIndexSnapshotStore(.init(byIdentity: [
-            .external(source: "tvdb", value: "7"): ["a", "b", "c"].map {
+            .external(source: "tvdb", value: "7"): shows.map {
                 .init(accountID: "active", itemID: $0, libraryID: "shows", kind: .series)
             },
             .external(source: "tmdb", value: "11"): movies.map {
@@ -119,6 +148,9 @@ final class TrackerHistoryFeedTests: XCTestCase {
             accountID: "active", limit: 8, inLibraries: nil, separateNextUp: false, excluding: ["hidden"], traversal: feed
         )
         XCTAssertEqual(combined.map(\.id), ["three", "movie"])
+        XCTAssertEqual(combined.first?.fallbackArtworkURL?.path, "/show/backdrop")
+        XCTAssertEqual(combined.first?.seriesPosterURL?.path, "/show/poster")
+        XCTAssertEqual(combined.first?.logoURL?.path, "/show/logo")
         XCTAssertEqual(combined.first?.lastPlayedAt, Date(timeIntervalSince1970: 123))
         XCTAssertEqual(combined.first?.isPlayed, false)
         XCTAssertNil(combined.first?.resumePosition)
@@ -161,12 +193,19 @@ private actor FeedRequests {
     func add(_ request: String) { values.append(request) }
 }
 
-private struct FeedCatalog: TrackerSeriesRosterProviding, LibraryItemBatchProviding {
+private struct FeedCatalog: TrackerSeriesRosterProviding, LibraryItemBatchProviding, MediaLibraryQueryProviding {
     let history: TrackerWatchHistory
     var index: IdentityIndexSnapshotStore?
     var failures: [String: AppError] = [:]
     var trackerWatchHistory: TrackerWatchHistory? { history }
     let requests = FeedRequests()
+    func supportedSortFields(in containerID: String, kind: MediaItemKind) -> [SortField] { [.name] }
+    func libraryQueryCapabilities(in containerID: String, kind: MediaItemKind) -> LibraryQueryCapabilities { .init() }
+    func libraryQueryFacets(in containerID: String, kind: MediaItemKind) async throws -> LibraryQueryFacets { .init() }
+    func libraryQueryEpisodeInventory(in containerID: String, page: PageRequest) async throws -> MediaPage {
+        await requests.add("inventory")
+        throw failures["inventory"] ?? AppError.notFound
+    }
     let kind = ProviderKind.plex
     let session = Account(server: .init(id: "fixture", name: "Fixture", baseURL: URL(string: "https://fixture.invalid")!,
                                        provider: .plex), userID: "viewer", userName: "Viewer", deviceID: "fixture").session(token: "fixture")
@@ -179,8 +218,12 @@ private struct FeedCatalog: TrackerSeriesRosterProviding, LibraryItemBatchProvid
         await requests.add(request)
         if let failure = failures[request] { throw failure }
         return ids.map {
-            ["show", "a", "b", "c"].contains($0)
-                ? MediaItem(id: $0, title: "Show", kind: .series, episodeOrdering: .aired, providerIDs: ["Tvdb": "7"], libraryID: "shows")
+            ["show", "a", "b", "c"].contains($0) || $0.hasPrefix("series-")
+                ? MediaItem(id: $0, title: "Show", kind: .series, episodeOrdering: .aired,
+                            posterURL: URL(string: "https://fixture.invalid/show/poster"),
+                            backdropURL: URL(string: "https://fixture.invalid/show/backdrop"),
+                            logoURL: URL(string: "https://fixture.invalid/show/logo"),
+                            providerIDs: ["Tvdb": "7"], libraryID: "shows")
                 : MediaItem(id: $0, title: "Movie", kind: .movie, runtime: 1_000, resumePosition: 800, isPlayed: true,
                             providerIDs: ["Tmdb": "11"], libraryID: $0 == "moved" ? "revoked" : "movies")
         }
@@ -189,7 +232,7 @@ private struct FeedCatalog: TrackerSeriesRosterProviding, LibraryItemBatchProvid
         let request = "roster:" + seriesID + (page.startIndex == 0 ? "" : ":\(page.startIndex)")
         await requests.add(request)
         if let failure = failures[request] { throw failure }
-        if ["a", "b", "c"].contains(seriesID) {
+        if ["a", "b", "c"].contains(seriesID) || seriesID.hasPrefix("series-") {
             let items = [
                 MediaItem(id: "\(seriesID)-one", title: "One", kind: .episode, seasonNumber: 1, episodeNumber: 1, seriesID: seriesID),
                 MediaItem(id: "\(seriesID)-next", title: "Next", kind: .episode, seasonNumber: 1, episodeNumber: 2, seriesID: seriesID)

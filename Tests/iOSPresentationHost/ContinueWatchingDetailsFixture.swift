@@ -29,19 +29,20 @@ struct ContinueWatchingDetailsFixture: View {
         // persisted-store first paint. Fixed suite + persistent stores mirror the real wiring.
         let testsHorizontalBack = ProcessInfo.processInfo.arguments.contains("--back-interaction")
         let testsTags = ProcessInfo.processInfo.arguments.contains("--tag-browse")
+        let testsSeasons = ProcessInfo.processInfo.arguments.contains("--season-count")
         let revisitID = ProcessInfo.processInfo.environment["PLOZZ_TEST_REVISIT_ID"]
         let resumeRun = ProcessInfo.processInfo.environment["PLOZZ_TEST_RESUMED_EPISODE"]
         let suite = revisitID.map { "DetailArtworkRevisit.\($0)" }
             ?? resumeRun
-            ?? (testsTags ? "TagBrowseDetails" : testsHorizontalBack ? "HorizontalHomeBack" : "ContinueWatchingDetails")
+            ?? (testsSeasons ? "SeasonPicker" : testsTags ? "TagBrowseDetails" : testsHorizontalBack ? "HorizontalHomeBack" : "ContinueWatchingDetails")
         let defaults = UserDefaults(suiteName: suite)!
-        if testsHorizontalBack || testsTags {
+        if testsHorizontalBack || testsTags || testsSeasons {
             // A previous launch's additional persona would require the launch
             // picker. This route starts at an already selected Home tab.
             defaults.removePersistentDomain(forName: suite)
         }
         let homeLayoutStore = HomeLayoutStore(defaults: defaults, namespace: "fixture")
-        let homeContentStore: any HomeContentStoring = resumeRun == nil && !testsTags
+        let homeContentStore: any HomeContentStoring = resumeRun == nil && !testsTags && !testsSeasons
             ? HomeContentStore(namespace: "fixture") : InMemoryHomeContentStore()
         let model = PlozziOSAppModel(accountStore: accounts, profileStore: ProfileStore(defaults: defaults))
         let profile = revisitID != nil ? model.profiles.activeProfile : model.profiles.add(name: "Details", isAwaitingSetup: false)
@@ -60,7 +61,7 @@ struct ContinueWatchingDetailsFixture: View {
         model.profiles.setActiveAccountIDs([account.id], for: profile.id)
         model.accountsProviders.tokenResolver = { _ in "fixture" }
         model.accountsProviders.reloadAccounts()
-        if ProcessInfo.processInfo.arguments.contains("--details-search") || ProcessInfo.processInfo.arguments.contains("--browse-library-movies") {
+        if testsSeasons || ProcessInfo.processInfo.arguments.contains("--details-search") || ProcessInfo.processInfo.arguments.contains("--browse-library-movies") {
             model.profiles.markFirstRunProfileSetupComplete()
             model.selectProfile(profile.id)
             model.settings.navigation.showsDiscoverInSearch = false
@@ -74,6 +75,9 @@ struct ContinueWatchingDetailsFixture: View {
             ContinueWatchingDetailsProvider.prepareArtwork()
         }
         model.settings.heroBackground.settings.detailMode = .off
+        if ProcessInfo.processInfo.arguments.contains("--adaptive-seasons") {
+            model.settings.detailPage.settings.seasonPickerStyle = .adaptive
+        }
         model.settings.spoilers.settings = .default
         model.settings.cardStyle.captions = .init(preference: .show)
         if revisitID != nil {
@@ -400,6 +404,19 @@ private struct ContinueWatchingDetailsProvider: MediaTagProviding, SeriesResumeP
             item = .init(id: id, title: "Season 1", kind: .season)
             item.seriesID = "series"
             item.seasonNumber = 1
+        case _ where id.hasPrefix("season-"):
+            let number = Int(id.dropFirst("season-".count))
+            item = .init(id: id, title: number == 0 ? "Specials" : "Season \(number ?? -1)", kind: .season)
+            item.seriesID = "series"
+            item.seasonNumber = number
+        case _ where id.hasPrefix("first-of-season-"):
+            let number = Int(id.dropFirst("first-of-season-".count))
+            item = .init(id: id, title: "Opening of season \(number ?? -1)", kind: .episode)
+            item.parentTitle = "Fixture show"
+            item.seriesID = "series"
+            item.seasonID = "season-\(number ?? -1)"
+            item.seasonNumber = number
+            item.episodeNumber = 1
         default:
             throw AppError.notFound
         }
@@ -412,11 +429,22 @@ private struct ContinueWatchingDetailsProvider: MediaTagProviding, SeriesResumeP
         return item
     }
     func children(of itemID: String) async throws -> [MediaItem] {
-        if itemID == "series" { return [try await item(id: "season")] }
         if itemID == "season" {
             var episodes = [try await item(id: "episode"), try await item(id: "recent-episode")]
             if ProcessInfo.processInfo.arguments.contains("--verify-resume-clock") { episodes[0].resumePosition = nil }
             return episodes
+        }
+        if itemID == "series" {
+            guard let flag = ProcessInfo.processInfo.arguments.firstIndex(of: "--season-count"),
+                  let count = ProcessInfo.processInfo.arguments.dropFirst(flag + 1).first.flatMap(Int.init), count > 1
+            else { return [try await item(id: "season")] }
+            // Specials take the last place, as a server that sorts them after the run sends them.
+            var seasons = [try await item(id: "season")]
+            for number in 2..<count { seasons.append(try await item(id: "season-\(number)")) }
+            return seasons + [try await item(id: "season-0")]
+        }
+        if itemID.hasPrefix("season-") {
+            return [try await item(id: "first-of-\(itemID)")]
         }
         return []
     }

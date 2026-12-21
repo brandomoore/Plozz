@@ -111,23 +111,17 @@ struct MacRowGrid: View {
             let matches = model.query == model.appliedQuery ? visible(model.items) : []
             let load = Load(query: model.query, request: request, snapshot: model.liveSnapshot)
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 16) {
-                    HStack(alignment: .firstTextBaseline, spacing: 10) {
-                        (home?.title ?? Text(verbatim: model.title)).font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
-                            .fixedSize(horizontal: false, vertical: true)
-                        if !model.isLoading && !model.hasMore && model.error == nil && !matches.isEmpty {
-                            Text(matches.count, format: .number).font(.title3.weight(.medium)).foregroundStyle(.secondary)
-                        }
-                        Spacer(minLength: 8)
+                LazyVStack(alignment: .leading, spacing: MacPageLayout.spacing) {
+                    let count = !model.isLoading && !model.hasMore && model.error == nil ? matches.count : nil
+                    MacPageHeader(home?.title ?? Text(verbatim: model.title), count: count) {
                         controls
                     }
-                    .padding(.horizontal, 28)
                     if !matches.isEmpty {
                         MacBrowseLinks(key: \MacTitleRoute.item.stablePresentationID,
                                        itemIDs: matches.map(\.stablePresentationID)) { focus, open in
                             MacGrid(items: matches, library: library, landscape: model.style == .landscape, focus: focus) { item in
                                 guard model.scopeIsCurrent, !visible([item]).isEmpty else { return }
-                                open(MacTitleRoute(item: item))
+                                open(MacTitleRoute(item: item, opensSeries: home?.rowID == .global(.continueWatching)))
                             }
                         }
                     }
@@ -147,7 +141,7 @@ struct MacRowGrid: View {
                             .frame(maxWidth: .infinity)
                     }
                 }
-                .padding(.vertical, 18)
+                .padding(.vertical, MacPageLayout.verticalInset)
             }
             .id(model.query)
             .task(id: watchlist ? library.revision : nil) {
@@ -165,7 +159,7 @@ struct MacRowGrid: View {
     }
 
     private var controls: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: MacPageLayout.actionSpacing) {
             Menu {
                 HomeContentSortOptions(query: $model.query)
             } label: {

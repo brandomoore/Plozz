@@ -30,9 +30,9 @@ final class MacHomePolishTests: XCTestCase {
     }
 
     func testPagingReturnsFromAnOverlappingLastPageAndStopsAtBothEnds() {
-        let posters = MacRailLayout(width: 1307 - 2 * MacRailLayout.inset, preferredWidth: 170, scale: 1)
-        XCTAssertEqual(posters.count, 6)
-        XCTAssertEqual(6 * posters.cardWidth + 5 * posters.spacing + 2 * MacRailLayout.inset, 1307, accuracy: 0.01)
+        let posters = MacRailLayout(width: 1357 - MacRailLayout.inset, scale: 1)
+        XCTAssertEqual(posters.count, 8)
+        XCTAssertEqual(8 * posters.pitch + posters.cardWidth / 4 + MacRailLayout.inset, 1357, accuracy: 0.01)
         func page(_ first: Int) -> MacRailPaging {
             MacRailPaging(first: first, total: 8, count: 3)
         }
@@ -56,13 +56,14 @@ final class MacHomePolishTests: XCTestCase {
             func ink(hovered: Bool) throws -> CGRect {
                 let arrow = MacRailArrow(forward: forward, heading: Text("Movies"), rowHovered: hovered) {}
                     .environment(\.themePalette, .dark)
+                    .environment(\.colorScheme, .dark)
                     .background(.black)
                 let image = NSBitmapImageRep(cgImage: try XCTUnwrap(ImageRenderer(content: arrow).cgImage))
                 var bounds = CGRect.null
                 for x in 0..<image.pixelsWide {
                     for y in 0..<image.pixelsHigh {
                         let pixel = try XCTUnwrap(image.colorAt(x: x, y: y)?.usingColorSpace(.sRGB))
-                        if pixel.brightnessComponent > 0.3 {
+                        if pixel.brightnessComponent > 0.65 {
                             bounds = bounds.union(CGRect(x: x, y: y, width: 1, height: 1))
                         }
                     }
@@ -71,8 +72,8 @@ final class MacHomePolishTests: XCTestCase {
             }
             XCTAssertTrue(try ink(hovered: false).isNull)
             let glyph = try ink(hovered: true)
-            XCTAssertEqual(glyph.height, 29, accuracy: 3)
-            XCTAssertEqual(glyph.midX, forward ? 14 : 30, accuracy: 2)
+            XCTAssertEqual(glyph.height, 23, accuracy: 3)
+            XCTAssertEqual(glyph.midX, 24, accuracy: 2)
         }
     }
 
@@ -83,7 +84,7 @@ final class MacHomePolishTests: XCTestCase {
     }
 
     @MainActor
-    func testOverflowFadesIntoBothGuttersWithoutDimmingRestingCards() async throws {
+    func testOverflowShowsTheNextCardAndThePreviousEdgeAfterPaging() async throws {
         let host = NSHostingView(rootView: MacCardRail(title: Text("Movies"), customTitle: nil) { width in
             ForEach(0..<12, id: \.self) { _ in
                 Color.white.frame(width: width, height: 80)
@@ -102,22 +103,17 @@ final class MacHomePolishTests: XCTestCase {
         repeat {
             await Task.yield()
             _ = try renderedShelf(host)
-        } while scrollView(in: host)?.documentView?.bounds.width != 2144 && ContinuousClock.now < deadline
+        } while (scrollView(in: host)?.documentView?.bounds.width ?? 0) < 1800 && ContinuousClock.now < deadline
         let scroll = try XCTUnwrap(scrollView(in: host))
         let resting = try renderedShelf(host)
-        XCTAssertEqual(scroll.documentView?.bounds.width, 2144)
+        XCTAssertLessThan(try brightness(resting, 41), 0.05)
+        XCTAssertGreaterThan(try brightness(resting, 49), 0.95)
+        XCTAssertGreaterThan(try brightness(resting, 799), 0.95)
         scroll.contentView.scroll(to: .init(x: 90, y: 0))
         scroll.reflectScrolledClipView(scroll.contentView)
         await Task.yield()
         let moving = try renderedShelf(host)
-        for edge in [0, 799] {
-            XCTAssertLessThan(try brightness(resting, abs(edge - 41)), 0.05)
-            XCTAssertGreaterThan(try brightness(resting, abs(edge - 49)), 0.95)
-            let levels = try [32, 36, 40, 44, 49].map { try brightness(moving, abs(edge - $0)) }
-            XCTAssertLessThan(levels[0], 0.05)
-            XCTAssertGreaterThan(levels[4], 0.95)
-            XCTAssertTrue(zip(levels, levels.dropFirst()).allSatisfy { $0 < $1 }, "\(levels)")
-        }
+        XCTAssertGreaterThan(try brightness(moving, 1), 0.95)
     }
 
     @MainActor
@@ -142,12 +138,14 @@ final class MacHomePolishTests: XCTestCase {
                 await Task.yield()
             }
         }
-        try await waitUntil { scrollView(in: host)?.documentView?.bounds.width == 884 }
+        let layout = MacRailLayout(width: 800 - MacRailLayout.inset, scale: 1)
+        try await waitUntil { abs((scrollView(in: host)?.documentView?.bounds.width ?? 0) - (800 - MacRailLayout.inset + layout.pitch)) < 1 }
         let clip = try XCTUnwrap(scrollView(in: host)).contentView
+        let initialX = clip.bounds.minX
         try click(window, at: .init(x: 770, y: 40))
-        try await waitUntil { clip.bounds.minX >= 140 }
+        try await waitUntil { clip.bounds.minX - initialX >= 140 }
         try click(window, at: .init(x: 30, y: 40))
-        try await waitUntil { abs(clip.bounds.minX) < 1 }
+        try await waitUntil { abs(clip.bounds.minX - initialX) < 1 }
     }
 
     @MainActor
@@ -177,9 +175,11 @@ final class MacHomePolishTests: XCTestCase {
                     let pixel = try XCTUnwrap(image.colorAt(x: x * scale, y: 66 * scale)?.usingColorSpace(.sRGB))
                     return green ? pixel.greenComponent > pixel.redComponent + 0.3 : pixel.redComponent > pixel.greenComponent + 0.3
                 }
-                if pixels.last == width - 49, !green || pixels.count == (width - 80) / 4 - 16 { return }
+                let layout = MacRailLayout(width: CGFloat(width) - MacRailLayout.inset, scale: 1)
+                if pixels.last == width - 49, !green || abs(CGFloat(pixels.count) - layout.cardWidth) < 2 { return }
                 try await Task.sleep(for: .milliseconds(15))
             } while ContinuousClock.now < deadline
+            try captureControl(renderedShelf(host), name: "RTL-\(width)")
             XCTFail("Expected green=\(green) at \(width): \(Array(IndexSet(pixels).rangeView))")
         }
         try await verifyLeadingCard(false, width: 800)
@@ -192,7 +192,7 @@ final class MacHomePolishTests: XCTestCase {
     }
 
     @MainActor
-    func testMixedContinueWatchingCardsKeepBothGuttersWhilePaging() async throws {
+    func testMixedContinueWatchingCardsKeepQuarterPeekWhilePaging() async throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -229,16 +229,17 @@ final class MacHomePolishTests: XCTestCase {
             let pixel = try XCTUnwrap(image.colorAt(x: x * scale, y: y * scale)?.usingColorSpace(.sRGB))
             return pixel.redComponent > 0.03 || pixel.blueComponent < 0.97
         }
+        let layout = MacRailLayout(width: 944 - MacRailLayout.inset, preferredWidth: 260, scale: 1)
         func capture(at offset: CGFloat? = nil) async throws -> NSBitmapImageRep {
             let deadline = ContinuousClock.now + .seconds(5)
             while true {
                 host.layoutSubtreeIfNeeded()
                 window.displayIfNeeded()
                 let observed = scrollView(in: host)?.contentView.bounds.minX
-                if let x = observed, abs(x - (offset ?? x)) < 0.25 {
+                if let x = observed, abs(x - (offset ?? x)) < 1 {
                     let image = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
                     host.cacheDisplay(in: host.bounds, to: image)
-                    if try surface(image, 75, 62) && !surface(image, 330, 62) { return image }
+                    if try surface(image, 75, 62) && !surface(image, Int(40 + layout.pitch), 62) { return image }
                 }
                 guard ContinuousClock.now < deadline else {
                     XCTFail("Rail did not settle: expected \(String(describing: offset)), observed \(String(describing: observed))")
@@ -251,35 +252,42 @@ final class MacHomePolishTests: XCTestCase {
         let clip = try XCTUnwrap(scrollView(in: host)).contentView
         let initialX = clip.bounds.minX
         let runs = IndexSet(try (0..<944).filter { try surface(image, $0, 62) })
-        XCTAssertEqual(Array(runs.rangeView), [48..<320, 336..<608, 624..<896])
+        let widths = runs.rangeView.map(\.count)
+        XCTAssertEqual(widths.count, 4)
+        XCTAssertEqual(try XCTUnwrap(widths.last) * 4, try XCTUnwrap(widths.first), accuracy: 4)
         XCTAssertFalse(try surface(image, 0, 62))
         var artworkBounds: [Range<Int>] = []
         for x in [72, 360, 648] {
             let pixels = IndexSet(try (25..<220).filter { try surface(image, x, $0) })
             let artwork = try XCTUnwrap(pixels.rangeView.first)
             artworkBounds.append(artwork)
-            XCTAssertEqual(artwork.count, 153)
+            XCTAssertEqual(CGFloat(artwork.count), layout.cardWidth * 9 / 16, accuracy: 1)
             // The second caption line is part of the button even when there's no episode title.
             try click(window, at: .init(x: CGFloat(x), y: host.bounds.height - CGFloat(artwork.upperBound + 38)))
         }
         XCTAssertEqual(Set(artworkBounds).count, 1)
         XCTAssertEqual(opened, ["0", "1", "2"])
-        let midY = clip.convert(clip.bounds, to: nil).midY
-        try click(window, at: .init(x: host.bounds.width - 8, y: midY))
+        let midY = host.bounds.height - CGFloat(artworkBounds[0].lowerBound + artworkBounds[0].count / 2)
+        try click(window, at: .init(x: host.bounds.width - 13, y: midY))
         await Task.yield()
         XCTAssertEqual(clip.bounds.minX, initialX, "The scrollbar strip must not page the row")
-        try click(window, at: .init(x: host.bounds.width - 30, y: midY))
-        let nextX = initialX + 3 * (272 + 16)
+        try click(window, at: .init(x: host.bounds.width - 18, y: midY + 16))
+        let nextX = initialX + 3 * layout.pitch
         let next = try await capture(at: nextX)
         XCTAssertEqual(clip.bounds.minX, nextX, accuracy: 1)
-        XCTAssertEqual(IndexSet(try (0..<944).filter { try surface(next, $0, 62) }), runs)
+        XCTAssertTrue(try surface(next, 1, 62))
+        XCTAssertTrue(try surface(next, 943, 62))
         try click(window, at: .init(x: 72, y: host.bounds.height - 62))
         XCTAssertEqual(opened.last, "3")
         try click(window, at: .init(x: 30, y: midY))
         let previous = try await capture(at: initialX)
         XCTAssertEqual(clip.bounds.minX, initialX, accuracy: 1)
         let restored = IndexSet(try (0..<944).filter { try surface(previous, $0, 62) })
-        XCTAssertEqual(restored, runs)
+        XCTAssertEqual(restored.rangeView.count, runs.rangeView.count)
+        for (a, b) in zip(restored.rangeView, runs.rangeView) {
+            XCTAssertEqual(a.lowerBound, b.lowerBound, accuracy: 1)
+            XCTAssertEqual(a.upperBound, b.upperBound, accuracy: 1)
+        }
         try click(window, at: .init(x: 72, y: host.bounds.height - 62))
         XCTAssertEqual(opened, ["0", "1", "2", "3", "0"])
     }

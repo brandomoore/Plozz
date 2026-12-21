@@ -44,6 +44,14 @@ func heroActionPanel(size: CGSize) -> NSPanel {
 }
 
 @MainActor
+func backgroundFixturePanel(size: CGSize) -> NSPanel {
+    let panel = heroActionPanel(size: size)
+    panel.becomesKeyOnlyIfNeeded = true
+    panel.setFrameOrigin(.init(x: (NSScreen.screens.map(\.frame.maxX).max() ?? 0) + 100, y: 0))
+    return panel
+}
+
+@MainActor
 func activeHeroCapture(_ window: NSPanel) async throws -> NSBitmapImageRep {
     window.makeKeyAndOrderFront(nil)
     let deadline = ContinuousClock.now + .seconds(3)
@@ -157,6 +165,19 @@ final class MacHeroBadgeTests: XCTestCase {
             XCTAssertEqual(sizes[0], sizes[1])
             XCTAssertEqual(sizes[0].width, resume ? 156 : 92, accuracy: 12)
             XCTAssertEqual(sizes[0].height, 36, accuracy: 2)
+            if !resume {
+                let season = MediaItem(id: "first", title: "Season 1", kind: .season)
+                for style in [SeasonPickerStyle.tabs, .adaptive] {
+                    let picker = SeriesSeasonPicker(
+                        seasons: [season, MediaItem(id: "next", title: "Season 2", kind: .season)],
+                        selection: season.id, style: style, horizontalInset: 0,
+                        tabStyle: MacSeasonTabStyle.init(isSelected:), onSelect: { _ in }
+                    )
+                    let row = NSHostingView(rootView: picker.frame(width: 540).fixedSize(horizontal: false, vertical: true))
+                    let buttonHeight = row.fittingSize.height - 2 * PlozzContentTabsLayout.verticalInset
+                    XCTAssertEqual(buttonHeight, sizes[0].height, accuracy: 1, "\(style)")
+                }
+            }
         }
         movie.resumePosition = nil
         let chips = MacHeroBadges(ratings: [], familyGuidanceAge: nil, formats: formats)
@@ -197,7 +218,7 @@ final class MacHeroBadgeTests: XCTestCase {
             }
             XCTAssertGreaterThanOrEqual(height, size.height * 0.78)
             XCTAssertLessThan(height, size.height)
-            let bitmap = try await settledHero(in: host, scheme: scheme, playOrigin: .init(x: 28, y: height - 24 - 36))
+            let bitmap = try await settledHero(in: host, scheme: scheme, playOrigin: .init(x: MacDetail.pageInset, y: height - 24 - 36))
             let scale = bitmap.pixelsWide / Int(size.width)
             for x in [8, Int(size.width / 2), Int(size.width) - 8] {
                 let pixel = try XCTUnwrap(bitmap.colorAt(x: x * scale, y: 5 * scale)?.usingColorSpace(.sRGB))

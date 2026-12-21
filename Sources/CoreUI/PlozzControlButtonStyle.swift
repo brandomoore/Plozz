@@ -65,7 +65,11 @@ public struct PlozzSeasonTabStyle: ButtonStyle {
     var isSelected: Bool
     var horizontalPadding: CGFloat
 
-    public init(isSelected: Bool, horizontalPadding: CGFloat = 20) {
+    public init(isSelected: Bool) {
+        self.init(isSelected: isSelected, horizontalPadding: PlozzContentTabsLayout.horizontalPadding)
+    }
+
+    public init(isSelected: Bool, horizontalPadding: CGFloat) {
         self.isSelected = isSelected
         self.horizontalPadding = horizontalPadding
     }
@@ -112,7 +116,7 @@ public struct PlozzSeasonTabStyle: ButtonStyle {
                 // single left/right steps, and being pure geometry it leaves no ghost.
                 .transaction { $0.animation = nil }
                 .padding(.horizontal, horizontalPadding)
-                .padding(.vertical, 10)
+                .padding(.vertical, PlozzContentTabsLayout.verticalPadding)
                 .background(pill)
                 .scaleEffect(configuration.isPressed ? 0.96 : (isFocused ? 1.06 : 1.0))
                 .animation(.easeOut(duration: 0.16), value: isFocused)

@@ -27,8 +27,9 @@ private struct MacAppearance: ViewModifier {
             .tint(palette.accent)
             .environment(\.themePalette, palette)
             .environment(\.gradientBackgroundsEnabled, model?.gradientEnabled ?? ThemeSettingsStore.defaultGradientEnabled)
-            .environment(\.colorScheme, palette.isLight ? .light : .dark)
-            .preferredColorScheme(theme.preferredColorScheme)
+            // Let AppKit propagate the window appearance into both split-view columns.
+            // A local colorScheme override can leave native controls in the launch theme.
+            .syncsWindowInterfaceStyle(theme.preferredColorScheme)
     }
 }
 
@@ -49,14 +50,14 @@ struct MacPageBackground: View {
 }
 
 private struct MacSetupPage<Content: View>: View {
-    @ViewBuilder let content: (_ compact: Bool) -> Content
+    @ViewBuilder let content: (_ compact: Bool, _ width: CGFloat) -> Content
     @Environment(\.themePalette) private var palette
 
     var body: some View {
         GeometryReader { proxy in
             let compact = proxy.size.height < 600
             ScrollView {
-                VStack(spacing: compact ? 16 : 28) { content(compact) }
+                VStack(spacing: compact ? 16 : 28) { content(compact, min(600, proxy.size.width - 64)) }
                     .frame(maxWidth: 600)
                     .padding(.horizontal, 32)
                     .padding(.vertical, compact ? 18 : 32)
@@ -86,33 +87,39 @@ private struct MacWelcomeHeader: View {
 }
 
 private struct MacSetupProfiles: View {
+    let width: CGFloat
     @Environment(MacSession.self) private var session
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.themePalette) private var palette
 
     var body: some View {
         let profiles = session.selectableProfiles
-        Text("Choose a Profile").font(.title.bold()).accessibilityAddTraits(.isHeader)
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 132))]) {
-            ForEach(profiles) { profile in
-                Button { session.select(profile: profile.id) } label: {
-                    VStack {
-                        MacProfileAvatar(profile: profile, size: 72)
-                        HStack {
-                            Text(verbatim: profile.name).lineLimit(1)
-                            if profile.showsPINLock {
-                                Image(systemName: "lock.fill").accessibilityHidden(true)
-                            }
-                        }.font(.headline)
+        let layout = ProfilePickerGridLayout(width: width, itemCount: profiles.count,
+                                             usesAccessibleText: dynamicTypeSize.isAccessibilitySize, horizontalInset: 0)
+        VStack(spacing: 36) {
+            Text(profiles.count > 1 ? "Who’s watching?" : "Profiles")
+                .font(.title.bold()).foregroundStyle(palette.primaryText).accessibilityAddTraits(.isHeader)
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: layout.columnSpacing, alignment: .top),
+                                     count: layout.columnCount), spacing: 24) {
+                ForEach(profiles) { profile in
+                    Button { session.select(profile: profile.id) } label: {
+                        VStack(spacing: 10) {
+                            MacProfileAvatar(profile: profile, size: layout.avatarSize)
+                            ProfileNameLabel(profile: profile)
+                                .font(.headline).foregroundStyle(palette.primaryText)
+                                .multilineTextAlignment(.center)
+                                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .contentShape(.rect)
                     }
-                    .padding()
-                    .frame(maxWidth: .infinity)
-                    .contentShape(.rect)
+                    .buttonStyle(.plain)
+                    .help(Text(verbatim: profile.name))
                 }
-                .buttonStyle(MacCardButtonStyle())
-                .help(Text(verbatim: profile.name))
-                .accessibilityValue(Text("Locked"), isEnabled: profile.showsPINLock)
             }
+            .frame(maxWidth: min(layout.contentWidth, CGFloat(layout.columnCount) * 156))
         }
-        .frame(maxWidth: CGFloat(profiles.count) * 148)
     }
 }
 
@@ -141,13 +148,14 @@ struct MacWelcome: View {
     @State private var managingProfiles = false
 
     var body: some View {
-        MacSetupPage { compact in
-            MacWelcomeHeader(compact: compact)
+        MacSetupPage { compact, width in
             if session.store == nil {
+                MacWelcomeHeader(compact: compact)
                 Button("Retry", action: session.restore)
             } else if session.viewer == nil {
-                MacSetupProfiles()
+                MacSetupProfiles(width: width)
             } else {
+                MacWelcomeHeader(compact: compact)
                 if session.selectableProfiles.count > 1 { MacProfilePicker().frame(maxWidth: 300) }
                 if session.canManageProfiles, let profile = session.activeProfile, profile.lock != nil {
                     Menu(profile.name, systemImage: "lock.open") {
@@ -530,10 +538,9 @@ struct MacFirstRun: View {
     }
 
     var body: some View {
-        MacSetupPage { compact in
+        MacSetupPage { compact, width in
             if paused {
-                MacWelcomeHeader(compact: compact)
-                MacSetupProfiles()
+                MacSetupProfiles(width: width)
                 Button("Open File", systemImage: "folder") { session.importing = true }
             } else {
                 switch viewer.step {

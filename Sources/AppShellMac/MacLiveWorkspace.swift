@@ -250,6 +250,7 @@ private struct MacMultiviewPicker: View {
                     playback.choose(route, replacing: replacing)
                     dismiss()
                 }
+                .background { MacPageBackground() }
                 .id(owner.contextID)
                 .disabled(restoring != nil)
                 .overlay { if restoring != nil { ProgressView() } }

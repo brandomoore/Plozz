@@ -10,6 +10,10 @@ struct FeatureShot: View {
 
     var body: some View {
         switch name {
+        #if os(iOS)
+        case "view.downloads":
+            ready(DownloadsInteractionFixture(pinnedArtwork: true))
+        #endif
         #if os(tvOS)
         case "view.music-rail": ready(MusicAlbumProbe(style: .rail))
         case "view.music-top": ready(MusicAlbumProbe(style: .tabBar))

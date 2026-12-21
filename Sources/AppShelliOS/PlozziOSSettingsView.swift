@@ -2307,6 +2307,11 @@ private struct PlozziOSDetailPageSettingsView: View {
                 .settingsSearchAnchor("detail-size")
             }
             .settingsSearchGroup(["detail-size", "detail-logo-size", "detail-text-size"])
+            SettingsSectionGroup("TV Shows") {
+                SeasonPickerSetting(selection: $detailPage.settings.seasonPickerStyle)
+                    .settingsSearchAnchor("detail-seasons")
+            }
+            .settingsSearchGroup(["detail-seasons"])
             SettingsSectionGroup("Ratings") {
                 Toggle("Show ratings", isOn: $detailPage.settings.showsHeaderRatings)
                     .settingsSearchAnchor("detail-ratings")

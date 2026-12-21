@@ -1238,6 +1238,10 @@ Density, Dynamic Type, and the minimum height follow the same shared metric.
   It respects Reduce Motion when revealing a new selection and re-reveals after
   viewport, text-size, or option changes. Callers supply localized or verbatim
   labels and page keylines; native app tabs and tvOS focus controls are separate.
+  `SharedRendering.SeriesSeasonPicker` uses the same tabs on mobile and Mac.
+  The default scrolls horizontally. Menu always shows the current season with
+  a checked menu; Adaptive switches when the full row at selected weight no
+  longer fits. The single-season adaptive layout stays a tab.
 - **Container covers** — collection, playlist, and folder cards accept landscape
   and square primary covers on mobile and tvOS. Collection covers fill the shared
   card footprint proportionally, cropping excess artwork rather than leaving gaps.

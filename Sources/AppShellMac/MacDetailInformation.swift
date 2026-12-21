@@ -9,6 +9,7 @@ struct MacDetailInformation: View {
     let spoilers: SpoilerSettings
     var tagLibrary: MacLibrary?
     var seed: MediaItem?
+    var horizontalInset: CGFloat = MacDetail.pageInset
     @Environment(\.macBrowserPath) private var path
     @Environment(\.plozzShowsContentRatings) private var showsContentRatings
     @Environment(\.locale) private var locale
@@ -83,7 +84,7 @@ struct MacDetailInformation: View {
                         }
                     }
                 }
-                .padding(.horizontal, 28)
+                .padding(.horizontal, horizontalInset)
                 .padding(.vertical, 12)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -97,8 +98,8 @@ struct MacDetailInformation: View {
     }
 
     private func section(_ title: LocalizedStringResource, @ViewBuilder content: () -> some View) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(title).font(.title2.bold()).accessibilityAddTraits(.isHeader)
+        VStack(alignment: .leading, spacing: DesktopMediaRailLayout.headingSpacing) {
+            Text(title).macRailHeading()
             content()
         }
     }

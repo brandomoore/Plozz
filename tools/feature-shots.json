@@ -1,4 +1,8 @@
 {
+  "downloads": {
+    "title": "Downloads",
+    "mobile": ["view.downloads", "wait Pause All"]
+  },
   "playback": {
     "title": "Playback settings",
     "tv": ["playback", "focus Autoplay next episode"],

@@ -141,30 +141,51 @@ final class EmbyProviderParityTests: XCTestCase {
         }
     }
 
-    func testContinueWatchingUsesTheSeriesLogoForBothJellyfinAndEmby() async throws {
+    func testContinueWatchingUsesTheSeriesArtworkRevisionsForBothJellyfinAndEmby() async throws {
         for kind in [ProviderKind.jellyfin, .emby] {
             let http = StubHTTPClient()
             http.stub(pathSuffix: "/Users/u1/Items/Resume", json: """
             {"Items":[{"Id":"episode","Name":"Episode","Type":"Episode","SeriesId":"show",
               "SeriesName":"The Show","ProviderIds":{"Tmdb":"episode-tmdb"},
+              "SeriesPrimaryImageTag":"cover","ParentLogoItemId":"show","ParentLogoImageTag":"revision",
+              "ParentBackdropItemId":"show","ParentBackdropImageTags":["wide","alternate"],
               "UserData":{"PlaybackPositionTicks":1200000000,"Played":false}}],"TotalRecordCount":1}
             """)
             http.stub(pathSuffix: "/Shows/NextUp", json: #"{"Items":[],"TotalRecordCount":0}"#)
-            http.stub(pathSuffix: "/Users/u1/Items", requiring: [URLQueryItem(name: "Ids", value: "show")],
-                      json: #"{"Items":[{"Id":"show","Name":"The Show","Type":"Series","ImageTags":{"Logo":"revision"}}]}"#)
-            http.stub(pathSuffix: "/Users/u1/Items/show", json: """
-            {"Id":"show","Name":"The Show","Type":"Series","ImageTags":{"Logo":"revision"}}
+            http.stubPresentation("show", kind: kind, json: """
+            {"Id":"show","Name":"The Show","Type":"Series","ImageTags":{"Logo":"revision","Primary":"cover"},
+             "BackdropImageTags":["wide","alternate"]}
             """)
             let provider = JellyfinProvider(session: makeSession(provider: kind), http: http)
-            let items = try await provider.continueWatching(limit: 10)
+            let items = try await provider.continueWatching(limit: 10, includeSeriesRecency: false)
             let episode = try XCTUnwrap(items.first)
             let detail = try await provider.item(id: "show")
-            XCTAssertEqual(episode.logoURL?.path, detail.logoURL?.path)
+            XCTAssertEqual(episode.logoURL, detail.logoURL)
+            XCTAssertEqual(episode.seriesPosterURL, try XCTUnwrap(detail.posterURL))
+            XCTAssertEqual(episode.fallbackArtworkURL, try XCTUnwrap(detail.backdropURL))
             XCTAssertTrue(episode.logoURL?.path.hasSuffix("/Items/show/Images/Logo") == true)
             XCTAssertEqual(episode.id, "episode")
             XCTAssertEqual(episode.providerID(.tmdb), "episode-tmdb")
             XCTAssertEqual(episode.resumePosition, 120)
             XCTAssertFalse(episode.isPlayed)
+        }
+    }
+
+    func testNextUpDoesNotApplySeasonImageRevisionsToSeriesURLs() async throws {
+        for kind in [ProviderKind.jellyfin, .emby] {
+            let http = StubHTTPClient()
+            http.stub(pathSuffix: "/Users/u1/Items/Resume", json: #"{"Items":[],"TotalRecordCount":0}"#)
+            http.stub(pathSuffix: "/Shows/NextUp", json: """
+            {"Items":[{"Id":"next","Type":"Episode","SeriesId":"show",
+              "ParentBackdropItemId":"season","ParentBackdropImageTags":["wide"],
+              "ParentLogoItemId":"season","ParentLogoImageTag":"logo"}],"TotalRecordCount":1}
+            """)
+            let provider = JellyfinProvider(session: makeSession(provider: kind), http: http)
+            let items = try await provider.continueWatching(limit: 1, includeSeriesRecency: false)
+            let episode = try XCTUnwrap(items.first)
+            XCTAssertEqual(episode.fallbackArtworkURL, provider.imageURL(itemID: "show", kind: .backdrop, maxWidth: 1280))
+            XCTAssertEqual(episode.logoURL, provider.imageURL(itemID: "show", kind: .logo, maxWidth: 720))
+            XCTAssertEqual(episode.seriesPosterURL, provider.imageURL(itemID: "show", kind: .primary, maxWidth: 500))
         }
     }
 

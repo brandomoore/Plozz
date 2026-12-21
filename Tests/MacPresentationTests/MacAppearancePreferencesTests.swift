@@ -260,7 +260,7 @@ final class MacAppearancePreferencesTests: XCTestCase {
         XCTAssertEqual(flags, [true, false, false, false])
     }
 
-    func testMountedRailAndGridResizeWithWholeCardsAtEveryDensity() async throws {
+    func testMountedRailKeepsQuarterPeekAndGridResizesAtEveryDensity() async throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -283,7 +283,7 @@ final class MacAppearancePreferencesTests: XCTestCase {
         window.contentView = host
         window.orderBack(nil)
         defer { window.close() }
-        for width in [CGFloat(760), 1240] {
+        for width in [CGFloat(555), 760, 835, 1035, 1240, 1342, 1357, 1523, 1900] {
             window.setContentSize(.init(width: width, height: 96))
             var columns: [Int] = []
             var grid: [CGFloat] = []
@@ -303,9 +303,9 @@ final class MacAppearancePreferencesTests: XCTestCase {
                         if color.redComponent > color.blueComponent + 0.5 { trailing += 1 }
                         else if trailing > 0 { runs.append(trailing); trailing = 0 }
                     }
-                    if !runs.isEmpty, gridWidth > 0, trailing == 0,
-                       abs(CGFloat(runs.reduce(0, +)) / CGFloat(scale)
-                           + CGFloat(runs.count - 1) * 16 * density.scale + 2 * MacRailLayout.inset - width) < CGFloat(runs.count) + 1 { break }
+                    if let first = runs.first, gridWidth > 0, abs(first - trailing * 4) <= 5,
+                       abs(CGFloat(runs.reduce(0, +) + trailing) / CGFloat(scale)
+                           + CGFloat(runs.count) * 20 * density.scale + MacRailLayout.inset - width) < CGFloat(runs.count) + 1 { break }
                     guard ContinuousClock.now < deadline else {
                         return XCTFail("Rail did not settle at \(width) \(density): \(runs), trailing \(trailing)")
                     }
@@ -313,6 +313,10 @@ final class MacAppearancePreferencesTests: XCTestCase {
                 }
                 let first = try XCTUnwrap(runs.first)
                 XCTAssertTrue(runs.allSatisfy { abs($0 - first) <= 2 }, "\(width) \(density): \(runs)")
+                if density == .standard, width == 1342 || width == 1357 {
+                    XCTAssertEqual(runs.count, 8)
+                    XCTAssertEqual(CGFloat(first) / window.backingScaleFactor, 140, accuracy: 3)
+                }
                 columns.append(runs.count)
                 grid.append(gridWidth)
             }

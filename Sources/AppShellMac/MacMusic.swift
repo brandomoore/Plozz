@@ -13,7 +13,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 @MainActor private enum MusicLayout {
-    static let pageInset: CGFloat = 28
+    static let trackNumberWidth: CGFloat = 28
     static let sectionSpacing: CGFloat = 24
     static let gridSpacing: CGFloat = 18
     static let rowInset: CGFloat = 8
@@ -895,39 +895,24 @@ private struct MacMusicLibrary: View {
 
 private struct MacMusicHeader: View {
     let scope: MacMusicScope
-    @Binding var selection: MusicItemKind?
+    var selection: Binding<MusicItemKind?>?
+    @Environment(MacSession.self) private var session
 
     var body: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: MusicLayout.gridSpacing) {
-                heading
-                Spacer(minLength: 0)
-                picker
+        let source = session.library?.additional.isEmpty == false ? Text(verbatim: scope.owner.sourceLabel) : nil
+        MacPageHeader(scope.section.displayName, subtitle: source) {
+            if let selection {
+                Picker("Browse", selection: selection) {
+                    Text("Home").tag(nil as MusicItemKind?)
+                    Text("Albums").tag(MusicItemKind.album)
+                    Text("Artists").tag(MusicItemKind.artist)
+                    Text(MusicCopy.songs).tag(MusicItemKind.track)
+                    Text("Playlists").tag(MusicItemKind.playlist)
+                }
+                .labelsHidden().pickerStyle(.segmented)
+                .frame(maxWidth: DesktopMediaRailLayout.landscapeMaximum)
             }
-            VStack(alignment: .leading, spacing: MusicLayout.rowSpacing) {
-                heading
-                picker
-            }
         }
-    }
-
-    private var heading: some View {
-        VStack(alignment: .leading, spacing: MusicLayout.captionSpacing) {
-            scope.section.displayName.font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
-            MacMusicSource(accountID: scope.accountID)
-        }
-    }
-
-    private var picker: some View {
-        Picker("Browse", selection: $selection) {
-            Text("Home").tag(nil as MusicItemKind?)
-            Text("Albums").tag(MusicItemKind.album)
-            Text("Artists").tag(MusicItemKind.artist)
-            Text(MusicCopy.songs).tag(MusicItemKind.track)
-            Text("Playlists").tag(MusicItemKind.playlist)
-        }
-        .labelsHidden().pickerStyle(.segmented)
-        .frame(maxWidth: DesktopMediaRailLayout.landscapeMaximum)
     }
 }
 
@@ -951,9 +936,8 @@ private struct MacMusicHome: View {
 
     var body: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: MusicLayout.sectionSpacing) {
+            LazyVStack(alignment: .leading, spacing: MacPageLayout.spacing) {
                 MacMusicHeader(scope: scope, selection: $selection)
-                    .padding(.horizontal, MusicLayout.pageInset)
                 switch model.state {
                 case .idle, .loading:
                     ForEach(sections.filter { $0 != .browse }, id: \.self) { section in
@@ -983,7 +967,7 @@ private struct MacMusicHome: View {
                     }
                 }
             }
-            .padding(.vertical, MusicLayout.pageInset)
+            .padding(.vertical, MacPageLayout.verticalInset)
         }
         .task(id: retry) {
             guard scope.isCurrent(in: session) else { return }
@@ -1072,12 +1056,12 @@ private struct MacMusicPage: View {
         let items = catalog.results(matching: term)
         let searching = !term.isEmpty
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: MusicLayout.sectionSpacing) {
+            LazyVStack(alignment: .leading, spacing: MacPageLayout.spacing) {
                 if let artist {
                     HStack(spacing: MusicLayout.gridSpacing) {
                         MacMusicCover(url: artist.artworkURL, kind: .artist).frame(width: 104, height: 104)
                         VStack(alignment: .leading, spacing: MusicLayout.captionSpacing) {
-                            Text(verbatim: artist.name).font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
+                            MacPageHeading(title: Text(verbatim: artist.name))
                             if !artist.genres.isEmpty {
                                 Text(verbatim: GenreDisplayFormatter.displayNames(for: artist.genres).joined(separator: " · "))
                                     .foregroundStyle(.secondary).lineLimit(2)
@@ -1085,11 +1069,9 @@ private struct MacMusicPage: View {
                             MacMusicSource(accountID: scope.accountID)
                         }
                     }
-                    Text("Albums").font(.title2.bold()).accessibilityAddTraits(.isHeader)
-                } else if let selection {
-                    MacMusicHeader(scope: scope, selection: selection)
+                    .padding(.horizontal, MacPageLayout.inset)
                 } else {
-                    heading
+                    MacMusicHeader(scope: scope, selection: selection)
                 }
                 if !items.artists.isEmpty {
                     MacMusicGroup(title: "Artists", compact: searching) {
@@ -1098,8 +1080,8 @@ private struct MacMusicPage: View {
                         }
                     }
                 }
-                if !items.albums.isEmpty {
-                    MacMusicGroup(title: "Albums", compact: searching) {
+                if artist != nil || !items.albums.isEmpty {
+                    MacMusicGroup(title: "Albums", compact: searching, showsGridHeading: artist != nil) {
                         ForEach(items.albums) { album in
                             MacMusicLink(scope: scope, target: .album(album), compact: searching,
                                          subtitle: [artist == nil ? album.artistName : nil, album.year.map(String.init)]
@@ -1115,23 +1097,26 @@ private struct MacMusicPage: View {
                     }
                 }
                 if !items.tracks.isEmpty {
-                    if searching {
-                        HStack(spacing: MusicLayout.rowSpacing) {
-                            Text(MusicCopy.songs).font(.title2.bold()).accessibilityAddTraits(.isHeader)
-                            Spacer()
-                            MacMusicPlayButtons(scope: scope, tracks: items.tracks)
+                    LazyVStack(alignment: .leading, spacing: DesktopMediaRailLayout.headingSpacing) {
+                        if searching {
+                            HStack(spacing: MusicLayout.rowSpacing) {
+                                Text(MusicCopy.songs).macRailHeading()
+                                Spacer()
+                                MacMusicPlayButtons(scope: scope, tracks: items.tracks)
+                            }
                         }
+                        MacMusicTracks(scope: scope, tracks: items.tracks, showArtwork: true)
                     }
-                    MacMusicTracks(scope: scope, tracks: items.tracks, showArtwork: true)
+                    .padding(.horizontal, MacPageLayout.inset)
                 }
                 if searching && catalog.loading {
                     ProgressView("Searching music…").frame(maxWidth: .infinity)
                 } else if let failure = catalog.failure {
-                    Text(failure)
+                    Text(failure).padding(.horizontal, MacPageLayout.inset)
                     Button("Retry", systemImage: "arrow.clockwise") {
                         catalog.resume()
                         searchPass += 1
-                    }.keyboardShortcut("r")
+                    }.keyboardShortcut("r").padding(.horizontal, MacPageLayout.inset)
                 } else if searching && catalog.hasUnsearchedPages {
                     HStack(spacing: MusicLayout.rowSpacing) {
                         if items.count == 0 { Text("No matches yet").foregroundStyle(.secondary) }
@@ -1140,6 +1125,7 @@ private struct MacMusicPage: View {
                             searchPass += 1
                         }.buttonBorderShape(.capsule)
                     }
+                    .padding(.horizontal, MacPageLayout.inset)
                 } else if !searching && catalog.hasMore(kind) {
                     ProgressView("Loading music…").frame(maxWidth: .infinity)
                         .task(id: catalog.offset(kind)) {
@@ -1149,18 +1135,11 @@ private struct MacMusicPage: View {
                     if searching { ContentUnavailableView.search(text: term) }
                     else { ContentUnavailableView("No music found", systemImage: "music.note") }
                 }
-            }.padding(MusicLayout.pageInset)
+            }.padding(.vertical, MacPageLayout.verticalInset)
         }
         .id(term)
         .task(id: searchPass) {
             if searching { await catalog.search(scope: scope, session: session) }
-        }
-    }
-
-    private var heading: some View {
-        VStack(alignment: .leading, spacing: MusicLayout.captionSpacing) {
-            scope.section.displayName.font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
-            MacMusicSource(accountID: scope.accountID)
         }
     }
 }
@@ -1168,22 +1147,24 @@ private struct MacMusicPage: View {
 private struct MacMusicGroup<Content: View>: View {
     let title: LocalizedStringKey
     let compact: Bool
+    var showsGridHeading = false
     @ViewBuilder let content: () -> Content
     @Environment(\.macCardScale) private var scale
 
     var body: some View {
-        if compact {
-            LazyVStack(alignment: .leading, spacing: MusicLayout.rowSpacing) {
-                Text(title).font(.title2.bold()).accessibilityAddTraits(.isHeader)
+        LazyVStack(alignment: .leading, spacing: DesktopMediaRailLayout.headingSpacing) {
+            if compact || showsGridHeading { Text(title).macRailHeading() }
+            if compact {
                 content()
-            }
-        } else {
-            let size = GridItem.Size.adaptive(minimum: 145 * scale, maximum: DesktopMediaRailLayout.posterMaximum * scale)
-            LazyVGrid(columns: [GridItem(size, spacing: MusicLayout.gridSpacing * scale)],
-                      alignment: .leading, spacing: MusicLayout.sectionSpacing * scale) {
-                content()
+            } else {
+                let size = GridItem.Size.adaptive(minimum: 145 * scale, maximum: DesktopMediaRailLayout.posterMaximum * scale)
+                LazyVGrid(columns: [GridItem(size, spacing: MusicLayout.gridSpacing * scale)],
+                          alignment: .leading, spacing: MusicLayout.sectionSpacing * scale) {
+                    content()
+                }
             }
         }
+        .padding(.horizontal, MacPageLayout.inset)
     }
 }
 
@@ -1269,7 +1250,7 @@ private struct MacAlbum: View {
                         }
                         .shadow(color: .black.opacity(0.16), radius: MusicLayout.rowInset, y: MusicLayout.captionSpacing)
                     VStack(alignment: .leading, spacing: MusicLayout.rowInset) {
-                        Text(verbatim: title).font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
+                        MacPageHeading(title: Text(verbatim: title))
                         if let artist { Text(verbatim: artist).font(.title3) }
                         HStack(spacing: MusicLayout.rowInset) {
                             if isPlaylist { Text("Playlist") }
@@ -1294,11 +1275,10 @@ private struct MacAlbum: View {
                     ProgressView("Loading songs…").frame(maxWidth: .infinity).task(id: id) { await loadTracks() }
                 }
             }
-            .frame(maxWidth: 1_040)
-            .padding(MusicLayout.pageInset)
+            .padding(.horizontal, MacPageLayout.inset)
+            .padding(.vertical, MacPageLayout.verticalInset)
             .frame(maxWidth: .infinity)
         }
-        .background { MacPageBackground() }
     }
 
     private func loadTracks() async {
@@ -1403,7 +1383,7 @@ private struct MacMusicTrackRow: View {
                             .monospacedDigit().foregroundStyle(.secondary)
                     }
                 }
-                .frame(width: MusicLayout.pageInset)
+                .frame(width: MusicLayout.trackNumberWidth)
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hovered)
                 .accessibilityHidden(true)
                 if showArtwork {

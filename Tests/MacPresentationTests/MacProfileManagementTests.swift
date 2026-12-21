@@ -60,7 +60,7 @@ final class MacProfileManagementTests: XCTestCase {
         }
     }
 
-    private func toggle(_ label: String, in content: NSView) async throws {
+    private func toggle(_ label: String, in content: NSView, usingKeyboard: Bool = true) async throws {
         let window = try XCTUnwrap(content.window)
         let point = try await renderedPoint(label, in: content)
         let table = try XCTUnwrap(controls(NSTableView.self, in: content).first)
@@ -72,14 +72,91 @@ final class MacProfileManagementTests: XCTestCase {
         let control = try XCTUnwrap(mountedSwitch())
         XCTAssertEqual(control.state, .on)
         XCTAssertTrue(control.isEnabled)
-        XCTAssertTrue(window.makeFirstResponder(control))
-        XCTAssertTrue(window.firstResponder === control)
-        try press(" ", code: 49, in: window)
+        if usingKeyboard {
+            XCTAssertTrue(window.makeFirstResponder(control))
+            XCTAssertTrue(window.firstResponder === control)
+            try press(" ", code: 49, in: window)
+        } else {
+            try click(window, at: point)
+        }
         let deadline = ContinuousClock.now + .seconds(2)
         while mountedSwitch()?.state != .off, ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(10))
         }
         XCTAssertEqual(mountedSwitch()?.state, .off, "\(label) row \(row); original still mounted: \(mountedSwitch() === control)")
+    }
+
+    func testManageProfilesUsesOneSheetSurfaceAndKeepsPictureControlsReachable() async throws {
+        let (session, store, profiles) = try household()
+        let source = try account("Cinema", provider: .jellyfin, in: store)
+        let profile = Profile(id: ProfileStore.defaultProfileID, name: "Morgan", avatarSymbol: "film.fill")
+        profiles.saveProfiles([profile, Profile(name: "Taylor")])
+        profiles.setActiveAccountIDs([source.id], forProfile: profile.id)
+        profiles.setActiveProfileID(profile.id)
+        session.restore { store }
+        let library = try XCTUnwrap(session.library)
+        defer { library.deactivate() }
+        library.libraries = [.init(id: "movies", title: "Movies", kind: .movie),
+                             .init(id: "shows", title: "TV Shows", kind: .series)]
+        for scheme in [ColorScheme.dark, .light] {
+            library.viewer.appearance.theme = scheme == .dark ? .dark : .light
+            @Bindable var presentation = ProfilePresentation()
+            let host = NSHostingView(rootView: MacPageBackground(settings: true)
+                .sheet(isPresented: $presentation.presented) {
+                    MacProfileManagement(session: session) { _, _ in XCTFail("Unexpected Plex selection") }
+                }
+                .environment(session).environment(\.locale, Locale(identifier: "en_US"))
+                .macAppearance(library.viewer.appearance))
+            host.sizingOptions = []
+            let window = backgroundFixturePanel(size: .init(width: 720, height: 620))
+            window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
+            window.contentView = host
+            window.orderBack(nil)
+            defer { window.close() }
+            try await waitForSheet(window, open: true)
+            let sheet = try XCTUnwrap(window.attachedSheet)
+            let content = try XCTUnwrap(sheet.contentView)
+            try await waitForProfileControls(in: content)
+            let table = try XCTUnwrap(controls(NSTableView.self, in: content).first)
+            let pictureRow = try XCTUnwrap(table.rowView(atRow: 0, makeIfNecessary: false))
+            let picture = pictureRow.convert(CGPoint(x: pictureRow.bounds.midX, y: pictureRow.bounds.midY), to: nil)
+            let image = try await compositedFixture(sheet)
+            try captureControl(image, name: scheme == .dark ? "Manage-Profiles-Dark" : "Manage-Profiles-Light")
+            let scroll = try XCTUnwrap(table.enclosingScrollView)
+            let bounds = scroll.convert(scroll.bounds, to: nil)
+            func sample(_ x: CGFloat) throws -> NSColor {
+                let scale = sheet.backingScaleFactor
+                return try XCTUnwrap(image.colorAt(x: Int(x * scale), y: Int((sheet.frame.height - picture.y) * scale))?
+                    .usingColorSpace(.sRGB))
+            }
+            let outside = try sample(bounds.minX - 5)
+            let inside = try sample(bounds.minX + 3)
+            XCTAssertEqual(inside.brightnessComponent, outside.brightnessComponent, accuracy: 0.008)
+            XCTAssertGreaterThan(try sample(picture.x - 36).saturationComponent, 0.4, "Expected the full-size profile picture")
+            try click(sheet, at: picture)
+            let deadline = ContinuousClock.now + .seconds(3)
+            while controls(NSSegmentedControl.self, in: content).isEmpty {
+                guard ContinuousClock.now < deadline else { return XCTFail("Picture options did not open") }
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            if scheme == .dark {
+                try captureControl(await compositedFixture(sheet), name: "Manage-Profiles-Picture")
+            }
+            try press("\u{1b}", code: 53, in: sheet)
+            try await waitForSheet(window, open: false)
+        }
+    }
+
+    @Observable fileprivate final class ProfilePresentation {
+        var presented = true
+    }
+
+    private func waitForProfileControls(in content: NSView) async throws {
+        let deadline = ContinuousClock.now + .seconds(4)
+        while controls(NSSwitch.self, in: content).count < 2 {
+            guard ContinuousClock.now < deadline else { return XCTFail("Missing profile and server toggles") }
+            try await Task.sleep(for: .milliseconds(20))
+        }
     }
 
     func testKeyboardDiscardsOrSavesServerAndLibraryAfterRowReuse() async throws {
@@ -146,13 +223,13 @@ final class MacProfileManagementTests: XCTestCase {
                 try await Task.sleep(for: .milliseconds(10))
             }
         }
-        try await toggle("North", in: host)
+        try await toggle("North", in: host, usingKeyboard: false)
         try await select(peer.name)
-        try await toggle("South", in: host)
+        try await toggle("South", in: host, usingKeyboard: false)
         try await select(profile.name)
-        try await toggle("North", in: host)
+        try await toggle("North", in: host, usingKeyboard: false)
         try await select(peer.name)
-        try await toggle("South", in: host)
+        try await toggle("South", in: host, usingKeyboard: false)
         XCTAssertEqual(session.profileID, profile.id)
         XCTAssertEqual(try profiles.readActiveAccountIDs(forProfile: profile.id), ids)
         XCTAssertEqual(try profiles.readActiveAccountIDs(forProfile: peer.id), [ids[1]])
@@ -165,7 +242,7 @@ final class MacProfileManagementTests: XCTestCase {
         let host = NSHostingView(rootView: MacProfileManagement(session: session) { _, _ in XCTFail("Unexpected Plex selection") }
             .environment(session).environment(\.locale, Locale(identifier: "en_US")))
         host.sizingOptions = []
-        let window = offscreenWindow(size: .init(width: 510, height: 480))
+        let window = offscreenWindow(size: .init(width: 510, height: 560))
         window.contentView = host
         window.orderBack(nil)
         defer { window.close() }

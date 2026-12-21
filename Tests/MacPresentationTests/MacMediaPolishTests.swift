@@ -1,5 +1,4 @@
 import AppKit
-import Combine
 import CoreModels
 import CoreSecureStore
 import FeatureAuthCore
@@ -17,60 +16,63 @@ final class MacMediaPolishTests: XCTestCase {
         defer { defaults.removePersistentDomain(forName: suite) }
         let session = MacSession(defaults: defaults, initialVolume: 0)
         let size = CGSize(width: 440, height: 140)
-        let window = NSWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: [.borderless],
-                              backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.animationBehavior = .none
-        defer { window.close() }
-        let cases: [(DownloadStatus, [String])] = [
-            (.downloading, ["Pause", "Remove"]), (.paused, ["Resume", "Remove"]),
-            (.failed, ["Retry", "Remove"]), (.completed, ["Play", "Remove"])
+        let cases: [(DownloadStatus, Bool, [String])] = [
+            (.downloading, false, ["Pause", "Go to Show", "Remove"]),
+            (.paused, false, ["Resume", "Go to Show", "Remove"]),
+            (.failed, false, ["Retry", "Go to Show", "Remove"]),
+            (.completed, false, ["Play", "Go to Show", "Retry Subtitles", "Remove"]),
+            (.completed, true, ["Play", "Remove"]),
+            (.paused, true, ["Remove"])
         ]
-        for (status, actions) in cases {
-            let record = DownloadedMediaRecord(
+        for (status, offline, actions) in cases {
+            let window = backgroundFixturePanel(size: size)
+            defer { window.close() }
+            var record = DownloadedMediaRecord(
                 identity: .sameItemID("episode"), sourceKind: .managedHTTP, status: status,
                 localFileName: "episode.mp4", bytesDownloaded: 450_000_000, totalBytes: 900_000_000,
                 snapshot: .init(title: "Hidden ending", kind: .episode, seriesTitle: "The Crossing",
-                                seasonNumber: 1, episodeNumber: 3)
+                                seriesID: "series", seasonNumber: 1, episodeNumber: 3)
             )
+            if status == .completed { record.subtitleStatus = .unavailable }
             let label = MacDownloadLabel(record, spoilers: .init(isEnabled: true))
             var invoked: [String] = []
-            let host = NSHostingView(rootView: MacDownloadRow(record: record, label: label) {
+            let row = MacDownloadRow(record: record, label: label, open: {
+                invoked.append("Details")
+            }, play: {
                 invoked.append("Play")
-            } pause: {
+            }, pause: {
                 invoked.append("Pause")
-            } restart: {
+            }, restart: {
                 invoked.append(status == .paused ? "Resume" : "Retry")
-            } remove: {
+            }, remove: {
                 invoked.append("Remove")
-            }.environment(session))
+            }, refresh: {
+                invoked.append("Retry Subtitles")
+            }, offline: offline, goToSource: {
+                invoked.append("Go to Show")
+            })
+            let host = NSHostingView(rootView: NavigationStack {
+                ScrollView { row.frame(width: size.width) }
+            }.environment(session).environment(\.locale, Locale(identifier: "en_US")))
             host.sizingOptions = []
             window.contentView = host
-            window.orderFront(nil)
-            host.layoutSubtreeIfNeeded()
-            window.displayIfNeeded()
-            let inspected = expectation(description: "Opened \(status) menu")
-            let observer = NotificationCenter.default.publisher(for: NSMenu.didBeginTrackingNotification)
-                .first().sink { notice in
-                    guard let menu = notice.object as? NSMenu else { return }
-                    RunLoop.main.perform(inModes: [.eventTracking, .default]) {
-                        MainActor.assumeIsolated {
-                            defer { menu.cancelTrackingWithoutAnimation(); inspected.fulfill() }
-                            XCTAssertEqual(menu.items.filter { $0.isEnabled && !$0.title.isEmpty }.map(\.title), actions)
-                            if let item = menu.item(withTitle: actions[0]), item.isEnabled {
-                                menu.performActionForItem(at: menu.index(of: item))
-                            }
-                        }
-                    }
-                }
-            defer { observer.cancel() }
+            window.orderBack(nil)
+            let title = try await renderedPoint("The Crossing", in: host)
+            let artwork = CGPoint(x: 40, y: title.y - 22)
+            let inspect: @MainActor (NSMenu) -> Void = { menu in
+                XCTAssertEqual(menu.items.filter { $0.isEnabled && !$0.isHidden && !$0.title.isEmpty }.map(\.title), actions)
+            }
             let event = try XCTUnwrap(NSEvent.mouseEvent(
-                with: .rightMouseDown, location: CGPoint(x: 40, y: size.height / 2), modifierFlags: [],
+                with: .rightMouseDown, location: artwork, modifierFlags: [],
                 timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
                 context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
-            window.sendEvent(event)
-            await fulfillment(of: [inspected], timeout: 3)
-            XCTAssertEqual(invoked, [actions[0]])
+            let more = CGPoint(x: size.width - 22, y: artwork.y)
+            try await choose("Remove", inspect: inspect) { try click(window, at: more) }
+            try await choose(actions[0], inspect: inspect) { window.sendEvent(event) }
+            XCTAssertEqual(invoked, ["Remove", actions[0]])
+            try click(window, at: artwork)
+            let direct = offline && status != .completed ? [] : ["Details"]
+            XCTAssertEqual(invoked, ["Remove", actions[0]] + direct)
         }
     }
 
@@ -83,8 +85,13 @@ final class MacMediaPolishTests: XCTestCase {
     }
 
     func testSidebarLeavesAlbumAndRestoresItOnlyForMusic() async throws {
+        let cover = try XCTUnwrap(ImageRenderer(content: HomePreviewArtwork().frame(width: 320, height: 320))
+            .nsImage?.tiffRepresentation)
         let albumJSON = #"{"Id":"coast","Type":"MusicAlbum","Name":"Western Coast","AlbumArtist":"Echo Grove","UserData":{"LastPlayedDate":"2026-06-02T00:00:00Z"}}"#
         let server = try LoopbackHTTPServer { request in
+            if request.target.contains("/Images/") {
+                return .init(headers: ["Content-Type": "image/tiff"], body: cover)
+            }
             if request.target.prefix(while: { $0 != "?" }).hasSuffix("/Items/coast") { return .json(albumJSON) }
             if request.target.contains("MusicAlbum") {
                 return .json(#"{"Items":[\#(albumJSON)]}"#)
@@ -98,7 +105,8 @@ final class MacMediaPolishTests: XCTestCase {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
-        let session = MacSession(defaults: defaults, initialVolume: 0)
+        let session = MacSession(defaults: defaults, initialVolume: 0,
+                                 localState: try DurableLocalStateStore(secureStore: InMemorySecureStore()))
         session.restore { AccountStore(secureStore: InMemorySecureStore()) }
         let source = MediaServer(id: "records", name: "Records", baseURL: try await server.start(), provider: .jellyfin)
         session.choosingServer = true
@@ -108,9 +116,12 @@ final class MacMediaPolishTests: XCTestCase {
         library.libraries = [.init(id: "shelf", title: "My Records", kind: .folder, isMusic: true)]
         library.loaded = true
         library.hero.settings.isEnabled = false
+        library.viewer.appearance.theme = .dark
+        MacNavigationPlan(library: library).apply(.show, to: NavigationLibraryLayout.downloadsKey)
         let host = NSHostingView(rootView: MacBrowser(library: library).environment(session)
             .defaultAppStorage(defaults).environment(\.locale, Locale(identifier: "en_US"))
-            .environment(\.colorScheme, .dark))
+            .macAppearance(library.viewer.appearance).environment(\._accessibilityReduceMotion, true)
+            .environment(\._accessibilityReduceTransparency, true))
         let window = offscreenWindow(size: .init(width: 1040, height: 680))
         host.sizingOptions = []
         window.contentView = host
@@ -119,8 +130,34 @@ final class MacMediaPolishTests: XCTestCase {
         let music = try await rendered("My Records", in: host)
         let home = try await rendered("Home", in: host)
         let watchlist = try await rendered("Watchlist", in: host)
+        let downloads = try await rendered("Downloads", in: host)
+        let search = try await rendered("Search", in: host)
+        func titleOrigin(_ page: String, checkRail: Bool = false) throws -> CGPoint {
+            let frame = try renderedShelf(host)
+            try captureControl(frame, name: "Page-\(page)")
+            let scale = frame.pixelsWide / Int(host.bounds.width)
+            func ink(in rows: Range<Int>) throws -> CGPoint {
+                var left = frame.pixelsWide
+                var top = frame.pixelsHigh
+                for y in (rows.lowerBound * scale)..<(rows.upperBound * scale) {
+                    for x in (215 * scale)..<(400 * scale) {
+                        if let color = frame.colorAt(x: x, y: y)?.usingColorSpace(.sRGB), color.brightnessComponent > 0.65 {
+                            left = min(left, x)
+                            top = min(top, y)
+                            break
+                        }
+                    }
+                }
+                XCTAssertLessThan(left, frame.pixelsWide, "Missing \(page) heading")
+                return CGPoint(x: CGFloat(left) / CGFloat(scale), y: CGFloat(top) / CGFloat(scale))
+            }
+            let title = try ink(in: 12..<58)
+            if checkRail { XCTAssertEqual(title.x, try ink(in: 70..<98).x, accuracy: 2) }
+            return title
+        }
         try queueClick(window, at: music)
         let album = try await rendered("Western Coast", in: host)
+        let origin = try titleOrigin("Music", checkRail: true)
         try click(window, at: album)
         try await rendered("Driftwood", in: host)
         try queueClick(window, at: home)
@@ -129,6 +166,16 @@ final class MacMediaPolishTests: XCTestCase {
         try await rendered("Driftwood", in: host)
         try queueClick(window, at: watchlist)
         try await rendered("No saved titles", in: host)
+        let saved = try titleOrigin("Watchlist")
+        try queueClick(window, at: downloads)
+        try await rendered("No Downloads", in: host)
+        let offline = try titleOrigin("Downloads")
+        try queueClick(window, at: search)
+        try await rendered("Results come from", in: host)
+        for point in [saved, offline, try titleOrigin("Search")] {
+            XCTAssertEqual(point.x, origin.x, accuracy: 3)
+            XCTAssertEqual(point.y, origin.y, accuracy: 2)
+        }
         XCTAssertNil(session.player)
     }
 
@@ -219,14 +266,10 @@ final class MacMediaPolishTests: XCTestCase {
         .environment(\.themePalette, palette).environment(\.colorScheme, .dark).tint(palette.accent)
         .transaction { $0.disablesAnimations = true })
         host.sizingOptions = []
-        let window = NSWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: search ? [.titled] : [.borderless],
-                              backing: .buffered, defer: false)
-        window.animationBehavior = .none
-        window.isReleasedWhenClosed = false
+        let window = backgroundFixturePanel(size: size)
         window.appearance = NSAppearance(named: .darkAqua)
         window.contentView = host
-        if search { window.makeKeyAndOrderFront(nil) }
-        else { window.orderFront(nil) }
+        window.orderBack(nil)
         defer { window.close() }
 
         func picker(in view: NSView) -> NSSegmentedControl? {
@@ -297,8 +340,16 @@ final class MacMediaPolishTests: XCTestCase {
         XCTAssertTrue(recents.filter { !$0.target.contains("Playlist") }.allSatisfy { $0.target.contains("ParentId=shelf") })
         let homePicker = try XCTUnwrap(picker(in: host))
         XCTAssertEqual(homePicker.segmentCount, 5)
-        homePicker.selectedSegment = 1
-        XCTAssertTrue(homePicker.sendAction(homePicker.action, to: homePicker.target))
+        if !search {
+            window.setContentSize(.init(width: 1220, height: 780))
+            _ = try await renderedPoint("Recently Played", in: host)
+            try captureControl(renderedShelf(host), name: "Music-Wide")
+            window.setContentSize(size)
+            _ = try await renderedPoint("Recently Played", in: host)
+        }
+        let browse = try XCTUnwrap(picker(in: host))
+        browse.selectedSegment = 1
+        XCTAssertTrue(browse.sendAction(browse.action, to: browse.target))
         _ = try await rendered("Albums", rows: 95..<210) { $0.redComponent > $0.blueComponent + 0.45 }
         if search {
             func field(in view: NSView) -> NSSearchField? {
@@ -333,15 +384,17 @@ final class MacMediaPolishTests: XCTestCase {
             editor.insertText("echo", replacementRange: editor.selectedRange())
             let orange: (NSColor) -> Bool = { $0.redComponent > $0.blueComponent + 0.45 && $0.greenComponent > 0.3 }
             let green: (NSColor) -> Bool = { $0.greenComponent > $0.redComponent + 0.25 }
-            _ = try await rendered("Search album", x: 36, rows: 165..<315, capture: false, matches: orange)
-            _ = try await rendered("Search playlist", x: 36, rows: 245..<410, capture: false) {
+            let coverX = Int(MacPageLayout.inset) + 8
+            _ = try await rendered("Search album", x: coverX, rows: 165..<315, capture: false, matches: orange)
+            _ = try await rendered("Search playlist", x: coverX, rows: 245..<410, capture: false) {
                 $0.blueComponent > $0.redComponent + 0.45
             }
-            _ = try await rendered("Search song", rows: 350..<580, capture: false, matches: red)
+            let trackX = Int(MacPageLayout.inset) + 64
+            _ = try await rendered("Search song", x: trackX, rows: 320..<580, capture: false, matches: red)
             editor.insertText("driftwood", replacementRange: NSRange(location: 0, length: editor.string.utf16.count))
-            _ = try await rendered("Song title match", rows: 90..<220, capture: false, matches: red)
+            _ = try await rendered("Song title match", x: trackX, rows: 90..<220, capture: false, matches: red)
             editor.insertText("echo", replacementRange: NSRange(location: 0, length: editor.string.utf16.count))
-            let artist = try await rendered("Music search", x: 36, rows: 75..<180, matches: green)
+            let artist = try await rendered("Music search", x: coverX, rows: 75..<180, matches: green)
             try click(window, at: artist)
             let record = try await rendered("Artist albums", rows: 215..<345, matches: orange)
             try click(window, at: record)
@@ -352,7 +405,7 @@ final class MacMediaPolishTests: XCTestCase {
             try back()
             _ = try await rendered("Artist after Back", rows: 215..<345, capture: false, matches: orange)
             try back()
-            let match = try await rendered("Music search after Back", rows: 350..<580, matches: red)
+            let match = try await rendered("Music search after Back", x: trackX, rows: 320..<580, matches: red)
             try await waitFor("Back did not restore the music query") { field(in: frame)?.stringValue == "echo" }
             XCTAssertNil(session.player)
             XCTAssertTrue(session.queue.isEmpty)
@@ -387,13 +440,13 @@ final class MacMediaPolishTests: XCTestCase {
             case 1:
                 _ = try await rendered("Artists", rows: 95..<210) { $0.greenComponent > $0.redComponent + 0.25 }
             case 2:
-                _ = try await rendered("Songs", rows: 80..<190, matches: red)
+                _ = try await rendered("Songs", x: Int(MacPageLayout.inset) + 64, rows: 80..<190, matches: red)
             default:
                 let point = try await rendered("Playlists", rows: 95..<210) { $0.blueComponent > $0.redComponent + 0.45 }
                 try click(window, at: point)
             }
         }
-        let repeated = try await rendered("Playlist", rows: 205..<480, count: 2, matches: red)
+        let repeated = try await rendered("Playlist", x: Int(MacPageLayout.inset) + 64, rows: 195..<480, count: 2, matches: red)
         XCTAssertNil(session.player)
         XCTAssertTrue(session.queue.isEmpty)
         try click(window, at: repeated)

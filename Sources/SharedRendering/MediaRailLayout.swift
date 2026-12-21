@@ -1,4 +1,20 @@
 import Foundation
+#if os(macOS) && canImport(SwiftUI)
+import SwiftUI
+
+public extension DesktopMediaRailLayout {
+    static let headingSpacing: CGFloat = 12
+    static let headingHeight: CGFloat = 24
+}
+
+public extension View {
+    func macRailHeading() -> some View {
+        font(.title2.bold())
+            .frame(minHeight: DesktopMediaRailLayout.headingHeight)
+            .accessibilityAddTraits(.isHeader)
+    }
+}
+#endif
 
 public enum MediaRailLayout {
     public static let peekFraction: CGFloat = 0.25

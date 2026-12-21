@@ -2,6 +2,26 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "id": "release/080",
+      "version": "2026.12.20",
+      "marketingVersion": "2026.12.20",
+      "build": 80,
+      "releasedAt": "2026-12-20",
+      "sections": [
+        {
+          "category": "New",
+          "items": [
+            {"text": "The first native Mac beta of Plozz. Requires Apple silicon and macOS 15 or later.", "platforms": ["macOS"]},
+            {"text": "Connect your servers and network shares, or bring over profiles and settings from another device.", "platforms": ["macOS"]},
+            {"text": "Search your libraries, play movies and music, and open local files with Command-O.", "platforms": ["macOS"]},
+            {"text": "Watch up to four Live TV channels at once with Multiview.", "platforms": ["macOS"]},
+            {"text": "Download movies and shows for offline viewing from supported sources.", "platforms": ["macOS"]},
+            {"text": "Add Continue Watching and Upcoming widgets to your desktop.", "platforms": ["macOS"]}
+          ]
+        }
+      ]
+    },
+    {
       "id": "release/079.3",
       "version": "2026.12.19",
       "marketingVersion": "2026.12.16",

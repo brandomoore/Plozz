@@ -144,6 +144,11 @@ regardless of completion order. If any libraries are disabled, the lookup
 searches only eligible library roots. A candidate still needs matching external
 identity and a live, playable library record before it earns an owned badge.
 
+Episode cards use the series poster revision and the first inherited backdrop
+and logo revisions when their owner is the series. This keeps Continue Watching
+and series details on the same cached images after a server artwork change.
+Missing tags or a different parent keep the unversioned series fallback.
+
 Movie and series `Thumb` images populate the shared `landscapeCard` artwork
 placement, independently of Home/detail backdrop ordering. The same mapping
 applies to Emby. Only advertised images are used; episode thumbnails keep their
