@@ -506,7 +506,6 @@ final class MacSeriesTests: XCTestCase {
         window.setContentSize(CGSize(width: 1140, height: 1000))
         if ProcessInfo.processInfo.environment["PLOZZ_INTEL_UI_RUNNER"] == "1" {
             window.center()
-            window.makeKeyAndOrderFront(nil)
         }
         let target = try await rendered("Series-Resume", expectsPlaceholder: true, matching: orange)
         let requests = await listener.requests
@@ -529,19 +528,18 @@ final class MacSeriesTests: XCTestCase {
                 try await waitForSheet(window, open: true)
                 let sheet = try XCTUnwrap(window.attachedSheet)
                 _ = try await renderedPoint("Selected: 1", in: XCTUnwrap(sheet.contentView))
+                let dismissed = expectation(forNotification: NSWindow.didEndSheetNotification, object: window)
                 sheet.cancelOperation(nil)
+                await fulfillment(of: [dismissed], timeout: 5)
                 try await waitForSheet(window, open: false)
                 let records = await downloads.registry.all()
                 XCTAssertTrue(records.isEmpty)
                 XCTAssertNil(downloads.failure)
             }
-            // Resolve the tab before the first sheet changes the accessibility tree.
-            let otherSeason = try await renderedPoint("Season 2", in: host, capture: "Season-Download", wordOnly: true)
             try await cancelDownload("Download", at: target)
             downloads.settings.preferences.asksBeforeDownloading = false
             window.makeFirstResponder(nil)
-            host.layoutSubtreeIfNeeded()
-            window.displayIfNeeded()
+            let otherSeason = try await renderedPoint("Season 2", in: host, capture: "Season-Download", wordOnly: true)
             try await cancelDownload("Download Season", at: otherSeason)
             let selectionRequests = await listener.requests
             XCTAssertTrue(selectionRequests.contains { $0.target.hasPrefix("/Users/viewer/Items?") && $0.target.contains("ParentId=two") })

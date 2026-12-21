@@ -2131,7 +2131,13 @@ final class MacSetupPresentationTests: XCTestCase {
         try await waitFor("Minimizing lyrics didn't restore the dock") {
             session.musicPanel == nil && window.toolbar?.isVisible == true
         }
-        try queueClick(window, at: CGPoint(x: bar.minX + 16, y: bar.minY + 20))
+        try await waitFor("Minimized artwork is not interactive") {
+            host.layoutSubtreeIfNeeded()
+            return !mini.isHiddenOrHasHiddenAncestor && !player.musicTimelineExpanded &&
+                mini.window === window && !mini.visibleRect.isEmpty
+        }
+        let restoredBar = mini.convert(mini.bounds, to: nil)
+        try click(window, at: CGPoint(x: restoredBar.minX + 17, y: restoredBar.minY + 32))
         try await waitFor("Expanding the dock didn't restore lyrics") {
             session.musicPanel == .lyrics && window.toolbar?.isVisible != true
         }
