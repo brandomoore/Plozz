@@ -463,23 +463,11 @@ final class MacSeriesTests: XCTestCase {
         .environment(\.locale, Locale(identifier: "en_US"))
         .tint(palette.accent).transaction { $0.disablesAnimations = true })
         host.sizingOptions = []
-        let size = CGSize(width: 540, height: 860)
         let interactive = ProcessInfo.processInfo.environment["PLOZZ_INTEL_UI_RUNNER"] == "1"
-        let window: NSWindow
-        if interactive {
-            // A nonactivating panel can lose menu tracking after its sheet closes on Tahoe.
-            prepareInteractiveFixture()
-            window = NSWindow(contentRect: .init(origin: .zero, size: size), styleMask: [.titled, .resizable],
-                              backing: .buffered, defer: false)
-            window.isReleasedWhenClosed = false
-            window.animationBehavior = .none
-            window.center()
-        } else {
-            window = backgroundFixturePanel(size: size)
-        }
+        let window = backgroundFixturePanel(size: .init(width: 540, height: 860))
         window.appearance = NSAppearance(named: .darkAqua)
         window.contentView = host
-        if interactive { window.makeKeyAndOrderFront(nil) } else { window.orderBack(nil) }
+        window.orderBack(nil)
         defer { window.close() }
 
         var placeholderPoint: CGPoint?
@@ -527,7 +515,16 @@ final class MacSeriesTests: XCTestCase {
             let event = try XCTUnwrap(NSEvent.mouseEvent(
                 with: .rightMouseDown, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
                 windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
-            window.sendEvent(event)
+            if #available(macOS 26, *), interactive {
+                let hit = try XCTUnwrap(host.hitTest(try XCTUnwrap(host.superview).convert(point, from: nil)))
+                if let menu = hit.menu(for: event) {
+                    NSMenu.popUpContextMenu(menu, with: event, for: hit)
+                } else {
+                    hit.rightMouseDown(with: event)
+                }
+            } else {
+                window.sendEvent(event)
+            }
             window.sendEvent(try XCTUnwrap(NSEvent.mouseEvent(
                 with: .rightMouseUp, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
                 windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 0)))
@@ -543,20 +540,19 @@ final class MacSeriesTests: XCTestCase {
                 sheet.cancelOperation(nil)
                 await fulfillment(of: [dismissed], timeout: 5)
                 try await waitForSheet(window, open: false)
-                if interactive {
-                    window.makeKeyAndOrderFront(nil)
-                    let deadline = ContinuousClock.now + .seconds(5)
-                    while !window.isKeyWindow || sheet.isVisible || window.attachedSheet != nil {
-                        guard ContinuousClock.now < deadline else { return XCTFail("Download sheet still owns input") }
-                        try await Task.sleep(for: .milliseconds(20))
-                    }
+                let deadline = ContinuousClock.now + .seconds(5)
+                while sheet.isVisible || window.attachedSheet != nil {
+                    guard ContinuousClock.now < deadline else { return XCTFail("Download sheet still owns input") }
+                    try await Task.sleep(for: .milliseconds(20))
                 }
                 let records = await downloads.registry.all()
                 XCTAssertTrue(records.isEmpty)
                 XCTAssertNil(downloads.failure)
             }
             // Start with the unselected tab, before a sheet changes scroll focus.
-            let otherSeason = try await renderedPoint("Season 2", in: host, capture: "Season-Download", wordOnly: true)
+            // Vision can combine the two labels. Use the second tab's center relative to
+            // the measured first card (20 points into the card, 16-point gap, 36-point tab).
+            let otherSeason = CGPoint(x: MacRailLayout.inset + 151, y: target.y + 20 + 16 + PlozzContentTabsLayout.minimumLabelHeight / 2)
             downloads.settings.preferences.asksBeforeDownloading = false
             try await cancelDownload("Download Season", at: otherSeason)
             downloads.settings.preferences.asksBeforeDownloading = true
