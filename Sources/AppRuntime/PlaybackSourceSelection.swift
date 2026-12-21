@@ -17,6 +17,15 @@ public extension PlaybackSourceSelection {
             || DetailOpenEnvironment.openingSource(for: item) != nil {
             return projected(item, accounts: accounts)
         }
-        return bestPlayItem(item, accounts: accounts, identitySources: identitySources)
+        let target = bestPlayItem(item, accounts: accounts, identitySources: identitySources)
+        // A refreshed shelf can know a replacement ID before the index does.
+        // Let DetailOpenEnvironment rank membership-only copies with the original
+        // record still available for its same-account Not Found recovery.
+        if item.kind == .movie, item.locallyValidatedPlayableSource, !item.explicitSourceSelection,
+           let account = item.sourceAccountID, target.sourceAccountID == account,
+           target.id != item.id, target.selectedVersionID == nil {
+            return projected(item, accounts: accounts)
+        }
+        return target
     }
 }

@@ -63,13 +63,19 @@ struct PlozzGlassPillButtonModifier: ViewModifier {
 /// selected — matching the reference where only the current season is a pill.
 public struct PlozzSeasonTabStyle: ButtonStyle {
     var isSelected: Bool
+    var horizontalPadding: CGFloat
 
     public init(isSelected: Bool) {
+        self.init(isSelected: isSelected, horizontalPadding: PlozzContentTabsLayout.horizontalPadding)
+    }
+
+    public init(isSelected: Bool, horizontalPadding: CGFloat) {
         self.isSelected = isSelected
+        self.horizontalPadding = horizontalPadding
     }
 
     public func makeBody(configuration: Configuration) -> some View {
-        TabBody(configuration: configuration, isSelected: isSelected)
+        TabBody(configuration: configuration, isSelected: isSelected, horizontalPadding: horizontalPadding)
     }
 
     /// Whether a chip carries a glass/material backing view at all: only the
@@ -79,6 +85,7 @@ public struct PlozzSeasonTabStyle: ButtonStyle {
     private struct TabBody: View {
         let configuration: ButtonStyle.Configuration
         let isSelected: Bool
+        let horizontalPadding: CGFloat
         @Environment(\.isFocused) private var isFocused
         @Environment(\.plozzReduceTransparency) private var reduceTransparency
         @Environment(\.plozzReducePanelGlass) private var reducePanelGlass
@@ -108,7 +115,7 @@ public struct PlozzSeasonTabStyle: ButtonStyle {
                 // swipe. The scale lift below still animates — that's the nice bit on
                 // single left/right steps, and being pure geometry it leaves no ghost.
                 .transaction { $0.animation = nil }
-                .padding(.horizontal, PlozzContentTabsLayout.horizontalPadding)
+                .padding(.horizontal, horizontalPadding)
                 .padding(.vertical, PlozzContentTabsLayout.verticalPadding)
                 .background(pill)
                 .scaleEffect(configuration.isPressed ? 0.96 : (isFocused ? 1.06 : 1.0))

@@ -15,6 +15,7 @@ import MediaTransportCore
 import MetadataKit
 import FeatureSearch
 import FeatureSettings
+import EnginePlozzigen
 import FeatureProfiles
 import RatingsService
 import TraktService
@@ -1273,6 +1274,9 @@ struct MainTabView: View {
             )
             .settingsPageBackground()
             .environment(Self.subtitleStyleDestination)
+            #if os(tvOS)
+            .environment(\.makeHDMIAudioTestPlayer, { HDMIAudioTestPlayer() })
+            #endif
     }
 
     /// Extracted from `body`: the `HomeTab` initializer takes ~40 arguments and,
@@ -1379,6 +1383,7 @@ struct MainTabView: View {
             let runtime = homeRuntime
             return SearchTab(
                 accounts: accounts,
+                musicAvailability: musicAvailability, audioController: audioController, showNowPlaying: $showNowPlaying,
                 isProfileAuthorized: isLiveTVProfileAuthorized,
                 profileID: activeProfile.id,
                 navigationStyleModel: navigationStyleModel,

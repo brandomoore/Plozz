@@ -919,6 +919,24 @@ current/next queue pipeline, uses the native buffer policy for local mobile
 output, and exits cancelled waits promptly rather than spinning. tvOS and
 explicit mobile AirPlay retain their route-preserving buffering policy.
 
+On the buffered tvOS path, progressive downloads reported a usable buffer
+while the queued item's status was still `.unknown`. Checking render readiness
+after advance instead of before it preserved the session restart and preroll.
+The same muted workload completed all 72 transitions per revision, with matching
+datasets. Median confirmed playback times in milliseconds:
+
+| Provider / TV simulator | Cold start | Next | Previous | Arbitrary selection | New queue | Rapid selection |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Plex before | 360 | 689 | 8,757 | 8,410 | 8,413 | 8,489 |
+| Plex after | 360 | 700 | 923 | 584 | 582 | 680 |
+| Subsonic before | 362 | 694 | 8,765 | 8,387 | 8,404 | 8,565 |
+| Subsonic after | 356 | 700 | 927 | 493 | 468 | 701 |
+
+Median CPU time per six-action sample fell from 1,834 to 937 ms on Plex and
+2,059 to 1,146 ms on Subsonic. Median resident memory did not increase.
+The change adds no provider requests or second player. Superseded selections
+cancel the readiness wait. This does not establish audible HomePod output.
+
 ### Related loading while scrolling
 
 `related-cached-scroll` and `related-cold-scroll` mount the production Related row

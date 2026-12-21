@@ -417,6 +417,14 @@ Artist browse uses `/Artists` and artist album queries use `ArtistIds`, includin
 performers on compilations whose album artist differs. Album metadata still
 retains its album artist.
 
+Global music search uses a bounded `SearchTerm` on `/Artists` and separate
+`MusicAlbum` and `Audio` item queries per visible `ParentId`. A single user-wide
+playlist query accepts only audio playlists. An empty selection skips all
+requests, including playlists. Global search omits total counts; paged
+lookups still request them. Title and person searches run concurrently,
+but only verified credits in enabled libraries contribute to results.
+Jellyfin and Emby share this path.
+
 Track loading resolves the container type first. Playlists use
 `/Playlists/{id}/Items` directly, without album sorting or item-ID deduplication;
 both playlists and albums load bounded 500-item pages until complete. Any failed
@@ -425,8 +433,11 @@ page fails the load rather than returning a playable partial playlist.
 The native audio player's universal request restricts **both container and
 codec** (`container|codec|codec,...`), independently of the video engine's broader
 capabilities. `JellyfinMusicDirectPlayProfile` owns the request and local quality
-prediction; unsupported pairs such as DTS-in-WAV request the AAC/HLS fallback.
-Quality remains a prediction of negotiation, not a measurement of server output.
+prediction. MP4-family audio can carry FLAC or E-AC-3, including JOC; native
+FLAC and elementary E-AC-3 are also advertised without a stereo cap. The
+music bitrate ceiling still applies. Unsupported pairs such as DTS-in-WAV
+request the AAC/HLS fallback. The player can refine the prediction from the
+delivered track, not the physical output.
 
 `JellyfinMusicProviderTests` covers performer relationships, playlist order,
 duplicates, pagination/failure, and matching request/quality profiles for Jellyfin
@@ -440,6 +451,9 @@ and Emby. Universal-profile syntax is defined by released Jellyfin's
 `GET /Users/{userId}/Items/{id}/Intros` on Emby. Both servers choose the
 sequence and trailer count. An empty result is valid; the feature's own
 trailer list is not a substitute for the server's selection.
+Discover and Mixed can use a connected Plex server's promotional queue for
+a verified copy of the same movie when no eligible native trailer exists.
+An intro skipper alone does not supply trailers.
 
 Custom intros, codec clips and local trailers retain their own video IDs in
 server order. Only a trailer with a `ParentId` resolving to an accessible

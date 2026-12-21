@@ -10,13 +10,28 @@ ranks them with a shared policy.
   debounced input, per-section results, and `LoadState`-driven
   loading/empty/failure rendering.
 - `SearchSection` — mixed Top Results plus type filters for movies, shows,
-  episodes, cast and crew, and other supported video items. Searching a studio
+  episodes, cast and crew, music, and other supported items. Searching a studio
   such as Pixar returns its credited movies directly in Top Results and Movies,
   even when the studio name isn't in the title. Credits come from the viewer's
   enabled libraries, not from discovery. Studio matches use the same per-account
   result limit as movie-name searches.
-  Requestable discovery titles retain
-  their own availability and detail route.
+  Requestable discovery titles retain their own availability and detail route.
+  Search and Discover show “Not in your library” for unowned titles without
+  Seerr. With Seerr connected, only the request plus or pending clock appears
+  on the poster. “More Seasons” remains a separate cue for partially available shows.
+- Search automatically includes enabled music libraries on Apple TV and in
+  iPhone/iPad builds with [Music](../FeatureMusic/README.md) enabled.
+  Music ranks exact names and titles first, including an album or song title
+  with its artist in either order, then prefixes, whole phrases, substrings,
+  and related results such as songs from a matching album.
+  In mixed Top Results, Music gets its own row. It leads when its best title
+  match is stronger than the best video match; otherwise it follows the first
+  video row. Single-column layouts preview up to three music hits. The Music
+  filter follows Movies and TV Shows and shows all returned music matches.
+  Music-only results show the full list directly. Songs start
+  the audio player; artists, albums and playlists open on the Search stack.
+  Plex, Jellyfin and Emby support audio playlist search; Subsonic/Navidrome
+  `search3` returns artists, albums and songs only.
 - `SearchDeduplicator` — collapses items that appear on multiple servers
   / accounts (same title + year + content type → one card with merged
   ids) so the federated view never shows obvious duplicates.
@@ -294,6 +309,22 @@ or search-history input. Keep the generated JSON outside Git.
    target positions are emitted as well, so one remake cannot hide another.
    Record candidate misses separately from ranking misses. A small judged
    sample is not a general accuracy estimate.
+
+### Music search measurements
+
+For a controlled size comparison, use the same artist, song, album and
+title-plus-artist queries at both sizes. Check the active server inventory
+after the run, not just the number of records inserted. Include broad prefixes
+and a no-match control, and match songs and albums by artist as well as title.
+
+On a tvOS simulator against loopback Navidrome 0.65.0, 30 artists and 24 recent
+chart releases (each searched with and without the artist) ranked first in
+all three runs at both sizes. Including eight broad/control queries per run,
+median/p95 time from search start to ranked results was 6/10 ms at 250 tracks
+and 47/279 ms at one million. The large catalog used generated metadata for
+the extra rows and Navidrome's own search index. These are single-server
+measurements without typing debounce, UI rendering or artwork. Federated
+search on TV and mobile also waits for the slowest participating account.
 
 ## Diagnostic submissions
 

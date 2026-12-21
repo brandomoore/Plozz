@@ -666,6 +666,10 @@ final class ShareProviderCapabilityTests: XCTestCase {
         ]])
         XCTAssertEqual(page.items.map(\.id), ["d:Folder"])
         XCTAssertEqual(page.totalCount, 3)
+        let root = CinemaTrailerFolder.rootID(provider.fileBrowserLibrary, provider: provider)
+        let raw = try await provider.items(in: root, kind: .folder, page: .init())
+        XCTAssertEqual(raw.items.map(\.id), ["share:files:d:Folder", "f:A.mkv", "f:B.mkv"])
+        XCTAssertEqual(raw.items.map(\.kind), [.folder, .video, .video])
     }
 
     func testExplicitFileBrowserKeepsNestedFoldersAndEveryOriginalFile() async throws {

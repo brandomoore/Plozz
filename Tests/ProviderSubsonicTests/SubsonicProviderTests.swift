@@ -134,6 +134,57 @@ final class SubsonicProviderTests: XCTestCase {
         XCTAssertEqual(page.count, 0)
         let recent = try await provider.recentlyPlayed(limit: 2, libraryIDs: [])
         XCTAssertTrue(recent.isEmpty)
+        for libraries: [String] in [[], ["different"]] {
+            let result = try await provider.searchMusic(query: "song", limit: 2, libraryIDs: libraries)
+            XCTAssertEqual(result, MusicPage())
+        }
+    }
+
+    func testMusicSearchUsesBoundedSearch3WithNativeLinksAndPrivateArtwork() async throws {
+        let provider = try makeProvider(StubHTTP { endpoint in
+            XCTAssertEqual(endpoint.path, "/rest/search3.view")
+            XCTAssertEqual(endpoint.redirectPolicy, .sameOrigin)
+            XCTAssertEqual(endpoint.queryItems.first { $0.name == "query" }?.value, "A & B")
+            for name in ["artistCount", "albumCount", "songCount"] {
+                XCTAssertEqual(endpoint.queryItems.first { $0.name == name }?.value, "1")
+            }
+            return """
+            {"subsonic-response":{"status":"ok","searchResult3":{
+              "artist":[{"id":"artist","name":"A & B","coverArt":"cover"}],
+              "album":[{"id":"album","name":"Album","artistId":"artist"}],
+              "song":[{"id":"clip","isVideo":true},
+                      {"id":"song","title":"Song","album":"Album","albumId":"album","artistId":"artist"},
+                      {"id":"extra"}]
+            }}}
+            """
+        })
+        let result = try await provider.searchMusic(query: " A & B ", limit: 1, libraryIDs: ["music"])
+        XCTAssertEqual(result.artists.map(\.name), ["A & B"])
+        let artwork = try XCTUnwrap(result.artists.first?.artworkURL)
+        XCTAssertEqual(AuthenticatedArtworkReference(url: artwork)?.resourceID, "cover")
+        XCTAssertFalse(artwork.absoluteString.contains("fixture-token"))
+        XCTAssertEqual(result.albums.first?.artistID, "artist")
+        XCTAssertEqual(result.tracks.map(\.id), ["song"])
+        XCTAssertEqual(result.tracks.first?.albumID, "album")
+        XCTAssertEqual(result.totalCount, 3)
+    }
+
+    func testMusicSearchDistinguishesEmptyMissingAndCancelledResults() async throws {
+        let provider = try makeProvider(StubHTTP { endpoint in
+            switch endpoint.queryItems.first(where: { $0.name == "query" })?.value {
+            case "empty": return #"{"subsonic-response":{"status":"ok","searchResult3":{}}}"#
+            case "missing": return #"{"subsonic-response":{"status":"ok"}}"#
+            default: throw AppError.cancelled
+            }
+        })
+        let empty = try await provider.searchMusic(query: "empty", limit: 2, libraryIDs: nil)
+        XCTAssertEqual(empty, MusicPage())
+        for (query, expected) in [("missing", AppError.invalidResponse), ("cancelled", .cancelled)] {
+            do {
+                _ = try await provider.searchMusic(query: query, limit: 2, libraryIDs: nil)
+                XCTFail("An incomplete search must not return a successful empty result")
+            } catch { XCTAssertEqual(error as? AppError, expected) }
+        }
     }
 
     func testTrackCatalogueUsesAlbumWalkAndRetainsDuplicatePlaylistEntries() async throws {
@@ -229,6 +280,36 @@ final class SubsonicProviderTests: XCTestCase {
             _ = try await provider.resolveHTTPResource(wrong)
             XCTFail("Expected identity refusal")
         } catch { XCTAssertEqual(error as? AppError, .unauthorized) }
+    }
+
+    func testNativeMusicUsesOriginalMetadataNotTheServersTranscodedSuffix() async throws {
+        for (metadata, codec) in [
+            (#""suffix":"FLAC""#, "flac"), (#""contentType":"audio/x-flac""#, "flac"),
+            (#""suffix":"ec3""#, "eac3"), (#""suffix":"eac3""#, "eac3"),
+            (#""contentType":"audio/eac3""#, "eac3"), (#""suffix":"m4a""#, "m4a"),
+            (#""suffix":"mka","contentType":"audio/eac3""#, nil), (#""suffix":"truehd""#, nil)
+        ] {
+            let provider = try makeProvider(StubHTTP { _ in
+                """
+                {"subsonic-response":{"status":"ok","song":{"id":"song","title":"Song",\(metadata),
+                 "transcodedSuffix":"mp3","bitDepth":24,"samplingRate":96000,"channelCount":6}}}
+                """
+            })
+            let request = try await provider.audioPlaybackInfo(for: "song", queueContext: nil)
+            guard case .authenticatedHTTP(let locator) = request.playbackSource else {
+                return XCTFail("Expected authenticated audio")
+            }
+            XCTAssertEqual(locator.resource.queryItems.first { $0.name == "format" }?.value, codec == nil ? "mp3" : "raw")
+            XCTAssertEqual(request.quality?.channels, codec == nil ? nil : 6)
+            XCTAssertEqual(request.quality?.isLossless, codec == "flac")
+            if let codec {
+                XCTAssertEqual(request.quality?.codec, codec)
+                XCTAssertEqual(request.quality?.sampleRate, 96_000)
+                if codec == "flac" { XCTAssertEqual(request.quality?.bitDepth, 24) }
+            } else {
+                XCTAssertEqual(request.quality?.transcodeCodec, "mp3")
+            }
+        }
     }
 
     func testArtworkReferenceContainsNoCredentials() throws {

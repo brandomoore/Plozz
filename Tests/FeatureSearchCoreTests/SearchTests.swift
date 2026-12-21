@@ -3,6 +3,67 @@ import CoreModels
 @testable import FeatureSearchCore
 
 final class SearchPolicyTests: XCTestCase {
+    func testMusicSearchMatchesArtistAndTitleInEitherOrderBeforeRelatedHits() {
+        let song = MusicSearchHit.track(.init(id: "s", title: "Echo", artistName: "Björk"))
+        let album = MusicSearchHit.album(.init(id: "a", title: "Echo", artistName: "Another Artist"))
+        for (term, expected) in [("echo bjork", song), ("Björk Echo", song), ("Another Artist Echo", album)] {
+            let sections = SearchSection.rankedSections(
+                library: [.init(id: "f", title: term + " Story", kind: .movie)], discovery: [],
+                query: .init(term), limit: 40, music: [.artist(.init(id: "p", name: term + " Band")), album, song]
+            )
+            XCTAssertEqual(sections.first?.resultGroups(columns: 2).first?.music.first, expected)
+        }
+    }
+
+    func testMusicTitlePhrasesOutrankSubstringAndRelatedHitsBeforeTopResultsCutoff() {
+        let music: [MusicSearchHit] = [
+            .track(.init(id: "1", title: "Daybreak", albumTitle: "Blue Sky")),
+            .artist(.init(id: "2", name: "The Blue Skylarks")),
+            .album(.init(id: "3", title: "Under a Blue Sky")),
+            .track(.init(id: "4", title: "Blue Sky Tonight")),
+            .artist(.init(id: "5", name: "Blue Sky"))
+        ]
+        let sections = SearchSection.rankedSections(
+            library: [.init(id: "film", title: "Sky", kind: .movie)], discovery: [],
+            query: .init("blue sky"), limit: 40, music: music
+        )
+        let expected = ["Blue Sky", "Blue Sky Tonight", "Under a Blue Sky", "The Blue Skylarks"]
+        XCTAssertEqual(sections.first?.resultGroups(columns: 4).first?.music.map(\.title), expected)
+        XCTAssertEqual(sections.first { $0.kind == .music }?.music.map(\.title), expected + ["Daybreak"])
+    }
+
+    func testMixedSearchUsesWholeRowsAndKeepsMusicNextToTitleFilters() throws {
+        let videos = [
+            MediaItem(id: "film", title: "Blue", kind: .movie),
+            MediaItem(id: "show", title: "Blue Skies", kind: .series),
+            MediaItem(id: "episode", title: "A Blue Moon", kind: .episode)
+        ]
+        let music = ["Blue", "Blue Sky", "Blue Moon", "Blue River"].map { MusicSearchHit.artist(.init(id: $0, name: $0)) }
+        let sections = SearchSection.rankedSections(library: videos, discovery: [], query: .init("Blue"),
+                                                    limit: 40, music: music)
+        XCTAssertEqual(SearchSection.scopes(in: sections), [.topResults, .movies, .tvShows, .music, .episodes])
+        let top = try XCTUnwrap(sections.first)
+        let groups = top.resultGroups(columns: 2)
+        XCTAssertEqual(groups.map(\.id), [.video, .music, .more])
+        XCTAssertEqual(groups.flatMap { top.items[$0.itemRange] }.map(\.id), videos.map(\.id))
+        XCTAssertEqual(groups.first?.itemRange, 0..<2)
+        XCTAssertEqual(groups.flatMap(\.music), Array(music.prefix(2)))
+        XCTAssertEqual(top.resultGroups(columns: 7).map(\.id), [.video, .music])
+        XCTAssertEqual(top.resultGroups(columns: 1).flatMap(\.music).count, 3)
+        let filter = try XCTUnwrap(sections.first { $0.kind == .music })
+        XCTAssertEqual(filter.resultGroups(columns: 2).flatMap(\.music), music)
+    }
+
+    func testMusicPrefixBeatsLaterTitleMentionsButNotMatchingVideoPrefixes() {
+        for (title, leads) in [("The Northern Lights", true), ("Northern Lights", false)] {
+            let sections = SearchSection.rankedSections(
+                library: [.init(id: "1", title: title, kind: .series)], discovery: [], query: .init("North"),
+                limit: 40, music: [.artist(.init(id: "2", name: "Northbound"))]
+            )
+            XCTAssertEqual(sections.first?.resultGroups(columns: 3).first?.id, leads ? .music : .video)
+        }
+    }
+
     func testSurnameRanksPlayableAndKnownForCreditsBeforeTitleMentionsWithoutHidingExactTitles() {
         let query = LibrarySearchQuery("chalamet")
         let star = MediaPerson(id: "actor", name: "Timothée Chalamet")
@@ -313,7 +374,7 @@ final class SearchSectionTests: XCTestCase {
     func testSectionTitlesCarryExpectedEnglishDefaults() {
         let titles = SearchSection.Kind.allCases.map { resolved($0.title, in: "en") }
 
-        XCTAssertEqual(titles, ["Top Results", "Movies", "TV Shows", "Episodes", "Cast & Crew", "Other", "Not in Your Library"])
+        XCTAssertEqual(titles, ["Top Results", "Movies", "TV Shows", "Episodes", "Cast & Crew", "Music", "Other", "Not in Your Library"])
     }
 
     func testAvailabilityCueCarriesExpectedEnglishDefault() {
@@ -415,6 +476,73 @@ final class SearchSectionTests: XCTestCase {
 
 @MainActor
 final class SearchViewModelTests: XCTestCase {
+    func testGlobalSearchIncludesMusicWithoutSelectingAFilter() async throws {
+        let first = MusicSearchStub(results: [.init(id: "film", title: "Aurora Borealis", kind: .movie, libraryID: "films")])
+        let other = MusicSearchStub(results: [], accountID: "other")
+        let accounts = [first, other].map {
+            ResolvedAccount(account: Account(id: $0.accountID, from: $0.session), provider: $0)
+        }
+        let model = SearchViewModel(accounts: accounts, debounceMilliseconds: 0,
+                                    disabledLibraryKeys: { ["acct-1:hidden"] },
+                                    musicLibraries: { ["acct-1": ["hidden", "music"], "other": ["second"]] })
+        model.query = "  Aurora  "
+        await model.search()
+        let sections = try XCTUnwrap(model.state.value)
+        let top = try XCTUnwrap(sections.first)
+        XCTAssertEqual(top.kind, .topResults)
+        XCTAssertEqual(top.items.map(\.id), ["film"])
+        XCTAssertEqual(top.resultGroups(columns: 5).map(\.id), [.music, .video])
+        XCTAssertEqual(top.music.map(\.title), ["Aurora", "Runaway", "Infections", "Favorites"])
+        XCTAssertEqual(top.music.compactMap(\.accountID), Array(repeating: "acct-1", count: 4))
+        XCTAssertEqual(first.librariesSearched, ["music"])
+        XCTAssertEqual(other.librariesSearched, ["second"])
+        XCTAssertEqual(sections.first { $0.kind == .music }?.music, top.music)
+        XCTAssertTrue(sections.first { $0.kind == .movies }?.music.isEmpty == true)
+    }
+
+    func testOnlyMusicResultsAndWithdrawnAccess() async throws {
+        let source = MusicSearchStub(results: [])
+        let account = ResolvedAccount(account: Account(id: source.accountID, from: source.session), provider: source)
+        var libraries = [source.accountID: ["music"]]
+        let model = SearchViewModel(accounts: [account], debounceMilliseconds: 0, musicLibraries: { libraries })
+        model.query = "Aurora"
+        await model.search()
+        XCTAssertEqual(model.state.value?.first?.music.count, 4)
+        libraries = [:]
+        XCTAssertNil(model.state.value)
+        await model.search()
+        XCTAssertEqual(model.state, .empty)
+        XCTAssertEqual(source.calls, 1)
+
+        let denied = MusicSearchStub(results: [], error: .unauthorized)
+        let rejected = SearchViewModel(accounts: [.init(account: account.account, provider: denied)], debounceMilliseconds: 0,
+                                       musicLibraries: { ["acct-1": ["music"]] })
+        rejected.query = "Aurora"
+        await rejected.search()
+        XCTAssertEqual(rejected.state, .failed(.unauthorized))
+
+        let revoked = MusicSearchStub(results: [.init(id: "film", title: "Aurora", kind: .movie)])
+        revoked.musicError = .accessRestricted
+        let restricted = SearchViewModel(accounts: [.init(account: account.account, provider: revoked)], debounceMilliseconds: 0,
+                                         musicLibraries: { ["acct-1": ["music"]] })
+        restricted.query = "Aurora"
+        await restricted.search()
+        XCTAssertEqual(restricted.state, .failed(.accessRestricted))
+    }
+
+    func testMusicFailureIsNotAnEmptySearchAndDoesNotHideVideoMatches() async {
+        for hasVideo in [false, true] {
+            let source = MusicSearchStub(results: hasVideo ? [.init(id: "film", title: "Aurora", kind: .movie)] : [])
+            source.musicError = .serverUnreachable
+            let account = ResolvedAccount(account: Account(id: source.accountID, from: source.session), provider: source)
+            let model = SearchViewModel(accounts: [account], debounceMilliseconds: 0, musicLibraries: { ["acct-1": ["music"]] })
+            model.query = "Aurora"
+            await model.search()
+            if hasVideo { XCTAssertEqual(model.state.value?.first?.items.map(\.id), ["film"]) }
+            else { XCTAssertEqual(model.state, .failed(.serverUnreachable)) }
+        }
+    }
+
     func testProgressUsesSharedRankingAndWaitsForOtherOwnersBeforeRecovery() async {
         for person in [false, true] {
             let fast = SearchStubProvider(results: [.init(id: "weak", title: "Ironman Triathlon", kind: .series)])
@@ -1486,6 +1614,27 @@ final class SearchViewModelTests: XCTestCase {
 }
 
 /// Minimal `MediaProvider` stub that only implements `search`.
+private final class MusicSearchStub: SearchStubProvider, MusicSearchProvider, @unchecked Sendable {
+    @MainActor var musicError: AppError?
+    @MainActor private(set) var librariesSearched: [String]?
+    @MainActor private(set) var calls = 0
+
+    @MainActor func searchMusic(query: String, limit: Int, libraryIDs: [String]?) async throws -> MusicPage {
+        librariesSearched = libraryIDs
+        calls += 1
+        if let musicError { throw musicError }
+        guard query == "Aurora" else { throw AppError.invalidResponse }
+        return MusicPage(artists: [.init(id: "1", name: "Aurora")], albums: [.init(id: "2", title: "Infections")],
+                         tracks: [.init(id: "3", title: "Runaway")], playlists: [.init(id: "4", title: "Favorites")])
+    }
+    func musicLibraries() async throws -> [MediaLibrary] { [] }
+    func musicItems(in containerID: String, kind: MusicItemKind, page: PageRequest) async throws -> MusicPage {
+        XCTFail("Search must not scan the browse grid")
+        throw AppError.invalidResponse
+    }
+    func audioPlaybackInfo(for trackID: String, queueContext: [String]?) async throws -> AudioPlaybackRequest { throw AppError.notFound }
+}
+
 private final class StudioSearchStub: SearchStubProvider, LibraryStudioProviding, @unchecked Sendable {
     @MainActor var names = ["Pixar"]
     @MainActor var beforeLookup: (@MainActor @Sendable () async throws -> Void)?

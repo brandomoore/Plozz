@@ -641,6 +641,7 @@ public struct JellyfinClient: Sendable {
                 URLQueryItem(name: "SortBy", value: "PremiereDate,SortName"),
                 URLQueryItem(name: "SortOrder", value: "Descending"),
                 URLQueryItem(name: "Limit", value: String(limit)),
+                URLQueryItem(name: "EnableTotalRecordCount", value: "false"),
                 URLQueryItem(name: "Fields", value: includeCredits ? "Overview,OriginalTitle,ProviderIds,People" : "Overview,OriginalTitle,ProviderIds")
             ] + (parentID.map { [URLQueryItem(name: "ParentId", value: $0)] } ?? []),
             headers: authHeaders
@@ -691,6 +692,7 @@ public struct JellyfinClient: Sendable {
         let endpoint = Endpoint(path: "/Persons", queryItems: [
             URLQueryItem(name: "UserId", value: userID), URLQueryItem(name: "SearchTerm", value: name),
             URLQueryItem(name: "Fields", value: "ProviderIds"),
+            URLQueryItem(name: "EnableTotalRecordCount", value: "false"),
             URLQueryItem(name: "Limit", value: String(limit))
         ], headers: authHeaders)
         return try await http.decode(ItemsResponse.self, from: endpoint, baseURL: baseURL).Items
@@ -1991,6 +1993,7 @@ public struct JellyfinClient: Sendable {
         sortOrder: String,
         artistID: String? = nil,
         searchTerm: String? = nil,
+        includeTotal: Bool = true,
         filters: [String] = []
     ) async throws -> ItemsResponse {
         var queryItems = [
@@ -2000,15 +2003,20 @@ public struct JellyfinClient: Sendable {
             URLQueryItem(name: "SortOrder", value: sortOrder),
             URLQueryItem(name: "Fields", value: "Genres,ChildCount,PrimaryImageAspectRatio"),
             URLQueryItem(name: "ImageTypeLimit", value: "1"),
-            URLQueryItem(name: "EnableTotalRecordCount", value: "true")
+            URLQueryItem(name: "EnableTotalRecordCount", value: includeTotal ? "true" : "false")
         ]
+        if let searchTerm {
+            queryItems.append(URLQueryItem(name: "SearchTerm", value: searchTerm))
+            if includeItemTypes == ["Playlist"] {
+                queryItems.append(URLQueryItem(name: "MediaTypes", value: "Audio"))
+            }
+        }
         if let parentID, !parentID.isEmpty {
             queryItems.append(URLQueryItem(name: "ParentId", value: parentID))
         }
         if let artistID, !artistID.isEmpty {
             queryItems.append(URLQueryItem(name: "ArtistIds", value: artistID))
         }
-        if let searchTerm { queryItems.append(URLQueryItem(name: "SearchTerm", value: searchTerm)) }
         if !filters.isEmpty {
             queryItems.append(URLQueryItem(name: "Filters", value: filters.joined(separator: ",")))
         }
@@ -2029,7 +2037,8 @@ public struct JellyfinClient: Sendable {
         startIndex: Int,
         limit: Int,
         sortOrder: String = "Ascending",
-        searchTerm: String? = nil
+        searchTerm: String? = nil,
+        includeTotal: Bool = true
     ) async throws -> ItemsResponse {
         var queryItems = [
             URLQueryItem(name: "UserId", value: userID),
@@ -2039,12 +2048,14 @@ public struct JellyfinClient: Sendable {
             URLQueryItem(name: "SortOrder", value: sortOrder),
             URLQueryItem(name: "Fields", value: "Genres,ChildCount"),
             URLQueryItem(name: "ImageTypeLimit", value: "1"),
-            URLQueryItem(name: "EnableTotalRecordCount", value: "true")
+            URLQueryItem(name: "EnableTotalRecordCount", value: includeTotal ? "true" : "false")
         ]
+        if let searchTerm {
+            queryItems.append(URLQueryItem(name: "SearchTerm", value: searchTerm))
+        }
         if let parentID, !parentID.isEmpty {
             queryItems.append(URLQueryItem(name: "ParentId", value: parentID))
         }
-        if let searchTerm { queryItems.append(URLQueryItem(name: "SearchTerm", value: searchTerm)) }
         let endpoint = Endpoint(path: "/Artists", queryItems: queryItems, headers: authHeaders)
         return try await http.decode(ItemsResponse.self, from: endpoint, baseURL: baseURL)
     }
@@ -2092,7 +2103,7 @@ public struct JellyfinClient: Sendable {
 
     /// Builds credential-free `/Audio/{id}/universal` instructions. Authentication
     /// and the per-play session are attached only when playback begins.
-    func audioStreamResource(itemID: String) throws -> AuthenticatedHTTPResource {
+    func audioStreamResource(itemID: String, profile: JellyfinMusicDirectPlayProfile) throws -> AuthenticatedHTTPResource {
         var pathComponents = URLComponents()
         pathComponents.path = "/Audio/\(itemID)/universal"
         let query = try [
@@ -2107,7 +2118,7 @@ public struct JellyfinClient: Sendable {
             // Bare containers would allow unsupported codecs (such as DTS in WAV).
             AuthenticatedHTTPQueryItem(
                 name: "Container",
-                value: JellyfinMusicDirectPlayProfile.universalContainers
+                value: profile.universalContainers
             ),
             AuthenticatedHTTPQueryItem(name: "TranscodingContainer", value: "ts"),
             AuthenticatedHTTPQueryItem(name: "TranscodingProtocol", value: "hls"),

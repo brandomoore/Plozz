@@ -33,6 +33,7 @@ public struct PlozzContentTabs<Option, ID: Hashable, Style: ButtonStyle, Context
     private let id: KeyPath<Option, ID>
     private let selection: ID?
     private let horizontalInset: CGFloat
+    private let tabPadding: CGFloat
     private let title: (Option) -> Text
     private let tabIdentifier: (Option) -> String
     private let tabStyle: (Bool) -> Style
@@ -47,6 +48,7 @@ public struct PlozzContentTabs<Option, ID: Hashable, Style: ButtonStyle, Context
         id: KeyPath<Option, ID>,
         selection: ID?,
         horizontalInset: CGFloat,
+        tabPadding: CGFloat = PlozzContentTabsLayout.horizontalPadding,
         title: @escaping (Option) -> Text,
         tabIdentifier: @escaping (Option) -> String,
         tabStyle: @escaping (Bool) -> Style,
@@ -57,6 +59,7 @@ public struct PlozzContentTabs<Option, ID: Hashable, Style: ButtonStyle, Context
         self.id = id
         self.selection = selection
         self.horizontalInset = horizontalInset
+        self.tabPadding = tabPadding
         self.title = title
         self.tabIdentifier = tabIdentifier
         self.tabStyle = tabStyle
@@ -66,7 +69,7 @@ public struct PlozzContentTabs<Option, ID: Hashable, Style: ButtonStyle, Context
 
     private var labelWidthLimit: CGFloat? {
         guard viewportWidth > 0 else { return nil }
-        return max(44, viewportWidth - horizontalInset * 2 - 2 * PlozzContentTabsLayout.horizontalPadding)
+        return max(44, viewportWidth - horizontalInset * 2 - 2 * tabPadding)
     }
 
     public var body: some View {
@@ -83,7 +86,7 @@ public struct PlozzContentTabs<Option, ID: Hashable, Style: ButtonStyle, Context
                                 .minimumScaleFactor(0.5)
                                 .frame(maxWidth: labelWidthLimit)
                                 .fixedSize(horizontal: false, vertical: true)
-                                .frame(minHeight: PlozzContentTabsLayout.minimumLabelHeight)
+                                .frame(minWidth: max(0, 44 - 2 * tabPadding), minHeight: PlozzContentTabsLayout.minimumLabelHeight)
                         }
                         .buttonStyle(tabStyle(isSelected))
                         #if os(macOS)

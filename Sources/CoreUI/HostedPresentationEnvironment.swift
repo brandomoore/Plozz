@@ -34,6 +34,7 @@ public extension EnvironmentValues {
         plozzShowsProgressBars = source.plozzShowsProgressBars
         plozzEpisodeCountBadgeStyle = source.plozzEpisodeCountBadgeStyle
         plozzSeerConnected = source.plozzSeerConnected
+        plozzShowsLibraryStatusText = source.plozzShowsLibraryStatusText
         plozzReduceTransparency = source.plozzReduceTransparency
         plozzHardwareTier = source.plozzHardwareTier
         plozzNavigationStyle = source.plozzNavigationStyle

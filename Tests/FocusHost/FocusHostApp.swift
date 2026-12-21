@@ -104,6 +104,8 @@ struct FocusHostApp: App {
                 TrackerHistoryImportFixture()
             } else if ProcessInfo.processInfo.arguments.contains("--publicmetadb-pairing-fixture") {
                 PublicMetaDBPairingFixture()
+            } else if ProcessInfo.processInfo.arguments.contains("--stream-sync-probe") {
+                StreamSyncProbe().ignoresSafeArea()
             } else if ProcessInfo.processInfo.arguments.contains("--ass-sync-capture") {
                 ASSSyncCapture().ignoresSafeArea()
             } else if ProcessInfo.processInfo.arguments.contains("--upcoming-capture-fixture") {
@@ -122,6 +124,8 @@ struct FocusHostApp: App {
                 LiveTVRootFixture()
             } else if ProcessInfo.processInfo.arguments.contains("--multiview-fixture") {
                 MultiviewFixture()
+            } else if ProcessInfo.processInfo.arguments.contains("--trailer-folder-fixture") {
+                TrailerFolderFixture()
             } else if ProcessInfo.processInfo.arguments.contains("--disc-review-fixture") {
                 DiscReviewFixture()
             } else if ProcessInfo.processInfo.arguments.contains("--detail-information-fixture") {

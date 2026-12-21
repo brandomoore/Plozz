@@ -11,6 +11,8 @@ source tools/lib/swift-package-storage.sh
 source tools/lib/local-build.sh
 prepare_plozz_debug_project focus-tests
 configure_plozz_package_resolution "${PLOZZ_FOCUS_PACKAGES:-${PLOZZ_CLONED_SOURCE_PACKAGES:-$PWD/.build/package-workspaces/focus-tests}}"
+configure_plozz_shared_build_caches
+configure_plozz_build_concurrency
 
 if [[ -z "${PLOZZ_SIM_ID:-}" ]]; then
   PLOZZ_SIM_ID="$(xcrun simctl list devices available -j | python3 -c '
@@ -34,11 +36,15 @@ BUILD_ARGS=(
   -parallel-testing-enabled NO
   -derivedDataPath "${PLOZZ_FOCUS_DERIVED_DATA:-$PWD/.build/focus-shared-root-derived-data}"
   # Hosted timing assertions exercise optimized code while retaining DEBUG test seams.
-  "${PACKAGE_RESOLUTION_ARGS[@]}" SWIFT_OPTIMIZATION_LEVEL=-O "$@" CODE_SIGNING_ALLOWED=NO
+  "${PACKAGE_RESOLUTION_ARGS[@]}" \
+  ${PLOZZ_SHARED_CACHE_ARGS[@]+"${PLOZZ_SHARED_CACHE_ARGS[@]}"} \
+  SWIFT_OPTIMIZATION_LEVEL=-O "$@" CODE_SIGNING_ALLOWED=NO
 )
 set +e
-python3 tools/run-bounded.py "${PLOZZ_FOCUS_BUILD_TIMEOUT:-2400}" "hosted focus build" -- \
+plozz_run_in_host_build_slot \
+  python3 tools/run-bounded.py "${PLOZZ_FOCUS_BUILD_TIMEOUT:-2400}" "hosted focus build" -- \
   xcodebuild build-for-testing "${BUILD_ARGS[@]}" \
+  ${PLOZZ_XCODE_JOBS_ARGS[@]+"${PLOZZ_XCODE_JOBS_ARGS[@]}"} \
   -resultBundlePath "$RUN_DIR/Build.xcresult" 2>&1 | tee "$RUN_DIR/build.log"
 PIPE_STATUSES=("${PIPESTATUS[@]}")
 if [[ "${PIPE_STATUSES[0]}" -ne 0 ]]; then exit "${PIPE_STATUSES[0]}"; fi

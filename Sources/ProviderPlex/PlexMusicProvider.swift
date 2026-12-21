@@ -21,7 +21,7 @@ import CoreNetworking
 // user's music sections (what the landing/grids want). A non-empty `containerID`
 // scopes the query: for `.album` it is an **artist** ratingKey (the artist
 // detail's "albums by this artist"); for `.track` it is the **album** ratingKey.
-extension PlexProvider: MusicProvider {
+extension PlexProvider: MusicSearchProvider {
 
     /// Plex content-`type` codes for the music hierarchy.
     private enum PlexMusicType {
@@ -43,6 +43,64 @@ extension PlexProvider: MusicProvider {
                 imageURL: client.imageURL(path: dir.thumb ?? dir.composite ?? dir.art, maxWidth: 400)
             )
         }
+    }
+
+    // MARK: Search
+
+    public func searchMusic(query: String, limit: Int, libraryIDs: [String]?) async throws -> MusicPage {
+        try Task.checkCancellation()
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let budget = min(limit, 100)
+        let allowed = libraryIDs.map { Set($0.filter { !$0.isEmpty }) }
+        guard !term.isEmpty, budget > 0, allowed?.isEmpty != true else { return MusicPage() }
+
+        func hubRows(_ hubs: [PlexHub]) -> [PlexMetadata] {
+            hubs.flatMap { hub in
+                (hub.Metadata ?? []) + (hub.Directory ?? []).compactMap(\.music)
+            }
+        }
+        let rows: [PlexMetadata]
+        if let hubs = try await client.searchHubs(query: term, limitPerHub: budget) {
+            rows = hubRows(hubs)
+        } else {
+            let flat = try await client.search(query: term, limit: budget * 4)
+            // PMS can reject punctuation in an indexed title and return an empty legacy page.
+            let words = term.split { !$0.isLetter && !$0.isNumber }.joined(separator: " ")
+            if flat.isEmpty, !words.isEmpty, words != term {
+                try Task.checkCancellation()
+                let retry = try await client.searchHubs(query: words, limitPerHub: budget) ?? []
+                let original = LibrarySearchQuery(term)
+                rows = hubRows(retry).filter { original.matchesSpokenName($0.title ?? "") }
+            } else {
+                rows = flat
+            }
+        }
+        try Task.checkCancellation()
+
+        // sectionId only influences PMS ranking. Under a selection, require each
+        // hit to prove its library, except for the user's account-wide audio lists.
+        let visible = rows.filter { row in
+            guard row.ratingKey?.isEmpty == false else { return false }
+            if row.type == "playlist" { return row.playlistType == "audio" }
+            guard let allowed else { return true }
+            guard let section = row.librarySectionID, section > 0 else { return false }
+            return allowed.contains(String(section))
+        }
+        func hits<T>(_ type: String, _ map: (PlexMetadata) -> T, artwork: WritableKeyPath<T, URL?>) -> [T] {
+            visible.filter { $0.type == type }.prefix(budget).map { row in
+                var item = map(row)
+                item[keyPath: artwork] = SyncURLSanitizer.sanitize(item[keyPath: artwork])
+                return item
+            }
+        }
+        var page = MusicPage(
+            artists: hits("artist", mapArtist, artwork: \.artworkURL),
+            albums: hits("album", mapAlbum, artwork: \.artworkURL),
+            tracks: hits("track", mapTrack, artwork: \.artworkURL),
+            playlists: hits("playlist", mapPlaylist, artwork: \.artworkURL)
+        )
+        page.totalCount = page.count
+        return page
     }
 
     // MARK: Paged browse
@@ -287,7 +345,7 @@ extension PlexProvider: MusicProvider {
             playSessionID: resolved.isTranscoding ? sessionID : nil,
             formatHint: resolved.isTranscoding
                 ? "mp3"
-                : (media.container ?? part.container)
+                : quality.container
         )
         return AudioPlaybackRequest(
             track: track,
@@ -347,17 +405,18 @@ extension PlexProvider: MusicProvider {
             return PlaybackQuality(isDirectPlay: false, bitrate: 320_000, transcodeCodec: "mp3")
         }
         let audio = part.Stream?.first { $0.streamType == 2 }
-        let codec = (audio?.codec ?? media.audioCodec)?.lowercased()
-        let container = (media.container ?? part.container)?.lowercased()
-        // Plex reports per-stream bitrate in kbps.
-        let bitrate = audio?.bitrate.map { $0 * 1000 }
+        let container = PlexClient.musicContainer(media: media, part: part)
+        let codec = NativeMusicFormat.codec(audio?.codec ?? media.audioCodec, container: container)
+        let bitrate = (audio?.bitrate ?? media.bitrate).flatMap {
+            (1...Int.max / 1000).contains($0) ? $0 * 1000 : nil
+        }
         return PlaybackQuality(
             isDirectPlay: true,
             codec: codec,
             container: container,
             bitrate: bitrate,
             sampleRate: audio?.samplingRate,
-            bitDepth: nil,
+            bitDepth: codec == "flac" ? audio?.bitDepth : nil,
             channels: audio?.channels ?? media.audioChannels
         )
     }

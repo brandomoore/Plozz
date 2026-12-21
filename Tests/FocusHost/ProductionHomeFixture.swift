@@ -154,13 +154,17 @@ struct NativeSidebarDetailFixture: View {
 struct AllSearchScopesFixture: View {
     @State private var model: SearchViewModel
     @State private var submittedTerm: String?
+    private let onResults: (() -> Void)?
 
-    init() {
+    init(onResults: (() -> Void)? = nil) {
+        self.onResults = onResults
         let art = SearchFixtureCatalog.items[0].posterURL!
         let provider = ProductionHomeProvider(poster: art, backdrop: art, logo: art)
         let source = ResolvedAccount(account: .init(id: "home-fixture", from: provider.session), provider: provider)
         let model = SearchViewModel(accounts: [source], seerSearch: { _ in
-            .init(items: [.init(id: "missing", title: "War at Sea", kind: .movie)],
+            .init(items: [.init(id: "missing", title: "War at Sea", kind: .movie, posterURL: art,
+                                allowsTitleBasedMetadataMatching: false, availability: .unknown,
+                                locallyValidatedPlayableSource: false)],
                   people: [.init(id: "tmdb:person:42", name: "Warner Lane")])
         })
         model.query = "war"
@@ -173,6 +177,9 @@ struct AllSearchScopesFixture: View {
                        browse: { _ in EmptyView() }, onSelect: { _ in })
         }
         .preferredColorScheme(.dark)
+        .onChange(of: model.state.value?.contains { $0.kind == .notInLibrary } == true, initial: true) { _, loaded in
+            if loaded { onResults?() }
+        }
         .task {
             await FixtureLoadGate(notificationKey: "PLOZZ_FIXTURE_RESUBMIT_QUERY").wait()
             if !Task.isCancelled { submittedTerm = "war" }

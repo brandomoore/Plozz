@@ -313,12 +313,13 @@ public final class MusicGridViewModel {
     public private(set) var genres: [MusicGenre] = []
     public private(set) var state: LoadState<Void> = .idle
     public private(set) var isLoadingMore = false
+    package private(set) var pageRevision = 0
 
     private struct Pager {
         let account: ResolvedMusicAccount
         var nextIndex = 0
-        var total = Int.max
         var finished = false
+        var error: AppError?
     }
 
     private var pagers: [Pager]
@@ -333,6 +334,8 @@ public final class MusicGridViewModel {
     }
 
     public var hasMore: Bool { pagers.contains { !$0.finished } }
+    package var canLoadMore: Bool { pagers.contains { !$0.finished && $0.error == nil } }
+    package var pageError: AppError? { pagers.lazy.compactMap(\.error).first }
 
     public var isEmpty: Bool {
         artists.isEmpty && albums.isEmpty && playlists.isEmpty && genres.isEmpty
@@ -340,35 +343,64 @@ public final class MusicGridViewModel {
 
     public func loadFirstPageIfNeeded() async {
         guard case .idle = state else { return }
-        await loadMore(initial: true)
+        await loadMore()
     }
 
     public func loadMore() async {
-        await loadMore(initial: false)
+        await loadPage(retry: false)
     }
 
-    private func loadMore(initial: Bool) async {
-        guard hasMore else { return }
-        if initial { state = .loading } else { isLoadingMore = true }
+    package func retry() async {
+        if !hasMore {
+            pagers = pagers.map { Pager(account: $0.account) }
+        }
+        await loadPage(retry: pageError != nil)
+    }
+
+    private func loadPage(retry: Bool) async {
+        guard !isLoadingMore, !Task.isCancelled else { return }
+        guard hasMore else {
+            if isEmpty { state = .empty }
+            return
+        }
+        isLoadingMore = true
+        if isEmpty { state = .loading }
         defer { isLoadingMore = false }
 
-        for i in pagers.indices where !pagers[i].finished {
+        // Commit the cursors and content together, even when a source ignores cancellation.
+        var next = pagers
+        var pages: [(MusicPage, String)] = []
+        for i in pagers.indices where !pagers[i].finished && (pagers[i].error != nil) == retry {
             let pager = pagers[i]
             let page = PageRequest(startIndex: pager.nextIndex, limit: pageLimit)
-            guard let result = try? await pager.account.provider.musicItems(in: containerID, kind: kind, page: page, libraryIDs: pager.account.libraryIDs) else {
-                pagers[i].finished = true
-                continue
-            }
-            merge(result, accountID: pager.account.accountID)
-            pagers[i].total = result.totalCount
-            pagers[i].nextIndex += max(result.count, 1)
-            if result.count == 0 || pagers[i].nextIndex >= result.totalCount {
-                pagers[i].finished = true
+            do {
+                try Task.checkCancellation()
+                let result = try await pager.account.provider.musicItems(
+                    in: containerID, kind: kind, page: page, libraryIDs: pager.account.libraryIDs
+                )
+                guard result.startIndex == page.startIndex, result.count > 0 || !result.hasMore else {
+                    throw AppError.invalidResponse
+                }
+                pages.append((result, pager.account.accountID))
+                next[i].nextIndex = result.endIndex
+                next[i].finished = !result.hasMore
+                next[i].error = nil
+            } catch {
+                if Task.isCancelled { break }
+                next[i].error = (error as? AppError) ?? (error is URLError ? .serverUnreachable : .invalidResponse)
+                PlozzLog.discovery.error("Music grid page request failed")
             }
         }
-
+        guard !Task.isCancelled else {
+            if isEmpty { state = .idle }
+            return
+        }
+        pagers = next
+        for (page, accountID) in pages { merge(page, accountID: accountID) }
         sortAll()
-        state = isEmpty ? .empty : .loaded(())
+        pageRevision += 1
+        if isEmpty, let pageError { state = .failed(pageError) }
+        else { state = isEmpty ? .empty : .loaded(()) }
     }
 
     private func merge(_ page: MusicPage, accountID: String) {
@@ -383,7 +415,11 @@ public final class MusicGridViewModel {
         // seam (idempotent across page loads), then sort by display name, so the
         // grid reads as one combined library across servers.
         artists = MusicMerge.artists(artists)
-            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        // Preserve a single library's sort keys (e.g. “The” filed under the next word).
+        // Re-sorting by display name can insert the next page above the focused artist.
+        if pagers.count > 1 || (pagers.first?.account.libraryIDs?.count ?? 0) > 1 {
+            artists.sort { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        }
         albums = MusicMerge.albums(albums)
             .sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
         playlists = MusicMerge.playlists(playlists)

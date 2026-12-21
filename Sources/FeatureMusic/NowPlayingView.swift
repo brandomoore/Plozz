@@ -364,15 +364,8 @@ public struct NowPlayingView: View {
                 controller.reloadCurrentTrackLyrics()
             }
         }
-        // Back/Menu first dismisses the controls if they're showing; pressing it
-        // again (with the controls already hidden) closes the player.
-        .onExitCommand {
-            if controlsVisible {
-                hideControls()
-            } else {
-                dismiss()
-            }
-        }
+        // The transport is part of the player, not another navigation level.
+        .onExitCommand { dismiss() }
         // In the foreground the Siri Remote's play/pause press is delivered
         // through the focus/responder chain, not MPRemoteCommandCenter — so the
         // command center alone resumes inconsistently. Handle it here so the
@@ -487,18 +480,8 @@ public struct NowPlayingView: View {
         scheduleHide()
     }
 
-    /// Immediately hides the control bar (cancelling the pending auto-hide) and
-    /// moves focus to the reveal catcher, exactly as the auto-hide timer would.
-    private func hideControls() {
-        hideTask?.cancel()
-        collapseControls()
-    }
-
-    /// Collapses the controls and parks focus on the reveal catcher. Shared by
-    /// the explicit hide and the auto-hide timer so *both* paths make the whole
-    /// transport non-focusable and re-mount the catcher — otherwise a hidden
-    /// control stays a focus candidate and a directional press moves onto it
-    /// instead of revealing the bar.
+    /// Park focus on the reveal catcher so a directional press reveals the
+    /// bar instead of moving focus to a hidden control.
     private func collapseControls() {
         focusTask?.cancel()
         transportFocusable = false
@@ -756,10 +739,10 @@ public struct NowPlayingView: View {
         Group {
             if let quality = controller.currentQuality {
                 HStack(spacing: 5) {
-                    Image(systemName: quality.isDirectPlay ? "waveform" : "arrow.triangle.2.circlepath")
-                        .font(.system(size: 11, weight: .semibold))
-                    Text(quality.headline)
-                        .font(.system(size: 11, weight: .semibold))
+                    if !quality.isDirectPlay || quality.detail == nil {
+                        Text(quality.headline)
+                            .font(.system(size: 11, weight: .semibold))
+                    }
                     if let detail = quality.detail {
                         Text(verbatim: detail)
                             .font(.system(size: 11))
@@ -800,6 +783,11 @@ public struct NowPlayingView: View {
             }
             .font(.caption.monospacedDigit())
             .plozzForeground(.secondary)
+            .overlay {
+                if let quality = controller.currentQuality {
+                    MusicFormatBadge(quality: quality)
+                }
+            }
         }
         .frame(maxWidth: .infinity)
     }

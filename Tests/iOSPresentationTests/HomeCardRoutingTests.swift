@@ -1,7 +1,11 @@
 #if os(iOS)
 import CoreModels
+import CoreNetworking
 import CoreUI
+import FeatureAuth
+import FeatureHomeCore
 import Observation
+import ProviderJellyfin
 import SwiftUI
 import UIKit
 import XCTest
@@ -144,6 +148,136 @@ final class HomeCardRoutingTests: XCTestCase {
             var container = item
             container.kind = kind
             XCTAssertEqual(PlozziOSHomeMediaCard.resolvedItem(container, appModel: app, playsDirectly: false), container)
+        }
+    }
+
+    func testHomeDetailPreservesAlternateAccountsVerifiedEditionsAndDiscoveryRouting() {
+        let app = PlozziOSAppModel()
+        let movie = MediaItem(id: "202", title: "Orbit", kind: .movie, providerIDs: ["Tmdb": "42"], sourceAccountID: "owner")
+        app.identityIndex.identitySnapshotStore.update(IdentityIndexSnapshot(byIdentity: [
+            .external(source: "tmdb", value: "42"): [
+                IndexedSource(accountID: "owner", itemID: "101", providerKind: .emby, kind: .movie)
+            ]
+        ]))
+        func detail(_ card: MediaItem) -> MediaItem {
+            PlozziOSHomeMediaCard.resolvedItem(card, appModel: app, playsDirectly: false)
+        }
+        XCTAssertEqual(detail(movie.taggingSource("other")).id, "101")
+        var unverified = movie
+        unverified.locallyValidatedPlayableSource = false
+        XCTAssertEqual(detail(unverified).id, "101")
+        var merged = movie
+        merged.isMergedTitle = true
+        merged.sources = [.init(accountID: "owner", itemID: "101", kind: .movie,
+                                versions: [.init(id: "edition", height: 1080, videoCodec: "h264")])]
+        XCTAssertEqual(detail(merged).selectedVersionID, "edition")
+    }
+
+    func testNewEmbyMovieKeepsItsNativeIDThroughHomeActivationAndReload() async throws {
+        try await openReplacedEmbyMovie(detailReady: true)
+    }
+
+    func testRetryOpensNewEmbyMovieWhenItsDetailBecomesAvailableAfterThePoster() async throws {
+        try await openReplacedEmbyMovie(detailReady: false)
+    }
+
+    private func openReplacedEmbyMovie(detailReady: Bool) async throws {
+        let suite = "EmbyHome.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = AccountStore(secureStore: InMemorySecureStore())
+        let app = PlozziOSAppModel(appAdmissionStore: AppAdmissionStore(defaults: defaults),
+                                  accountStore: store, profileStore: ProfileStore(defaults: defaults))
+        let profile = app.profiles.add(name: "Viewer", isAwaitingSetup: false)
+        app.profiles.select(profile.id)
+        app.refreshActiveProfileSettings()
+        let server = MediaServer(id: "server", name: "Emby", baseURL: try XCTUnwrap(URL(string: "https://fixture.invalid")),
+                                 provider: .emby)
+        let account = Account(id: "owner", server: server, userID: "viewer", userName: "Viewer", deviceID: "fixture")
+        let http = EmbyHomeHTTP()
+        try store.add(account, token: "fixture")
+        app.accountsProviders.registry.register(.emby) { context in
+            JellyfinProvider(session: context.session, accountID: account.id, http: http, interactiveHTTP: http)
+        }
+        app.profiles.setActiveAccountIDs([account.id], for: profile.id)
+        app.accountsProviders.tokenResolver = { _ in "fixture" }
+        app.accountsProviders.reloadAccounts()
+        let provider = try XCTUnwrap(app.accountsProviders.provider(forAccountID: account.id))
+        let section = ServerHomeSection(id: "emby:latest", kind: .recentlyAdded, libraryID: "movies")
+        func poster() async throws -> MediaItem {
+            let items = try await provider.serverHomeItems(section: section, limit: 10, excludingLibraryIDs: [])
+            return try XCTUnwrap(items.first).taggingSource(account.id)
+        }
+        let previous = try await poster()
+        app.identityIndex.identitySnapshotStore.update(IdentityIndexSnapshot(byIdentity: [
+            .external(source: "tmdb", value: "42"): [
+                IndexedSource(accountID: account.id, itemID: previous.id, libraryID: "movies", providerKind: .emby, kind: .movie)
+            ]
+        ]))
+        await http.replaceMovie(detailReady: detailReady)
+        let added = try await poster()
+        XCTAssertNotEqual(previous.id, added.id)
+        let environment = DetailOpenEnvironment(
+            resolveProvider: { id in
+                guard id == account.id else { throw AppError.unauthorized }
+                return provider
+            },
+            resolveOptionalProvider: { $0 == account.id ? provider : nil },
+            identitySources: app.identityIndex.identitySourcesProvider,
+            crossServerSourceResolver: nil, onlineTrailerResolver: { _ in [] }
+        )
+        let target = PlozziOSHomeMediaCard.resolvedItem(added, appModel: app, playsDirectly: false)
+        XCTAssertEqual(target.id, added.id)
+        XCTAssertEqual(target.libraryID, section.libraryID)
+        let model = try environment.makeViewModel(for: target, libraryOrigin: nil)
+        defer { model.suspendEnrichment() }
+        await model.load()
+        if !detailReady {
+            guard case .failed(.notFound) = model.state else {
+                return XCTFail("A genuinely missing detail must not succeed from the poster alone")
+            }
+            await http.replaceMovie(detailReady: true)
+            await model.reload()
+        }
+        XCTAssertEqual(model.state.value?.item.id, added.id)
+        XCTAssertEqual(model.state.value?.item.overview, "Fresh detail")
+        XCTAssertEqual(model.state.value?.item.sourceAccountID, account.id)
+        let openingReads = await http.detailReads
+        XCTAssertEqual(openingReads.prefix(2), [previous.id, added.id])
+        await model.reload()
+        XCTAssertEqual(model.state.value?.item.id, added.id)
+        XCTAssertFalse(model.playbackSources.contains { $0.itemID == previous.id })
+        let reads = await http.detailReads
+        // Supplemental stream metadata can also read the current record.
+        XCTAssertGreaterThan(reads.count, openingReads.count)
+        XCTAssertEqual(Set(reads.dropFirst(openingReads.count)), [added.id])
+    }
+
+    private actor EmbyHomeHTTP: HTTPClient {
+        private(set) var detailReads: [String] = []
+        private var current = "101"
+        private var detailReady = true
+
+        func replaceMovie(detailReady: Bool) {
+            current = "202"
+            self.detailReady = detailReady
+        }
+
+        func send(_ endpoint: Endpoint, baseURL: URL) async throws -> (Data, HTTPURLResponse) {
+            guard endpoint.method == .get else { throw AppError.invalidResponse }
+            let movie = #"{"Id":"\#(current)","Name":"Orbit","Type":"Movie","ProviderIds":{"Tmdb":"42"}}"#
+            let body: String
+            switch endpoint.path {
+            case "/Users/viewer/Sections/latest/Items":
+                body = #"{"Items":[\#(movie)],"TotalRecordCount":1}"#
+            case "/Users/viewer/Items/101", "/Users/viewer/Items/202":
+                let id = String(endpoint.path.dropFirst("/Users/viewer/Items/".count))
+                detailReads.append(id)
+                guard id == current, detailReady else { throw AppError.notFound }
+                body = #"{"Id":"\#(current)","Name":"Orbit","Type":"Movie","Overview":"Fresh detail","ProviderIds":{"Tmdb":"42"}}"#
+            default: throw AppError.notFound
+            }
+            return (Data(body.utf8), try XCTUnwrap(HTTPURLResponse(url: baseURL, statusCode: 200, httpVersion: nil, headerFields: nil)))
         }
     }
 

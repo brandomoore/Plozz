@@ -50,7 +50,7 @@ private final class SubsonicAvatarFailure: NSObject, XMLParserDelegate {
     }
 }
 
-public final class SubsonicProvider: MediaProvider, MusicProvider, CapabilityReporting,
+public final class SubsonicProvider: MediaProvider, MusicSearchProvider, CapabilityReporting,
     MusicFeedbackProviding, ProviderHTTPResourceResolving, AuthenticatedArtworkProviding, Sendable {
     public let kind: ProviderKind = .subsonic
     public let session: UserSession
@@ -116,6 +116,32 @@ public final class SubsonicProvider: MediaProvider, MusicProvider, CapabilityRep
     public func musicLibraries() async throws -> [MediaLibrary] {
         _ = try await client.request("ping")
         return [MediaLibrary(id: "music", title: session.server.name, kind: .folder, isMusic: true)]
+    }
+
+    public func searchMusic(query: String, limit: Int, libraryIDs: [String]?) async throws -> MusicPage {
+        try Task.checkCancellation()
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let budget = min(limit, 100)
+        guard !term.isEmpty, budget > 0, libraryIDs?.contains("music") != false else { return MusicPage() }
+
+        // search3 has no playlist lane. getPlaylists would fetch the whole list on every keystroke.
+        let response = try await client.request("search3", [
+            .init(name: "query", value: term),
+            .init(name: "artistCount", value: String(budget)),
+            .init(name: "albumCount", value: String(budget)),
+            .init(name: "songCount", value: String(budget))
+        ])
+        guard let results = response.searchResult3 else { throw AppError.invalidResponse }
+        let songs = (results.song ?? []).filter {
+            !$0.id.isEmpty && $0.isVideo != true && $0.contentType?.hasPrefix("video/") != true
+        }
+        var page = MusicPage(
+            artists: (results.artist ?? []).filter { !$0.id.isEmpty }.prefix(budget).map(mapArtist),
+            albums: (results.album ?? []).filter { !$0.id.isEmpty }.prefix(budget).map(mapAlbum),
+            tracks: songs.prefix(budget).map(mapTrack)
+        )
+        page.totalCount = page.count
+        return page
     }
 
     public func searchMusic(_ term: String, in libraryID: String, kind: MusicItemKind, page: PageRequest) async throws -> MusicPage {
@@ -265,8 +291,20 @@ public final class SubsonicProvider: MediaProvider, MusicProvider, CapabilityRep
 
     public func audioPlaybackInfo(for trackID: String, queueContext: [String]?) async throws -> AudioPlaybackRequest {
         let song = try await songNode(trackID)
-        let direct = ["mp3", "aac", "m4a", "flac", "alac", "wav", "aiff", "aif", "mp4"]
-            .contains(song.suffix?.lowercased() ?? "")
+        let hint = MediaFormatHint(container: song.suffix, mimeType: song.contentType)
+        let mimeContainer: String? = switch hint.mimeType?.split(separator: ";").first {
+        case "audio/flac", "audio/x-flac": "flac"
+        case "audio/eac3", "audio/ec3": "eac3"
+        case "audio/mp4", "audio/x-m4a": "m4a"
+        default: nil
+        }
+        let container = hint.container ?? mimeContainer
+        let codec = NativeMusicFormat.codec(nil, container: container) ?? container
+        let direct = container.map {
+            ["mp3", "aac", "flac", "alac", "wav", "aiff", "aif"].contains($0)
+                || NativeMusicFormat.mp4Containers.contains($0)
+                || NativeMusicFormat.enhancedAC3Containers.contains($0)
+        } ?? false
         let resource = try AuthenticatedHTTPResource(pathBase: .configuredBaseURL, path: "rest/stream.view", queryItems: [
             .init(name: "id", value: trackID),
             .init(name: "format", value: direct ? "raw" : "mp3")
@@ -274,19 +312,19 @@ public final class SubsonicProvider: MediaProvider, MusicProvider, CapabilityRep
         let locator = try AuthenticatedHTTPPlaybackLocator(
             provider: .subsonic, accountID: context.accountID, credentialRevision: context.credentialRevision,
             itemID: trackID, deliveryMode: direct ? .directFile : .serverTranscode,
-            formatHint: MediaFormatHint(container: direct ? song.suffix : "mp3"),
+            formatHint: MediaFormatHint(container: direct ? container : "mp3"),
             purpose: .audioStream, resource: resource
         )
         return AudioPlaybackRequest(
             track: mapTrack(song), playbackSource: .authenticatedHTTP(locator),
             isTranscoding: !direct,
-            quality: PlaybackQuality(isDirectPlay: direct, codec: song.suffix, container: song.suffix,
+            quality: PlaybackQuality(isDirectPlay: direct, codec: codec, container: container,
                                      bitrate: direct ? song.bitRate.flatMap {
                                          (0...Int.max / 1000).contains($0) ? $0 * 1000 : nil
                                      } : nil,
                                      sampleRate: direct ? song.samplingRate : nil,
-                                     bitDepth: direct ? song.bitDepth : nil,
-                                     channels: song.channelCount, transcodeCodec: direct ? nil : "mp3")
+                                     bitDepth: direct && codec != "eac3" ? song.bitDepth : nil,
+                                     channels: direct ? song.channelCount : nil, transcodeCodec: direct ? nil : "mp3")
         )
     }
 

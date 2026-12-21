@@ -889,9 +889,10 @@ headers when updating the vendored sources, and update sources, public headers,
 binary checksums, and bundled notices together.
 
 Plozz pins the playback-corrected
-[AetherEngine fork](https://github.com/brandomoore/AetherEngine/tree/ffd6f631fc2107fa76acb838358557942c6538ec)
-at commit `ffd6f631fc2107fa76acb838358557942c6538ec`, integrating upstream
-**7.84.0** (`da31ca6ab0286ae2363c6a53b728f7379e81bd76`).
+[AetherEngine fork](https://github.com/brandomoore/AetherEngine/tree/9da105339a825b5bb3aac72a9addfd1e4cf34f89)
+at commit `9da105339a825b5bb3aac72a9addfd1e4cf34f89`, integrating upstream
+**7.84.0** (`da31ca6ab0286ae2363c6a53b728f7379e81bd76`) and the HDMI
+passthrough changes through `8d0c3245ad55eb5d09149d535dd8d7c0db0b496e`.
 Playback diagnostics show `AetherEngine v7.84.0`, read from the linked engine
 rather than a duplicated version constant. The exact fork commit remains in
 attributions because the upstream version does not identify Plozz's patches.
@@ -1592,9 +1593,11 @@ retention assertions; they do not establish physical-device frame pacing.
 
 ## Experimental HDMI audio passthrough
 
-Apple TV only, off by default. In Settings → Playback → Audio, **Standard**
-requests AC-3, E-AC-3 and DTS core. **Standard + lossless** additionally
-requests DTS-HD and TrueHD. Connect Apple TV directly to a compatible receiver
+Apple TV only, off by default. In Settings → Playback → Audio, choose AC-3,
+E-AC-3, DTS core, DTS-HD and TrueHD independently. Existing Standard choices
+keep the first three formats; Standard + lossless keeps all five. With only
+DTS core selected, DTS-HD can send its core; choosing only DTS-HD does not
+enable ordinary DTS. Connect Apple TV directly to a compatible receiver
 for these formats. In Apple TV Settings → Video and Audio, turn off Enhance Dialogue
 and Reduce Loud Sounds. Under Audio Format, turn off Continuous Audio Connection
 and turn on Dolby Atmos. Start playback at low volume: incompatible
@@ -1612,13 +1615,77 @@ bridging is needed. Volume Boost and song identification do not process HDMI
 bursts. A receiver may take several seconds to lock after opening, seeking or
 resuming. A successful load does not establish what the receiver decoded.
 
-This is not a native compressed HDMI handoff. The [engine](https://github.com/brandomoore/AetherEngine/blob/ffd6f631fc2107fa76acb838358557942c6538ec/Sources/AetherEngine/Audio/BitstreamOutput.swift)
-plays a silent media clip to prepare the link and sends IEC 61937 bursts
-described as linear PCM. [FFmpeg's S/PDIF muxer](https://github.com/FFmpeg/FFmpeg/blob/n9.1/libavformat/spdifenc.c)
-reads packet headers and timing, builds MAT frames for TrueHD and can drop
-DTS-HD extensions when the transport cannot carry them. Neither the setting
-nor a stream-copy diagnostic guarantees lossless delivery or spatial playback.
-The optional object renderers remain disabled.
+This is not a native compressed HDMI handoff. The [engine](https://github.com/brandomoore/AetherEngine/blob/9da105339a825b5bb3aac72a9addfd1e4cf34f89/Sources/AetherEngine/Audio/RemoteIOBurstOutput.swift)
+sends IEC 61937 bursts as linear PCM through Remote IO. The sample-buffer
+renderer keeps time without playing the bursts. The default path skips the
+silent media clip and waits 0.5 seconds for stereo or 2 seconds for eight
+channels to settle. It requests the HDMI clock using undocumented Audio Unit
+property `2024`. This is a compatibility and App Review risk, not a supported
+Apple passthrough API.
+
+Switching soundtracks rechecks eligibility. If Remote IO fails or the session
+rate or mode changes unexpectedly, the fork silences the failed output and
+retries at the playhead. A second failure on the same source falls back to
+decoding. A receiver that silently rejects a signal cannot be detected this way.
+
+[FFmpeg's S/PDIF muxer](https://github.com/FFmpeg/FFmpeg/blob/n9.1/libavformat/spdifenc.c)
+builds MAT frames for TrueHD. DTS-HD uses the stereo 192 kHz transport by
+default. The engine's optional eight-channel DTS-HD mode is not enabled by
+the ordinary DTS-HD switch. An oversized frame can lose its HD extension
+without forcing subsequent frames to stay on the core. If the route refuses
+192 kHz, the engine tries the DTS core only when DTS is also enabled.
+Neither the setting nor a stream-copy diagnostic guarantees lossless delivery
+or spatial playback. The optional object renderers remain disabled.
+
+### Listening room
+
+The five format toggles use original 20-second 5.1 music samples, not library
+media. Each test requests just its own format, starts paused and muted, and
+requires the bitstream renderer before playing. Starting a test never changes
+the saved selection. Check the receiver’s reported input as well as the sound
+before confirming. Stop, Back, interruption or a decoder fallback never count
+as confirmation. The 24-second, uncompressed 7.1 LPCM reference uses Apple
+playback and cannot enable passthrough. The output may be downmixed.
+
+**Height speakers** sends a separate 28-second DTS-HD MA 5.1.4 track through
+the same HDMI-only bitstream path without enabling or disabling DTS-HD.
+After the five ear-level speakers, listen for front left, front right, rear
+right and rear left heights at 14, 16, 18 and 20 seconds, then bass at 22
+seconds. These are discrete source channels, not object metadata. A receiver
+may ignore or remap them. The compatibility core contains only the 5.1 bed,
+so hearing that bed does not establish height playback. Plozz does not
+detect which speakers played.
+
+The stage shows **source** positions. Four seconds of ensemble music precede
+two-second cues in the order left, center, right, right surround, rear right
+and rear left (7.1 only), left surround and LFE. Four seconds of ensemble
+music close the sample. During both ensemble phrases every speaker in the
+source layout lights up. Only the light travels between fixed positions;
+bass pulses across the floor. Each 50 Hz envelope record contains the mix
+followed by L, C, R, SL, SR, RL, RR and LFE levels. The height sample appends
+TFL, TFR, TBL and TBR; its two ear-level rear slots are silent. The clock reads these
+offline measurements without tapping or scaling encoded packets. Use
+`python3 tools/generate-hdmi-samples.py --envelopes-only` to refresh the
+lighting without re-encoding audio. No sample contains object extensions.
+
+`python3 tools/generate-hdmi-samples.py` uses NumPy and FFmpeg to render the
+score and check the channel isolation and envelopes. The committed DTS-HD MA
+file was authored separately with the [ChimeraCraftHD XLL encoder](https://github.com/Arrestis/ChimeraCraftHD/tree/ef708d44b793d583d981f7ab9fe8cc0ca9bd783b/hd-suite)
+offline, not linked into Plozz. For a new score, pair each 512-sample block of
+the 48 kHz, 16-bit 5.1 master (L R C LFE Ls Rs) with its 768 kb/s DTS core
+frame, mux as Matroska and rerun the generator.
+
+Export the ten-channel source with `python3 tools/generate-hdmi-samples.py
+--height-master .build/Height.wav`. The offline XLL encoder was adapted to
+write two hierarchical channel sets: primary 5.1 and secondary Lh/Rh/Lhr/Rhr
+(speaker bits 13/15/23/24, pair bits 5/15), with no embedded downmix.
+Use five-bit Rice parameter fields, interleave the sets per 128-sample segment
+in both the navigation table and payload, and pair each frame with the
+corresponding 5.1-only core. `--envelopes-only` verifies the layout, compares
+the decoded sample with the master and reconstructs the entire encoded track
+from all 2,625 simulated 192 kHz type IV bursts. This checks software framing,
+not a receiver or the physical link. Original audio
+and offline authoring are not codec licensing or distribution clearance.
 
 ## AirPlay 2 / HomePod Audio Recovery
 

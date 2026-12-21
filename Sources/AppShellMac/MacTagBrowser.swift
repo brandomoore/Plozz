@@ -167,8 +167,7 @@ struct MacRowGrid: View {
             }
             .accessibilityLabel(Text("Sort: \(model.query.sortTitle)"))
             .accessibilityIdentifier("home-row-sort-menu")
-            Menu("Filter", systemImage: model.query.activeFilterCount > 0
-                 ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle") {
+            Menu("Filter", systemImage: "line.3.horizontal.decrease") {
                 HomeContentFilterOptions(query: $model.query)
             }
             .accessibilityValue(Text(verbatim: model.query.filterSummary(in: locale)))

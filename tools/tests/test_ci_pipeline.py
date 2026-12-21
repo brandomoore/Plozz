@@ -431,7 +431,9 @@ class HostedRunnerTests(unittest.TestCase):
                 del env[key]
         env.update(
             PATH=f"{self.bin}:{env['PATH']}", PLOZZ_SIM_ID="owned-fixture-simulator",
-            PLOZZ_FOCUS_BUILD_TIMEOUT="11", PLOZZ_FOCUS_TEST_TIMEOUT="13", **overrides,
+            PLOZZ_FOCUS_BUILD_TIMEOUT="11", PLOZZ_FOCUS_TEST_TIMEOUT="13",
+            PLOZZ_HOST_BUILD_SLOTS_DIR=str(self.root / ".host-build-slots"),
+            **overrides,
         )
         result = subprocess.run(
             ["bash", "tools/run-focus-tests.sh", "-only-testing:PlozzFocusTests/Fixture"],

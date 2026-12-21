@@ -220,8 +220,8 @@ public final class AudioPlaybackController {
     /// panel and the lyrics toggle's enabled state.
     public private(set) var lyricsState: LyricsState = .idle
     /// Increments every time a *new* playback session begins (a `play` /
-    /// `playShuffled` call). The Music tab observes this to auto-present the
-    /// full-screen Now Playing player when the user starts a song.
+    /// `playShuffled` call). Mobile observes this to present Now Playing.
+    /// On tvOS only the selecting action presents it, never a retained tab.
     public private(set) var playbackStartToken: Int = 0
 
     package struct PresentationRequest: Identifiable {
@@ -262,6 +262,7 @@ public final class AudioPlaybackController {
     // MARK: Private
 
     private let player = AVQueuePlayer()
+    @ObservationIgnored private var formatObservation: NSKeyValueObservation?
     private var resolver: StreamURLResolver?
     private var lyricsResolver: LyricsResolver?
     private var lyricsRefresher: LyricsRefresher?
@@ -794,6 +795,7 @@ public final class AudioPlaybackController {
         index = 0
         currentTime = 0
         duration = 0
+        formatObservation = nil
         currentQuality = nil
         lyricsLoadTask?.cancel()
         lyricsRefreshTask?.cancel()
@@ -803,6 +805,7 @@ public final class AudioPlaybackController {
         // Relinquish the system Play/Pause button so the video player can
         // receive it again once music is no longer playing.
         disableRemoteCommands()
+        sessionConfigured = false
     }
 
     // MARK: Queue advancement
@@ -878,11 +881,12 @@ public final class AudioPlaybackController {
         isWaitingForData = true
         isResolving = true
         playbackFailed = false
+        formatObservation = nil
+        currentQuality = nil
         if !bufferedRoute {
             reportStopIfNeeded(position: currentTime)
             player.pause()
             isPlaying = true
-            currentQuality = nil
         }
         if debounced || !bufferedRoute {
             startPending = true
@@ -944,7 +948,7 @@ public final class AudioPlaybackController {
         // its AirPlay 2 stream (advanceToNextItem alone makes it re-negotiate, and a
         // plain play() into that window silently drops the sink).
         if let prepared = preparedNext, prepared.occurrence == playOrder.occurrences[index],
-           let item = prepared.item,
+           let item = prepared.item, item.status != .failed,
            player.items().count >= 2, player.items()[1] === item {
             diag("start", "FAST-PATH gen=\(generation) track=\"\(track.title)\" route=\(routeSummary()) preState=[\(playerStateSummary())]")
             // Close the OUTGOING track's session (its skip point on a manual next,
@@ -966,7 +970,7 @@ public final class AudioPlaybackController {
                 player.pause()
                 player.advanceToNextItem()
                 observeEnd(of: item)
-                await reactivateAndStart(generation: generation, path: "FAST-PATH")
+                await reactivateAndStart(generation: generation, path: "FAST-PATH", expectedItem: item)
                 guard generation == trackTransitionGeneration else {
                     diag("start", "FAST-PATH superseded after restart gen=\(generation) current=\(trackTransitionGeneration)")
                     return
@@ -1046,7 +1050,7 @@ public final class AudioPlaybackController {
                 clearPreparedNext(removeFromPlayer: true)
                 player.insert(item, after: player.currentItem)
                 diag("start", "HARD-PATH inserted (attempt \(attempt)), waiting to buffer route=\(routeSummary())")
-                await waitUntilReadyToPlay(item)
+                await waitForQueuedBuffer(item)
                 // A rapid skip / new queue may have superseded us while buffering.
                 // Drop the item we speculatively queued and let the newer transition win.
                 guard generation == trackTransitionGeneration else {
@@ -1096,7 +1100,7 @@ public final class AudioPlaybackController {
             player.pause()
             player.advanceToNextItem()
             observeEnd(of: ready)
-            await reactivateAndStart(generation: generation, path: "HARD-PATH")
+            await reactivateAndStart(generation: generation, path: "HARD-PATH", expectedItem: ready)
             guard generation == trackTransitionGeneration else {
                 diag("start", "HARD-PATH superseded after restart gen=\(generation) current=\(trackTransitionGeneration)")
                 return
@@ -1152,11 +1156,7 @@ public final class AudioPlaybackController {
         updateNowPlayingInfo()
         #endif
         loadArtwork(for: track)
-        await refreshDuration()
-        guard !Task.isCancelled, generation == trackTransitionGeneration else { return }
-        #if canImport(MediaPlayer)
-        updateNowPlayingInfo()
-        #endif
+        observePlayingFormat()
     }
 
     /// Resolves and inserts the upcoming track behind the current item so it
@@ -1208,20 +1208,14 @@ public final class AudioPlaybackController {
         preparedNext = nil
     }
 
-    /// Waits until `item` has both loaded (`.readyToPlay`) *and* buffered enough to
-    /// keep up before a hard `advanceToNextItem()`. Gating on `.readyToPlay` alone
-    /// is only local readiness; AirPlay has far higher startup latency, so advancing
-    /// with a locally-ready-but-AirPlay-empty buffer stalls the speaker and drops
-    /// the route. Runs on the main actor; `Task.sleep` suspends without blocking.
-    private func waitUntilReadyToPlay(_ item: AVPlayerItem, timeout: TimeInterval = 8.0) async {
-        let deadline = Date().addingTimeInterval(timeout)
-        while !Task.isCancelled, Date() < deadline {
-            if item.status == .failed { return }
-            if item.status == .readyToPlay,
-               item.isPlaybackLikelyToKeepUp || item.isPlaybackBufferFull {
-                return
-            }
-            try? await Task.sleep(nanoseconds: 100_000_000) // 100ms
+    /// A progressive item can buffer behind the current song but stay `.unknown`
+    /// until advanced. Check the AirPlay buffer here and render readiness after
+    /// advancing; requiring both here makes even a healthy stream hit the timeout.
+    private func waitForQueuedBuffer(_ item: AVPlayerItem) async {
+        let deadline = ContinuousClock.now + .seconds(8)
+        while !Task.isCancelled, ContinuousClock.now < deadline {
+            if item.status == .failed || item.isPlaybackLikelyToKeepUp || item.isPlaybackBufferFull { return }
+            try? await Task.sleep(for: .milliseconds(100))
         }
     }
 
@@ -1237,15 +1231,22 @@ public final class AudioPlaybackController {
     private func reactivateAndStart(
         generation: Int,
         path: String,
-        expectedItem: AVPlayerItem? = nil,
+        expectedItem: AVPlayerItem,
         requirePlaying: Bool = false
     ) async {
         func ownsRestart() -> Bool {
             !Task.isCancelled && generation == trackTransitionGeneration && nowPlaying.isActive
                 && (!requirePlaying || (isPlaying && hasActivePlayback))
-                && (expectedItem == nil || player.currentItem === expectedItem)
+                && player.currentItem === expectedItem
         }
         guard ownsRestart(), player.rate == 0 else { return }
+        // The newly current item needs a chance to become ready before preroll.
+        // Never reset the route for a superseded handoff or a cancelled resume.
+        let deadline = ContinuousClock.now + .seconds(1.5)
+        while expectedItem.status == .unknown, ContinuousClock.now < deadline {
+            try? await Task.sleep(for: .milliseconds(20))
+            guard ownsRestart(), player.rate == 0 else { return }
+        }
         let prerolled = await prepareBufferedOutput(player)
         guard ownsRestart() else { return }
         if prerolled {
@@ -1413,18 +1414,86 @@ public final class AudioPlaybackController {
         }
     }
 
-    private func refreshDuration() async {
+    private func observePlayingFormat() {
         guard let item = player.currentItem else { return }
         let generation = trackTransitionGeneration
-        let deadline = Date().addingTimeInterval(5)
-        while !Task.isCancelled, item.status != .readyToPlay, Date() < deadline {
-            if item.status == .failed { return }
-            try? await Task.sleep(nanoseconds: 50_000_000)
+        // A remote item can become ready well after the transport starts.
+        formatObservation = item.observe(\.status, options: [.initial, .new]) { [weak self] item, _ in
+            Task { @MainActor [weak self, weak item] in
+                guard let self, let item, generation == self.trackTransitionGeneration,
+                      self.formatObservation != nil, self.player.currentItem === item, item.status != .unknown else { return }
+                self.formatObservation = nil
+                guard item.status == .readyToPlay else { return }
+                await self.refreshPlayingAsset(item, generation: generation)
+            }
         }
-        guard !Task.isCancelled, generation == trackTransitionGeneration, player.currentItem === item else { return }
+    }
+
+    private func refreshPlayingAsset(_ item: AVPlayerItem, generation: Int) async {
         let seconds = item.duration.seconds
         if seconds.isFinite, seconds > 0 {
             duration = seconds
+            #if canImport(MediaPlayer)
+            updateNowPlayingInfo()
+            #endif
+        }
+        // Universal Audio can negotiate a different format than predicted. Inspect
+        // the playing item, not a second request or the output route's channel count.
+        do {
+            let enabled = item.tracks.filter(\.isEnabled).compactMap(\.assetTrack).filter { $0.mediaType == .audio }
+            let tracks = enabled.isEmpty ? try await item.asset.loadTracks(withMediaType: .audio) : enabled
+            guard tracks.count == 1, let track = tracks.first,
+                  let description = try await track.load(.formatDescriptions).first,
+                  let format = description.audioStreamBasicDescription,
+                  !Task.isCancelled, generation == trackTransitionGeneration, player.currentItem === item else { return }
+            let codec: String
+            switch format.mFormatID {
+            case kAudioFormatFLAC: codec = "flac"
+            case kAudioFormatAppleLossless: codec = "alac"
+            case kAudioFormatLinearPCM: codec = "pcm"
+            case kAudioFormatEnhancedAC3: codec = "eac3"
+            case kAudioFormatAC3: codec = "ac3"
+            case kAudioFormatOpus: codec = "opus"
+            case kAudioFormatMPEGLayer3: codec = "mp3"
+            case kAudioFormatMPEG4AAC, kAudioFormatMPEG4AAC_HE, kAudioFormatMPEG4AAC_HE_V2,
+                 kAudioFormatMPEG4AAC_LD, kAudioFormatMPEG4AAC_ELD, kAudioFormatMPEG4AAC_ELD_SBR,
+                 kAudioFormatMPEG4AAC_ELD_V2, kAudioFormatMPEG4AAC_Spatial: codec = "aac"
+            default: return
+            }
+            // Only AAC and MP3 are requested as server conversion targets.
+            var quality = currentQuality ?? PlaybackQuality(isDirectPlay: true)
+            if (codec == "aac" || codec == "mp3") && (!quality.isDirectPlay || quality.isLossless || quality.codec == "eac3") {
+                quality = PlaybackQuality(isDirectPlay: false,
+                                          bitrate: quality.transcodeCodec == codec ? quality.bitrate : nil,
+                                          transcodeCodec: codec)
+            } else if !quality.isDirectPlay || (quality.codec != nil && quality.codec != codec) {
+                quality = PlaybackQuality(isDirectPlay: true, codec: codec)
+            } else {
+                quality.codec = codec
+            }
+            if !quality.isLossless { quality.bitDepth = nil }
+            if quality.isLossless {
+                quality.detectedFormat = .lossless
+            } else if codec == "eac3" {
+                let hasAtmos = description.audioFormatList.contains { entry in
+                    switch entry.mChannelLayoutTag {
+                    case kAudioChannelLayoutTag_Atmos_5_1_2, kAudioChannelLayoutTag_Atmos_5_1_4,
+                         kAudioChannelLayoutTag_Atmos_7_1_2, kAudioChannelLayoutTag_Atmos_7_1_4,
+                         kAudioChannelLayoutTag_Atmos_9_1_6: true
+                    default: false
+                    }
+                }
+                quality.detectedFormat = hasAtmos ? .atmos : .codec("E-AC-3")
+            } else {
+                quality.detectedFormat = .codec(codec == "ac3" ? "AC-3" : codec.uppercased())
+            }
+            if let rate = Int(exactly: format.mSampleRate), rate > 0 { quality.sampleRate = rate }
+            if format.mChannelsPerFrame > 0 { quality.channels = Int(format.mChannelsPerFrame) }
+            currentQuality = quality
+        } catch is CancellationError {
+            return
+        } catch {
+            PlozzLog.playback.debug("Music stream format unavailable; retaining provider metadata")
         }
     }
 
@@ -1653,7 +1722,6 @@ public final class AudioPlaybackController {
 
     private func configureSessionIfNeeded() {
         guard !sessionConfigured else { return }
-        sessionConfigured = true
         #if canImport(AVFoundation) && !os(macOS)
         do {
             let session = AVAudioSession.sharedInstance()
@@ -1667,9 +1735,17 @@ public final class AudioPlaybackController {
                 // Fall back to plain `.playback` if the policy variant is rejected.
                 try session.setCategory(.playback, mode: .default)
             }
+            // Advertise the source capability, not a forced speaker count or sample
+            // rate. AVPlayer manages multichannel spatialization and route changes.
+            do {
+                try session.setSupportsMultichannelContent(true)
+            } catch {
+                PlozzLog.playback.debug("Music multichannel capability unavailable; using system routing")
+            }
             try session.setActive(true)
+            sessionConfigured = true
         } catch {
-            // Non-fatal: audio still plays in the foreground without the session.
+            PlozzLog.playback.error("Music audio session activation failed")
         }
         #endif
     }
@@ -1732,6 +1808,7 @@ public final class AudioPlaybackController {
                     // playback so the HomePod (and any output) comes back.
                     if name == AVAudioSession.mediaServicesWereResetNotification {
                         self.sessionConfigured = false
+                        guard self.nowPlaying.isActive else { return }
                         self.configureSessionIfNeeded()
                         self.attemptPlaybackRecovery()
                     }

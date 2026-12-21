@@ -102,6 +102,13 @@ seamless fast-path hand-off. On the reactivate path we `preroll(atRate:)` to arm
 it reports ready (`playImmediately`), instead of forcing `play()` into a sink
 that's mid-renegotiation.
 
+For an arbitrary song jump, check `isPlaybackLikelyToKeepUp` or
+`isPlaybackBufferFull` on the queued item before advancing. A progressive
+item can have data but remain `.unknown` until it becomes current. Requiring
+`.readyToPlay` while queued consumed the entire eight-second safety timeout.
+After advancing, wait briefly for readiness on that same paused item before
+reactivating and prerolling. A newer selection cancels the old restart.
+
 ### 5. Retry a `.failed` item with a fresh re-resolve
 A rapid-skip burst (or any network blip) can make a freshly-inserted item come
 back `.failed` — on-device we captured `itemStatus=.failed itemError=The network
