@@ -5,37 +5,49 @@
   </picture></a>
 </p>
 
-# Plozz — media player for Apple TV, iPhone and iPad
-
-**Free and open source. No ads or paywalls.** Enjoy your movies, shows, music
-and live TV in one app built for Apple devices. Connect **Jellyfin, Plex, Emby and Silo**,
-play directly from **SMB, WebDAV, NFS, SFTP or FTP shares**, add **M3U or Xtream
-IPTV**, and keep your setup in sync with **iCloud**.
+<p align="center">
+  <strong>Your movies, shows, music and live TV in one library.</strong><br />
+  Plozz is a free, open-source player for Apple TV, iPhone, iPad and Mac. No ads or paywalls.
+</p>
 
 <p align="center">
   <a href="https://apps.apple.com/app/plozz-player/id6782668147"><img src="docs/assets/app-store-badge.svg" alt="Download Plozz Player on the App Store" width="180" /></a>
 </p>
 
 <p align="center">
-  <a href="https://plozz.app">Website</a> ·
-  <a href="https://docs.plozz.app">Docs</a> ·
-  <a href="https://plozz.app/discord">Discord</a> ·
-  <a href="https://testflight.apple.com/join/EKfReNMu">TestFlight</a>
+  <strong>Mac beta</strong> &nbsp;·&nbsp; <a href="https://testflight.apple.com/join/EKfReNMu">Apple silicon (TestFlight)</a> &nbsp;·&nbsp; <a href="https://github.com/brandomoore/Plozz/releases/download/release/080/Plozz-Intel.dmg">Download for Intel Mac (DMG)</a><br />
+  <sub>macOS 15 or later &nbsp;·&nbsp; <a href="https://github.com/brandomoore/Plozz/releases/download/release/080/Plozz-Intel.dmg.sha256">Intel checksum</a> &nbsp;·&nbsp; <a href="#get-started">Installation</a></sub>
 </p>
 
 <p align="center">
-  <img src="docs/assets/app-store/apple-tv-c41faea853.jpg" width="800" alt="Plozz on Apple TV: Sol Levante on the Home screen with Continue Watching, from the App Store gallery" />
-</p>
-<p align="center">
-  <img src="docs/assets/app-store/iphone-downloads-72b644fffb.jpg" width="28%" alt="Plozz on iPhone: download movies and episodes to watch offline, from the App Store gallery" />
-  &nbsp;&nbsp;
-  <img src="docs/assets/app-store/ipad-live-tv-bb4b2090d4.jpg" width="46%" alt="Plozz on iPad: Live TV playback and channel guide, from the App Store gallery" />
-</p>
-<p align="center">
-  <sub>Apple TV · iPhone · iPad — <a href="https://plozz.app/media-credits/">Screenshot media credits</a></sub>
+  <picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/readme/tv-home.webp" />
+    <img src="docs/assets/readme/tv-playback.gif" width="800" alt="Plozz on Apple TV: Sol Levante on Home, Big Buck Bunny in Continue Watching, and Sprite Fright in the player" />
+  </picture>
 </p>
 
-## Media servers
+<p align="center">
+  <a href="https://plozz.app">Website</a> &nbsp; · &nbsp;
+  <a href="https://docs.plozz.app">Guides</a> &nbsp; · &nbsp;
+  <a href="https://plozz.app/discord">Discord</a> &nbsp; · &nbsp;
+  <a href="https://github.com/brandomoore/Plozz/releases">Releases</a>
+</p>
+
+## Get started
+
+**Apple TV, iPhone and iPad** (OS 18 or later) · [App Store](https://apps.apple.com/app/plozz-player/id6782668147) or [TestFlight](https://testflight.apple.com/join/EKfReNMu)
+
+**Mac** (macOS 15 or later) · Open the Apple menu and choose **About This Mac**. If you see **Chip**, use [TestFlight](https://testflight.apple.com/join/EKfReNMu). If you see **Processor** with an Intel name, [download the DMG](https://github.com/brandomoore/Plozz/releases/download/release/080/Plozz-Intel.dmg), open it and drag Plozz into Applications.
+
+The Intel beta is signed and notarized. Sign in separately on this Mac. Profiles stay local; iCloud sync, push notifications and some third-party integrations are unavailable. [Build 80 release notes](https://github.com/brandomoore/Plozz/releases/tag/release/080)
+
+Connect a media server, network share or IPTV source. **Plozz supplies no movies, music, channels or subscriptions.** Your server’s access rules and any subscriptions it requires still apply.
+
+Availability varies by device and release. Mobile music and Navidrome/Subsonic onboarding are in development and TestFlight builds, not yet in the App Store version.
+
+## Connect your library
+
+### Media servers
 
 <p>
   <a href="https://jellyfin.org"><img src="docs/assets/integrations/jellyfin.png" height="40" alt="Jellyfin" /></a>
@@ -44,16 +56,15 @@ IPTV**, and keep your setup in sync with **iCloud**.
   <a href="https://plozz.app/silo/"><img src="docs/assets/integrations/silo.png" height="40" alt="Silo" /></a>
 </p>
 
-**All your media servers and network shares merge together into one library.**
-Browse and search everything in one place, without switching between sources.
-You can still browse each source separately and pick up where you left off.
+Search Jellyfin, Plex, Emby, Silo and network shares together, or browse each
+source separately. Continue Watching keeps your place.
 
 Development/TestFlight builds also offer **Navidrome / Subsonic / OpenSubsonic**
 for music-only libraries. Protocol compatibility and features vary by server;
 see [supported sources](.github/CONTRIBUTING.md#supported-sources) and
 [Subsonic limits](Sources/ProviderSubsonic/README.md).
 
-## Network shares
+### Network shares
 
 <p>
   <a href="https://plozz.app/network-shares/"><img src="docs/assets/integrations/smb.png" height="40" alt="SMB" /></a>
@@ -71,7 +82,7 @@ or browse personal videos as folders. No media server required.
 
 See [local artwork and metadata](https://docs.plozz.app/metadata-and-ratings/#use-local-metadata-for-network-shares) for filenames and setup.
 
-## Live TV and IPTV
+### Live TV and IPTV
 
 <p>
   <a href="https://plozz.app/live-tv/"><img src="docs/assets/integrations/m3u.png" height="40" alt="M3U playlists" /></a>
@@ -86,6 +97,16 @@ Live TV is experimental; Plozz supplies no channels or IPTV subscription.
 
 ## Watch, listen and take it with you
 
+<p align="center">
+  <img src="docs/assets/readme/mac-detail.webp" width="800" alt="Sprite Fright with playback controls, movie details and the native Mac sidebar" />
+</p>
+
+On Mac, open local files with **⌘O**, play music from your library, or jump to a
+line in synced lyrics. Download movies and shows for offline viewing from supported sources.
+
+<details>
+<summary><strong>Explore playback and library features</strong></summary>
+
 | Feature | What you get |
 | --- | --- |
 | **Music on iOS, iPadOS and tvOS** | Browse albums, artists, songs and playlists from Plex, Jellyfin and Emby, plus Navidrome/Subsonic in development/TestFlight. Use the mini-player, queue, shuffle or repeat, and keep listening in the background. |
@@ -99,7 +120,10 @@ Live TV is experimental; Plozz supplies no channels or IPTV subscription.
 | **[Deep links](docs/feature-home/library-browsing.md#open-a-title-with-a-link)** | Open or play movies, shows, seasons, and episodes by TMDB ID. IMDb title IDs and links to a specific library copy also work. |
 | **Watchlists and history** | Keep a watchlist across services, mark episodes or seasons watched, and optionally sync watch history across servers. |
 
-### Supported formats
+</details>
+
+<details>
+<summary><strong>Supported formats, codecs and HDR</strong></summary>
 
 | Type | Formats |
 | --- | --- |
@@ -118,7 +142,24 @@ play as regular surround audio, not height channels or bitstream passthrough.
 Some formats need more processing power; server conversion can change picture
 and sound quality. [Format details and limits](https://plozz.app/formats/).
 
-## Your setup, on every device
+</details>
+
+<details>
+<summary><strong>See Plozz on iPhone and iPad</strong></summary>
+
+<p align="center">
+  <img src="docs/assets/app-store/iphone-downloads-72b644fffb.jpg" width="28%" alt="Plozz on iPhone: download movies and episodes to watch offline, from the App Store gallery" />
+  &nbsp;&nbsp;
+  <img src="docs/assets/app-store/ipad-live-tv-bb4b2090d4.jpg" width="46%" alt="Plozz on iPad: Live TV playback and channel guide, from the App Store gallery" />
+</p>
+
+</details>
+
+<p align="center">
+  <sub><a href="https://plozz.app/media-credits/">Screenshot media credits</a></sub>
+</p>
+
+## Profiles and sync
 
 <p>
   <a href="https://docs.plozz.app/profiles-and-sync/"><img src="docs/assets/integrations/icloud.png" height="40" alt="iCloud sync" /></a>
@@ -189,22 +230,6 @@ freezes and playback problems. Sharing is **off unless you turn it on** in
 Help &amp; Diagnostics. Reports can include app, device and filtered technical
 details; messages you send are included as written. No advertising or usage analytics.
 [Privacy and diagnostic controls](https://plozz.app/privacy/#diagnostics).
-
-## Get started
-
-Install **[Plozz Player](https://apps.apple.com/app/plozz-player/id6782668147)**
-on tvOS, iOS or iPadOS 18 or later, then connect your server, network share or
-IPTV source. **Plozz supplies no movies, music, channels or subscriptions.**
-Features vary by device and service. Your server's access rules and any
-subscriptions it requires still apply.
-
-This README covers what's implemented in the code. App Store and TestFlight
-releases may be behind; mobile music and Navidrome/Subsonic onboarding are enabled
-for development/TestFlight builds, but aren't in the App Store version yet.
-
-[Explore features](https://plozz.app/features/) ·
-[Supported formats](https://plozz.app/formats/) ·
-[Docs](https://docs.plozz.app)
 
 ## AI Disclaimer: How Plozz is built
 
@@ -289,6 +314,13 @@ by any of the services below.
 - **Screenshot artwork** — [creators, licenses and adaptations](https://plozz.app/media-credits/);
   [image provenance](docs/screenshots.md). Demonstration media is not bundled
   with Plozz and is not covered by the app's license.
+  The Mac and Apple TV captures use resized film frames and high-contrast white title lettering:
+  [Sol Levante](https://opencontent.netflix.com/) by Netflix / Production I.G. and
+  [Sprite Fright](https://studio.blender.org/films/sprite-fright/) by Blender Studio
+  ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)), and
+  [Big Buck Bunny](https://peach.blender.org/about/) © 2008 Blender Foundation
+  ([CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)). The GIF cycles through
+  three stills from a local demo library, not a recording of playback speed.
 - **Integration badges** — [logo sources and icon licenses](docs/assets/integrations/provenance.json).
   Logos identify compatible services, not sponsorship or endorsement.
   Network and playlist formats use generic storage and TV symbols.
