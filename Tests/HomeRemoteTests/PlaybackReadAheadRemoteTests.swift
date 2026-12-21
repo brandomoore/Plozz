@@ -297,12 +297,14 @@ final class PlaybackReadAheadRemoteTests: XCTestCase {
             XCTAssertTrue(rowHint.contains(guidance), rowHint)
             if name == "E-AC-3" || name == "TrueHD" {
                 XCTAssertTrue(rowHint.contains("Dolby Atmos"))
-            } else {
+            } else if name == "DTS-HD" {
                 XCTAssertTrue(rowHint.contains("DTS:X"))
+            } else {
+                XCTAssertTrue(rowHint.contains("DTS-HD on or off"))
             }
-            if name == "TrueHD" {
+            if name == "TrueHD" || name == "DTS core" {
                 let preview = XCTAttachment(screenshot: app.screenshot())
-                preview.name = "TrueHD focus guidance"
+                preview.name = "\(name) focus guidance"
                 preview.lifetime = .keepAlways
                 add(preview)
             }

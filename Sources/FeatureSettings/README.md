@@ -762,8 +762,9 @@ tracker sync. This device-local choice defaults to **Off**. A short hint under
 the speaker diagram follows the focused format, Test button or speaker test.
 Match the soundtrack:
 Dolby Digital Plus (E-AC-3) and Dolby TrueHD can carry Dolby Atmos; DTS-HD can
-carry DTS:X. Dolby Digital (AC-3) and DTS core are separate choices, not
-prerequisites. The 5.1 samples test the formats, not Atmos or DTS:X. Check
+carry DTS:X. All switches are independent. With both DTS options on, Plozz
+prefers DTS-HD for compatible tracks and can fall back to the DTS core.
+The 5.1 samples test the formats, not Atmos or DTS:X. Check
 the receiver's input signal, not its listening mode, as well as the sound.
 Select a format to toggle it, or press Right to reach **Test** even when the format
 is off. Play/Pause also opens its test. Confirming **Enable** saves the format
