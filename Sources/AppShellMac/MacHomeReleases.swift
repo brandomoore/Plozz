@@ -284,10 +284,8 @@ struct MacUpcomingPage: View {
         if session.library === library, session.unlockRequest == nil, library.active, model.scopeKey == library.releaseScope {
             ScrollViewReader { proxy in
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 24) {
-                        HStack {
-                            Text("Upcoming").font(.title.bold()).accessibilityAddTraits(.isHeader)
-                            Spacer()
+                    LazyVStack(alignment: .leading, spacing: MacPageLayout.spacing) {
+                        MacPageHeader(Text("Upcoming")) {
                             DatePicker("Date", selection: $day, in: interval.start...interval.end.addingTimeInterval(-1),
                                        displayedComponents: .date).labelsHidden()
                             Button("Today") { day = .now }
@@ -338,10 +336,12 @@ struct MacUpcomingPage: View {
                                         MacUpcomingLink(release: release, library: library, appearance: .init(style: .poster))
                                     }
                                 }
-                            }.id(date)
+                            }.padding(.horizontal, MacPageLayout.inset).id(date)
                         }
-                        if model.failedSourceCount > 0 { MacUpcomingFailure(model: model) }
-                    }.padding(28)
+                        if model.failedSourceCount > 0 {
+                            MacUpcomingFailure(model: model).padding(.horizontal, MacPageLayout.inset)
+                        }
+                    }.padding(.vertical, MacPageLayout.verticalInset)
                 }
                 .onChange(of: !groups.isEmpty && !model.isLoading, initial: true) { _, hasDates in
                     guard hasDates, !positioned else { return }

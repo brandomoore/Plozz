@@ -106,10 +106,10 @@ struct MacRelatedGrid: View {
            session.viewer?.related.enabled == true, root.active, root.discoveryScope == scope {
             let visible = root.visibleSearchItems(items)
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 16) {
-                    MacBrowseHeading(title: Text("Related"), count: visible.count)
+                LazyVStack(alignment: .leading, spacing: MacPageLayout.spacing) {
+                    MacPageHeader(Text("Related"), count: visible.count)
                     MacGrid(items: visible, library: root, captionView: .related)
-                }.padding(.vertical, 18)
+                }.padding(.vertical, MacPageLayout.verticalInset)
             }
             .background { MacPageBackground() }
         } else {

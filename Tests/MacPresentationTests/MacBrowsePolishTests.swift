@@ -94,12 +94,10 @@ final class MacBrowsePolishTests: XCTestCase {
         let host = NSHostingView(rootView: StudioHost(library: library, search: search, request: request)
             .environment(session).background { MacPageBackground() }.macAppearance(session.appearance))
         host.sizingOptions = []
-        let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 760, height: 440),
-                              styleMask: [.titled], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
+        let window = backgroundFixturePanel(size: .init(width: 760, height: 440))
         window.contentView = host
         let start = ContinuousClock.now
-        window.makeKeyAndOrderFront(nil)
+        window.orderBack(nil)
         defer { window.close() }
         func color(_ x: Int) -> NSColor? {
             host.layoutSubtreeIfNeeded()
@@ -308,12 +306,10 @@ final class MacBrowsePolishTests: XCTestCase {
             let host = NSHostingView(rootView: TagHost(library: root, item: item)
                 .environment(session).macAppearance(session.appearance).environment(\._accessibilityReduceTransparency, true))
             host.sizingOptions = []
-            let window = NSWindow(contentRect: .init(x: 0, y: 0, width: width, height: width == 760 ? 480 : 650),
-                                  styleMask: [.titled], backing: .buffered, defer: false)
-            window.isReleasedWhenClosed = false
-            window.animationBehavior = .none
+            let window = keyboardFixtureWindow(size: .init(width: width, height: width == 760 ? 480 : 650))
             window.contentView = host
-            window.makeKeyAndOrderFront(nil)
+            window.orderBack(nil)
+            window.makeKey()
             defer { window.close() }
             func capture(_ name: String) throws {
                 host.layoutSubtreeIfNeeded()
@@ -326,9 +322,10 @@ final class MacBrowsePolishTests: XCTestCase {
                 attachment.lifetime = .keepAlways
                 add(attachment)
             }
+            var posterX: CGFloat = 0
             func hasPoster() -> Bool {
                 host.layoutSubtreeIfNeeded()
-                let area = CGRect(x: 238, y: host.isFlipped ? 114 : host.bounds.height - 118, width: 4, height: 4)
+                let area = CGRect(x: posterX, y: host.isFlipped ? 114 : host.bounds.height - 118, width: 4, height: 4)
                 guard let image = host.bitmapImageRepForCachingDisplay(in: area) else { return false }
                 host.cacheDisplay(in: area, to: image)
                 guard let pixel = image.colorAt(x: 2, y: 2)?.usingColorSpace(.sRGB) else { return false }
@@ -349,11 +346,12 @@ final class MacBrowsePolishTests: XCTestCase {
             await Task.yield()
             let offset = rail.contentView.bounds.minY
             try capture("List")
-            try click(window, at: .init(x: width == 760 ? 74 : 811, y: 54))
+            try click(window, at: await renderedPoint("Space travel", in: host))
+            posterX = try await renderedPoint("Moonrise", in: host).x
             try await waitFor("Tag did not show the matching poster") { hasPoster() }
             try capture("Grid")
             let before = await server.requests.count
-            try click(window, at: .init(x: 238, y: host.bounds.height - 114))
+            try click(window, at: .init(x: posterX, y: host.bounds.height - 114))
             try await waitFor("Tag result did not open Moonrise") {
                 let requested = await server.requests.dropFirst(before).contains { $0.target.contains("Ids=moon") }
                 return requested && !hasPoster()
@@ -437,13 +435,11 @@ final class MacBrowsePolishTests: XCTestCase {
             .environment(session).macAppearance(session.appearance)
             .environment(\._accessibilityReduceTransparency, true).environment(\._accessibilityReduceMotion, true))
         host.sizingOptions = []
-        let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 760, height: 480), styleMask: [.titled],
-                              backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.animationBehavior = .none
+        let window = keyboardFixtureWindow(size: .init(width: 760, height: 480))
         window.contentView = host
         window.setContentSize(.init(width: 760, height: 480))
-        window.makeKeyAndOrderFront(nil)
+        window.orderBack(nil)
+        window.makeKey()
         defer { window.close() }
         func capture(_ name: String) throws {
             let image = try renderedShelf(host)
@@ -492,7 +488,7 @@ final class MacBrowsePolishTests: XCTestCase {
         }
         try capture("Detail")
         let heroHeight = MacHero.detailHeight(width: host.bounds.width, viewport: host.bounds.height)
-        try click(window, at: fromTop(150, heroHeight - 42))
+        try click(window, at: fromTop(MacDetail.pageInset + 125, heroHeight - 42))
         try await waitFor("Watched action did not commit") { root.revision != revision }
         try goBack(window)
         try await waitFor("Unwatched didn't remove just the east copy") {
@@ -710,17 +706,15 @@ final class MacBrowsePolishTests: XCTestCase {
         let cast = MediaPersonCredit.ordered(others + [actor])
         for width in [760, 1240] {
             session.viewer?.appearance.theme = width == 760 ? .dark : .light
-            let window = NSWindow(contentRect: .init(x: 0, y: 0, width: width, height: width == 760 ? 480 : 800),
-                                  styleMask: [.titled], backing: .buffered, defer: false)
-            window.isReleasedWhenClosed = false
-            window.animationBehavior = .none
+            let window = keyboardFixtureWindow(size: .init(width: width, height: width == 760 ? 480 : 800))
             let host = NSHostingView(rootView: Group {
                 if width == 760 { MacBrowser(library: root) }
                 else { CastHost(library: root, credits: cast) }
             }.environment(session).defaultAppStorage(defaults).macAppearance(session.appearance))
             host.sizingOptions = []
             window.contentView = host
-            window.makeKeyAndOrderFront(nil)
+            window.orderBack(nil)
+            window.makeKey()
             defer { window.close() }
             func capture(_ name: String) throws {
                 host.layoutSubtreeIfNeeded()
@@ -735,7 +729,7 @@ final class MacBrowsePolishTests: XCTestCase {
             }
             await Task.yield()
             var previousOffset: CGFloat?
-            var leading: CGFloat = 28
+            var leading = MacPageLayout.inset
             let frame = try XCTUnwrap(host.superview)
             func field() -> NSSearchField? { firstView(NSSearchField.self, in: frame) }
             func pixel(_ x: CGFloat, _ y: CGFloat) -> NSColor? {
@@ -837,7 +831,9 @@ final class MacBrowsePolishTests: XCTestCase {
             }
             let returned = await server.requests.count
             try await waitFor("No restored portrait and responder at \(width)") {
-                portraitVisible() && window.firstResponder != nil && window.firstResponder !== window
+                guard portraitVisible(), window.firstResponder != nil, window.firstResponder !== window else { return false }
+                // The search field can still own the responder while the stack restores the portrait.
+                return width != 760 || (pixel(leading - 5, portraitY)?.brightnessComponent ?? 0) > 0.65
             }
             try capture("Returned")
             let space = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
@@ -863,7 +859,7 @@ final class MacBrowsePolishTests: XCTestCase {
                 filter.selectedSegment = 2
                 XCTAssertTrue(filter.sendAction(filter.action, to: filter.target))
                 func movieVisible(at y: CGFloat) -> Bool {
-                    guard let color = pixel(leading + 16, y) else { return false }
+                    guard let color = pixel(leading + 9, y) else { return false }
                     return color.redComponent > color.blueComponent + 0.4
                 }
                 func personVisible(at y: CGFloat) -> Bool {
@@ -891,37 +887,40 @@ final class MacBrowsePolishTests: XCTestCase {
                 editor.deleteBackward(nil)
                 let movieID = "item:" + workItem.stablePresentationID
                 let personID = "person:" + hit.id
+                let first = host.bounds.height - (try await renderedPoint("The Coast", in: host)).y
+                let second = host.bounds.height - (try await renderedPoint("Alex Rivera", in: host)).y
+                XCTAssertLessThan(first, second)
                 try await waitFor("Recently Searched didn't show movie then person") {
-                    field()?.stringValue == "" && movieVisible(at: 95) && personVisible(at: 180)
+                    field()?.stringValue == "" && movieVisible(at: first) && personVisible(at: second)
                 }
                 XCTAssertEqual(try history.store.results().map(\.id), [movieID, personID])
                 try capture("Recent")
-                try click(window, at: .init(x: leading + 25, y: host.bounds.height - 180))
+                try click(window, at: .init(x: leading + 25, y: host.bounds.height - second))
                 try await waitFor("Recent person didn't reopen the credit grid") { hasPoster() }
                 try goBack(window)
                 try await waitFor("Reopened person didn't move ahead of the movie") {
-                    field()?.stringValue == "" && personVisible(at: 95) && movieVisible(at: 180)
+                    field()?.stringValue == "" && personVisible(at: first) && movieVisible(at: second)
                 }
                 XCTAssertEqual(try history.store.results().map(\.id), [personID, movieID])
                 try capture("RecentPersonFirst")
-                try await openMovie(at: 180)
+                try await openMovie(at: second)
                 try await waitFor("Reopened movie didn't move ahead of the person") {
-                    field()?.stringValue == "" && movieVisible(at: 95) && personVisible(at: 180)
+                    field()?.stringValue == "" && movieVisible(at: first) && personVisible(at: second)
                 }
                 XCTAssertEqual(try history.store.results().map(\.id), [movieID, personID])
                 root.home.setEnabled(true, for: "\(root.account.id):hidden")
                 try await waitFor("History from another library selection remained visible") {
-                    !movieVisible(at: 95) && !personVisible(at: 180)
+                    !movieVisible(at: first) && !personVisible(at: second)
                 }
                 XCTAssertTrue(try XCTUnwrap(session.searchHistory(for: root)).store.results().isEmpty)
                 root.home.setEnabled(false, for: "\(root.account.id):hidden")
                 try await waitFor("Restoring library access didn't restore recent order") {
-                    movieVisible(at: 95) && personVisible(at: 180)
+                    movieVisible(at: first) && personVisible(at: second)
                 }
-                try click(window, at: .init(x: host.bounds.maxX - 52, y: host.bounds.height - 34))
+                try click(window, at: await renderedPoint("Clear", in: host))
                 try await waitFor("Clear didn't restore editing") {
                     guard let editor = field()?.currentEditor() else { return false }
-                    return window.firstResponder === editor && !movieVisible(at: 95) && !personVisible(at: 180)
+                    return window.firstResponder === editor && !movieVisible(at: first) && !personVisible(at: second)
                 }
                 let key = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
                     timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
@@ -998,16 +997,15 @@ final class MacBrowsePolishTests: XCTestCase {
         defer { library.deactivate() }
         library.hero.settings.isEnabled = false
         library.loaded = true
-        let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 1100, height: 720), styleMask: [.titled],
-                              backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
+        let window = keyboardFixtureWindow(size: .init(width: 1100, height: 720))
         let opaque = await useOpaqueFixtureSurface(window)
         let host = NSHostingView(rootView: MacBrowser(library: library).environment(session)
             .defaultAppStorage(defaults).macAppearance(session.viewer?.appearance).environment(\.appearsActive, true)
             .environment(\._accessibilityReduceTransparency, opaque))
         host.sizingOptions = []
         window.contentView = host
-        window.makeKeyAndOrderFront(nil)
+        window.orderBack(nil)
+        window.makeKey()
         defer { window.close() }
         let frame = try XCTUnwrap(host.superview)
         try await waitFor("Missing sidebar") { self.firstView(NSTableView.self, in: host)?.selectedRow == 0 }

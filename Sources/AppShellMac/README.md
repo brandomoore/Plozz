@@ -140,6 +140,12 @@ series pages use public catalog IDs for TMDB (when configured) and AniList
 library matches appear. Mac uses the shared bounded search fallback, not
 a background library index. Disabling a library removes its matches.
 
+Browse pages use `MacPageHeader` inside their scroll view. `MacPageLayout`
+aligns titles, grids, lists and rail artwork to the same 48-point inset,
+leaving room for the rail arrows. The header keeps actions together and
+moves them below the title when space is tight. Use `macRailHeading()` for
+sections within a page. Full-bleed heroes keep their artwork edge to edge.
+
 Sidebar and Settings selections crossfade the content pane. Each sidebar
 destination keeps its own navigation history. You can leave an album or a
 See All grid and return to it without pressing Back first. Reduce Motion

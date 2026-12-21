@@ -377,7 +377,7 @@ final class MacDownloadNotificationTests: XCTestCase {
         window.orderBack(nil)
         _ = try await renderedPoint("No Downloads", in: host, capture: "Downloads-Empty")
         let title = try await renderedPoint("Downloads", in: host)
-        try queueClick(window, at: .init(x: host.bounds.maxX - 34, y: title.y))
+        try queueClick(window, at: .init(x: host.bounds.maxX - MacPageLayout.inset - 14, y: title.y))
         _ = try await renderedPoint("Ask Each Time", in: host, capture: "Download-Settings")
         try back(window)
         _ = try await renderedPoint("No Downloads", in: host)
@@ -596,7 +596,7 @@ final class MacDownloadNotificationTests: XCTestCase {
             return try XCTUnwrap(surface.colorAt(x: Int(x * scale), y: Int((host.bounds.height - active.y) * scale))?
                 .usingColorSpace(.sRGB)).brightnessComponent
         }
-        let lift = try brightness(30) - brightness(12)
+        let lift = try brightness(MacPageLayout.inset + 10) - brightness(MacPageLayout.inset - 8)
         XCTAssertGreaterThan(lift, 0.015, "The summary should lighten the dark page, not cover it with a dark panel")
         XCTAssertLessThan(lift, 0.09)
         let deadline = ContinuousClock.now + .seconds(4)
@@ -638,7 +638,7 @@ final class MacDownloadNotificationTests: XCTestCase {
         try await choose("Remove Show", inspect: { menu in
             XCTAssertNotNil(menu.item(withTitle: "Pause Show"))
         }) {
-            try queueClick(window, at: CGPoint(x: host.bounds.midX + 428, y: show.y - 22))
+            try queueClick(window, at: CGPoint(x: host.bounds.maxX - MacPageLayout.inset - 22, y: show.y - 22))
         }
         try await waitForSheet(window, open: true)
         try XCTUnwrap(window.attachedSheet).cancelOperation(nil)
@@ -651,7 +651,7 @@ final class MacDownloadNotificationTests: XCTestCase {
             while ContinuousClock.now < deadline {
                 let frame = try renderedShelf(host)
                 let scale = window.backingScaleFactor
-                let left = Int((host.bounds.midX - 450) * scale)
+                let left = Int(MacPageLayout.inset * scale)
                 let edge = try (left..<(left + Int(32 * scale))).first { x in
                     try stride(from: Int(40 * scale), to: Int(98 * scale), by: 2).contains { y in
                         try XCTUnwrap(frame.colorAt(x: x, y: y)?.usingColorSpace(.sRGB)).brightnessComponent > 0.5
@@ -681,7 +681,7 @@ final class MacDownloadNotificationTests: XCTestCase {
             let image = try renderedShelf(host)
             let scale = window.backingScaleFactor
             func cover(at point: CGPoint) throws -> NSColor {
-                try XCTUnwrap(image.colorAt(x: Int(190 * scale), y: Int((host.bounds.height - point.y) * scale))?
+                try XCTUnwrap(image.colorAt(x: Int((MacPageLayout.inset + 30) * scale), y: Int((host.bounds.height - point.y) * scale))?
                     .usingColorSpace(.sRGB))
             }
             let blue = try cover(at: firstEpisode)

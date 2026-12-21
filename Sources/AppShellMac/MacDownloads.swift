@@ -133,27 +133,27 @@ struct MacDownloadsView: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
                 let empty = sources.allSatisfy { !$0.available || $0.records.isEmpty }
-                let heading = MacDownloadsHeading(sources: sources, showingPage: $showingPage)
-                if empty || sources.count > 1 { heading }
+                let actions = MacDownloadsActions(sources: sources, showingPage: $showingPage)
+                if empty || sources.count > 1 {
+                    MacPageHeader(Text("Downloads")) { actions }
+                }
                 if empty {
                     ContentUnavailableView("No Downloads", systemImage: "arrow.down.circle",
                                            description: Text("Downloaded movies and episodes appear here."))
                         .frame(maxWidth: .infinity)
-                        .padding(.top, DownloadLayout.sectionInset)
+                        .padding(.top, MacPageLayout.spacing)
                 } else {
                     ForEach(sources, id: \.account.id) { source in
                         if source.available, !source.records.isEmpty {
                             MacDownloadSection(downloads: source, multiple: sources.count > 1,
-                                               heading: sources.count == 1 ? heading : nil) { destination in
+                                               actions: sources.count == 1 ? actions : nil) { destination in
                                 open(MacDownloadPage(source, destination: destination))
                             }
                         }
                     }
                 }
             }
-            .frame(maxWidth: DownloadLayout.maximumWidth)
-            .padding(DownloadLayout.pageInset)
-            .frame(maxWidth: .infinity)
+            .padding(.vertical, MacPageLayout.verticalInset)
         }
         .tint(palette.accent)
         .modifier(MacDetailEntrance(initiallyVisible: true, covered: showingPage))
@@ -207,9 +207,7 @@ private struct MacDownloadDestination: View {
                 ScrollViewReader { proxy in
                     ScrollView {
                         MacDownloadSection(downloads: downloads, multiple: multiple, destination: destination) { item = $0 }
-                            .frame(maxWidth: DownloadLayout.maximumWidth)
-                            .padding(DownloadLayout.pageInset)
-                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, MacPageLayout.verticalInset)
                     }
                     .task(id: destination) {
                         guard case let .show(_, seasonID?) = destination else { return }
@@ -260,15 +258,13 @@ private struct MacDownloadDestination: View {
     }
 }
 
-private struct MacDownloadsHeading: View {
+private struct MacDownloadsActions: View {
     let sources: [MacDownloads]
     @Binding var showingPage: Bool
     @Environment(MacSession.self) private var session
 
     var body: some View {
-        HStack {
-            Text("Downloads").font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
-            Spacer()
+        HStack(spacing: MacPageLayout.actionSpacing) {
             let bytes = sources.lazy.filter(\.available).flatMap(\.records).filter { $0.status == .completed }
                 .reduce(Int64.zero) { $0 + $1.bytesDownloaded }
             if bytes > 0 {
@@ -345,7 +341,7 @@ private extension DownloadedMediaRecord {
 private struct MacDownloadSection: View {
     let downloads: MacDownloads
     let multiple: Bool
-    var heading: MacDownloadsHeading?
+    var actions: MacDownloadsActions?
     var destination: DownloadNotificationDestination = .library
     let open: (DownloadNotificationDestination) -> Void
     @Environment(MacSession.self) private var session
@@ -356,7 +352,6 @@ private struct MacDownloadSection: View {
 
     var body: some View {
         LazyVStack(alignment: .leading, spacing: DownloadLayout.rowSpacing) {
-            if destination != .library { sourceHeading }
             switch destination {
             case .library: libraryContents
             case let .show(id, _):
@@ -369,25 +364,22 @@ private struct MacDownloadSection: View {
                 ContentUnavailableView("Download unavailable", systemImage: "arrow.down.circle")
             }
         }
-        .padding(.top, multiple ? DownloadLayout.sectionInset : 0)
+        .padding(.top, multiple && destination == .library ? MacPageLayout.spacing : 0)
         .modifier(MacDownloadRemovalConfirmation(downloads: downloads, removal: $removal) { selected.removeAll() })
         .onChange(of: downloads.generation) { editing = false; selected.removeAll() }
     }
 
-    @ViewBuilder private var sourceHeading: some View {
+    private var sourceHeading: Text? {
         if multiple, let owner = session.library?.source(downloads.account.id) {
-            Text(verbatim: owner.sourceLabel).font(.headline).lineLimit(2).accessibilityAddTraits(.isHeader)
+            return Text(verbatim: owner.sourceLabel)
         }
+        return nil
     }
 
     @ViewBuilder private var libraryContents: some View {
         let records = downloads.records
         let activity = DownloadTransferSummary(records: records, metrics: downloads.speedSampler.metrics)
-        HStack(spacing: DownloadLayout.rowSpacing) {
-            if multiple {
-                sourceHeading
-                Spacer()
-            } else { heading }
+        let management = HStack(spacing: MacPageLayout.actionSpacing) {
             editButton
             if !editing {
                 Menu {
@@ -404,22 +396,34 @@ private struct MacDownloadSection: View {
                 .accessibilityLabel("More actions").help("More actions")
             }
         }
+        if multiple {
+            HStack {
+                sourceHeading?.macRailHeading()
+                Spacer()
+                management
+            }.padding(.horizontal, MacPageLayout.inset)
+        } else {
+            MacPageHeader(Text("Downloads")) {
+                actions
+                management
+            }
+        }
         if editing {
-            selectionActions(records)
+            selectionActions(records).padding(.horizontal, MacPageLayout.inset)
         } else if !session.offlineMode, !activity.transfers.isEmpty {
             MacDownloadSummary(activity: activity, limit: downloads.settings.policy.maximumBytesPerSecond) {
                 toggleTransfers(records, running: activity.isRunning)
             }
-            .padding(.top, 6)
+            .padding(.horizontal, MacPageLayout.inset)
+            .padding(.top, MacPageLayout.spacing - DownloadLayout.rowSpacing)
             .padding(.bottom, 4)
         }
         ForEach(DownloadLibrary.make(from: records).entries) { entry in
             switch entry {
             case .movie(let movie):
-                row(movie.record)
-                    .macCardPresentation(session.viewer?.cards.style ?? .default)
+                row(movie.record).downloadRow(style: session.viewer?.cards.style ?? .default)
             case .show(let show):
-                showRow(show).macCardPresentation(session.viewer?.cards.style ?? .default)
+                showRow(show).downloadRow(style: session.viewer?.cards.style ?? .default)
             }
         }
     }
@@ -465,12 +469,10 @@ private struct MacDownloadSection: View {
     }
 
     @ViewBuilder private func showContents(_ show: DownloadedShow) -> some View {
-        HStack {
-            Text(verbatim: show.title).font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
-            Spacer()
+        MacPageHeader(Text(verbatim: show.title), subtitle: sourceHeading) {
             editButton
         }
-        if editing { selectionActions(show.records) }
+        if editing { selectionActions(show.records).padding(.horizontal, MacPageLayout.inset) }
         ForEach(show.seasons) { season in
             MacDownloadCompactRow(title: season.title, actions: { groupActions(season.records, isShow: false) }) {
                 HStack {
@@ -488,11 +490,12 @@ private struct MacDownloadSection: View {
                     }
                 }
             }
+            .padding(.horizontal, MacPageLayout.inset)
             .padding(.top, DownloadLayout.rowSpacing)
             .id(season.id)
             ForEach(season.records) { record in
                 row(record, season: season.title)
-                    .macCardPresentation(session.viewer?.cards.style ?? .default)
+                    .downloadRow(style: session.viewer?.cards.style ?? .default)
             }
         }
     }
@@ -557,14 +560,17 @@ private struct MacDownloadSection: View {
 
 private enum DownloadLayout {
     static let maximumWidth: CGFloat = 900
-    static let pageInset: CGFloat = 20
     static let artworkRadius: CGFloat = 8
-    static let sectionInset: CGFloat = 20
     static let rowSpacing: CGFloat = 12
     static let statusSpacing: CGFloat = 6
 }
 
 private extension View {
+    func downloadRow(style: CardStyle) -> some View {
+        macCardPresentation(style)
+            .padding(.horizontal, MacPageLayout.inset - (style == .framed ? CardGeometry.inset : 0))
+    }
+
     func downloadCapsule() -> some View {
         buttonStyle(.bordered)
             .buttonBorderShape(.capsule)

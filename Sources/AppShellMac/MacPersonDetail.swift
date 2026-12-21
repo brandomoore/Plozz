@@ -200,7 +200,7 @@ struct MacSearchPeople: View {
                         .contentShape(.rect)
                         .accessibilityElement(children: .combine)
                     }
-                    .padding(.horizontal, 22)
+                    .padding(.horizontal, MacPageLayout.inset - 6)
                     .accessibilityIdentifier("search-person-\(hit.id)")
                 } else if hit.accountID == nil, let scope = library.searchDiscovery?.audience {
                     Button {
@@ -218,7 +218,7 @@ struct MacSearchPeople: View {
                         }.contentShape(.rect)
                     }
                     .modifier(MacBrowseCardInteraction())
-                    .padding(.horizontal, 28)
+                    .padding(.horizontal, MacPageLayout.inset)
                 }
             }
         }
@@ -247,15 +247,16 @@ struct MacPersonDetail: View {
                     HStack(alignment: .center, spacing: 20) {
                         MacPersonPortrait(person: person, size: 120)
                         VStack(alignment: .leading, spacing: 6) {
-                            Text(verbatim: route.person.name).font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
+                            MacPageHeading(title: Text(verbatim: route.person.name))
                             if let summary = person.lifeSummary { Text(verbatim: summary).foregroundStyle(.secondary) }
                             if let bio = person.biography, !bio.isEmpty {
                                 MacExpandableText(text: bio.overviewPlainText)
                             }
                         }
-                    }.padding(.horizontal, 28)
+                    }.padding(.horizontal, MacPageLayout.inset)
                     if let items, !items.isEmpty {
-                        MacBrowseHeading(title: Text("Known for"), count: items.count)
+                        MacPageHeading(title: Text("Known for"), count: items.count, section: true)
+                            .padding(.horizontal, MacPageLayout.inset)
                         MacGrid(items: items, library: library, captionView: .filmography)
                     }
                     if let failure {
@@ -265,7 +266,7 @@ struct MacPersonDetail: View {
                     } else if items?.isEmpty == true {
                         ContentUnavailableView("No matching titles in your libraries", systemImage: "film")
                     }
-                }.padding(.vertical, 24)
+                }.padding(.vertical, MacPageLayout.verticalInset)
             }
             .task(id: retry) {
                 guard items == nil || failure != nil else { return }

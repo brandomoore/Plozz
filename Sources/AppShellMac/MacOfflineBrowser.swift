@@ -104,14 +104,23 @@ struct MacOfflineBrowser: View {
             } else if !session.switchingProfile {
                 NavigationStack {
                     List {
+                        MacPageHeader(pageTitle).listRow()
                         if selection == .home, query.isEmpty {
                             let continuing = visibleItems.filter { !$0.isPlayed && ($0.resumePosition ?? 0) > 0 }
                             if !continuing.isEmpty {
-                                Section("Continue Watching") { rows(continuing) }
+                                Section { rows(continuing) } header: {
+                                    Text("Continue Watching").macRailHeading()
+                                }.listRowInsets(MacPageLayout.listRowInsets)
                             }
                         }
-                        Section("Downloaded") { rows(visibleItems) }
+                        Section { rows(visibleItems) } header: {
+                            Text("Downloaded").macRailHeading()
+                        }.listRowInsets(MacPageLayout.listRowInsets)
                     }
+                    .listStyle(.plain)
+                    .contentMargins(.horizontal, 0, for: .scrollContent)
+                    .scrollContentBackground(.hidden)
+                    .background { MacPageBackground() }
                     .searchable(text: $query, prompt: "Search Downloads")
                     .overlay {
                         if failed { ContentUnavailableView("Couldn’t load downloads", systemImage: "exclamationmark.triangle") }
@@ -142,6 +151,16 @@ struct MacOfflineBrowser: View {
             } catch {
                 if !Task.isCancelled { items = []; sections = [:]; failed = true }
             }
+        }
+    }
+
+    private var pageTitle: Text {
+        switch selection {
+        case .home: Text("Home")
+        case .watchlist: Text("Watchlist")
+        case .library(let account, let id):
+            sections[account]?.first(where: { $0.id == id })?.displayName ?? Text("Downloads")
+        case .downloads, nil: Text("Downloads")
         }
     }
 
@@ -205,7 +224,7 @@ struct MacOfflineDetail: View {
                         }
                         .clipShape(CardGeometry.content)
                 }
-                Text(verbatim: session.spoilers.title(for: item)).font(.largeTitle.bold())
+                MacPageHeading(title: Text(verbatim: session.spoilers.title(for: item)))
                 if let title = item.parentTitle {
                     Text(verbatim: [title, item.seasonEpisodeLabel].compactMap { $0 }.joined(separator: " · ")).font(.headline)
                 } else if let number = item.seasonEpisodeLabel {
@@ -231,7 +250,9 @@ struct MacOfflineDetail: View {
                 if !session.spoilers.shouldHideText(for: item), let overview = item.overview {
                     Text(verbatim: overview)
                 }
-            }.frame(maxWidth: .infinity, alignment: .leading).padding(28)
+            }.frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, MacPageLayout.inset)
+                .padding(.vertical, MacPageLayout.verticalInset)
         }
     }
 

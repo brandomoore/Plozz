@@ -113,6 +113,17 @@ extension XCTestCase {
         return panel
     }
 
+    /// SwiftUI keyboard focus needs a key window. An ordinary window can become
+    /// key within the test app without a nonactivating panel taking desktop focus.
+    func keyboardFixtureWindow(size: CGSize) -> NSWindow {
+        let window = NSWindow(contentRect: .init(origin: .zero, size: size), styleMask: .titled, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.animationBehavior = .none
+        window.alphaValue = 0
+        window.setFrameOrigin(.init(x: (NSScreen.screens.map(\.frame.maxX).max() ?? 0) + 100, y: 0))
+        return window
+    }
+
     func queueClick(_ window: NSWindow, at point: CGPoint) throws {
         for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
             let event = try XCTUnwrap(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
@@ -2973,8 +2984,7 @@ final class MacSetupPresentationTests: XCTestCase {
             viewer.appearance.theme = scheme == .dark ? .dark : .light
             for size in [CGSize(width: 760, height: 480), CGSize(width: 1240, height: 800)] {
                 let label = "\(scheme == .dark ? "dark" : "light")-\(Int(size.width))"
-                let window = NSWindow(contentRect: .init(origin: .zero, size: size), styleMask: [.titled], backing: .buffered, defer: false)
-                window.isReleasedWhenClosed = false
+                let window = backgroundFixturePanel(size: size)
                 window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
                 let opaque = await useOpaqueFixtureSurface(window)
                 let host = NSHostingView(rootView: MacBrowser(library: library).environment(session)
@@ -2982,7 +2992,7 @@ final class MacSetupPresentationTests: XCTestCase {
                     .environment(\._accessibilityReduceTransparency, opaque))
                 host.sizingOptions = []
                 window.contentView = host
-                window.makeKeyAndOrderFront(nil)
+                window.orderBack(nil)
                 defer { window.close() }
                 func capture(_ area: CGRect? = nil) -> NSBitmapImageRep? {
                     host.layoutSubtreeIfNeeded()
@@ -3166,13 +3176,12 @@ final class MacSetupPresentationTests: XCTestCase {
                 .environment(session).macAppearance(viewer.appearance).environment(\.appearsActive, true)
                 .environment(\._accessibilityReduceTransparency, true).environment(\._accessibilityReduceMotion, true))
             host.sizingOptions = []
-            let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 980, height: 570),
-                                  styleMask: [.titled, .resizable], backing: .buffered, defer: false)
-            window.isReleasedWhenClosed = false
+            let window = backgroundFixturePanel(size: .init(width: 980, height: 570))
+            window.styleMask.insert(.resizable)
             window.appearance = NSAppearance(named: .darkAqua)
             window.contentView = host
             window.setContentSize(.init(width: 980, height: 570))
-            window.makeKeyAndOrderFront(nil)
+            window.orderBack(nil)
             defer { window.close() }
             try await waitFor("Missing Watchlist destination") {
                 (firstView(NSTableView.self, in: host)?.numberOfRows ?? 0) >= 3
@@ -3415,11 +3424,10 @@ final class MacSetupPresentationTests: XCTestCase {
                 .modifier(MacLiveGuideLifecycle(library: root))
                 .environment(session).macAppearance(viewer.appearance))
             host.sizingOptions = []
-            let window = NSWindow(contentRect: .init(origin: .zero, size: size), styleMask: [.titled], backing: .buffered, defer: false)
-            window.isReleasedWhenClosed = false
-            window.animationBehavior = .none
+            let window = keyboardFixtureWindow(size: size)
             window.contentView = host
-            window.makeKeyAndOrderFront(nil)
+            window.orderBack(nil)
+            window.makeKey()
             defer {
                 window.contentView = nil
                 window.close()
@@ -3534,6 +3542,7 @@ final class MacSetupPresentationTests: XCTestCase {
             XCTAssertFalse(browsing.contains {
                 $0.target.contains("PlaybackInfo") || $0.target.contains(".ts") || $0.target.contains(".m3u8") || $0.target.hasPrefix("/opaque")
             })
+            _ = try await renderedPoint(name, in: host)
             window.displayIfNeeded()
             let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
             host.cacheDisplay(in: host.bounds, to: bitmap)
@@ -3542,7 +3551,7 @@ final class MacSetupPresentationTests: XCTestCase {
             let channel = table.rect(ofRow: 1)
             if owner === family {
                 XCTAssertTrue(model.recentChannelIDs.isEmpty)
-                let star = CGPoint(x: host.bounds.width - 59, y: table.convert(channel, to: nil).midY)
+                let star = CGPoint(x: host.bounds.width - MacPageLayout.inset - 38, y: table.convert(channel, to: nil).midY)
                 try click(window, at: star)
                 try await waitFor("Star did not remove the favorite") { !model.favoriteIDs.contains(station.id) }
                 XCTAssertNil(session.player)
@@ -3580,7 +3589,7 @@ final class MacSetupPresentationTests: XCTestCase {
                 try attach(bitmap, name: "LiveHidden-\(label)")
                 let hiddenRequests = await listener.requests.dropFirst(hiddenStart)
                 XCTAssertFalse(hiddenRequests.contains { $0.target.hasPrefix("/LiveTv/Programs?") })
-                try clickChannelControl(table, inset: 70)
+                try clickChannelControl(table, inset: MacPageLayout.inset + 42)
                 try await waitFor("Show Channel did not restore the station") { !model.hiddenChannelIDs.contains(station.id) }
                 try await selectFilter("All channels", rows: 3)
                 let edited = await listener.requests.dropFirst(before)
@@ -3648,7 +3657,7 @@ final class MacSetupPresentationTests: XCTestCase {
                 host.cacheDisplay(in: host.bounds, to: bitmap)
                 try attach(bitmap, name: "LiveWatched-\(label)")
                 let start = await listener.requests.count
-                try clickChannelControl(recent, inset: 86)
+                try clickChannelControl(recent, inset: MacPageLayout.inset + 68)
                 try await waitFor("Recent did not reopen the managed channel") { session.player != nil || session.failure != nil }
                 let reopened = try XCTUnwrap(session.player)
                 XCTAssertEqual(reopened.engine.volume, 0)

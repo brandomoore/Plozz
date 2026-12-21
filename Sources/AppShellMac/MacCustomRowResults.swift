@@ -18,7 +18,7 @@ struct MacCustomRowDestination: View {
             ScrollView {
                 MacCustomRowResults(library: library, section: requested, expanded: true, query: query)
                     .id(MacCustomRowRequest(library: library, section: requested))
-                    .padding(.vertical, 18)
+                    .padding(.vertical, MacPageLayout.verticalInset)
             }
             .onChange(of: section.query) { override = nil }
         } else {
@@ -40,7 +40,6 @@ struct MacCustomRowResults: View {
     let section: CollectionSection
     var expanded = false
     var query: Binding<HomeContentQuery>?
-    private var inset: CGFloat { expanded ? 28 : MacRailLayout.inset }
     @State private var pager: MacCustomRowPager?
     @State private var items: [MediaItem] = []
     @State private var more = false
@@ -56,25 +55,27 @@ struct MacCustomRowResults: View {
 
     var body: some View {
         let title = section.localizedTitle.map(Text.init) ?? Text(verbatim: section.title)
-        VStack(alignment: .leading, spacing: DesktopMediaRailLayout.headingSpacing) {
+        VStack(alignment: .leading, spacing: expanded ? MacPageLayout.spacing : DesktopMediaRailLayout.headingSpacing) {
             if dismissed {
                 EmptyView()
             } else if !expanded, items.isEmpty, request != nil {
                 MacCardRail(title: title, customTitle: nil, preferredWidth: section.cardStyle.macWidth,
                             loadingCard: .init(style: section.cardStyle, titleLogo: section.titleLogo)) { _ in EmptyView() }
             } else if expanded || items.isEmpty {
-                HStack {
-                    title.macRailHeading()
-                    if let query {
-                        Spacer()
-                        Menu("Sort By", systemImage: "arrow.up.arrow.down") {
-                            HomeContentSortOptions(query: query)
-                        }.fixedSize()
-                        Menu("Filter", systemImage: "line.3.horizontal.decrease.circle") {
-                            HomeContentFilterOptions(query: query)
-                        }.fixedSize()
+                if expanded {
+                    MacPageHeader(title) {
+                        if let query {
+                            Menu("Sort By", systemImage: "arrow.up.arrow.down") {
+                                HomeContentSortOptions(query: query)
+                            }.fixedSize()
+                            Menu("Filter", systemImage: "line.3.horizontal.decrease.circle") {
+                                HomeContentFilterOptions(query: query)
+                            }.fixedSize()
+                        }
                     }
-                }.padding(.horizontal, inset)
+                } else {
+                    title.macRailHeading().padding(.horizontal, MacPageLayout.inset)
+                }
                 if !items.isEmpty { MacGrid(items: items, library: library) }
                 else if request != nil { MacPosterGridLoading() }
             } else {
@@ -88,7 +89,7 @@ struct MacCustomRowResults: View {
                     }
                 }
             }
-            if !dismissed, !items.isEmpty || request == nil { status.padding(.horizontal, inset) }
+            if !dismissed, !items.isEmpty || request == nil { status.padding(.horizontal, MacPageLayout.inset) }
         }
         .task(id: request) {
             guard library.active, let request else { return }

@@ -53,7 +53,7 @@ struct MacDiscoverBrowse: View {
         if discovery.permits(scope), let library = discovery.root {
             VStack(alignment: .leading, spacing: 18) {
                 HStack {
-                    Text("Discover").font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
+                    Text("Discover").macRailHeading()
                     Spacer()
                     if discovery.seer.isConfigured {
                         NavigationLink("My Requests", value: MacDiscoverRoute(scope: scope, content: .requests))
@@ -185,8 +185,8 @@ struct MacDiscoverGrid: View {
         if library.searchDiscovery?.permits(scope) == true, let row = model.visibleRows.first(where: { $0.feed == feed }) {
             let items = row.displayedItems.filter(model.filters.includes)
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 16) {
-                    MacBrowseHeading(title: Text(feed.title), count: items.count)
+                LazyVStack(alignment: .leading, spacing: MacPageLayout.spacing) {
+                    MacPageHeader(Text(feed.title), count: items.count)
                     if row.awaitingFirstPage { MacPosterGridLoading(captionView: .search) }
                     MacGrid(items: items, library: library, captionView: .search) { item in
                         guard let path, library.searchDiscovery?.permits(scope) == true else { return }
@@ -198,7 +198,7 @@ struct MacDiscoverGrid: View {
                         if row.isLoading { MacPosterGridLoading(captionView: .search) }
                     }
                     MacDiscoverFooter(model: model, row: row, empty: items.isEmpty)
-                }.padding(.vertical, 18)
+                }.padding(.vertical, MacPageLayout.verticalInset)
             }
         } else { ContentUnavailableView("Discover unavailable", systemImage: "film") }
     }
@@ -234,7 +234,7 @@ private struct MacDiscoverFooter: View {
                 if model.filters.activeCount > 0 { Button("Clear Filters") { model.filters = .init() } }
             }
         }
-        .padding(.horizontal, 28)
+        .padding(.horizontal, MacPageLayout.inset)
         .task(id: attempt) {
             guard let attempt else { return }
             let end = row.items.last(where: model.filters.includes)?.stablePresentationID
@@ -275,7 +275,7 @@ struct MacDiscoverDestination: View {
                                                 seerConnected: discovery.seer.showsRequestMark(for: item))
                                         .frame(width: 200)
                                     VStack(alignment: .leading, spacing: 12) {
-                                        Text(verbatim: item.title).font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
+                                        MacPageHeading(title: Text(verbatim: item.title))
                                         Text(verbatim: item.metadataComponents(maxGenres: 3).joined(separator: " · "))
                                             .foregroundStyle(.secondary)
                                         if resolved != nil {
@@ -292,30 +292,33 @@ struct MacDiscoverDestination: View {
                                     }
                                 }
                                 footer
-                            }.frame(maxWidth: .infinity, alignment: .leading).padding(28)
+                            }.frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.horizontal, MacPageLayout.inset)
+                                .padding(.vertical, MacPageLayout.verticalInset)
                         }
                     }
                 case .person, .requests:
                     ScrollView {
-                        LazyVStack(alignment: .leading, spacing: 16) {
+                        LazyVStack(alignment: .leading, spacing: MacPageLayout.spacing) {
                             if case let .person(person, _, _) = route.content {
                                 HStack {
                                     MacPersonPortrait(person: person, size: 96)
-                                    Text(verbatim: person.name).font(.largeTitle.bold())
-                                }.padding(.horizontal, 28)
-                                MacBrowseHeading(title: Text("Known for"), count: resolved?.count)
+                                    MacPageHeading(title: Text(verbatim: person.name))
+                                }.padding(.horizontal, MacPageLayout.inset)
+                                MacPageHeading(title: Text("Known for"), count: resolved?.count, section: true)
+                                    .padding(.horizontal, MacPageLayout.inset)
                             } else {
-                                MacBrowseHeading(title: Text("My Requests"), count: resolved?.count)
+                                MacPageHeader(Text("My Requests"), count: resolved?.count)
                             }
                             if let resolved {
                                 MacGrid(items: resolved, library: library, captionView: .search) { item in
                                     guard let path, discovery.permits(route.scope) else { return }
                                     library.openSearchItem(item, path: path)
                                 }
-                                if resolved.isEmpty { Text("No titles to show").padding(.horizontal, 28) }
+                                if resolved.isEmpty { Text("No titles to show").padding(.horizontal, MacPageLayout.inset) }
                             }
                             footer
-                        }.padding(.vertical, 18)
+                        }.padding(.vertical, MacPageLayout.verticalInset)
                     }
                 }
             }

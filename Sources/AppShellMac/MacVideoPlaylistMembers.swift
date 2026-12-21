@@ -17,8 +17,8 @@ struct MacVideoPlaylistMembers: View {
 
     var body: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 16) {
-                if current { MacBrowseHeading(title: Text(verbatim: playlist.title), count: total) }
+            LazyVStack(alignment: .leading, spacing: MacPageLayout.spacing) {
+                if current { MacPageHeader(Text(verbatim: playlist.title), count: total) }
                 if current, let total {
                     MacMediaGrid {
                         // Two appearances of one video are different playback destinations.
@@ -44,7 +44,7 @@ struct MacVideoPlaylistMembers: View {
                 } else if items.isEmpty {
                     ContentUnavailableView("No videos", systemImage: "film")
                 }
-            }.padding(.vertical, 18)
+            }.padding(.vertical, MacPageLayout.verticalInset)
         }
     }
 

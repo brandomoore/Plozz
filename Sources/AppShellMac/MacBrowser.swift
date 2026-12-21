@@ -487,7 +487,13 @@ private struct MacAllLibraries: View {
             ?? AllLibrariesBrowse.title.macString(locale: locale)
         Group {
             if let model { MacRowGrid(library: library, model: model).id(model.id) }
-            else { MacPosterGridLoading() }
+            else {
+                VStack(alignment: .leading, spacing: MacPageLayout.spacing) {
+                    MacPageHeader(Text(verbatim: heading))
+                    MacPosterGridLoading()
+                }
+                .padding(.vertical, MacPageLayout.verticalInset)
+            }
         }
         .task(id: heading) {
             if let model, model.scopeIsCurrent, model.title == heading { return }
@@ -633,12 +639,7 @@ struct MacLiveTV: View {
             && displayedGuide != request && !guideFailure && failure == nil
         let source = Text(verbatim: owner.sourceLabel)
         List(selection: $selection) {
-            HStack {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Live TV").font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
-                    source.foregroundStyle(palette.secondaryText).lineLimit(1).help(source)
-                }
-                Spacer()
+            MacPageHeader(Text("Live TV"), subtitle: source) {
                 if loading || loadingGuide {
                     let status = loading ? Text("Loading channels") : Text("Loading guide")
                     ProgressView().controlSize(.small).accessibilityLabel(status).help(status)
@@ -647,7 +648,9 @@ struct MacLiveTV: View {
                         .font(.callout.monospacedDigit()).foregroundStyle(palette.secondaryText)
                 }
                 channelFilter
-            }.padding(.vertical, 12).selectionDisabled()
+            }
+            .listRow()
+            .selectionDisabled()
             if let failure {
                 GuideNotice(message: failure) { reload = UUID() }.disabled(refreshing).selectionDisabled()
             } else if guideFailure {
@@ -680,7 +683,10 @@ struct MacLiveTV: View {
                     .tag(route)
                 }
             }
+            .listRowInsets(MacPageLayout.listRowInsets)
         }
+        .listStyle(.plain)
+        .contentMargins(.horizontal, 0, for: .scrollContent)
         .tint(palette.accent)
         .onChange(of: request.ids) {
             if let selection, !request.ids.contains(selection.channelID) { self.selection = nil }
@@ -693,7 +699,7 @@ struct MacLiveTV: View {
             (choose ?? session.tune)(selection)
             return .handled
         }
-        .onGeometryChange(for: Bool.self) { $0.size.width >= 680 } action: { usesColumns = $0 }
+        .onGeometryChange(for: Bool.self) { $0.size.width - 2 * MacPageLayout.inset >= 640 } action: { usesColumns = $0 }
         .scrollContentBackground(.hidden)
         .background { MacPageBackground() }
         .searchable(text: $query, prompt: "Find a channel")
@@ -1076,7 +1082,7 @@ struct MacHome: View {
                         }
                     } else if let presentation = presentations[row], case .library(let shelf) = presentation.source,
                               let issue = shelf.issue {
-                        MacHomeIssueView(library: library, issue: issue).padding(.horizontal, 28)
+                        MacHomeIssueView(library: library, issue: issue).padding(.horizontal, MacPageLayout.inset)
                     } else if row == .liveTV {
                         MacLiveRail(catalog: library.liveCatalog, name: name, style: appearance.style ?? .landscape)
                     } else if row == .libraries {
@@ -1127,21 +1133,21 @@ struct MacHome: View {
                     HStack {
                         Text(error.userMessage)
                         Button("Retry") { library.revision = UUID() }
-                    }.padding(.horizontal, 28)
+                    }.padding(.horizontal, MacPageLayout.inset)
                 }
                 if rows.contains(where: \.isUpcoming) {
                     if library.upcoming.failedSourceCount > 0 {
-                        MacUpcomingFailure(model: library.upcoming).padding(.horizontal, 28)
+                        MacUpcomingFailure(model: library.upcoming).padding(.horizontal, MacPageLayout.inset)
                     }
                     if library.upcoming.lastHiddenTitle != nil {
-                        Button("Undo hide") { library.upcoming.undoHide() }.padding(.horizontal, 28)
+                        Button("Undo hide") { library.upcoming.undoHide() }.padding(.horizontal, MacPageLayout.inset)
                     }
                 }
                 if savedFailed {
                     HStack {
                         Text("Some Watchlists couldn’t load.")
                         Button("Retry") { library.revision = UUID() }
-                    }.padding(.horizontal, 28)
+                    }.padding(.horizontal, MacPageLayout.inset)
                 }
                 if let failure = library.failure ?? (library.shelves.failures.isEmpty && !library.serverRowsFailed
                                                     ? nil : "Some server rows couldn’t load.") {
@@ -1152,7 +1158,7 @@ struct MacHome: View {
                             Button("Retry") { library.revision = UUID() }
                         }
                     }
-                    .padding(.horizontal, 28)
+                    .padding(.horizontal, MacPageLayout.inset)
                 } else if heroSlot == .placeholder {
                     EmptyView()
                 } else if !library.loaded || (titles.isEmpty && (library.shelves.loading || library.shelves.loadingServerRows || pending)) {
@@ -1168,7 +1174,7 @@ struct MacHome: View {
                     ContentUnavailableView("No videos to show", systemImage: "film")
                 }
             }
-            .padding(.top, heroSlot == .hidden ? 24 : 0)
+            .padding(.top, heroSlot == .hidden ? MacPageLayout.verticalInset : 0)
             .padding(.bottom, 32)
         }
         .ignoresSafeArea(.container, edges: heroSlot == .hidden ? [] : .top)
@@ -1816,7 +1822,7 @@ struct MacHero: View {
                     .layoutPriority(1)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, detail ? MacDetail.pageInset : DesktopMediaRailLayout.pageInset)
+                .padding(.horizontal, MacPageLayout.inset)
                 .padding(.bottom, detail ? 24 : 40)
                 .opacity(foregroundVisible ? 1 : 0)
                 .allowsHitTesting(slide == nil)
@@ -2366,9 +2372,9 @@ private struct MacLiveRail: View {
                     catalog.model.retryPreferences()
                     Task { await catalog.loadHome() }
                 }.disabled(catalog.loading)
-            }.padding(.horizontal, 28)
+            }.padding(.horizontal, MacPageLayout.inset)
         } else if channels.isEmpty && !catalog.loading {
-            Text("No channels available").foregroundStyle(.secondary).padding(.horizontal, 28)
+            Text("No channels available").foregroundStyle(.secondary).padding(.horizontal, MacPageLayout.inset)
         }
     }
 }
@@ -2976,26 +2982,6 @@ struct MacGrid: View {
     }
 }
 
-struct MacBrowseHeading: View {
-    let title: Text
-    let count: Int?
-
-    var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
-            title.font(.largeTitle.bold()).lineLimit(1).help(title)
-            if let count, count > 0 {
-                Text(count, format: .number)
-                    .font(.title3.weight(.medium)).monospacedDigit()
-                    .foregroundStyle(.secondary).fixedSize()
-            }
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isHeader)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 28)
-    }
-}
-
 struct MacBrowseFailure: View {
     let message: LocalizedStringResource
     let retry: () -> Void
@@ -3004,7 +2990,7 @@ struct MacBrowseFailure: View {
         HStack(spacing: 12) {
             Label { Text(message) } icon: { Image(systemName: "exclamationmark.circle") }
             Button("Retry", action: retry)
-        }.padding(.horizontal, 28)
+        }.padding(.horizontal, MacPageLayout.inset)
     }
 }
 
@@ -3115,8 +3101,8 @@ private struct MacSectionPage: View {
 
     var body: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 16) {
-                MacBrowseHeading(title: mode == .titles ? section.displayName : Text(mode.displayName), count: total)
+            LazyVStack(alignment: .leading, spacing: MacPageLayout.spacing) {
+                MacPageHeader(mode == .titles ? section.displayName : Text(mode.displayName), count: total)
                 if !items.isEmpty {
                     MacGrid(items: items, landscape: landscape, captionView: mode.cardCaptionView)
                 }
@@ -3180,7 +3166,7 @@ private struct MacSectionPage: View {
                 } else if items.isEmpty {
                     ContentUnavailableView("No videos", systemImage: "film")
                 }
-            }.padding(.vertical, 18)
+            }.padding(.vertical, MacPageLayout.verticalInset)
         }
     }
 }
@@ -3248,47 +3234,48 @@ struct MacSearchLanding: View {
         let suggestions = library.searchSuggestions
         let history = session.searchHistory(for: library)
         let recent = history?.audience == audience ? selections : []
-        Group {
-            if suggestions.isEmpty && recent.isEmpty && !failed && library.searchDiscovery == nil {
-                ContentUnavailableView(prompt, systemImage: "magnifyingglass",
-                                       description: Text("Results come from your selected libraries."))
-            } else {
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 16) {
-                        if let history, !recent.isEmpty || failed {
-                            HStack {
-                                MacBrowseHeading(title: Text("Recently Searched"), count: nil)
-                                Button("Clear") {
-                                    guard let active = session.searchHistory(for: library), active.audience == history.audience else { return }
-                                    active.store.clear()
-                                    selections = []
-                                    failed = false
-                                    focusSearch()
-                                }
-                                .accessibilityLabel("Clear recent searches")
-                                .padding(.trailing, 28)
-                            }
-                            if failed { Text("Recent searches unavailable").padding(.horizontal, 28) }
-                            ForEach(recent) { result in
-                                switch result {
-                                case .item(let item):
-                                    recentTitle(item, audience: history.audience)
-                                case .person(let person):
-                                    MacSearchPeople(library: library, people: [person]) { hit in
-                                        reopen(.person(hit), audience: history.audience)
-                                    }
-                                }
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: MacPageLayout.spacing) {
+                MacPageHeader(Text("Search"))
+                if suggestions.isEmpty && recent.isEmpty && !failed && library.searchDiscovery == nil {
+                    ContentUnavailableView(prompt, systemImage: "magnifyingglass",
+                                           description: Text("Results come from your selected libraries."))
+                        .frame(maxWidth: .infinity)
+                }
+                if let history, !recent.isEmpty || failed {
+                    HStack {
+                        Text("Recently Searched").macRailHeading()
+                        Spacer()
+                        Button("Clear") {
+                            guard let active = session.searchHistory(for: library), active.audience == history.audience else { return }
+                            active.store.clear()
+                            selections = []
+                            failed = false
+                            focusSearch()
+                        }
+                        .accessibilityLabel("Clear recent searches")
+                    }
+                    .padding(.horizontal, MacPageLayout.inset)
+                    if failed { Text("Recent searches unavailable").padding(.horizontal, MacPageLayout.inset) }
+                    ForEach(recent) { result in
+                        switch result {
+                        case .item(let item):
+                            recentTitle(item, audience: history.audience)
+                        case .person(let person):
+                            MacSearchPeople(library: library, people: [person]) { hit in
+                                reopen(.person(hit), audience: history.audience)
                             }
                         }
-                        if let discovery = library.searchDiscovery, let scope = discovery.audience {
-                            MacDiscoverBrowse(discovery: discovery, scope: scope).id(scope)
-                        } else if !suggestions.isEmpty {
-                            MacBrowseHeading(title: Text("Recently Added"), count: nil)
-                            MacGrid(items: suggestions, library: library, captionView: .search)
-                        }
-                    }.padding(.vertical, 18)
+                    }
+                }
+                if let discovery = library.searchDiscovery, let scope = discovery.audience {
+                    MacDiscoverBrowse(discovery: discovery, scope: scope).id(scope)
+                } else if !suggestions.isEmpty {
+                    Text("Recently Added").macRailHeading().padding(.horizontal, MacPageLayout.inset)
+                    MacGrid(items: suggestions, library: library, captionView: .search)
                 }
             }
+            .padding(.vertical, MacPageLayout.verticalInset)
         }
         .onChange(of: history?.audience, initial: true) { _, next in
             audience = next
@@ -3322,7 +3309,7 @@ struct MacSearchLanding: View {
         } label: {
             HStack(spacing: 14) {
                 MacCardFace(item: item, style: .poster, titleLogo: .off, area: .search, showsStatus: false)
-                    .frame(width: 44).frame(width: 54)
+                    .frame(width: 44).frame(width: 54, alignment: .leading)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(verbatim: session.spoilers.title(for: item)).font(.headline).lineLimit(2)
                     if let label = item.seasonEpisodeLabel ?? item.productionYear.map(String.init) {
@@ -3338,7 +3325,7 @@ struct MacSearchLanding: View {
             .contentShape(.rect)
         }
         .modifier(MacBrowseCardInteraction())
-        .padding(.horizontal, 28)
+        .padding(.horizontal, MacPageLayout.inset)
     }
 }
 
@@ -3356,9 +3343,9 @@ struct MacSearchResults: View {
         let items = SearchSection.results(in: results.sections, scope: selected)
         let people = results.sections.first { $0.kind == selected }?.people ?? []
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 16) {
+            LazyVStack(alignment: .leading, spacing: MacPageLayout.spacing) {
                 let count = people.count + items.count
-                MacBrowseHeading(title: Text("Results for “\(request.term)”"), count: results.loading ? nil : count)
+                MacPageHeader(Text("Results for “\(request.term)”"), count: results.loading ? nil : count)
                 if scopes.count > 1 {
                     let picker = Picker("Search results", selection: Binding(get: { selected }, set: { search.selection = $0 })) {
                         ForEach(scopes, id: \.self) { kind in
@@ -3367,8 +3354,9 @@ struct MacSearchResults: View {
                     }
                     ViewThatFits(in: .horizontal) {
                         picker.labelsHidden().pickerStyle(.segmented).fixedSize()
+                        picker.labelsHidden().pickerStyle(.segmented).controlSize(.small).fixedSize()
                         picker.labelsHidden().pickerStyle(.menu).fixedSize()
-                    }.padding(.horizontal, 28)
+                    }.padding(.horizontal, MacPageLayout.inset)
                 }
                 if !items.isEmpty {
                     MacGrid(items: items, library: library, captionView: .search) { item in
@@ -3389,7 +3377,7 @@ struct MacSearchResults: View {
                 } else if results.items.isEmpty && results.people.isEmpty {
                     ContentUnavailableView.search(text: request.term)
                 }
-            }.padding(.vertical, 18)
+            }.padding(.vertical, MacPageLayout.verticalInset)
         }
         .task(id: request) { await search.load(request, in: library) }
     }
@@ -3412,8 +3400,8 @@ private struct MacWatchlist: View {
         let query = browse.preferences
         let visible = query == .default ? items : items.map { query.items(from: $0) }
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 16) {
-                MacBrowseHeading(title: library.watchlistTitle, count: visible?.count)
+            LazyVStack(alignment: .leading, spacing: MacPageLayout.spacing) {
+                MacPageHeader(library.watchlistTitle, count: visible?.count)
                 if failed {
                     MacBrowseFailure(message: "Some Watchlists couldn’t load.") { library.revision = UUID() }
                 }
@@ -3431,9 +3419,10 @@ private struct MacWatchlist: View {
                     } else {
                         ContentUnavailableView("No saved titles", systemImage: "bookmark",
                                                description: Text("Add a movie or show from its details page."))
+                            .frame(maxWidth: .infinity)
                     }
                 }
-            }.padding(.vertical, 18)
+            }.padding(.vertical, MacPageLayout.verticalInset)
         }
         .toolbar {
             if (items?.count ?? 0) > 1 || query != .default {
