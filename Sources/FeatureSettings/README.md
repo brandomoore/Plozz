@@ -758,12 +758,20 @@ profiles on that device, not synced to other audio setups. Off selects the
 ordinary compatibility-surround bridge. Height-channel conversion is disabled.
 
 On Apple TV, **HDMI audio passthrough** uses the same Experimental badge as
-tracker sync. This device-local choice defaults to **Off**. Select a format to
-toggle it, or press Right to reach **Test** for the focused format. Play/Pause
-also opens its test. Start requires a separate press. Enabling a format requires
-confirmation, and backing out of a test keeps the previous choice. The setting
-applies to the next on-demand playback. **LPCM** and **Height speakers** are
-standalone tests, not toggles. The latter requests DTS-HD MA passthrough for
+tracker sync. This device-local choice defaults to **Off**. Match the soundtrack:
+Dolby Digital Plus (E-AC-3) and Dolby TrueHD can carry Dolby Atmos; DTS-HD can
+carry DTS:X. Dolby Digital (AC-3) and DTS core are separate choices, not
+prerequisites. The 5.1 samples test the formats, not Atmos or DTS:X. Check
+the receiver's input signal, not its listening mode, as well as the sound.
+Select a format to toggle it, or press Right to reach **Test** even when the format
+is off. Play/Pause also opens its test. Confirming **Enable** saves the format
+and offers a test. **Not now** or Back leaves the saved choice intact.
+Only **Start test** pauses Music and stops theme audio. Music keeps its queue
+and stays paused until you resume it. The setting applies to the next on-demand
+playback. In **Speaker tests**, **Surround speakers** plays a 7.1 LPCM track
+through normal Apple TV audio, even with all formats off. Listen for each cue
+at the highlighted speaker. The system may combine channels, and hearing the
+track does not confirm passthrough. **Height speakers** requests DTS-HD MA passthrough for
 a discrete 5.1.4 track. Neither changes the saved formats or decoded fallback.
 The preview and full-screen test inherit the app theme. The dome shows the
 source layout, with a separate upper ring only for height tracks. The speaker
@@ -775,8 +783,9 @@ or reflections.
 The controls stay editable on all outputs. Passthrough requires HDMI as the only audio output.
 In Apple TV Settings → Video and Audio, turn off Enhance Dialogue and Reduce Loud Sounds.
 Under Audio Format, turn off Continuous Audio Connection and turn on Dolby Atmos if available.
-**Troubleshooting** beside Test and before starting an encoded test explains
-how to check the format on the receiver. The LPCM reference does not test passthrough.
+**Troubleshooting** explains how to check the receiver's input. If passthrough
+can't start, Plozz doesn't play a decoded substitute. **Try again** returns to
+the start prompt without changing any switches or starting audio.
 Returning to HDMI alone lets a reloadable title retry the selected format.
 See [receiver requirements and limitations](../../docs/playback-engines.md#experimental-hdmi-audio-passthrough).
 

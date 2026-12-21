@@ -195,7 +195,10 @@ final class PlaybackReadAheadRemoteTests: XCTestCase {
 
     func testPassthroughChoicesAndTestConsentAreIndependent() {
         let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")
-        app.launchArguments = ["--read-ahead-settings-fixture", "--playback-settings-workspace", "--passthrough-settings-fixture"]
+        continueAfterFailure = false
+        app.launchArguments = ["--read-ahead-settings-fixture", "--playback-settings-workspace",
+                               "--passthrough-settings-fixture", "--hdmi-silent-tests"]
+        app.launchEnvironment["PLOZZ_HDMI_UNAVAILABLE"] = "TrueHD"
         app.launch()
         defer { app.terminate() }
         let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "HDMI audio passthrough")).firstMatch
@@ -207,10 +210,28 @@ final class PlaybackReadAheadRemoteTests: XCTestCase {
         remote.press(.select)
         let first = app.buttons["hdmi-choice-AC-3"]
         XCTAssertTrue(waitUntil { self.hasFocus(first) })
-        let test = app.buttons["hdmi-test"]
+        XCTAssertEqual(first.label, "Dolby Digital (AC-3)")
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "not Atmos or DTS:X")).firstMatch.exists)
+        let testsHeading = app.staticTexts["Speaker tests"]
+        XCTAssertTrue(testsHeading.exists)
+        XCTAssertLessThan(app.buttons["hdmi-choice-TrueHD"].frame.maxY, testsHeading.frame.minY)
+        let surround = app.buttons["hdmi-choice-LPCM"]
+        XCTAssertGreaterThan(surround.frame.minY, testsHeading.frame.maxY)
+        XCTAssertTrue(surround.label.contains("Surround speakers"))
+        let test = app.buttons["hdmi-test-AC-3"]
+        XCTAssertEqual(first.frame.midY, test.frame.midY, accuracy: 2)
+        let formats = XCTAttachment(screenshot: app.screenshot())
+        formats.name = "Passthrough formats and speaker tests"
+        formats.lifetime = .keepAlways
+        add(formats)
         remote.press(.right)
         XCTAssertTrue(waitUntil { self.hasFocus(test) })
-        XCTAssertEqual(test.label, "Test AC-3")
+        XCTAssertEqual(test.label, "Test Dolby Digital (AC-3)")
+        remote.press(.select)
+        XCTAssertTrue(waitUntil { self.hasFocus(app.buttons["hdmi-start"]) })
+        XCTAssertTrue(app.staticTexts["Dolby Digital (AC-3) · 5.1"].exists)
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "not PCM")).firstMatch.exists)
+        XCTAssertFalse(app.buttons["hdmi-skip"].exists)
         let help = app.buttons["hdmi-troubleshooting"]
         remote.press(.right)
         XCTAssertTrue(waitUntil { self.hasFocus(help) })
@@ -228,13 +249,12 @@ final class PlaybackReadAheadRemoteTests: XCTestCase {
         add(screenshot)
         remote.press(.select)
         XCTAssertTrue(waitUntil { self.hasFocus(help) })
-        remote.press(.left)
-        XCTAssertTrue(waitUntil { self.hasFocus(test) })
-        remote.press(.select)
-        XCTAssertTrue(waitUntil { self.hasFocus(app.buttons["hdmi-start"]) })
-        XCTAssertTrue(help.exists)
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "loud static")).firstMatch.exists)
-        remote.press(.menu)
+        remote.press(.left)
+        XCTAssertTrue(waitUntil { self.hasFocus(app.buttons["hdmi-start"]) })
+        remote.press(.select)
+        XCTAssertTrue(app.staticTexts["hdmi-channel"].waitForExistence(timeout: 5))
+        remote.press(.playPause)
         XCTAssertTrue(waitUntil { self.hasFocus(test) })
         XCTAssertEqual(first.value as? String, "Off")
         remote.press(.left)
@@ -247,31 +267,88 @@ final class PlaybackReadAheadRemoteTests: XCTestCase {
             if !hasFocus(decision) { remote.press(accept ? .right : .left) }
             XCTAssertTrue(waitUntil { self.hasFocus(decision) })
             remote.press(.select)
+            if accept {
+                XCTAssertTrue(waitUntil { self.hasFocus(app.buttons["hdmi-skip"]) })
+                XCTAssertTrue(app.buttons["hdmi-start"].exists)
+                XCTAssertTrue(app.staticTexts["Dolby Digital (AC-3) · 5.1"].exists)
+                let offer = XCTAttachment(screenshot: app.screenshot())
+                offer.name = "Optional test after enabling AC-3"
+                offer.lifetime = .keepAlways
+                add(offer)
+                remote.press(.select)
+            }
             XCTAssertTrue(waitUntil { self.hasFocus(first) && first.value as? String == (accept ? "On" : "Off") })
         }
         XCTAssertEqual(app.buttons["hdmi-choice-E-AC-3"].value as? String, "Off")
         XCTAssertEqual(app.buttons["hdmi-choice-DTS-HD"].value as? String, "Off")
-        for name in ["E-AC-3", "DTS core", "DTS-HD", "TrueHD", "LPCM"] {
+        for (name, label) in [("E-AC-3", "Dolby Digital Plus (E-AC-3)"), ("DTS core", "DTS (core)"),
+                              ("DTS-HD", "DTS-HD"), ("TrueHD", "Dolby TrueHD")] {
             remote.press(.down)
-            XCTAssertTrue(waitUntil { self.hasFocus(app.buttons["hdmi-choice-\(name)"]) && test.label == "Test \(name)" })
+            let toggle = app.buttons["hdmi-choice-\(name)"]
+            XCTAssertTrue(waitUntil { self.hasFocus(toggle) })
+            XCTAssertEqual(toggle.label, label)
+            remote.press(.right)
+            let action = app.buttons["hdmi-test-\(name)"]
+            XCTAssertTrue(waitUntil { self.hasFocus(action) && action.label == "Test \(label)" })
+            if name == "TrueHD" {
+                remote.press(.select)
+                let start = app.buttons["hdmi-start"]
+                XCTAssertTrue(waitUntil { self.hasFocus(start) })
+                remote.press(.select)
+                XCTAssertTrue(waitUntil { self.hasFocus(app.buttons["Done"]) })
+                XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "No test audio was sent")).firstMatch.exists)
+                XCTAssertFalse(app.buttons["Enable"].exists)
+                remote.press(.right)
+                XCTAssertTrue(waitUntil { self.hasFocus(help) })
+                let failure = XCTAttachment(screenshot: app.screenshot())
+                failure.name = "TrueHD unavailable"
+                failure.lifetime = .keepAlways
+                add(failure)
+                remote.press(.right)
+                XCTAssertTrue(waitUntil { self.hasFocus(app.buttons["hdmi-retry"]) })
+                remote.press(.select)
+                XCTAssertTrue(waitUntil { self.hasFocus(start) })
+                XCTAssertTrue(app.staticTexts["Dolby TrueHD · 5.1"].exists)
+                remote.press(.menu)
+                XCTAssertTrue(waitUntil { self.hasFocus(action) })
+                XCTAssertEqual(toggle.value as? String, "Off")
+            }
+            remote.press(.left)
+            XCTAssertTrue(waitUntil { self.hasFocus(toggle) })
         }
+        remote.press(.down)
+        XCTAssertTrue(waitUntil { self.hasFocus(surround) })
         remote.press(.playPause)
         XCTAssertTrue(waitUntil { self.hasFocus(app.buttons["hdmi-start"]) })
         XCTAssertTrue(app.staticTexts["LPCM · 7.1"].exists)
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "doesn’t use passthrough")).firstMatch.exists)
         XCTAssertFalse(help.exists)
-        remote.press(.menu)
-        XCTAssertTrue(waitUntil { self.hasFocus(test) && test.label == "Test LPCM" })
-        remote.press(.left)
-        XCTAssertTrue(waitUntil { self.hasFocus(app.buttons["hdmi-choice-LPCM"]) })
+        let instructions = XCTAttachment(screenshot: app.screenshot())
+        instructions.name = "Surround speaker instructions"
+        instructions.lifetime = .keepAlways
+        add(instructions)
+        remote.press(.select)
+        let done = app.buttons["Done"]
+        XCTAssertTrue(done.waitForExistence(timeout: 32))
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "not passthrough")).firstMatch.exists)
+        XCTAssertFalse(app.buttons["Enable"].exists)
+        remote.press(.select)
+        XCTAssertTrue(waitUntil { self.hasFocus(surround) })
         remote.press(.down)
-        XCTAssertTrue(waitUntil { self.hasFocus(app.buttons["hdmi-choice-height"]) && test.label == "Test heights" })
+        XCTAssertTrue(waitUntil { self.hasFocus(app.buttons["hdmi-choice-height"]) })
+        let speakers = XCTAttachment(screenshot: app.screenshot())
+        speakers.name = "Standalone height speaker test"
+        speakers.lifetime = .keepAlways
+        add(speakers)
         remote.press(.select)
         XCTAssertTrue(waitUntil { self.hasFocus(app.buttons["hdmi-start"]) })
         XCTAssertTrue(app.staticTexts["DTS-HD · 5.1.4"].exists)
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "loud static")).firstMatch.exists)
         remote.press(.menu)
-        XCTAssertTrue(waitUntil { self.hasFocus(test) && test.label == "Test heights" })
+        XCTAssertTrue(waitUntil { self.hasFocus(app.buttons["hdmi-choice-height"]) })
         XCTAssertEqual(app.buttons["hdmi-choice-DTS-HD"].value as? String, "Off")
+        remote.press(.down)
+        XCTAssertTrue(waitUntil { self.hasFocus(help) })
         remote.press(.menu)
         XCTAssertTrue(waitUntil { self.hasFocus(row) && row.value as? String == "1 selected" })
     }
