@@ -11,6 +11,7 @@ source tools/lib/swift-package-storage.sh
 source tools/lib/local-build.sh
 prepare_plozz_debug_project focus-tests
 configure_plozz_package_resolution "${PLOZZ_FOCUS_PACKAGES:-${PLOZZ_CLONED_SOURCE_PACKAGES:-$PWD/.build/package-workspaces/focus-tests}}"
+configure_plozz_shared_build_caches
 
 if [[ -z "${PLOZZ_SIM_ID:-}" ]]; then
   PLOZZ_SIM_ID="$(xcrun simctl list devices available -j | python3 -c '
@@ -34,7 +35,9 @@ BUILD_ARGS=(
   -parallel-testing-enabled NO
   -derivedDataPath "${PLOZZ_FOCUS_DERIVED_DATA:-$PWD/.build/focus-shared-root-derived-data}"
   # Hosted timing assertions exercise optimized code while retaining DEBUG test seams.
-  "${PACKAGE_RESOLUTION_ARGS[@]}" SWIFT_OPTIMIZATION_LEVEL=-O "$@" CODE_SIGNING_ALLOWED=NO
+  "${PACKAGE_RESOLUTION_ARGS[@]}" \
+  ${PLOZZ_SHARED_CACHE_ARGS[@]+"${PLOZZ_SHARED_CACHE_ARGS[@]}"} \
+  SWIFT_OPTIMIZATION_LEVEL=-O "$@" CODE_SIGNING_ALLOWED=NO
 )
 set +e
 python3 tools/run-bounded.py "${PLOZZ_FOCUS_BUILD_TIMEOUT:-2400}" "hosted focus build" -- \

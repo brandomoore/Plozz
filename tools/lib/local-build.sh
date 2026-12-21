@@ -73,3 +73,41 @@ plozz_debug_storage() {
   fi
   configure_plozz_package_resolution "${2:-$PLOZZ_DEBUG_ROOT/SourcePackages}"
 }
+
+# Share Xcode's content-addressed compilation cache (CAS) and module cache
+# across local worktrees even when each checkout uses its own DerivedData path.
+# Disabled by default in CI; set PLOZZ_SHARED_CACHE=0 to opt out locally.
+configure_plozz_shared_build_caches() {
+  local enabled="${PLOZZ_SHARED_CACHE:-}"
+  if [[ -z "$enabled" ]]; then
+    if [[ "${CI:-}" == "true" || "${GITHUB_ACTIONS:-}" == "true" ]]; then
+      enabled=0
+    else
+      enabled=1
+    fi
+  fi
+  if [[ "$enabled" == "0" ]]; then
+    PLOZZ_SHARED_CACHE_ARGS=()
+    return 0
+  fi
+
+  local default_dd="${HOME}/Library/Developer/Xcode/DerivedData"
+  local cas_path="${PLOZZ_COMPILATION_CACHE_PATH:-$default_dd/CompilationCache.noindex}"
+  local module_cache="${PLOZZ_MODULE_CACHE_PATH:-$default_dd/ModuleCache.noindex}"
+  local limit_mb="${PLOZZ_COMPILATION_CACHE_LIMIT_MB:-20480}"
+  if [[ ! "$limit_mb" =~ ^[1-9][0-9]*$ ]]; then
+    echo "Invalid PLOZZ_COMPILATION_CACHE_LIMIT_MB: $limit_mb" >&2
+    return 2
+  fi
+  if [[ -L "$cas_path" || -L "$module_cache" ]]; then
+    echo "Refusing redirected shared build caches" >&2
+    return 75
+  fi
+
+  PLOZZ_SHARED_CACHE_ARGS=(
+    COMPILATION_CACHE_ENABLE_CACHING=YES
+    "COMPILATION_CACHE_CAS_PATH=$cas_path"
+    "COMPILATION_CACHE_LIMIT_SIZE=$limit_mb"
+    "MODULE_CACHE_DIR=$module_cache"
+  )
+}
