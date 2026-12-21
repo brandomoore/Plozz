@@ -548,7 +548,8 @@ The sidebar, profile footer and content share one window background that
 extends behind the native window controls. **Gradient Backgrounds** uses
 the theme mesh across the whole window. Turn it off for a solid color.
 On macOS 26 and later, Home and detail artwork extends behind the
-translucent sidebar. Reducing transparency turns off the reflection.
+translucent sidebar as each image loads. Reducing transparency turns off
+the reflection.
 Other pages keep interactive rows clear of the window controls.
 Home shares the iPad-on-Mac top alignment, responsive height and mirrored
 slide motion, leaving the first row visible. Reduce Motion switches titles

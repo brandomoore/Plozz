@@ -2717,15 +2717,17 @@ final class MacSetupPresentationTests: XCTestCase {
         let viewer = library.viewer
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(suite + ".tiff")
         defer { try? FileManager.default.removeItem(at: url) }
-        let art = LinearGradient(colors: [.indigo, .purple, .orange], startPoint: .bottomLeading, endPoint: .topTrailing)
+        let art = LinearGradient(colors: [.orange, .yellow, .pink], startPoint: .leading, endPoint: .trailing)
             .overlay(alignment: .trailing) {
                 Image(systemName: "mountain.2.fill").resizable().scaledToFit()
                     .foregroundStyle(.white.opacity(0.4)).padding(60)
             }.frame(width: 1280, height: 720)
         try XCTUnwrap(ImageRenderer(content: art).nsImage?.tiffRepresentation).write(to: url)
-        for pixels in [560, 2560] {
-            _ = try await library.artwork.image(url: url, maxPixels: pixels, library: library)
-        }
+        let second = url.deletingPathExtension().appendingPathExtension("second.tiff")
+        defer { try? FileManager.default.removeItem(at: second) }
+        let blue = LinearGradient(colors: [.blue, .indigo], startPoint: .leading, endPoint: .trailing)
+            .frame(width: 1280, height: 720)
+        try XCTUnwrap(ImageRenderer(content: blue).nsImage?.tiffRepresentation).write(to: second)
         viewer.hero.settings.sources = [.continueWatching]
         viewer.hero.settings.autoAdvance = false
         viewer.heroBackground.settings.homeTrailerEnabled = false
@@ -2735,38 +2737,59 @@ final class MacSetupPresentationTests: XCTestCase {
             MediaItem(id: "\(index)", title: "Daybreak \(index)", kind: .movie,
                       overview: "A journey through the mountains to the ocean.", productionYear: 2026,
                       genres: ["Adventure"], runtime: 5400, resumePosition: 1200,
-                      backdropURL: url).taggingSource(library.account.id)
+                      backdropURL: index == 2 ? second : url).taggingSource(library.account.id)
         }
         viewer.appearance.theme = .dark
-        let home = sidebarPanel(.init(width: 1240, height: 800))
+        // Mount before the first bitmap is cached, as on a cold launch.
+        let home = sidebarPanel(.init(width: 1560, height: 1000))
         defer { home.close() }
         home.toolbarStyle = .unified
         func content() -> some View {
             MacBrowser(library: library)
                 .environment(session).defaultAppStorage(defaults).macAppearance(viewer.appearance)
-                .macAppearancePreferences(viewer).environment(\._accessibilityReduceMotion, true)
+                .macAppearancePreferences(viewer).environment(\._accessibilityReduceMotion, false)
+                .environment(\.appearsActive, true)
         }
         let browser = NSHostingView(rootView: content())
         browser.sizingOptions = []
         home.contentView = browser
         home.orderBack(nil)
         _ = try await renderedPoint("Continue Watching", in: browser)
-        let hero = try await compositedFixture(home)
-        try attach(hero, name: "Sidebar-Hero")
-        let scale = hero.pixelsWide / 1240
-        func purple(_ image: NSBitmapImageRep, x: Int, y: Int) throws -> CGFloat {
+        let scale = Int(home.backingScaleFactor)
+        func warmth(_ image: NSBitmapImageRep, x: Int, y: Int) throws -> CGFloat {
             let pixel = try XCTUnwrap(image.colorAt(x: x * scale, y: y * scale)?.usingColorSpace(.sRGB))
-            return pixel.blueComponent - pixel.greenComponent
+            return pixel.redComponent - pixel.blueComponent
         }
+        func settled(_ warm: Bool, name: String) async throws -> NSBitmapImageRep {
+            let deadline = ContinuousClock.now + .seconds(5)
+            repeat {
+                let image = try await compositedFixture(home)
+                let sample = try warmth(image, x: 310, y: 200)
+                if warm ? sample > 0.4 : sample < -0.4 {
+                    try attach(image, name: name)
+                    return image
+                }
+                try await Task.sleep(for: .milliseconds(40))
+            } while ContinuousClock.now < deadline
+            XCTFail("Expected artwork did not appear for \(name)")
+            throw AppError.invalidResponse
+        }
+        let hero = try await settled(true, name: "Sidebar-Hero")
         if #available(macOS 26, *), !NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency {
-            XCTAssertGreaterThan(try purple(hero, x: 140, y: 200), 0.12)
+            for x in [30, 100, 170] {
+                XCTAssertGreaterThan(try warmth(hero, x: x, y: 200), 0.12)
+            }
+            try click(home, at: .init(x: 1530, y: 590))
+            let slide = try await settled(false, name: "Sidebar-Slide")
+            XCTAssertLessThan(try warmth(slide, x: 100, y: 200), -0.12)
+            try click(home, at: .init(x: 236, y: 590))
+            _ = try await settled(true, name: "Sidebar-SlideBack")
         }
         viewer.transparency.preference = .off
         browser.rootView = content()
         _ = try await renderedPoint("Continue Watching", in: browser)
-        let opaque = try await compositedFixture(home)
-        try attach(opaque, name: "Sidebar-Reduced")
-        XCTAssertLessThan(try purple(opaque, x: 140, y: 200), 0.08)
+        let opaque = try await settled(true, name: "Sidebar-Reduced")
+        XCTAssertLessThan(try warmth(opaque, x: 100, y: 200), 0.08)
         viewer.transparency.preference = .system
         home.orderOut(nil)
         try await checkPosterPaging(session: session, library: library, url: url)

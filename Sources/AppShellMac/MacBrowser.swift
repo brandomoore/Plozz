@@ -1781,15 +1781,16 @@ struct MacHero: View {
                                     logoSize: logoSize, descriptionLines: detail ? 3 : 2
                                 ))
                         }
+                        // The native extension can stay empty if mounted before the first bitmap arrives.
+                        .mask {
+                            HeroArtworkFade.gradient(isLight: palette.isLight, start: HeroArtworkFade.start(isLight: palette.isLight))
+                        }
+                        .modifier(MacHeroSidebarExtension())
                         .accessibilityHidden(true)
                     }
                   }
                 }
             }
-            .mask {
-                HeroArtworkFade.gradient(isLight: palette.isLight, start: HeroArtworkFade.start(isLight: palette.isLight))
-            }
-            .modifier(MacHeroSidebarExtension())
             .modifier(MacHeroPull())
             .allowsHitTesting(false)
             .overlay(alignment: .bottomLeading) {
