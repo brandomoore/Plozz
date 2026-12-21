@@ -65,7 +65,7 @@ public struct TVMediaList<Header: View, Rows: View, Footer: View>: View {
                     }
                     .padding(.horizontal, 36)
                     .padding(.vertical, 16)
-                    .frame(width: width * 0.36)
+                    .frame(width: width * 0.40)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .focusSection()
                 }
@@ -80,7 +80,7 @@ public struct TVMediaList<Header: View, Rows: View, Footer: View>: View {
                 if let item {
                     TVMediaPreview(item: item, spoilers: spoilers)
                         .id(item.stablePresentationID)
-                        .frame(width: width * 0.60)
+                        .frame(width: width * 0.56)
                         .padding(.vertical, headerHeight + 48)
                         .padding(.trailing, trailing)
                         .allowsHitTesting(false)
@@ -138,16 +138,22 @@ private struct TVMediaPreview: View {
     let item: MediaItem
     let spoilers: SpoilerSettings
     @Environment(HeroSettingsModel.self) private var hero: HeroSettingsModel?
+    @Environment(\.plozzHeroBaseTextScale) private var appTextScale
 
     var body: some View {
         let presentation = HeroPresentation(item: item, artworkStyle: .landscape, surface: .home)
         let settings = hero?.settings ?? .default
+        let metadataScale = PlozzTypography.heroMetadataScale(local: settings.textSize.scale, app: appTextScale)
+        let metadata = PlozzTypography.heroMetadata.scaled(by: metadataScale)
+        let synopsis = PlozzTypography.heroDescription.scaled(
+            by: PlozzTypography.scale(local: settings.textSize.scale, app: appTextScale)
+        )
         GeometryReader { geometry in
             HStack(alignment: .center, spacing: 40) {
                 PosterCardView(item: item, style: .poster, spoilerSettings: spoilers) {}
                     .artworkOnly(cornerRadius: 18, playbackTextSize: 22, playbackInset: 14)
                     .aspectRatio(2 / 3, contentMode: .fit)
-                    .frame(width: min(geometry.size.width * 0.40, geometry.size.height * 2 / 3))
+                    .frame(width: min(geometry.size.width * 0.43, geometry.size.height * 2 / 3))
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 16) {
                     if item.kind == .episode, item.parentTitle?.isEmpty == false, !spoilers.shouldHideText(for: item) {
@@ -157,11 +163,13 @@ private struct TVMediaPreview: View {
                     let genres = HeroContentPolicy.compactDetailGenres(focused: presentation, root: presentation)
                     if !facts.isEmpty {
                         Text(verbatim: facts.joined(separator: "  ·  "))
-                            .font(.headline).lineLimit(2).minimumScaleFactor(0.85)
+                            .font(PlozzTypography.font(size: metadata.pointSize, weight: .medium))
+                            .lineLimit(2)
                     }
                     if !genres.isEmpty {
                         Text(verbatim: genres.joined(separator: "  ·  "))
-                            .font(.subheadline).plozzForeground(.secondary).lineLimit(2)
+                            .font(PlozzTypography.font(size: metadata.pointSize, weight: .medium))
+                            .plozzForeground(.secondary).lineLimit(2)
                     }
                     MediaBadgeRow(badges: [presentation.ratingBadge].compactMap { $0 } + presentation.technicalBadges)
                     if settings.shouldShowRatings(for: item, spoilerSettings: spoilers) {
@@ -177,11 +185,13 @@ private struct TVMediaPreview: View {
                     if !spoilers.shouldHideText(for: item),
                        let overview = presentation.overview ?? HeroContentPolicy.homeDescription(for: presentation) {
                         Text(overview.overviewWithoutLinks)
-                            .font(.subheadline).lineLimit(7).lineSpacing(4)
+                            .font(PlozzTypography.font(size: synopsis.pointSize, weight: .regular))
+                            .lineLimit(4).lineSpacing(synopsis.lineSpacing)
                             .layoutPriority(-1)
                             .accessibilityIdentifier("browse-preview-description")
                     }
                 }
+                .environment(\.metadataTextScale, metadataScale)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
