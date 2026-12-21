@@ -604,7 +604,9 @@ dictionary can also suggest a spelling. Only server-confirmed matches appear.
 Filter mixed results by media type or **Cast & Crew**
 without repeating the search. Select a portrait in Search or on a detail page to see
 **Known for** and any biography the server supplies. Credits use each
-server's own person IDs, not a name-only match across accounts.
+server's own person IDs, not a name-only match across accounts. Credits
+without a person link keep the same portrait and text contrast but aren't
+buttons.
 A series opens on the season from Continue Watching
 when available. Click an episode to play or resume it. Use its ellipsis menu
 for **Start Over**, episode and season details, and download actions.

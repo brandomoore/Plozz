@@ -934,6 +934,65 @@ final class MacBrowsePolishTests: XCTestCase {
         XCTAssertFalse(requests.contains { $0.target.contains("PersonIds=") && !$0.target.contains("ParentId=allowed") })
     }
 
+    func testCastPreservesPortraitAndCaptionContrastWithoutNavigation() async throws {
+        let image = try XCTUnwrap(ImageRenderer(content: LinearGradient(colors: [.teal, .indigo],
+            startPoint: .topLeading, endPoint: .bottomTrailing)
+            .frame(width: 240, height: 240)
+            .overlay { Image(systemName: "person.fill").font(.system(size: 120)).foregroundStyle(.white) }
+        ).nsImage?.tiffRepresentation)
+        let server = try LoopbackHTTPServer { request in
+            if request.target.hasPrefix("/photo") {
+                return .init(headers: ["Content-Type": "image/tiff"], body: image)
+            }
+            return .json(#"{"Items":[]}"#)
+        }
+        addTeardownBlock { await server.stop() }
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let session = MacSession(defaults: defaults, initialVolume: 0)
+        session.restore { AccountStore(secureStore: InMemorySecureStore()) }
+        let address = try await server.start()
+        let media = MediaServer(id: "cinema", name: "Cinema", baseURL: address, provider: .jellyfin)
+        session.choosingServer = true
+        try session.connect(.init(server: media, userID: "viewer", userName: "Viewer", deviceID: "test", accessToken: "fixture"))
+        let owner = try XCTUnwrap(session.library)
+        defer { owner.deactivate() }
+        owner.viewer.appearance.theme = .pureBlack
+        owner.viewer.appearance.gradientEnabled = false
+        let url = address.appendingPathComponent("photo")
+        _ = try await owner.artwork.image(url: url, maxPixels: 320, library: owner)
+        let credits = MediaPersonCredit.ordered([
+            MediaPerson(id: "a", name: "Alex Rivera", role: "Morgan", kind: "Actor", imageURL: url),
+            MediaPerson(id: "b", name: "Lee Davis", role: "Chris", kind: "Actor"),
+            MediaPerson(id: "", name: "Sam Taylor", kind: "Director", imageURL: url)
+        ])
+        let window = backgroundFixturePanel(size: .init(width: 600, height: 450))
+        defer { window.close() }
+        let host = NSHostingView(rootView: VStack(spacing: 16) {
+            MacDetailCredits(owner: owner, credits: credits)
+                .environment(\.macBrowserPath, .constant(NavigationPath()))
+            MacDetailCredits(owner: owner, credits: credits)
+        }
+        .background { MacPageBackground() }
+        .environment(session).macAppearance(owner.viewer.appearance)
+        .environment(\._accessibilityReduceMotion, true))
+        host.sizingOptions = []
+        window.contentView = host
+        window.orderBack(nil)
+        let alex = try await renderedPoint("Alex Rivera", in: host)
+        let sam = try await renderedPoint("Sam Taylor", in: host)
+        let frame = try renderedShelf(host)
+        let scale = window.backingScaleFactor
+        for point in [alex, sam] {
+            // The white head in the photo sits 75 points above the name.
+            let pixel = try XCTUnwrap(frame.colorAt(x: Int(point.x * scale),
+                                                    y: Int((host.bounds.height - point.y - 75) * scale))?.usingColorSpace(.sRGB))
+            XCTAssertGreaterThan(pixel.brightnessComponent, 0.95)
+        }
+        try captureControl(await compositedFixture(window), name: "Cast-contrast")
+    }
+
     private struct CastHost: View {
         let library: MacLibrary
         let credits: [MediaPersonCredit]

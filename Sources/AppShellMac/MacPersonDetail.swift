@@ -149,22 +149,25 @@ struct MacPersonLink<Label: View>: View {
     @Environment(\.macBrowserPath) private var path
 
     var body: some View {
-        Button(action: { open(route) }, label: label)
-            .modifier(MacBrowseCardInteraction())
-            .focusable(true, interactions: .edit)
-            .focused(focus, equals: route.linkID)
-            .focusEffectDisabled()
-            .overlay {
-                if focus.wrappedValue == route.linkID {
-                    RoundedRectangle(cornerRadius: 14).strokeBorder(.primary, lineWidth: 2)
-                        .allowsHitTesting(false).accessibilityHidden(true)
+        if path != nil, !route.person.id.isEmpty {
+            Button(action: { open(route) }, label: label)
+                .modifier(MacBrowseCardInteraction())
+                .focusable(true, interactions: .edit)
+                .focused(focus, equals: route.linkID)
+                .focusEffectDisabled()
+                .overlay {
+                    if focus.wrappedValue == route.linkID {
+                        RoundedRectangle(cornerRadius: 14).strokeBorder(.primary, lineWidth: 2)
+                            .allowsHitTesting(false).accessibilityHidden(true)
+                    }
                 }
-            }
-            .disabled(path == nil || route.person.id.isEmpty)
-            .onKeyPress(keys: [.space, .return]) { _ in
-                open(route)
-                return .handled
-            }
+                .onKeyPress(keys: [.space, .return]) { _ in
+                    open(route)
+                    return .handled
+                }
+        } else {
+            label()
+        }
     }
 }
 

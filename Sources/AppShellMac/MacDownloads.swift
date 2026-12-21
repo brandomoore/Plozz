@@ -182,6 +182,7 @@ struct MacDownloadsView: View {
            session.viewer === owner.viewer, session.profileID == owner.profileID, !session.switchingProfile, !session.needsUnlock,
            page.notification == nil || page.notification?.source(in: session) === source {
             MacDownloadDestination(downloads: source, multiple: sources.count > 1, destination: page.destination)
+                .environment(\.macBrowserPath, path)
                 .onAppear { showingPage = true }
                 .onDisappear { showingPage = false }
         } else {
@@ -197,6 +198,7 @@ private struct MacDownloadDestination: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.themePalette) private var palette
     @Environment(MacSession.self) private var session
+    @Environment(\.macBrowserPath) private var path
     @State private var item: DownloadNotificationDestination?
 
     var body: some View {
@@ -232,6 +234,7 @@ private struct MacDownloadDestination: View {
            let item = downloads.detailItem(for: record, session: session) {
             if !session.offlineMode {
                 MacSourceDetail(root: root, owner: owner, item: item)
+                    .environment(\.macBrowserPath, path)
                     .environment(\.macDownloadOrigin, record.status == .completed ? MacDownloadOrigin(downloads: downloads, record: record) : nil)
                     .modifier(MacDetailEntrance())
                     .background { MacPageBackground() }

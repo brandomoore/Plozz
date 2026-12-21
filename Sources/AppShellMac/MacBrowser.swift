@@ -330,6 +330,7 @@ struct MacBrowser: View {
                                 .id(item.stablePresentationID)
                         } else {
                             MacSourceDetail(root: library, owner: owner, item: item, opensSeries: route.opensSeries)
+                                .environment(\.macBrowserPath, path)
                                 .environment(\.macPlaylistOrigin, route.playlistOrigin)
                                 .modifier(MacDetailEntrance())
                                 .background { MacPageBackground() }
@@ -348,6 +349,7 @@ struct MacBrowser: View {
                         if case .title = route.content { page.modifier(MacDetailEntrance()) }
                         else { page }
                     }
+                    .environment(\.macBrowserPath, path)
                     .background { MacPageBackground() }
                 }
                 .navigationDestination(for: HomeRowBrowseModel.self) { model in

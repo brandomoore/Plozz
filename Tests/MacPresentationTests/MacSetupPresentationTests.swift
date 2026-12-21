@@ -2926,7 +2926,7 @@ final class MacSetupPresentationTests: XCTestCase {
          {"Type":"Audio","Index":1,"Channels":6,"Codec":"eac3"}]}],
          "BackdropImageTags":["wide"],"ProductionYear":2026,"Genres":["Documentary"],"RunTimeTicks":54000000000,
          "Overview":"A summer voyage along the Arctic coast.","LocalTrailerCount":0,"SpecialFeatureCount":1,
-         "People":[{"Id":"p","Name":"Avery Hill","Role":"Narrator","Type":"Actor"}],"UserData":{"IsFavorite":true}}
+         "People":[{"Id":"p","Name":"Avery Hill","Role":"Narrator","Type":"Actor","PrimaryImageTag":"portrait"}],"UserData":{"IsFavorite":true}}
         """
         let listener = try LoopbackHTTPServer { request in
             let path = request.target.split(separator: "?").first
@@ -2939,6 +2939,9 @@ final class MacSetupPresentationTests: XCTestCase {
             }
             switch path {
             case "/Users/u1/Items", "/Users/u2/Items", "/Items":
+                if request.target.contains("?Ids=p") || request.target.contains("&Ids=p") {
+                    return .json(#"{"Items":[{"Id":"p","Name":"Avery Hill","Type":"Person","Overview":"A coastal filmmaker."}],"TotalRecordCount":1}"#)
+                }
                 if request.target.contains("IsFavorite") {
                     if path == "/Users/u2/Items" { return .json(#"{"Items":[],"TotalRecordCount":0}"#) }
                     return .json(#"{"Items":[{"Id":"violet","Name":"The Violet Hour","Type":"Series","ImageTags":{"Primary":"violet"}}],"TotalRecordCount":1}"#)
@@ -3077,6 +3080,15 @@ final class MacSetupPresentationTests: XCTestCase {
                 try assertHeroBlendsIntoPage(detail, size: size, detail: true)
                 let background = try XCTUnwrap(detail.colorAt(x: detail.pixelsWide - 20, y: detail.pixelsHigh - 20))
                 XCTAssertGreaterThan(background.alphaComponent, 0.99)
+                if size.width == 1240 {
+                    let credit = try await renderedPoint("Avery Hill", in: host, capture: "Library-Cast-\(label)")
+                    let beforePerson = await listener.requests.count
+                    try click(window, at: credit)
+                    _ = try await renderedPoint("Known for", in: host, capture: "Library-Person-\(label)")
+                    let lookups = await listener.requests.dropFirst(beforePerson).filter { $0.target.contains("PersonIds=p") }
+                    XCTAssertFalse(lookups.isEmpty)
+                    XCTAssertTrue(lookups.allSatisfy { $0.target.hasPrefix("/Users/\(user)/Items?") })
+                }
                 let sidebar = try XCTUnwrap(firstView(NSTableView.self, in: host))
                 XCTAssertEqual(sidebar.selectedRowIndexes.count, 1)
                 sidebar.selectRowIndexes(IndexSet(integer: 2), byExtendingSelection: false)
