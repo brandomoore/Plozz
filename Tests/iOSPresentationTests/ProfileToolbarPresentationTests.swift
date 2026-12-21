@@ -49,6 +49,7 @@ final class ProfileToolbarPresentationTests: XCTestCase {
         }
         try await waitForHostedLayout(window)
         let button = try XCTUnwrap(descendants(window).compactMap { $0 as? UIButton }.first { $0.menu != nil })
+        XCTAssertNotNil(button.configuration?.image, "The avatar must belong to the native menu button.")
         let settings = try XCTUnwrap(button.menu?.children.compactMap { $0 as? UIAction }.first {
             $0.accessibilityIdentifier == "home-profile-settings"
         })
@@ -361,7 +362,7 @@ final class ProfileToolbarPresentationTests: XCTestCase {
         profile.avatarImageURL = try await photoURL().absoluteString
         app.profiles.update(profile)
 
-        try await withToolbar(app: app) { window, _ in
+        try await withToolbar(app: app, hasMenu: true) { window, _ in
             for emoji in [nil, "\u{1F600}"] as [String?] {
                 profile.avatarImageURL = nil
                 profile.avatarEmoji = emoji
@@ -380,7 +381,7 @@ final class ProfileToolbarPresentationTests: XCTestCase {
     }
 
     private func withToolbar(
-        app: PlozziOSAppModel, hasNeighbor: Bool = false, width: CGFloat = 1024,
+        app: PlozziOSAppModel, hasNeighbor: Bool = false, width: CGFloat = 1024, hasMenu: Bool = false,
         inspect: (UIWindow, UIView) async throws -> Void
     ) async throws {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
@@ -406,7 +407,7 @@ final class ProfileToolbarPresentationTests: XCTestCase {
                                     .tint(.orange)
                             }
                         }
-                        PlozziOSSettingsToolbarItem {}
+                        PlozziOSSettingsToolbarItem(onEditHome: hasMenu ? {} : nil) {}
                     }
             }
             .environment(app)

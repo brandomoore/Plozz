@@ -93,37 +93,29 @@ struct PlozziOSSettingsAvatarButton: View {
     var onEditLibrary: (() -> Void)?
     let action: () -> Void
 
-    private var menu: ProfileMenu? {
-        if let onEditHome { return ProfileMenu(page: .home, edit: onEditHome, settings: action) }
-        if let onEditLibrary { return ProfileMenu(page: .library, edit: onEditLibrary, settings: action) }
+    private func menu(for avatar: ProfileAvatarView) -> ProfileMenu? {
+        if let onEditHome { return ProfileMenu(avatar: avatar, page: .home, edit: onEditHome, settings: action) }
+        if let onEditLibrary { return ProfileMenu(avatar: avatar, page: .library, edit: onEditLibrary, settings: action) }
         return nil
     }
 
     var body: some View {
         let profile = appModel.profiles.activeProfile
-        let avatar = Label {
-            Text("Settings for \(profile.name)")
-        } icon: {
-            // Native toolbars can extract the Image without its modifiers.
-            // Bake the crop, size and original colors into the image.
-            ProfileAvatarView(
-                profile: profile, size: diameter - 2 * PlozziOSPageHeaderLayout.profileInset,
-                rendersAsImage: true
-            )
-        }
+        let avatar = ProfileAvatarView(
+            profile: profile, size: diameter - 2 * PlozziOSPageHeaderLayout.profileInset,
+            rendersAsImage: true
+        )
         Group {
-            if let menu {
-                avatar.plozziOSPageAction(diameter: diameter)
-                    .accessibilityHidden(true)
-                    .overlay {
-                        menu
-                            .accessibilityIdentifier("\(menu.page.rawValue)-profile-menu")
-                            .accessibilityLabel(Text("Settings for \(profile.name)"))
-                    }
+            if let menu = menu(for: avatar) {
+                menu
+                    .frame(width: diameter, height: diameter)
+                    .accessibilityIdentifier("\(menu.page.rawValue)-profile-menu")
                     .tint(palette.primaryText)
             } else {
-                Button(action: action) { avatar }
-                    .plozziOSPageAction(diameter: diameter)
+                Button(action: action) {
+                    Label { Text("Settings for \(profile.name)") } icon: { avatar }
+                }
+                .plozziOSPageAction(diameter: diameter)
             }
         }
         .accessibilityLabel(Text("Settings for \(profile.name)"))
@@ -142,18 +134,46 @@ private struct ProfileMenu: UIViewRepresentable {
         }
     }
 
+    let avatar: ProfileAvatarView
     let page: Page
     let edit: () -> Void
     let settings: () -> Void
 
     func makeUIView(context: Context) -> Control {
-        let control = Control(type: .custom)
+        let control = Control(type: .system)
         control.showsMenuAsPrimaryAction = true
-        control.addGestureRecognizer(PressFeedback())
         return control
     }
 
     func updateUIView(_ control: Control, context: Context) {
+        let reduced = context.environment.plozzReduceTransparency
+        if control.reducedTransparency != reduced {
+            control.reducedTransparency = reduced
+            var configuration: UIButton.Configuration
+            if #available(iOS 26.0, *), !reduced {
+                configuration = .glass()
+            } else {
+                configuration = .gray()
+            }
+            configuration.cornerStyle = .capsule
+            configuration.contentInsets = .zero
+            configuration.image = control.configuration?.image
+            control.configuration = configuration
+        }
+        let scale = context.environment.displayScale
+        if control.actions?.avatar.profile != avatar.profile || control.actions?.avatar.size != avatar.size
+            || control.imageScale != scale {
+            control.imageTask?.cancel()
+            control.imageScale = scale
+            control.configuration?.image = avatar.cachedMenuImage(scale: scale)
+            if control.configuration?.image == nil {
+                control.imageTask = Task { @MainActor [weak control, avatar] in
+                    let image = await avatar.loadMenuPhoto(scale: scale)
+                    guard !Task.isCancelled else { return }
+                    control?.configuration?.image = image
+                }
+            }
+        }
         let previousPage = control.actions?.page
         control.actions = self
         let locale = context.environment.locale
@@ -182,35 +202,16 @@ private struct ProfileMenu: UIViewRepresentable {
     }
 
     static func dismantleUIView(_ control: Control, coordinator: ()) {
+        control.imageTask?.cancel()
         control.actions = nil
         control.stopObserving()
         control.contextMenuInteraction?.dismissMenu()
     }
 
-    // The transparent menu button has no image for UIKit to dim. Show touch-down
-    // feedback without waiting for scroll tracking or recognizing a gesture.
-    private final class PressFeedback: UIGestureRecognizer {
-        override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
-            guard let view else { return }
-            view.layer.cornerRadius = min(view.bounds.width, view.bounds.height) / 2
-            view.backgroundColor = .label.withAlphaComponent(0.18)
-        }
-
-        override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
-            state = .failed
-        }
-
-        override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) {
-            state = .failed
-        }
-
-        override func reset() {
-            view?.backgroundColor = .clear
-            super.reset()
-        }
-    }
-
     final class Control: UIButton, UIGestureRecognizerDelegate {
+        var imageTask: Task<Void, Never>?
+        var imageScale: CGFloat?
+        var reducedTransparency: Bool?
         var locale: Locale?
         var actions: ProfileMenu?
         private var isAvatarRetry = false

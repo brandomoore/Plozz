@@ -1114,7 +1114,8 @@ watch history and planning-list behavior are documented in
   entry focus, followed by **Shuffle rows** and the current rows. **Home settings**
   groups Hero, Row style, Card labels, Filtering, and the row preset below them.
   On mobile, Settings and Home open the same visual **Edit Home** editor.
-  Home's native profile menu opens over the avatar and shows only Edit Home
+  Home and pinned libraries use the avatar as the native menu button's
+  image, not a separate view behind the menu. Home shows only Edit Home
   and Settings. A repeated tap on the avatar leaves the menu open; a new
   selection works even during the opening animation.
   The menu starts closing before the editor lays out. Only the content
