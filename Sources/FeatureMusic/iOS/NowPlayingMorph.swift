@@ -763,7 +763,7 @@ struct NowPlayingMorphContainer: View {
     /// The regular-width player, with or without a panel beside it.
     private func playerColumn(_ m: Morph) -> some View {
         let portrait = m.height > m.width
-        return PlayerColumnLayout(centered: portrait) {
+        return PlayerColumnLayout {
             artSlot(m, flexible: true)
                 .contentShape(Rectangle())
                 .gesture(dragGesture)
@@ -775,12 +775,13 @@ struct NowPlayingMorphContainer: View {
                 scrubber.padding(.top, portrait ? 22 : 16)
                 transport(m)
                     .frame(minWidth: 0, maxWidth: .infinity)
-                    .padding(.top, portrait ? 54 : 28)
+                    .padding(.top, portrait ? 54 : 20)
             }
         }
         .padding(.horizontal, Self.heroSideInset)
-        .padding(.top, portrait ? 26 : 20)
-        .padding(.bottom, portrait ? 20 : 8)
+        // Balance the visible artwork and transport, not the invisible lower
+        // half of the play target and the space above the AirPlay glyph.
+        .padding(.top, PlayerControlMetrics.playHit / 2)
     }
 
     /// The player laid sideways: the record on the left at the full height of the
@@ -2012,14 +2013,15 @@ struct NowPlayingMorphContainer: View {
     /// (so a tap still opens the system picker). Tinted to signal when audio is
     /// routed off the phone speaker.
     private var routeControl: some View {
-        ZStack {
-            AirPlayRoutePicker(tint: .clear)   // invisible glyph, still tappable
-            Image(systemName: routeMonitor.output.icon)
-                .font(.system(size: PlayerControlMetrics.routeGlyph))
-                .foregroundStyle(routeMonitor.output.showsLabel ? Color.primary : Color.secondary)
-                .allowsHitTesting(false)
-        }
-        .frame(width: PlayerControlMetrics.minHit, height: PlayerControlMetrics.minHit)
+        AirPlayRoutePicker(tint: .clear)
+            .frame(width: PlayerControlMetrics.minHit, height: PlayerControlMetrics.minHit)
+            .overlay {
+                Image(systemName: routeMonitor.output.icon)
+                    .font(.system(size: PlayerControlMetrics.routeGlyph))
+                    .foregroundStyle(routeMonitor.output.showsLabel ? Color.primary : Color.secondary)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
     }
 
     /// The route line under the controls. For external speakers/rooms (AirPlay,
@@ -2265,8 +2267,6 @@ private struct MarqueeLine: View {
 /// Give the controls their intrinsic height first. The remaining square sets
 /// both keylines; only the traveling cover scales down on pause.
 private struct PlayerColumnLayout: Layout {
-    let centered: Bool
-
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Void) -> CGSize {
         proposal.replacingUnspecifiedDimensions()
     }
@@ -2275,7 +2275,7 @@ private struct PlayerColumnLayout: Layout {
         let controls = subviews[1]
         let height = controls.sizeThatFits(.init(width: bounds.width, height: nil)).height
         let side = min(bounds.width, max(0, bounds.height - height))
-        let top = bounds.minY + (centered ? max(0, bounds.height - height - side) / 2 : 0)
+        let top = bounds.midY - (height + side) / 2
         subviews[0].place(at: CGPoint(x: bounds.midX, y: top), anchor: .top,
                           proposal: .init(width: side, height: side))
         controls.place(at: CGPoint(x: bounds.midX, y: top + side), anchor: .top,
@@ -3148,10 +3148,8 @@ private struct Morph {
     ///
     /// A title, a scrub bar and three buttons stretched across a whole iPad is
     /// not a player, it is a toolbar: past this the column stops growing and
-    /// simply centres itself. Android's `SINGLE_COLUMN_MAX`, to the point. On a
-    /// phone the window is narrower than the cap, so nothing appears to be
-    /// capped at all.
-    static let singleColumnMax: CGFloat = 560
+    /// simply centres itself. Includes the insets on both sides of the cover.
+    static let singleColumnMax: CGFloat = 616
     /// A short window ignores the cap: the reference layout runs the controls to
     /// the window's edge beside a big cover, and capping the pair at 560 would
     /// waste most of the width a phone on its side has.

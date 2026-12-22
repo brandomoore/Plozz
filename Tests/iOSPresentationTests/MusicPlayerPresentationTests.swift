@@ -1,5 +1,6 @@
 #if os(iOS)
 import AVFoundation
+import class AVKit.AVRoutePickerView
 @testable import AppShelliOS
 import CoreModels
 import CoreNetworking
@@ -523,7 +524,8 @@ final class MusicPlayerPresentationTests: XCTestCase {
         )
         host.traitOverrides.horizontalSizeClass = .regular
         for size in [CGSize(width: 834, height: 1194), CGSize(width: 1024, height: 1366),
-                     CGSize(width: 1194, height: 834), CGSize(width: 834, height: 1194)] {
+                     CGSize(width: 1194, height: 834), CGSize(width: 1376, height: 960),
+                     CGSize(width: 834, height: 1194)] {
             window.frame = CGRect(origin: .zero, size: size)
             window.rootViewController = host
             window.makeKeyAndVisible()
@@ -556,7 +558,13 @@ final class MusicPlayerPresentationTests: XCTestCase {
             let side = artwork.upperBound - artwork.lowerBound
             let leading = centerX - side / 2
             XCTAssertGreaterThan(side, 200)
-            XCTAssertEqual(title.boundingBox.minX * size.width, leading, accuracy: 5)
+            // Vision pads the recognized word differently at each window size.
+            // Measure the first letter's visible stem on the artwork keyline.
+            let stem = try playerInkRange(
+                in: image, x: leading, width: 5, range: titleBottom - 22..<titleBottom + 3,
+                matches: { red, _, _ in red > 190 }
+            )
+            XCTAssertGreaterThan(stem.upperBound - stem.lowerBound, 10)
             let scrubber = try playerInkRange(
                 in: image, x: centerX - 80, width: 1, range: titleBottom + 35..<titleBottom + 68,
                 matches: { red, _, _ in red > 39 }
@@ -571,16 +579,31 @@ final class MusicPlayerPresentationTests: XCTestCase {
             }
             try checkScrubberEdges(in: image)
             XCTAssertEqual(transport.upperBound - transport.lowerBound, 40, accuracy: 3)
+            let grabber = try playerInkRange(
+                in: image, x: size.width / 2, width: 1, range: 8..<70,
+                matches: { red, _, _ in red > 100 }
+            )
+            func routePicker(in view: UIView) -> AVRoutePickerView? {
+                if let picker = view as? AVRoutePickerView { return picker }
+                for child in view.subviews {
+                    if let picker = routePicker(in: child) { return picker }
+                }
+                return nil
+            }
+            let picker = try XCTUnwrap(routePicker(in: window))
+            let route = picker.convert(picker.bounds, to: window)
+            XCTAssertGreaterThanOrEqual(route.width, 44)
+            XCTAssertGreaterThanOrEqual(route.height, 44)
+            XCTAssertEqual(route.midX, 54, accuracy: 2)
+            XCTAssertGreaterThan(route.midY, size.height - 100)
+            let grabberY = (grabber.lowerBound + grabber.upperBound) / 2
+            XCTAssertEqual(artwork.lowerBound - grabberY, route.midY - transport.upperBound, accuracy: 6,
+                           "Balance the visible group between the grabber and AirPlay")
             if size.height > size.width {
                 XCTAssertLessThan(transport.lowerBound - titleBottom, 190,
                                   "Portrait transport must stay near metadata, not split the remaining height")
-                XCTAssertEqual((artwork.lowerBound + transport.upperBound) / 2,
-                               size.height / 2, accuracy: 45,
-                               "The artwork and controls must form one centered portrait group")
             } else {
-                XCTAssertGreaterThan(side, 420, "Use the available space above the transport")
-                XCTAssertLessThan(artwork.lowerBound, 110,
-                                  "Landscape must retain its existing top-aligned artwork")
+                XCTAssertGreaterThan(side, size.width > 1200 ? 530 : 420, "Use the available space above the transport")
                 player.controller.pause()
                 try await Task.sleep(for: .milliseconds(600))
                 let paused = attach(window, name: "Music player paused in landscape")

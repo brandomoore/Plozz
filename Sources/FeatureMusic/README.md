@@ -185,9 +185,10 @@ wide dock, 24 in the compact dock) and shuffle/repeat (18), without changing
 control spacing or hit regions.
 In regular-width windows the expanded player reserves space for the title,
 scrubber and transport, then gives them the same width as the largest square
-cover that fits. Portrait centers the group; landscape uses tighter vertical
-spacing to leave more room for artwork. Pausing shrinks only the cover. The
-utility row stays at the safe-area bottom, including beside lyrics or the queue.
+cover that fits. The group is centered between the grabber and the output
+button in both orientations. Landscape uses tighter spacing and allows a wider
+cover on larger windows. Pausing shrinks only the cover. The native AirPlay
+picker fills the output button’s 44-point target in the bottom utility row.
 Both dock sizes reuse the expanded player's scaling play/pause transition and
 press feedback. Play/pause retains its press scaling and haptics without a
 circular background highlight, in both the docks and expanded player.
