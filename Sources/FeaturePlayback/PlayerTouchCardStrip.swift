@@ -119,10 +119,10 @@ public struct PlayerTouchCardStrip: View {
             if tabletop {
                 // Reserve the space during the rise so inserting the card cannot move the tabs.
                 Color.clear
-                    .frame(maxHeight: isCardOpen ? .infinity : 0)
+                    .frame(height: isCardOpen ? metrics.cardHeight + PlayerTouchLayout.cardSpacing : 0)
                     .overlay(alignment: .top) {
                         if let openPanel, isCardOpen, pendingTabRise == nil {
-                            panel(openPanel).padding(.top, 8)
+                            panel(openPanel).padding(.top, PlayerTouchLayout.cardSpacing)
                                 .transition(reduceMotion ? .identity : panelTransition)
                         }
                     }
@@ -132,7 +132,7 @@ public struct PlayerTouchCardStrip: View {
                     .transition(panelTransition)
             }
         }
-        .padding(.top, tabletop && isCardOpen ? 8 : 0)
+        .frame(maxHeight: tabletop && isCardOpen ? .infinity : nil, alignment: .bottom)
         // NO `.animation(_:value: openPanel)` here, and that is the fix rather
         // than an omission.
         //

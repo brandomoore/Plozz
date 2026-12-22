@@ -452,8 +452,8 @@ Buttons and level sliders share the same native press lift, limited to
 3 points into the 8-point gap between tiles.
 Scrubbing expands the timeline into the rows above and below while keeping
 its center steady. Tap the empty strip below the tabs to hide the controls.
-Opening an on-demand panel moves the tabs under the top row, replacing the
-playback tiles, level controls and timeline. The panel fades in once the tabs
+Opening an on-demand panel raises the tabs just enough to fit the card below,
+replacing the playback tiles, level controls and timeline. The panel fades in once the tabs
 settle. Switching tabs keeps the row in place. Tab labels share the available
 width and scroll horizontally if they cannot fit. Landscape panels use the
 same height even when Info reserves space for a song match.

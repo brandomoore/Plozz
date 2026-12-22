@@ -130,7 +130,11 @@ final class PlayerLayoutInteractionTests: XCTestCase {
         let raised = anchors.map(\.frame)
         XCTAssertEqual(raised.prefix(2), frames.prefix(2))
         XCTAssertLessThan(info.frame.minY, frames[2].minY)
-        XCTAssertEqual(info.frame.minY, frames[0].maxY + 8, accuracy: 1)
+        let panel = app.otherElements["player-info-panel"].firstMatch
+        XCTAssertTrue(panel.waitForExistence(timeout: 3))
+        XCTAssertGreaterThan(info.frame.minY, frames[0].maxY + 8)
+        XCTAssertEqual(panel.frame.minY, info.frame.maxY + 12, accuracy: 1)
+        XCTAssertEqual(panel.frame.maxY, frames[2].maxY, accuracy: 1)
         XCTAssertEqual(cast.frame.minY, info.frame.minY, accuracy: 1)
         let stats = app.buttons["Playback Info"]
         XCTAssertTrue(stats.isHittable)
