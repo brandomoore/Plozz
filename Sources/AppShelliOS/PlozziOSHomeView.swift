@@ -1177,6 +1177,8 @@ struct PlozziOSHomeView: View {
                 guard !Task.isCancelled else { return }
                 heroCompletedLoadKey = heroLoadKey
             }
+        // Scale only when entering Edit Home. Scaling the returning feed clips
+        // posters at the Duo toolbar inset until the transform disappears.
         return ZStack(alignment: .top) {
             if let editSession {
                 PlozziOSHomeEditor(
@@ -1187,10 +1189,16 @@ struct PlozziOSHomeView: View {
                     homeEditSession = nil
                 }
                 .id(ObjectIdentifier(visibility))
-                .transition(.scale(scale: 1.08, anchor: .top).combined(with: .opacity))
+                .transition(.asymmetric(
+                    insertion: .scale(scale: 1.08, anchor: .top).combined(with: .opacity),
+                    removal: .opacity
+                ))
             } else {
                 feed
-                    .transition(.scale(scale: 0.92, anchor: .top).combined(with: .opacity))
+                    .transition(.asymmetric(
+                        insertion: .opacity,
+                        removal: .scale(scale: 0.92, anchor: .top).combined(with: .opacity)
+                    ))
             }
         }
         // Let the native toolbar swap controls without morphing the profile glass into Done.
