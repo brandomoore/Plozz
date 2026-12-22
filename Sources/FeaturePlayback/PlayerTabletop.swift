@@ -141,11 +141,20 @@ private struct TabletopPlacement: ViewModifier, Animatable {
 }
 
 extension View {
+    // Allow native lift on both sides of an 8-point gutter without touching the next tile.
+    @ViewBuilder func tabletopPressBounds(cornerRadius: CGFloat, enabled: Bool = true) -> some View {
+        if enabled {
+            clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous).inset(by: -3))
+        } else {
+            self
+        }
+    }
+
     @ViewBuilder func tabletopSurface(nativeGlass: Bool, interactive: Bool) -> some View {
         if nativeGlass, #available(iOS 26, *) {
             let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
             glassEffect(.clear.interactive(interactive), in: shape)
-                .clipShape(shape)
+                .tabletopPressBounds(cornerRadius: 14, enabled: interactive)
         } else {
             playerPanelBackground(cornerRadius: 14)
         }
@@ -180,7 +189,7 @@ public struct PlayerTabletopButtonStyle: ButtonStyle {
             .contentShape(shape)
         if nativeGlass, #available(iOS 26, *) {
             label.glassEffect(.clear.interactive(), in: shape)
-                .clipShape(shape)
+                .tabletopPressBounds(cornerRadius: 16)
         } else {
             label.plozzFrostedBackground(shape).plozzFrostedBorder(shape)
                 .scaleEffect(configuration.isPressed ? 0.98 : 1)

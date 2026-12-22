@@ -622,6 +622,7 @@ private struct PlayerNativeSectionMenu: View {
             audio: kind == .audio || kind == .playbackOptions ? model : nil
         )
         .frame(width: tabletop ? 64 : 44, height: tabletop ? 54 : 44)
+        .tabletopPressBounds(cornerRadius: 14, enabled: tabletop)
         .id(tabletop)
         .id(presentation.generation)
     }
