@@ -91,6 +91,44 @@
       ]
     },
     {
+      "id": "release/079.5",
+      "version": "2026.12.22",
+      "marketingVersion": "2026.12.16",
+      "build": "79.5",
+      "releasedAt": "2026-12-22",
+      "sections": [
+        {
+          "category": "New",
+          "items": [
+            {"text": "Browse libraries, Watchlist and expanded Home rows as a list with a preview of the selected title.", "platforms": ["tvOS"]},
+            {"text": "Watch videos and Live TV on a compatible external display while keeping controls on your iPhone or iPad.", "platforms": ["iOS"]},
+            {"text": "Choose season tabs, a menu or an automatic switch to a menu when the tabs don’t fit.", "platforms": ["iOS"]},
+            "Choose another version if the selected file becomes unavailable before playback starts."
+          ]
+        },
+        {
+          "category": "Updated",
+          "items": [
+            "Jellyfin reuses recent file details and allows more time for slower servers to start playback.",
+            {"text": "A roomier version picker and a single loading indicator until video starts.", "platforms": ["tvOS"]},
+            {"text": "Updated layouts for expanded Home rows, iPad Now Playing and the iPhone Duo sidebar.", "platforms": ["iOS"]}
+          ]
+        },
+        {
+          "category": "Fixed",
+          "items": [
+            {"text": "Switching Apple TV users could reset a Plozz profile’s layout or bring back hidden libraries.", "platforms": ["tvOS"]},
+            {"text": "The Siri Remote’s Play/Pause button could fail to resume a paused video.", "platforms": ["tvOS"]},
+            {"text": "Tapping a profile menu action quickly could do nothing.", "platforms": ["iOS"]},
+            "Continue Watching could lose series artwork or miss episodes when using tracker history.",
+            "Emby and Jellyfin thumbnails could appear instead of backdrops on detail pages.",
+            "Some server profile photos could go missing.",
+            "Trakt could ask for the code again after you scanned the QR code."
+          ]
+        }
+      ]
+    },
+    {
       "id": "release/079.4",
       "version": "2026.12.20",
       "marketingVersion": "2026.12.16",
