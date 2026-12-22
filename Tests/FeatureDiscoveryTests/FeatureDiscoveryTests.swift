@@ -192,15 +192,66 @@ final class ServerValidatorTests: XCTestCase {
 // MARK: - View-model behavior
 
 #if canImport(Darwin)
-final class EmbyServerDiscoveryTests: XCTestCase {
+final class JellyfinCompatibleDiscoveryTests: XCTestCase {
+    func testUDPAndHTTPOnlyServersOnOneHostMergeDuplicateBonjourResult() async throws {
+        let native = MediaServer(id: "primary", name: "Den", baseURL: URL(string: "http://10.0.0.5:8096")!, provider: .jellyfin)
+        let direct = try XCTUnwrap(URL(string: "http://10.0.0.5:3000"))
+        let advertised = try XCTUnwrap(JellyfinCompatibleDiscovery.endpoint(host: "media.local.", port: 3000))
+        let response = #"{"Id":"other","ServerName":"Den","ProductName":"Jellyfin Server","Version":"12.4.0"}"#
+        for includeBonjour in [false, true] {
+            let http = StubHTTPClient()
+            http.stub(path: "/System/Info/Public", json: response)
+            let compatible = JellyfinCompatibleDiscovery.remuxDiscovery(interfaces: {
+                [LANIPv4Interface(address: UInt32(0x0A00_0006).bigEndian, netmask: UInt32(0xFFFF_FFFC).bigEndian)]
+            }, http: http)
+            let bonjour = StubHTTPClient()
+            bonjour.stub(path: "/System/Info/Public", json: response)
+            let scan = JellyfinCompatibleDiscovery(
+                sources: [StubDiscovery(servers: [native]), compatible],
+                browse: { _ in
+                    AsyncStream {
+                        if includeBonjour { $0.yield(advertised) }
+                        $0.finish()
+                    }
+                },
+                validator: ServerValidator(provider: .jellyfin, http: bonjour)
+            )
+            var servers: [MediaServer] = []
+            for await server in scan.discover(timeout: 2) { servers.append(server) }
+            XCTAssertEqual(servers.map(\.id).sorted(), ["other", "primary"])
+            let other = try XCTUnwrap(servers.first { $0.id == "other" })
+            XCTAssertEqual(other.provider, .jellyfin)
+            XCTAssertEqual(other.baseURL.port, 3000)
+            if !includeBonjour { XCTAssertEqual(other.baseURL, direct) }
+            XCTAssertEqual(http.sentPaths, ["/System/Info/Public"])
+            XCTAssertEqual(bonjour.sentPaths, includeBonjour ? ["/System/Info/Public"] : [])
+        }
+    }
+
+    func testJellyfinDiscoveryIgnoresOtherServicesWithoutPingingThem() async {
+        for body in [#"{"Id":"other","ServerName":"Den","ProductName":"Emby Server"}"#,
+                     #"{"Id":"other","ServerName":"Den"}"#,
+                     #"{"Id":" ","ServerName":"Den","ProductName":"Jellyfin Server"}"#,
+                     #"{"Id":"other","ProductName":"Jellyfin Server"}"#] {
+            let http = StubHTTPClient()
+            http.stub(path: "/System/Info/Public", json: body)
+            let validator = ServerValidator(provider: .jellyfin, http: http)
+            do {
+                _ = try await validator.validateDiscoveredServer(URL(string: "http://media.local:3000")!)
+                XCTFail("Unverified service accepted")
+            } catch { XCTAssertEqual(error as? AppError, .invalidResponse) }
+            XCTAssertEqual(http.sentPaths, ["/System/Info/Public"])
+        }
+    }
+
     func testBonjourOnlyAndDualAdvertisementsYieldOneVerifiedServer() async throws {
-        let url = try XCTUnwrap(EmbyServerDiscovery.endpoint(host: "media.local.", port: 18096))
+        let url = try XCTUnwrap(JellyfinCompatibleDiscovery.endpoint(host: "media.local.", port: 18096))
         let native = MediaServer(id: "srv1", name: "Den", baseURL: URL(string: "http://10.0.0.5:18096")!, provider: .emby)
         for nativeServers in [[], [native]] {
             let http = StubHTTPClient()
             http.stub(path: "/System/Info/Public", json: #"{"Id":"srv1","ServerName":"Den","LocalAddresses":[],"Version":"4.10.2.0"}"#)
             http.stub(path: "/System/Ping", json: "Emby Server")
-            let scan = EmbyServerDiscovery(native: StubDiscovery(servers: nativeServers), browse: { _ in
+            let scan = JellyfinCompatibleDiscovery(sources: [StubDiscovery(servers: nativeServers)], browse: { _ in
                 AsyncStream { $0.yield(url); $0.yield(url); $0.finish() }
             }, validator: ServerValidator(provider: .emby, http: http))
             var found: [MediaServer] = []
@@ -221,7 +272,7 @@ final class EmbyServerDiscoveryTests: XCTestCase {
             http.stub(path: "/System/Ping", json: "Jellyfin Server")
             let validator = ServerValidator(provider: .emby, http: http)
             do {
-                _ = try await validator.validateBonjourEmby(URL(string: "http://media.local:8096")!)
+                _ = try await validator.validateDiscoveredServer(URL(string: "http://media.local:8096")!)
                 XCTFail("Unverified advertiser accepted")
             } catch { XCTAssertEqual(error as? AppError, .invalidResponse) }
         }
@@ -229,12 +280,12 @@ final class EmbyServerDiscoveryTests: XCTestCase {
 
     func testOnlyLocalSRVTargetsAndKnownSchemesAreProbed() {
         for host in ["media.example.", "localhost", "remote.example/path.local.", "user@media.local.", ".local."] {
-            XCTAssertNil(EmbyServerDiscovery.endpoint(host: host, port: 80))
+            XCTAssertNil(JellyfinCompatibleDiscovery.endpoint(host: host, port: 80))
         }
-        XCTAssertNil(EmbyServerDiscovery.endpoint(host: "media.local.", port: 0))
+        XCTAssertNil(JellyfinCompatibleDiscovery.endpoint(host: "media.local.", port: 0))
         func endpoint(advertising field: String) -> URL? {
             let record = Data([UInt8(field.utf8.count)]) + Data(field.utf8)
-            return EmbyServerDiscovery.endpoint(host: "media.local.", port: 8443, txtRecord: record)
+            return JellyfinCompatibleDiscovery.endpoint(host: "media.local.", port: 8443, txtRecord: record)
         }
         XCTAssertEqual(endpoint(advertising: "Scheme=HTTPS")?.absoluteString, "https://media.local:8443")
         XCTAssertEqual(endpoint(advertising: "other=value")?.scheme, "http")
@@ -246,9 +297,9 @@ final class EmbyServerDiscoveryTests: XCTestCase {
     func testDeadlineStopsPendingBrowseWithoutSuppressingNativeResult() async {
         let stopped = expectation(description: "Browse cancelled")
         let native = MediaServer(id: "srv1", name: "Den", baseURL: URL(string: "http://10.0.0.5:8096")!, provider: .emby)
-        let scan = EmbyServerDiscovery(native: StubDiscovery(servers: [native]), browse: { _ in
+        let scan = JellyfinCompatibleDiscovery(sources: [StubDiscovery(servers: [native])], browse: { _ in
             AsyncStream { output in output.onTermination = { _ in stopped.fulfill() } }
-        })
+        }, validator: ServerValidator(provider: .emby))
         var ids = [String]()
         for await server in scan.discover(timeout: 0.2) { ids.append(server.id) }
         XCTAssertEqual(ids, ["srv1"])
@@ -274,6 +325,26 @@ private final class StubLastServerStore: LastServerStoring, @unchecked Sendable 
 }
 
 final class ServerPickerViewModelTests: XCTestCase {
+    #if canImport(Darwin)
+    @MainActor
+    func testJellyfinPickerKeepsCustomBonjourPortAlongsideNativeServer() async throws {
+        let native = server("native", "http://media.local:8096")
+        let custom = try XCTUnwrap(JellyfinCompatibleDiscovery.endpoint(host: "media.local.", port: 18096))
+        let http = StubHTTPClient()
+        http.stub(path: "/System/Info/Public", json: #"{"Id":"second","ServerName":"S","ProductName":"Jellyfin Server"}"#)
+        let discovery = JellyfinCompatibleDiscovery(
+            sources: [StubDiscovery(servers: [native])],
+            browse: { _ in AsyncStream { $0.yield(custom); $0.finish() } },
+            validator: ServerValidator(provider: .jellyfin, http: http)
+        )
+        let vm = ServerPickerViewModel(discovery: discovery, store: DiscoveryOnlyServerStore())
+        vm.startScan()
+        await waitUntil { vm.phase == .idle }
+        XCTAssertEqual(vm.discoveredServers.compactMap(\.baseURL.port).sorted(), [8096, 18096])
+        XCTAssertEqual(vm.discoveredServers.first { $0.id == "second" }?.baseURL, custom)
+    }
+    #endif
+
     private func server(_ id: String, _ urlString: String, _ name: String = "S") -> MediaServer {
         MediaServer(id: id, name: name, baseURL: URL(string: urlString)!, provider: .jellyfin)
     }

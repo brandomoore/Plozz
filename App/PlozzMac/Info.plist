@@ -59,6 +59,7 @@
 	</dict>
 	<key>NSBonjourServices</key>
 	<array>
+		<string>_jellyfin._tcp</string>
 		<string>_emby._tcp</string>
 		<string>_smb._tcp</string>
 		<string>_nfs._tcp</string>

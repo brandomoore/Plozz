@@ -128,6 +128,7 @@ targets:
         TMDBProxyBaseURL: "$(TMDB_PROXY_BASE_URL)"
         NSLocalNetworkUsageDescription: "Plozz uses your local network to connect to your media server or network shares and to find nearby devices for setup."
         NSBonjourServices:
+          - _jellyfin._tcp
           - _emby._tcp
           - _smb._tcp
           - _nfs._tcp
@@ -849,6 +850,7 @@ targets:
       properties:
         NSLocalNetworkUsageDescription: "The live onboarding test discovers the selected media server on your local network."
         NSBonjourServices:
+          - _jellyfin._tcp
           - _emby._tcp
           - ${PLOZZ_PAIRING_SERVICE_TYPE}
         NSMotionUsageDescription: "Plozz uses device motion to follow your phone's landscape direction during playback."

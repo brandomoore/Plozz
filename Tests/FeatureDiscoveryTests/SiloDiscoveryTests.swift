@@ -75,7 +75,7 @@ final class SiloDiscoveryTests: XCTestCase {
         let active = await http.active
         let maximum = await http.maximumActive
         XCTAssertEqual(active, 0)
-        XCTAssertLessThanOrEqual(maximum, SiloServerDiscovery.maximumConcurrentProbes)
+        XCTAssertLessThanOrEqual(maximum, LocalHTTPDiscovery.maximumConcurrentProbes)
     }
 
     func testRejectsUnrelatedServiceAndCredentialBearingInput() async {
@@ -218,15 +218,18 @@ final class SiloDiscoveryTests: XCTestCase {
 
     #if canImport(Darwin)
     func testSubnetBoundsExcludePublicNetworkBroadcastAndOwnAddress() {
-        let candidates = LANIPv4Interface.siloCandidates(host: 0xC0A8_0132, mask: 0xFFFF_FF00)
+        func urls(_ host: UInt32, _ mask: UInt32) -> [URL] {
+            LANIPv4Interface.httpCandidates(host: host, mask: mask, port: 8090)
+        }
+        let candidates = urls(0xC0A8_0132, 0xFFFF_FF00)
         XCTAssertEqual(candidates.count, 253)
         XCTAssertTrue(candidates.allSatisfy { $0.port == 8090 })
         XCTAssertFalse(candidates.contains { $0.host == "192.168.1.50" || $0.host == "192.168.1.0" || $0.host == "192.168.1.255" })
-        XCTAssertTrue(LANIPv4Interface.siloCandidates(host: 0x0808_0808, mask: 0xFFFF_FF00).isEmpty)
-        XCTAssertTrue(LANIPv4Interface.siloCandidates(host: 0xC0A8_0132, mask: 0).isEmpty)
-        XCTAssertTrue(LANIPv4Interface.siloCandidates(host: 0xC0A8_0132, mask: 0xFFFF_FFFF).isEmpty)
-        XCTAssertEqual(LANIPv4Interface.siloCandidates(host: 0x0A14_0332, mask: 0xFF00_0000).count, 253)
-        XCTAssertEqual(LANIPv4Interface.siloCandidates(host: 0xC0A8_0132, mask: 0xFFFF_FF80).count, 125)
+        XCTAssertTrue(urls(0x0808_0808, 0xFFFF_FF00).isEmpty)
+        XCTAssertTrue(urls(0xC0A8_0132, 0).isEmpty)
+        XCTAssertTrue(urls(0xC0A8_0132, 0xFFFF_FFFF).isEmpty)
+        XCTAssertEqual(urls(0x0A14_0332, 0xFF00_0000).count, 253)
+        XCTAssertEqual(urls(0xC0A8_0132, 0xFFFF_FF80).count, 125)
     }
     #endif
 }

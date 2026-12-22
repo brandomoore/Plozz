@@ -8,39 +8,55 @@ import FoundationNetworking
 /// Silo has no native server broadcast protocol. Probe only its public v2
 /// identity on the standard port, never credentials or a compatibility API.
 public struct SiloServerDiscovery: ServerDiscovering {
-    static let maximumConcurrentProbes = 32
-    static let maximumCandidates = 512
-    private let candidates: @Sendable () -> [URL]
-    private let validator: ServerValidator
+    private let discovery: LocalHTTPDiscovery
 
     public init() {
-        candidates = {
+        self.init(candidates: {
             #if canImport(Darwin)
-            return LANIPv4Interface.active().flatMap { $0.siloCandidates() }
+            return LANIPv4Interface.active().flatMap { $0.httpCandidates(port: 8090) }
             #else
             return []
             #endif
-        }
+        }, validator: ServerValidator(provider: .silo, http: LocalHTTPDiscovery.client()))
+    }
+
+    init(candidates: @escaping @Sendable () -> [URL], validator: ServerValidator) {
+        discovery = LocalHTTPDiscovery(candidates: candidates) { try await validator.validate(rawURL: $0.absoluteString) }
+    }
+
+    public func discover(timeout: TimeInterval) -> AsyncStream<MediaServer> {
+        discovery.discover(timeout: timeout)
+    }
+}
+
+/// Credential-free public identity checks on a service's documented default port.
+struct LocalHTTPDiscovery: ServerDiscovering {
+    static let maximumConcurrentProbes = 32
+    static let maximumCandidates = 512
+    private let candidates: @Sendable () -> [URL]
+    private let validate: @Sendable (URL) async throws -> MediaServer
+
+    init(candidates: @escaping @Sendable () -> [URL], validate: @escaping @Sendable (URL) async throws -> MediaServer) {
+        self.candidates = candidates
+        self.validate = validate
+    }
+
+    static func client(requestTimeout: TimeInterval = 1, resourceTimeout: TimeInterval = 1.5) -> URLSessionHTTPClient {
         let configuration = URLSessionConfiguration.ephemeral
-        configuration.timeoutIntervalForRequest = 1
-        configuration.timeoutIntervalForResource = 1.5
+        configuration.timeoutIntervalForRequest = requestTimeout
+        configuration.timeoutIntervalForResource = resourceTimeout
         configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
         configuration.httpCookieStorage = nil
         configuration.urlCredentialStorage = nil
         #if !os(Linux)
         configuration.waitsForConnectivity = false
         #endif
-        validator = ServerValidator(provider: .silo, http: URLSessionHTTPClient(session: OfflineNetworkSession.make(configuration: configuration)))
+        return URLSessionHTTPClient(session: OfflineNetworkSession.make(configuration: configuration))
     }
 
-    init(candidates: @escaping @Sendable () -> [URL], validator: ServerValidator) {
-        self.candidates = candidates
-        self.validator = validator
-    }
-
-    public func discover(timeout: TimeInterval) -> AsyncStream<MediaServer> {
+    func discover(timeout: TimeInterval) -> AsyncStream<MediaServer> {
         guard timeout.isFinite, timeout > 0 else {
-            PlozzLog.discovery.error("Invalid Silo discovery timeout")
+            PlozzLog.discovery.error("Invalid local HTTP discovery timeout")
             return AsyncStream { $0.finish() }
         }
         return AsyncStream { continuation in
@@ -71,10 +87,9 @@ public struct SiloServerDiscovery: ServerDiscovering {
                 group.addTask {
                     guard !Task.isCancelled else { return nil }
                     do {
-                        return try await validator.validate(rawURL: url.absoluteString)
+                        return try await validate(url)
                     } catch {
-                        // Most LAN hosts do not run Silo. Only validated native
-                        // replies are surfaced; failed candidates are not servers.
+                        // Most LAN hosts do not run this service.
                         return nil
                     }
                 }
