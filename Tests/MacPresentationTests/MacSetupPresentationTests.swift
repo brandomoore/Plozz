@@ -5196,13 +5196,17 @@ final class MacSetupPresentationTests: XCTestCase {
             XCTAssertTrue(path.contains("UserId=\(expected.0)"))
             XCTAssertTrue(path.contains("MediaSourceId=\(expected.1)"))
         }
+        // Profile creation is unavailable while playback preparation owns the version sheet.
+        let household = try session.managementModel()
+        let secondViewer = household.add(name: "Second viewer", activeAccountIDs: [library.account.id])
+        try session.finishProfileEdit(household, reactivate: false)
         viewer.playback.settings.versionSelectionMode = .askEveryTime
         session.play(item)
         try await waitFor("Remembered version was not offered") { session.versionChoice.prompt != nil }
         let stale = try XCTUnwrap(session.versionChoice.prompt)
         XCTAssertEqual(stale.selectedVersionID, "first")
-        session.addProfile(named: "Second viewer")
-        XCTAssertNotEqual(session.viewer?.profileID, viewer.profileID)
+        session.select(profile: secondViewer.id)
+        XCTAssertEqual(session.viewer?.profileID, secondViewer.id)
         session.versionChoice.chooseVersion("second", promptID: stale.id)
         XCTAssertNil(session.versionChoice.prompt)
         XCTAssertNil(session.viewer?.playback.settings.versionSelectionMode)

@@ -317393,6 +317393,7 @@
       }
     },
     "Choose another profile" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -530939,6 +530940,7 @@
       }
     },
     "Expires in %@" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
