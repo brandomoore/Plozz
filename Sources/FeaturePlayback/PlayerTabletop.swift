@@ -86,7 +86,7 @@ public extension View {
 extension View {
     @ViewBuilder func tabletopInteractiveSurface(nativeGlass: Bool) -> some View {
         if nativeGlass, #available(iOS 26, *) {
-            glassEffect(.regular.interactive(), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            glassEffect(.clear.interactive(), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         } else {
             playerPanelBackground(cornerRadius: 14)
         }
