@@ -140,7 +140,8 @@ final class PlayerPresentationBackRemoteTests: XCTestCase {
     func testMenuCancelsActualInitialVersionChoice() {
         let app = launch(extra: ["--player-back-versions"])
         defer { app.terminate() }
-        XCTAssertTrue(app.buttons["version-choice-cancel"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["version-choice-low"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["version-choice-cancel"].exists)
         waitUntil("The first server file receives focus even when a higher resolution follows") {
             app.buttons["version-choice-low"].hasFocus
         }
@@ -150,6 +151,16 @@ final class PlayerPresentationBackRemoteTests: XCTestCase {
         add(screenshot)
         expect(app, "player-back-preparing", "true")
         expect(app, "player-back-make-count", "0")
+        for _ in 0..<13 { XCUIRemote.shared.press(.down) }
+        waitUntil("The final version must be reachable") { app.buttons["version-choice-extra-12"].hasFocus }
+        let end = XCTAttachment(screenshot: app.screenshot())
+        end.name = "End of version list"
+        end.lifetime = .keepAlways
+        add(end)
+        XCUIRemote.shared.press(.up)
+        waitUntil("Back must be available from the middle of a long list") {
+            app.buttons["version-choice-extra-11"].hasFocus
+        }
         XCUIRemote.shared.press(.menu)
         assertDismissed(app)
         expect(app, "player-back-cancelled", "true")

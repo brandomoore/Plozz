@@ -264,13 +264,19 @@ private struct PlayerPresentationBackProvider: MediaProvider, CapabilityReportin
 
     var movie: MediaItem {
         MediaItem(
-            id: "player-back-movie", title: "Back regression", kind: offersNextEpisode && !playlistMovies ? .episode : .movie,
+            id: "player-back-movie", title: offerVersions ? "Northern Lights · S1 E1" : "Back regression",
+            kind: offersNextEpisode && !playlistMovies ? .episode : .movie,
             people: marker == nil ? [] : [MediaPerson(id: "actor", name: "Fixture actor", kind: "Actor")],
             runtime: marker == nil ? nil : 420,
             versions: offerVersions ? [
-                MediaVersion(id: "low", height: 720, videoRange: "SDR"),
-                MediaVersion(id: "high", height: 1080, videoRange: "SDR")
-            ] : []
+                MediaVersion(id: "low", fileName: "Northern.Lights.S01E01.720p.WEB-DL.mkv",
+                             height: 720, videoCodec: "h264", videoRange: "SDR", audioCodec: "aac"),
+                MediaVersion(id: "high", fileName: "Northern.Lights.S01E01.1080p.BluRay.mkv",
+                             height: 1080, videoCodec: "h264", videoRange: "SDR", audioCodec: "dts")
+            ] + (1...12).map { index in
+                MediaVersion(id: "extra-\(index)", fileName: "Northern.Lights.S01E01.1080p.WEB.\(index).mkv",
+                             height: 1080, videoCodec: "hevc", audioCodec: "eac3", audioChannels: 6)
+            } : []
         )
     }
 

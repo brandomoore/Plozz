@@ -35,6 +35,8 @@ selections do not move a row. Locally grouped share files and synthesized
 single-file editions have no server version list and retain their stable fallback order.
 On Apple TV, the detail and Play pickers open on the first row even when a
 different file is checked. Focus alone never changes the playback preference.
+In the Play list, Back cancels from any row. The bottom edge fades while more
+files remain below, unless Reduce Transparency is enabled.
 
 Platform inputs deliberately differ: TV item detail uses the model's picker
 sources; mobile uses `playbackSources` and enriches episode metadata on the same
