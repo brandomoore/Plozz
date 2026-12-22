@@ -307,6 +307,119 @@ private final class InMemorySecureStoringDouble: SecureStoring, @unchecked Senda
 
 @MainActor
 final class ProfilesModelTests: XCTestCase {
+    #if os(tvOS)
+    func testInterfaceFollowsPlozzProfilesAcrossAppleTVUsers() throws {
+        let household = InMemorySecureStoringDouble()
+        let first = makeDefaults()
+        let second = makeDefaults()
+        func launch(_ defaults: UserDefaults) throws -> ProfilesModel {
+            try ProfilesModel(preparingForLaunch: ProfileStore(defaults: defaults, secureStore: household))
+        }
+        let primary = NavigationLibraryLayout(
+            order: [NavigationLibraryLayout.searchKey, NavigationLibraryLayout.homeKey, "plex:films"],
+            hiddenKeys: [NavigationLibraryLayout.upcomingKey, NavigationLibraryLayout.liveTVKey,
+                         NavigationLibraryLayout.allLibrariesKey]
+        )
+        NavigationLibraryLayoutStore(defaults: first).save(primary)
+        HomeLibraryVisibilityStore(defaults: first).save(.init(disabledKeys: ["plex:kids"]))
+        first.set(true, forKey: TopShelfSettingsModel.storageKey)
+        let otherLayout = NavigationLibraryLayout(order: ["jellyfin:series"], hiddenKeys: ["plex:films"])
+        let viewerID: String
+        do {
+            let profiles = try launch(first)
+            viewerID = profiles.add(name: "Viewer", activeAccountIDs: ["jellyfin"]).id
+            profiles.select(viewerID)
+            let ns = profiles.activeNamespace
+            NavigationLibraryLayoutStore(defaults: first, namespace: ns).save(otherLayout)
+            HomeLibraryVisibilityStore(defaults: first, namespace: ns).save(.init(disabledKeys: ["jellyfin:movies"]))
+            UIDensitySettingsStore(defaults: first, namespace: ns).save(.compact)
+            XCTAssertEqual(profiles.activeProfileID, viewerID)
+        }
+        do {
+            let profiles = try launch(second)
+            XCTAssertFalse(profiles.hasRememberedSelection)
+            XCTAssertNil(second.object(forKey: TopShelfSettingsModel.storageKey))
+            XCTAssertEqual(NavigationLibraryLayoutStore(defaults: second).load(), primary)
+            XCTAssertEqual(HomeLibraryVisibilityStore(defaults: second).load().disabledKeys, ["plex:kids"])
+            profiles.select(viewerID)
+            let ns = profiles.activeNamespace
+            XCTAssertEqual(profiles.storedActiveAccountIDs(for: viewerID), ["jellyfin"])
+            XCTAssertEqual(NavigationLibraryLayoutStore(defaults: second, namespace: ns).load(), otherLayout)
+            XCTAssertEqual(HomeLibraryVisibilityStore(defaults: second, namespace: ns).load().disabledKeys, ["jellyfin:movies"])
+            XCTAssertEqual(UIDensitySettingsStore(defaults: second, namespace: ns).load(), .compact)
+            NavigationStyleSettingsStore(defaults: second, namespace: ns).save(.tabBar)
+            NavigationLibraryLayoutStore(defaults: second, namespace: ns).save(.default)
+            profiles.select(ProfileStore.defaultProfileID)
+        }
+        let returning = try launch(first)
+        XCTAssertEqual(returning.activeProfileID, viewerID)
+        XCTAssertEqual(NavigationStyleSettingsStore(defaults: first, namespace: returning.activeNamespace).load(), .tabBar)
+        XCTAssertEqual(NavigationLibraryLayoutStore(defaults: first, namespace: returning.activeNamespace).load(), .default)
+        XCTAssertEqual(NavigationLibraryLayoutStore(defaults: first).load(), primary)
+    }
+
+    func testInterfaceRetryAndSyncedResetWinOverStaleAppleTVDefaults() throws {
+        let household = InMemorySecureStoringDouble()
+        let first = makeDefaults()
+        let second = makeDefaults()
+        let visibility = HomeLibraryVisibilityStore(defaults: first)
+        visibility.save(.init(disabledKeys: ["server:old"]))
+        do {
+            let profiles = try ProfilesModel(preparingForLaunch: ProfileStore(defaults: first, secureStore: household))
+            household.failWrites = true
+            visibility.save(.init(disabledKeys: ["server:new"]))
+            XCTAssertNil(profiles.activeNamespace)
+        }
+        household.failWrites = false
+        _ = try ProfilesModel(preparingForLaunch: ProfileStore(defaults: first, secureStore: household))
+        XCTAssertEqual(visibility.load().disabledKeys, ["server:new"])
+        do {
+            let profiles = try ProfilesModel(preparingForLaunch: ProfileStore(defaults: second, secureStore: household))
+            XCTAssertEqual(HomeLibraryVisibilityStore(defaults: second).load().disabledKeys, ["server:new"])
+            ProfileSettingsTransfer.removeOne(baseKey: "com.plozz.homeLibraryVisibility", namespace: nil, defaults: second)
+            XCTAssertNil(profiles.activeNamespace)
+        }
+        _ = try ProfilesModel(preparingForLaunch: ProfileStore(defaults: first, secureStore: household))
+        XCTAssertEqual(visibility.load(), .default)
+    }
+
+    func testInterfaceUsesProfileIDWhenBareNamespaceOwnershipDiffers() throws {
+        let household = InMemorySecureStoringDouble()
+        let first = makeDefaults()
+        let second = makeDefaults()
+        let layout = NavigationLibraryLayout(order: [NavigationLibraryLayout.searchKey])
+        do {
+            let profiles = try ProfilesModel(preparingForLaunch: ProfileStore(defaults: first, secureStore: household))
+            let survivor = profiles.add(name: "Survivor")
+            NavigationLibraryLayoutStore(defaults: first).save(.init(hiddenKeys: [NavigationLibraryLayout.musicKey]))
+            NavigationLibraryLayoutStore(defaults: first, namespace: survivor.id).save(layout)
+            profiles.remove(ProfileStore.defaultProfileID)
+            XCTAssertEqual(profiles.activeNamespace, survivor.id)
+        }
+        let other = try ProfilesModel(preparingForLaunch: ProfileStore(defaults: second, secureStore: household))
+        XCTAssertNil(other.activeNamespace)
+        XCTAssertEqual(NavigationLibraryLayoutStore(defaults: second).load(), layout)
+        try other.resetToPristineDefaultAfterSyncErasure()
+        XCTAssertNil(household.string(for: TVProfileInterfaceStore.storageKey))
+        XCTAssertEqual(NavigationLibraryLayoutStore(defaults: second).load(), .default)
+        let returning = try ProfilesModel(preparingForLaunch: ProfileStore(defaults: first, secureStore: household))
+        XCTAssertEqual(NavigationLibraryLayoutStore(defaults: first, namespace: returning.activeNamespace).load(), .default)
+        XCTAssertNil(household.string(for: TVProfileInterfaceStore.storageKey))
+    }
+
+    func testUnreadableInterfaceDoesNotBlockProfileEntryOrOverwriteEitherCopy() throws {
+        let household = InMemorySecureStoringDouble()
+        let local = makeDefaults()
+        try household.setString("invalid", for: TVProfileInterfaceStore.storageKey)
+        let visibility = HomeLibraryVisibilityStore(defaults: local)
+        visibility.save(.init(disabledKeys: ["server:movies"]))
+        let profiles = try ProfilesModel(preparingForLaunch: ProfileStore(defaults: local, secureStore: household))
+        XCTAssertEqual(visibility.load().disabledKeys, ["server:movies"])
+        profiles.select(profiles.activeProfileID)
+        XCTAssertEqual(household.string(for: TVProfileInterfaceStore.storageKey), "invalid")
+    }
+    #endif
+
     func testRetryAfterAnotherModelFinishesCutoverUsesDurableViewerSelections() throws {
         let store = ProfileStore(defaults: makeDefaults())
         let viewer = Profile(name: "Existing")
