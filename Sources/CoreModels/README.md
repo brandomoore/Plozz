@@ -234,6 +234,12 @@ checks, not an atomic transaction with either remote service.
   shared read must not be interpreted as an absent household or seed a replacement
   during bootstrap. The migration journal includes memberships delivered before
   their profiles and pending clears; reset retires these alongside the roster.
+- On tvOS, `TVProfileInterfaceStore` restores each Plozz profile's navigation,
+  Home and library visibility, and appearance from the household Keychain before
+  the shell builds its settings models. Saved choices follow the profile ID, not
+  the Apple TV user or the local defaults namespace. A previously unset choice
+  can migrate from another user's defaults; an explicit reset cannot. Profile
+  selection, Top Shelf, and the cross-device transfer list stay separate.
 - Local PIN proof is in-memory and bound to the current verifier and selection.
   `ProfilesModel` clears it whenever the active profile changes, including
   deletion/sync fallbacks. Manual entry to another locked profile requires fresh
