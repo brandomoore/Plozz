@@ -102,6 +102,8 @@ final class MacSettingsPolishTests: XCTestCase {
         session.restore { AccountStore(secureStore: InMemorySecureStore()) }
         XCTAssertTrue(ids().contains("theme"))
         XCTAssertTrue(ids().contains("sources-add-source"))
+        let sourceSearch = SettingsSearchIndex(entries: MacSettingsCatalog(session: session).entries, locale: Locale(identifier: "en"))
+        XCTAssertEqual(sourceSearch.results(for: "Connect a server").first?.id, "sources-add-source")
         XCTAssertTrue(MacPlaybackSettings(session: session).sidebarGroups.flatMap(\.pages).contains(.libraries))
         XCTAssertFalse(ids().contains("external-template"))
         XCTAssertEqual(MacSettingsCatalog(session: session).pages["icloud-sync"], .sync)

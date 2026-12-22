@@ -90,7 +90,7 @@ struct MacSettingsCatalog {
         if canManage, session.store != nil {
             add(.libraries, ["sources-add-source"])
             nativeEntries.append(.init("sources-add-source", page: .accountLibraries, title: SettingsCopy.addSource,
-                                       keywords: "connect server account"))
+                                       keywords: "Account", preferredQueries: ["Connect a server"]))
         }
         if canManage && !profile.isKids {
             add(.support, MacSupportSettings.searchEntries.map(\.id))
