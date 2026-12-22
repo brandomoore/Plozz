@@ -14,7 +14,7 @@ lock_plozz_build mac-direct write
 case "${1:-}" in
     arm64) platform=AppleSilicon ;;
     x86_64) platform=Intel ;;
-    *) echo "Usage: $0 arm64|x86_64 [--distribution]" >&2; exit 2 ;;
+    *) echo "Usage: $0 arm64|x86_64 [--verify-cloud | --distribution]" >&2; exit 2 ;;
 esac
 arch=$1
 shift
@@ -32,9 +32,11 @@ sparkle="$(mktemp -d "$derived/sparkle-XXXXXXXX")"
 tar -xf "$archive" -C "$sparkle" Sparkle.framework bin LICENSE
 account=com.thatcube.Plozz.Direct
 
-if [[ $# == 0 ]]; then
+distribute=false
+if [[ $# == 0 || ( $# == 1 && "$1" == --verify-cloud ) ]]; then
     unset PLOZZ_RELEASE_ID PLOZZ_RELEASE_CHANNEL PLOZZ_BUILD_NUMBER PLOZZ_MARKETING_VERSION
     identity=-
+    if [[ $# == 1 ]]; then identity="Developer ID Application"; fi
     name="$name-testing"
     # A disposable pair exercises both signatures without touching the release Keychain.
     pair="$(swift -e 'import CryptoKit
@@ -43,6 +45,7 @@ if [[ $# == 0 ]]; then
     key="${pair%% *}"
     prefix=https://example.invalid/testing/
 elif [[ $# == 1 && "$1" == --distribution ]]; then
+    distribute=true
     : "${PLOZZ_RELEASE_ID:?Select an approved Mac release}"
     : "${PLOZZ_BUILD_NUMBER:?Select the approved build number}"
     [[ "$PLOZZ_RELEASE_ID" != release/080 ]] || { echo 'Build 80 already shipped without Sparkle. Select a new release.' >&2; exit 1; }
@@ -75,7 +78,7 @@ elif [[ $# == 1 && "$1" == --distribution ]]; then
         echo 'Sparkle signing identity changed' >&2; exit 1;
     }
 else
-    echo "Usage: $0 arm64|x86_64 [--distribution]" >&2
+    echo "Usage: $0 arm64|x86_64 [--verify-cloud | --distribution]" >&2
     exit 2
 fi
 
@@ -124,7 +127,27 @@ settings+=(PLOZZ_SENTRY_DSN= OMDB_API_KEY= TMDB_BEARER_TOKEN= TMDB_PROXY_BASE_UR
            MAL_CLIENT_ID= SIMKL_CLIENT_ID= ANILIST_CLIENT_ID= ANILIST_CLIENT_SECRET=
            LASTFM_API_KEY= LASTFM_SHARED_SECRET=)
 settings+=(ENABLE_HARDENED_RUNTIME=YES CODE_SIGN_INJECT_BASE_ENTITLEMENTS=NO)
+validation=()
 if [[ "$identity" != - ]]; then
+    profile="${PLOZZ_DIRECT_PROFILE:-$HOME/.config/plozz/mac-direct.provisionprofile}"
+    [[ -r "$profile" ]] || { echo 'Install the Developer ID profile and set PLOZZ_DIRECT_PROFILE to its path.' >&2; exit 1; }
+    profile_id="$(python3 tools/validate-mac-package.py --direct-profile "$profile")"
+    python3 - "$derived/DirectCloud.entitlements" <<'PY'
+from pathlib import Path
+import plistlib
+import sys
+
+direct = plistlib.loads(Path("Config/MacDirect.entitlements").read_bytes())
+apple = plistlib.loads(Path("App/PlozzMac/PlozzMac.entitlements").read_bytes())
+for name in ("icloud-container-identifiers", "icloud-services", "ubiquity-kvstore-identifier"):
+    key = "com.apple.developer." + name
+    direct[key] = apple[key]
+direct["com.apple.developer.icloud-container-environment"] = "Production"
+direct["com.apple.developer.aps-environment"] = "production"
+Path(sys.argv[1]).write_bytes(plistlib.dumps(direct))
+PY
+    settings+=("PLOZZ_DIRECT_PROFILE=$profile_id" "PLOZZ_DIRECT_ENTITLEMENTS=$derived/DirectCloud.entitlements")
+    validation+=(--cloud-profile "$profile_id")
     # SwiftPM resource bundles do not inherit the app project's team.
     team="$(awk '$1 == "DEVELOPMENT_TEAM:" { print $2 }' project.yml)"
     [[ "$team" =~ ^[A-Z0-9]{10}$ ]] || { echo 'Expected one development team in project.yml' >&2; exit 1; }
@@ -151,7 +174,7 @@ if [[ "$identity" != - ]]; then
 fi
 python3 tools/validate-disc-runtime.py --app "$app" --require-arch "$arch"
 python3 tools/validate-mac-package.py --direct "$app" "${PLOZZ_RELEASE_ID:-}" "${PLOZZ_BUILD_NUMBER:-}" \
-    --arch "$arch" --public-key "$key"
+    --arch "$arch" --public-key "$key" ${validation[@]+"${validation[@]}"}
 out="$(mktemp -d "$derived/package-XXXXXXXX")"
 mkdir "$out/volume"
 ditto "$app" "$out/volume/Plozz.app"
@@ -167,7 +190,7 @@ git rev-parse HEAD > "$out/volume/Source-revision.txt"
 ln -s /Applications "$out/volume/Applications"
 dmg="$out/$name.dmg"
 hdiutil create -volname 'Plozz' -srcfolder "$out/volume" -format UDZO "$dmg"
-if [[ "$identity" != - ]]; then
+if [[ "$distribute" == true ]]; then
     codesign --sign "$identity" --timestamp "$dmg"
     xcrun notarytool submit "$dmg" "${notary_args[@]}" --wait --timeout 30m --output-format json > "$out/notarization.json"
     python3 - "$out/notarization.json" <<'PY'
@@ -181,14 +204,14 @@ PY
     xcrun stapler validate "$dmg"
     spctl --assess --type open --context context:primary-signature "$dmg"
 else
-    echo "Testing only: ad-hoc signed, not notarized. Do not publish."
+    echo "Testing only: disposable update key, not notarized. Do not publish."
 fi
 hdiutil verify -quiet "$dmg"
 (cd "$out" && shasum -a 256 "$name.dmg" > "$name.dmg.sha256")
 sparkle_tool() {
     local tool="$sparkle/bin/$1"
     shift
-    if [[ "$identity" == - ]]; then
+    if [[ "$distribute" == false ]]; then
         printf '%s' "${pair#* }" | "$tool" --ed-key-file - "$@"
     else
         "$tool" --account "$account" "$@"

@@ -39,8 +39,10 @@ unscoped items from older Mac builds, even if they use the same profile ID.
 When an existing iCloud-enabled installation switches namespaces it fetches
 the household and supported sign-ins before publishing, with a fresh local
 sync cursor. Previously unsynced credentials may need to be reconnected or
-transferred using **Import Setup**. Direct downloads support that transfer
-but do not have CloudKit access.
+transferred using **Import Setup**. Production Direct builds use the same
+CloudKit container and opt-in flow as TestFlight, but retain separate local
+storage and Sparkle updates. The original 80 and 80.1 DMGs and unsigned
+development configurations have no CloudKit access.
 
 The first released build sets a baseline without interrupting setup. Later
 updates show unseen Mac changes after setup and unlock. A pending setup request

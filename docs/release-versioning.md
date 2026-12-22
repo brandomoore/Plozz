@@ -130,10 +130,30 @@ Store and TestFlight use Apple's updater. Keep the pinned archive checksum
 and Sparkle license in sync when upgrading.
 
 The direct app uses `com.thatcube.Plozz.Direct` and a separate widget group.
-It keeps the original Intel sandbox, not the Store sandbox. It has no iCloud
-sync, push entitlement or private service configuration. Intel build 80
+It keeps the original Intel sandbox, not the Store sandbox. Builds 80 and 80.1
+shipped without iCloud. Future Developer ID builds require the same production
+CloudKit container and key-value store as the Apple app, and production push.
+Only the host receives those entitlements; the widget and Sparkle helpers
+do not. The DMGs still omit private service configuration. Intel build 80
 predates the updater and needs one manual replacement. Do not replace its
 assets or publish an Apple silicon build with its Intel-only notes.
+
+**Provisioning:** In Apple Developer, associate the explicit Direct App ID
+with the existing `iCloud.com.thatcube.Plozz` container and enable push.
+Do not create a Direct-specific container. Generate a Developer ID provisioning
+profile for the signing certificate **after** the association. Install it in
+Xcode and set `PLOZZ_DIRECT_PROFILE` to the installed `.provisionprofile` path
+or link it at `~/.config/plozz/mac-direct.provisionprofile`. Keep it outside Git.
+On renewal, update the link. An expired profile can prevent launch.
+
+Run `tools/build-mac-direct.sh arm64 --verify-cloud` and the same command
+with `x86_64` to check signing without notarization or upload. This verifies
+the profile before building and the embedded profile, host entitlements,
+widget isolation and signatures afterwards. These test DMGs use disposable
+update keys; do not distribute them. To verify real sync use a dedicated
+test iCloud account, opt in on a fresh installation and confirm the expected
+profiles, memberships and supported sign-ins arrive without resetting cloud
+data. A successful signing check alone does not establish a live transfer.
 
 For a separately approved direct release:
 

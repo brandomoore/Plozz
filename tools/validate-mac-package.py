@@ -1,12 +1,45 @@
 """Check the actual Mac app and widget in a TestFlight package or direct download."""
 
 import argparse
+from datetime import datetime, timezone
 from pathlib import Path
 import plistlib
 import re
 import subprocess
 import sys
 import tempfile
+from uuid import UUID
+
+
+DIRECT_ID = "com.thatcube.Plozz.Direct"
+CLOUD_CONTAINER = "iCloud.com.thatcube.Plozz"
+
+
+def validate_cloud(claims, team, *, profile=False):
+    services = claims.get("com.apple.developer.icloud-services")
+    kv = claims.get("com.apple.developer.ubiquity-kvstore-identifier")
+    if (claims.get("com.apple.application-identifier") != f"{team}.{DIRECT_ID}"
+            or claims.get("com.apple.developer.team-identifier") != team
+            or claims.get("com.apple.developer.icloud-container-identifiers") != [CLOUD_CONTAINER]
+            or claims.get("com.apple.developer.icloud-container-environment") != "Production"
+            or claims.get("com.apple.developer.aps-environment") != "production"
+            or not (services == ["CloudKit"] or (profile and services == "*"))
+            or not (kv == f"{team}.com.thatcube.Plozz" or (profile and kv == f"{team}.*"))):
+        raise ValueError("Direct Mac signing must authorize Plozz's production CloudKit container, key-value store and push.")
+
+
+def direct_profile(path, expected_team=None):
+    profile = plistlib.loads(subprocess.check_output(
+        ["security", "cms", "-D", "-i", str(path)], stderr=subprocess.PIPE, timeout=60))
+    team, = profile["TeamIdentifier"]
+    if (not re.fullmatch(r"[A-Z0-9]{10}", team) or (expected_team and team != expected_team)
+            or profile.get("Platform") != ["OSX"] or profile.get("ProvisionsAllDevices") is not True
+            or profile.get("ProvisionedDevices") or profile["Entitlements"].get("com.apple.security.get-task-allow")
+            or profile["ExpirationDate"].replace(tzinfo=timezone.utc) <= datetime.now(timezone.utc)):
+        raise ValueError("Expected an active Mac Developer ID provisioning profile.")
+    validate_cloud(profile["Entitlements"], team, profile=True)
+    UUID(profile["UUID"])
+    return profile["UUID"]
 
 
 def entitlements(bundle):
@@ -16,8 +49,8 @@ def entitlements(bundle):
     ))
 
 
-def validate_direct(app, release_id, build, arch, public_key):
-    identifier = "com.thatcube.Plozz.Direct"
+def validate_direct(app, release_id, build, arch, public_key, cloud_profile=None):
+    identifier = DIRECT_ID
     widgets = list((app / "Contents/PlugIns").glob("*.appex"))
     if len(widgets) != 1 or widgets[0].name != "PlozzMacWidgets.appex":
         raise ValueError("Expected one embedded Mac widget.")
@@ -38,6 +71,13 @@ def validate_direct(app, release_id, build, arch, public_key):
     groups = host.get("com.apple.security.application-groups", [])
     if len(groups) != 1 or not re.fullmatch(r"[A-Z0-9]{10}\." + re.escape(identifier), groups[0]):
         raise ValueError("Expected the isolated direct-download widget group.")
+    team = groups[0].split(".")[0]
+    if release_id and not cloud_profile:
+        raise ValueError("Direct release identity requires a Developer ID profile.")
+    if cloud_profile:
+        validate_cloud(host, team)
+        if direct_profile(app / "Contents/embedded.provisionprofile", team) != cloud_profile:
+            raise ValueError("The embedded Developer ID profile differs from the selected profile.")
     for key in ("network.client", "network.server", "files.user-selected.read-only"):
         if host.get("com.apple.security." + key) is not True:
             raise ValueError(f"Missing sandbox capability: {key}")
@@ -50,8 +90,9 @@ def validate_direct(app, release_id, build, arch, public_key):
                 or claims.get("com.apple.security.app-sandbox") is not True
                 or claims.get("com.apple.security.application-groups") != groups
                 or claims.get("com.apple.security.get-task-allow") or claims.get("get-task-allow")
-                or any(key.startswith(("com.apple.developer.icloud", "com.apple.developer.ubiquity"))
-                       or key.endswith("aps-environment") for key in claims)):
+                or ((bundle != app or not cloud_profile) and any(
+                    key.startswith(("com.apple.developer.icloud", "com.apple.developer.ubiquity"))
+                    or key.endswith("aps-environment") for key in claims))):
             raise ValueError(f"{bundle.name}: invalid direct-download identity or capabilities.")
         if any(value and key.endswith(("ClientID", "Secret", "APIKey", "BearerToken", "ProxyBaseURL", "DSN"))
                for key, value in info.items()):
@@ -59,9 +100,8 @@ def validate_direct(app, release_id, build, arch, public_key):
         if bundle == app and (info.get("PlozzReleaseID", "") != release_id
                               or info.get("PlozzReleaseChannel", "") != ("production" if release_id else "")):
             raise ValueError("Wrong direct-download release identity.")
-        if release_id:
-            team = groups[0].split(".")[0]
-            if info.get("CFBundleVersion") != build:
+        if cloud_profile:
+            if release_id and info.get("CFBundleVersion") != build:
                 raise ValueError(f"{bundle.name}: unexpected build.")
             subprocess.run(["codesign", "--verify", "--strict", "-R",
                             f'=anchor apple generic and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate leaf[subject.OU] = "{team}"',
@@ -109,13 +149,18 @@ def validate_payload(app, identifier, version, build, release_version, release_i
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    if sys.argv[1:2] == ["--direct-profile"]:
+        parser.add_argument("--direct-profile", type=Path, required=True)
+        print(direct_profile(parser.parse_args().direct_profile))
+        return
     if sys.argv[1:2] == ["--direct"]:
         parser.add_argument("--direct", nargs=3, required=True, metavar=("APP", "RELEASE_ID", "BUILD"))
         parser.add_argument("--arch", choices=("arm64", "x86_64"), required=True)
         parser.add_argument("--public-key", required=True)
+        parser.add_argument("--cloud-profile")
         args = parser.parse_args()
         app, release_id, build = args.direct
-        validate_direct(Path(app), release_id, build, args.arch, args.public_key)
+        validate_direct(Path(app), release_id, build, args.arch, args.public_key, args.cloud_profile)
         return
     parser.add_argument("package", type=Path)
     for key in ("identifier", "version", "build", "release_version", "release_id"):
