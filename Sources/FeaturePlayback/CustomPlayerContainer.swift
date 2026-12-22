@@ -690,15 +690,18 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
                 self.requestControlBarFocusUpdate()
             }
         )
-        let controls = themePalette.makeControls(model, actions, exitToSurface)
-        #if os(tvOS)
-        // The independent input host doesn't inherit the shell's presentation environment.
-        let host = UIHostingController(rootView: AnyView(controls
-            .environment(\.plozzHardwareTier, hardwareTier)
-            .environment(\.plozzReduceTransparency, reduceTransparency)))
-        #else
-        let host = UIHostingController(rootView: controls)
-        #endif
+        // None of the three independent hosts inherit the shell's presentation preferences.
+        func overlayHost(_ content: AnyView) -> UIHostingController<AnyView> {
+            #if os(tvOS)
+            UIHostingController(rootView: AnyView(content
+                .environment(\.plozzHardwareTier, hardwareTier)
+                .environment(\.plozzReduceTransparency, reduceTransparency)
+                .environment(\.plozzReducePanelGlass, hardwareTier.isLegacy || reduceTransparency)))
+            #else
+            UIHostingController(rootView: content)
+            #endif
+        }
+        let host = overlayHost(themePalette.makeControls(model, actions, exitToSurface))
         host.view.backgroundColor = .clear
         // Off until the viewer drops focus into the bar (swipe-down / Down).
         host.view.isUserInteractionEnabled = false
@@ -719,8 +722,8 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
 
         // Skip Intro/Credits overlay on top of the control bar. Off until a
         // segment becomes active and the viewer is on the scrub surface.
-        let skipHost = UIHostingController(
-            rootView: themePalette.makeSkipButton(
+        let skipHost = overlayHost(
+            themePalette.makeSkipButton(
                 model,
                 { [weak self] in self?.performSkip() },
                 { [weak self] destination in self?.dismissSkipButton(to: destination) },
@@ -737,8 +740,8 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
         skipButtonHost = skipHost
 
         // The card and segment button can coexist. Only the focused host accepts input.
-        let upNextCardHost = UIHostingController(
-            rootView: themePalette.makeUpNextCard(
+        let upNextCardHost = overlayHost(
+            themePalette.makeUpNextCard(
                 model,
                 { [weak self] in self?.playUpNext() },
                 { [weak self] destination in

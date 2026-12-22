@@ -142,7 +142,7 @@ private struct PlozzFrostedBorderModifier<S: InsettableShape>: ViewModifier {
 /// per-frame backdrop sample, NOT to stop being a surface — a flat black wash
 /// costs nothing and looks like a rectangle laid over the video.
 public enum PlozzFrostedSurface {
-    /// Resting transport controls and the unbuffered timeline over video.
+    /// Touch track opacity and the resting TV player level over black.
     public static let transportOpacity = 0.22
 
     /// For anything at rest: panels, cards, unfocused controls.

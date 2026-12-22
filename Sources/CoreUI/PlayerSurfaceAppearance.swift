@@ -27,20 +27,19 @@ public extension EnvironmentValues {
     #endif
 }
 
-public extension View {
-    #if os(tvOS)
-    @ViewBuilder
-    func playerTransportBackground(raised: Bool, reduceTransparency: Bool) -> some View {
-        let shape = Capsule()
-        let intensity = raised ? 0.36 : PlozzFrostedSurface.transportOpacity
-        if reduceTransparency {
-            background { shape.fill(Color(white: intensity)) }
-        } else {
-            background { shape.fill(.white.opacity(intensity)) }
-        }
+#if os(tvOS)
+public extension PlozzFrostedSurface {
+    /// Keep the timeline's level over black, but limit how much a bright frame
+    /// can wash out white text. One flat fill, without a backdrop filter.
+    static func playerFill(raised: Bool = false, reduceTransparency: Bool) -> Color {
+        let level = raised ? 0.36 : transportOpacity
+        let opacity = reduceTransparency ? 1.0 : (raised ? 0.92 : 0.85)
+        return Color(white: level / opacity).opacity(opacity)
     }
-    #endif
+}
+#endif
 
+public extension View {
     /// Scope television playback chrome, not the window or the browsing theme.
     @ViewBuilder
     func playerPlatformAppearance() -> some View {

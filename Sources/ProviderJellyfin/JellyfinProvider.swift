@@ -3054,14 +3054,18 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
     }()
 
     /// Parses a Jellyfin ISO-8601 timestamp (e.g. `LastPlayedDate`). Jellyfin
-    /// emits .NET-style 7-digit fractional seconds, which `ISO8601DateFormatter`
-    /// rejects, so the fraction is trimmed to 3 digits before parsing; a plain
-    /// (fraction-free) parse is tried as a fallback.
+    /// emits .NET-style 7-digit fractional seconds. Preserve millisecond
+    /// precision without running a regular expression for each library item.
     static func parseDate(_ raw: String?) -> Date? {
         guard var value = raw, !value.isEmpty else { return nil }
-        if let dot = value.range(of: #"\.\d+"#, options: .regularExpression) {
-            let digits = value[dot].dropFirst().prefix(3)
-            value.replaceSubrange(dot, with: "." + digits)
+        if let dot = value.firstIndex(of: ".") {
+            let fraction = value[value.index(after: dot)...].prefix { $0.isNumber }
+            if fraction.count > 3 {
+                value.removeSubrange(fraction.dropFirst(3).startIndex..<fraction.endIndex)
+            }
+            if let date = try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse(value) { return date }
+        } else if let date = try? Date.ISO8601FormatStyle().parse(value) {
+            return date
         }
         return iso8601Fractional.date(from: value) ?? iso8601Plain.date(from: value)
     }

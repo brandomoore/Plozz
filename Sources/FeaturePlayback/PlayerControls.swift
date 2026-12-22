@@ -631,13 +631,6 @@ struct PlayerControls: View {
             if case .button? = slot, castDetailPerson != nil, !isRestoringCastRow {
                 castCloseRequest &+= 1
             }
-            // `infoTabSettled` distinguishes "the tab has been focused for a beat"
-            // from "focus arrived on the tab in this very event". A move command and
-            // the focus change it causes land in the same turn, and the order isn't
-            // guaranteed — so an Up press walking a card button onto the tab could
-            // otherwise be mistaken for an Up press ON the tab, and would close the
-            // card the viewer was just entering. Settling one runloop turn later
-            // makes the two cases distinguishable without guessing at delivery order.
         }
         .onChange(of: openPanel) { _, panel in
             // Leaving Cast always returns it to the row, so reopening never lands
@@ -1320,7 +1313,6 @@ struct PlayerControls: View {
         // without this the other tab was a candidate mid-reveal.
         if let entryFocusTarget { return entryFocusTarget == .button(tab) }
         if Self.usesBottomCard(openPanel) {
-            guard isTabVisible(tab) else { return false }
             // A tab OTHER than the open one is reachable only from the tab row
             // itself, never from inside the card.
             //
@@ -1330,24 +1322,14 @@ struct PlayerControls: View {
             // correctly reached Cast. Narrowing the choice means the open tab is
             // the only candidate from inside the card, and its neighbour is
             // still one Left/Right away once focus is on the row.
-            if tab != openPanel, !isFocusOnTabRow { return false }
-            return true
+            if case .button? = focus { return true }
+            return tab == openPanel
         }
-        return entryFocusTarget == .button(tab)
-    }
-
-    /// Whether focus is on the tab row rather than inside the card below it.
-    private var isFocusOnTabRow: Bool {
-        if case .button? = focus { return true }
         return false
     }
 
     private var visibleCardTabs: [Category] {
         Category.visibleCardTabs(model: model, player: player)
-    }
-
-    private func isTabVisible(_ tab: Category) -> Bool {
-        visibleCardTabs.contains(tab)
     }
 
     /// The floating options menu (Subtitles · Audio · More), including the Subtitle
@@ -1497,8 +1479,21 @@ struct PlayerControls: View {
     /// one.
     @ViewBuilder
     private var cardContent: some View {
+        #if os(tvOS)
+        if parkedCardTab == .cast || parkedCardTab == .chapters {
+            PlayerRailFocus(model: model) { cardContent(focus: $0) }
+        } else {
+            cardContent(focus: $focus)
+        }
+        #else
+        cardContent(focus: $focus)
+        #endif
+    }
+
+    @ViewBuilder
+    private func cardContent(focus: FocusState<FocusSlot?>.Binding) -> some View {
         if parkedCardTab == .chapters, let player {
-            PlayerChapterPanel(model: model, spoilerSettings: player.spoilerSettings, focus: $focus) {
+            PlayerChapterPanel(model: model, spoilerSettings: player.spoilerSettings, focus: focus) {
                 player.seekToChapter($0)
                 closeInfoCard()
             }
@@ -1506,10 +1501,10 @@ struct PlayerControls: View {
             PlayerSequencePanel(
                 player: player,
                 source: parkedCardTab == .playlist ? .playlist : .episodes,
-                focus: $focus
+                focus: focus
             )
         } else if parkedCardTab == .continueWatching, let player {
-            PlayerSequencePanel(player: player, source: .continueWatching, focus: $focus)
+            PlayerSequencePanel(player: player, source: .continueWatching, focus: focus)
         } else if parkedCardTab == .cast {
             // Deliberately NOT clipped, unlike Info. The cast row is a set of
             // separate cards that GROW on focus, and clipping to the stage sliced
@@ -1520,7 +1515,7 @@ struct PlayerControls: View {
             // forces Info's clip can never escape here.
             CastPanelView(
                 model: model,
-                focus: $focus,
+                focus: focus,
                 detailPerson: $castDetailPerson,
                 closeRequest: $castCloseRequest,
                 isCardOpen: infoMode,
@@ -1550,7 +1545,7 @@ struct PlayerControls: View {
         } else {
             // Hide parked glass shadows without cutting off the visible song's
             // focus lift. Keep one view identity through the reveal.
-            InfoPanelView(model: model, actions: actions, focus: $focus, onClose: closeInfoCard)
+            InfoPanelView(model: model, actions: actions, focus: focus, onClose: closeInfoCard)
                 .clipShape(RoundedRectangle(
                     cornerRadius: PlozzTheme.Metrics.playerPanelCornerRadius,
                     style: .continuous
@@ -1855,6 +1850,37 @@ struct PlayerControls: View {
 }
 
 #if os(tvOS)
+/// Horizontal moves belong to the open rail. The tabs need to know when focus
+/// leaves and returns, not which of the rail's cells currently owns it.
+private struct PlayerRailFocus<Content: View>: View {
+    let model: PlayerControlsModel
+    @ViewBuilder var content: (FocusState<PlayerControls.FocusSlot?>.Binding) -> Content
+    @FocusState private var focus: PlayerControls.FocusSlot?
+    @Namespace private var scope
+
+    var body: some View {
+        RailContent(owner: Owner(id: scope, focus: $focus), content: content)
+            .onChange(of: focus) { _, slot in
+                if slot != nil { model.controlBarActivity &+= 1 }
+            }
+    }
+
+    // Compare the binding's lifetime, not its current value. The buttons
+    // subscribe to focus individually; other rail inputs must still update.
+    private struct Owner: Equatable {
+        let id: Namespace.ID
+        let focus: FocusState<PlayerControls.FocusSlot?>.Binding
+        static func == (lhs: Self, rhs: Self) -> Bool { lhs.id == rhs.id }
+    }
+
+    private struct RailContent: View {
+        let owner: Owner
+        @ViewBuilder var content: (FocusState<PlayerControls.FocusSlot?>.Binding) -> Content
+
+        var body: some View { content(owner.focus) }
+    }
+}
+
 /// Reserve the card's layout without initializing its optional content on transport entry.
 struct PlayerControlsCardStage<Content: View>: View {
     let isPresented: Bool

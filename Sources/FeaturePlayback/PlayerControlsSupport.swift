@@ -416,8 +416,8 @@ public struct PlayerScrubTrackSurface: View {
             #endif
         } else {
             #if os(tvOS)
-            Color.clear
-                .playerTransportBackground(raised: false, reduceTransparency: reduceTransparency)
+            Capsule()
+                .fill(PlozzFrostedSurface.playerFill(reduceTransparency: reduceTransparency))
                 .frame(height: height)
             #else
             Capsule()
@@ -441,19 +441,18 @@ public struct PlayerGlassCircleSurface: View {
         let shape = Circle()
         if grouped {
             Color.clear
-        } else if reducePanelGlass || reduceTransparency {
-            shape
-                .fill(.clear)
-                .plozzFrostedBackground(shape)
-                .plozzFrostedBorder(shape)
-        } else if #available(iOS 26.0, tvOS 26.0, *) {
+        } else if #available(iOS 26.0, tvOS 26.0, *), !reducePanelGlass, !reduceTransparency {
             #if os(iOS)
             PlayerNativeGlassSurface(shape, glass: .clear)
             #else
             PlayerNativeGlassSurface(shape)
             #endif
         } else {
+            #if os(tvOS)
+            shape.fill(PlozzFrostedSurface.playerFill(reduceTransparency: reduceTransparency))
+            #else
             shape.fill(.clear).plozzFrostedBackground(shape).plozzFrostedBorder(shape)
+            #endif
         }
     }
 }
@@ -521,6 +520,7 @@ struct PlayerTabButtonStyle: ButtonStyle {
     /// tree stays a stable shape mid-swipe.
     @Environment(\.plozzReducePanelGlass) private var reducePanelGlass
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.plozzPrefersFlatCompositing) private var flatCompositing
 
     func makeBody(configuration: Configuration) -> some View {
         // ONE geometry for both states: the label, font and padding are applied
@@ -554,7 +554,7 @@ struct PlayerTabButtonStyle: ButtonStyle {
             //
             // Both selected states retain the same untinted glass.
             .scaleEffect(configuration.isPressed ? 1.02 : (focused ? 1.08 : 1))
-            .animation(.easeOut(duration: 0.15), value: focused)
+            .animation(flatCompositing ? nil : .easeOut(duration: 0.15), value: focused)
             // The press scale needs a curve of its OWN, and this is the whole
             // reason the tapped tab looked slower than the one beside it.
             //
@@ -573,25 +573,20 @@ struct PlayerTabButtonStyle: ButtonStyle {
         let shape = Capsule(style: .continuous)
         if focused {
             shape.fill(Color.primary)
-        } else if reducePanelGlass || reduceTransparency {
-            #if os(tvOS)
-            Color.clear.playerTransportBackground(raised: selected, reduceTransparency: reduceTransparency)
-            #else
-            shape
-                .fill(.clear)
-                .plozzFrostedBackground(shape, raised: selected)
-                .plozzFrostedBorder(shape)
-            #endif
-        } else if !reduceTransparency, #available(iOS 26.0, tvOS 26.0, *) {
+        } else if #available(iOS 26.0, tvOS 26.0, *), !reducePanelGlass, !reduceTransparency {
             #if os(tvOS)
             PlayerNativeGlassSurface(shape, glass: selected ? .regular.tint(.white.opacity(0.30)) : .regular)
             #else
             PlayerNativeGlassSurface(shape)
             #endif
         } else {
+            #if os(tvOS)
+            shape.fill(PlozzFrostedSurface.playerFill(raised: selected, reduceTransparency: reduceTransparency))
+            #else
             shape.fill(.clear)
                 .plozzFrostedBackground(shape, raised: selected)
                 .plozzFrostedBorder(shape)
+            #endif
         }
     }
 }
@@ -650,11 +645,7 @@ struct PanelGlassBackground: ViewModifier {
 
     func body(content: Content) -> some View {
         Group {
-            if reducePanelGlass || reduceTransparency {
-                content
-                    .plozzFrostedBackground(shape)
-                    .plozzFrostedBorder(shape)
-            } else if #available(iOS 26.0, tvOS 26.0, *) {
+            if #available(iOS 26.0, tvOS 26.0, *), !reducePanelGlass, !reduceTransparency {
                 #if os(iOS)
                 content.background { PlayerNativeGlassSurface(shape, glass: mediaGlass ? .clear : .regular) }
                 #else
@@ -664,7 +655,11 @@ struct PanelGlassBackground: ViewModifier {
                 #endif
             } else {
                 content
+                    #if os(tvOS)
+                    .background { shape.fill(PlozzFrostedSurface.playerFill(reduceTransparency: reduceTransparency)) }
+                    #else
                     .plozzFrostedBackground(shape)
+                    #endif
                     .plozzFrostedBorder(shape)
             }
         }

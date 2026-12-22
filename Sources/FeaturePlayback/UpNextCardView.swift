@@ -211,7 +211,8 @@ struct UpNextCardView: View {
 /// a contrasting ring and lift. The fallback follows the app's appearance.
 struct PlayerOverVideoCardStyle: ButtonStyle {
     @Environment(\.plozzPrefersFlatCompositing) private var flatCompositing
-    let focused: Bool
+    @Environment(\.isFocused) private var nativeFocus
+    var focused: Bool? = nil
     let cornerRadius: CGFloat
     /// How far the card grows on focus.
     ///
@@ -240,6 +241,7 @@ struct PlayerOverVideoCardStyle: ButtonStyle {
     }
 
     func makeBody(configuration: Configuration) -> some View {
+        let focused = focused ?? nativeFocus
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         return configuration.label
             .background {
@@ -275,7 +277,6 @@ struct PlayerOverVideoCardStyle: ButtonStyle {
 /// that isn't a button — the cast detail, which the row's card grows into — can
 /// wear exactly the same one rather than an approximation of it.
 struct PlayerOverVideoSurface: View {
-    @Environment(\.plozzPrefersFlatCompositing) private var flatCompositing
     var focused: Bool = false
     let cornerRadius: CGFloat
     var mediaGlass = false
@@ -295,23 +296,7 @@ struct PlayerOverVideoSurface: View {
 
     @ViewBuilder
     private func surface(_ shape: RoundedRectangle) -> some View {
-        let scrim = shape.fill(colorScheme == .light
-            ? PlozzFrostedSurface.fill(colorScheme: .light, raised: focused)
-            : .black.opacity(focused ? 0.72 : 0.55))
-        if reduceTransparency {
-            #if os(tvOS)
-            shape.fill(Color(white: focused ? 0.24 : 0.10))
-            #else
-            scrim
-            #endif
-        } else if flatCompositing && reducePanelGlass {
-            shape.fill(PlozzFrostedSurface.fill(colorScheme: colorScheme, raised: focused))
-        } else if reducePanelGlass {
-            shape
-                .fill(.clear)
-                .plozzFrostedBackground(shape, raised: focused)
-                .plozzFrostedBorder(shape, visible: !focused)
-        } else if #available(iOS 26.0, tvOS 26.0, *) {
+        if #available(iOS 26.0, tvOS 26.0, *), !reducePanelGlass, !reduceTransparency {
             // Glass at rest as well as on focus — a card over live video is what
             // the material is for, and showing it only on focus is why this read
             // as a flat scrim. Drawn as a background underlay rather than wrapped
@@ -323,7 +308,19 @@ struct PlayerOverVideoSurface: View {
             PlayerNativeGlassSurface(shape)
             #endif
         } else {
-            scrim
+            #if os(tvOS)
+            shape.fill(PlozzFrostedSurface.playerFill(raised: focused, reduceTransparency: reduceTransparency))
+            #else
+            if reducePanelGlass && !reduceTransparency {
+                shape.fill(.clear)
+                    .plozzFrostedBackground(shape, raised: focused)
+                    .plozzFrostedBorder(shape, visible: !focused)
+            } else {
+                shape.fill(colorScheme == .light
+                    ? PlozzFrostedSurface.fill(colorScheme: .light, raised: focused)
+                    : .black.opacity(focused ? 0.72 : 0.55))
+            }
+            #endif
         }
     }
 }

@@ -40,20 +40,24 @@ private struct PlayerGlassButtonModifier: ViewModifier {
 
     func body(content: Content) -> some View {
         Group {
-            if reducePanelGlass || reduceTransparency {
-                content.buttonStyle(PlayerFrostedButtonStyle(prominent: prominent, iconOnly: iconOnly))
-            } else if #available(iOS 26.0, tvOS 26.0, *) {
+            if #available(iOS 26.0, tvOS 26.0, *), !reducePanelGlass, !reduceTransparency {
                 if prominent {
                     content.buttonStyle(.glassProminent)
                 } else {
                     content.buttonStyle(.glass)
                 }
             } else {
-                if prominent {
+                #if os(tvOS)
+                content.buttonStyle(PlayerFrostedButtonStyle(prominent: prominent, iconOnly: iconOnly))
+                #else
+                if reducePanelGlass || reduceTransparency {
+                    content.buttonStyle(PlayerFrostedButtonStyle(prominent: prominent, iconOnly: iconOnly))
+                } else if prominent {
                     content.buttonStyle(.borderedProminent)
                 } else {
                     content.buttonStyle(.bordered)
                 }
+                #endif
             }
         }
         .playerPlatformAppearance()
@@ -86,7 +90,7 @@ private struct PlayerFrostedButtonStyle: ButtonStyle {
                     shape.fill(Color.primary)
                 } else {
                     #if os(tvOS)
-                    Color.clear.playerTransportBackground(raised: prominent, reduceTransparency: reduceTransparency)
+                    shape.fill(PlozzFrostedSurface.playerFill(raised: prominent, reduceTransparency: reduceTransparency))
                     #else
                     Color.clear.plozzFrostedBackground(shape, raised: prominent)
                     #endif

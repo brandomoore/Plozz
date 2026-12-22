@@ -131,7 +131,6 @@ private struct PlayerChapterButton: View {
     private var chapterButton: some View {
         Button(action: action) { content }
             .buttonStyle(PlayerOverVideoCardStyle(
-                focused: focus == .chapter(chapter.id),
                 cornerRadius: cornerRadius,
                 focusScale: metrics.isVertical ? 1 : 1.10,
                 pressScale: metrics.isVertical ? 0.98 : 1,

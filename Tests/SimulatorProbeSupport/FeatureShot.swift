@@ -11,6 +11,8 @@ struct FeatureShot: View {
     var body: some View {
         switch name {
         #if os(tvOS)
+        case "view.player-legacy", "view.player-solid", "view.player-glass":
+            PlayerMotionReview(name: name, mounted: mounted)
         case "view.music-rail": ready(MusicAlbumProbe(style: .rail))
         case "view.music-top": ready(MusicAlbumProbe(style: .tabBar))
         case "view.music-sidebar": ready(MusicAlbumProbe(style: .sidebar))

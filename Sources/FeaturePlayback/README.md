@@ -3100,13 +3100,17 @@ The horizontal Cast row realizes only nearby faces on its first visit instead
 of constructing all twenty glass cards. Its fixed-height lazy row remains
 mounted underneath person details, preserving the scroll offset and native
 return-focus target after a deep drill; no artwork prewarming is required.
-The subtitle track menu resolves only its selected track when it opens.
+Cast and Chapters track horizontal focus inside the open row, without rebuilding
+the tab bar for every move. Info actions read their own focus and expand without
+animating their width on legacy TVs. The subtitle track menu realizes rows lazily
+when it opens at the top, but mounts a deeper selection before handing it focus.
 System-caption font resolution belongs to the font editor, not track-list focus.
 Panel glass is rendered on a separate background layer, not around the changing
-content subtree. The independent TV controls host receives the shell's hardware
-tier and effective Reduce Transparency setting. On Apple TV HD and first-generation
+content subtree. The independent TV controls, Skip and Up Next hosts receive the
+shell's hardware tier and effective Reduce Transparency setting. On Apple TV HD and first-generation
 Apple TV 4K, the player uses flat surfaces, shadow-free media cards and a shorter
-Info reveal. Resting tabs and transport buttons match the unbuffered timeline.
+Info reveal. Resting tabs, panels, media cards and buttons share the unbuffered
+timeline's fill, with limited video bleed on bright frames.
 Reduce Transparency takes precedence. Other supported devices retain native glass;
 source format and bitrate do not select the material. TV media cards keep the focus
 ring and lift without a second shadow over the glass. The Cast row sizes its

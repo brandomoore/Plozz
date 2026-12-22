@@ -1339,6 +1339,48 @@ final class ShowcaseNavigationTests: XCTestCase {
         add(screenshot)
     }
 
+    func testLegacyContinueWatchingReversesAcrossTheWindowBoundary() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")
+        app.launchArguments = [
+            "--production-home-fixture", "--pinned-home", "--hero-showcase-home",
+            "--cached-home-hero", "--distinct-home-artwork", "--home-performance-fixture",
+            "-PlozzHardwareTier", "legacy"
+        ]
+        app.launch()
+        defer { app.terminate() }
+        let hero = app.buttons["home-hero-action-row"]
+        XCTAssertTrue(hero.waitForExistence(timeout: 30))
+        XCTAssertTrue(hero.wait(for: \.hasFocus, toEqual: true, timeout: 10))
+        let remote = XCUIRemote.shared
+        remote.press(.down)
+        waitForStableCard(in: app)
+        XCTAssertEqual(focusedCard(in: app).label, "Fixture movie 0")
+        for _ in 0..<34 { remote.press(.right) }
+        waitForStableCard(in: app)
+        XCTAssertEqual(focusedCard(in: app).label, "Fixture movie 34")
+        for _ in 0..<32 { remote.press(.left) }
+        waitForStableCard(in: app)
+        let card = focusedCard(in: app)
+        XCTAssertEqual(card.label, "Fixture movie 2")
+        XCTAssertTrue(card.isHittable)
+        XCTAssertTrue(app.frame.contains(card.frame))
+        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        screenshot.name = "Legacy Showcase after reversing"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+        for _ in 0..<4 {
+            remote.press(.right, forDuration: 4)
+            waitForStableCard(in: app)
+            if focusedCard(in: app).label == "Fixture movie 74" { break }
+        }
+        XCTAssertEqual(focusedCard(in: app).label, "Fixture movie 74")
+        remote.press(.left, forDuration: 2)
+        waitForStableCard(in: app)
+        XCTAssertNotEqual(focusedCard(in: app).label, "Fixture movie 74")
+        XCTAssertTrue(app.frame.contains(focusedCard(in: app).frame))
+    }
+
     func testHorizontalRowAndHeroAnchorsStayFixed() throws {
         let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")
         app.launchArguments = [

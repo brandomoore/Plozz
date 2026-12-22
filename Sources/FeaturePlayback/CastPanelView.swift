@@ -495,18 +495,13 @@ struct CastPanelView: View {
             LazyHStack(spacing: metrics.columnSpacing) {
                 ForEach(Array(people.enumerated()), id: \.element.id) { index, person in
                     Button { openDetail(person, at: index) } label: {
-                        CastFaceCard(
-                            person: person,
-                            width: faceWidth,
-                            focused: focus == .castMember(index)
-                        )
+                        CastFaceCard(person: person, width: faceWidth)
                     }
                     // The same treatment as the Up Next card — the shared style
                     // for a card floating over live video, rather than the
                     // browsing-card glass, whose light fill changes the card's
                     // colour against arbitrary footage.
                     .buttonStyle(PlayerOverVideoCardStyle(
-                        focused: focus == .castMember(index),
                         cornerRadius: metrics.panelCornerRadius,
                         focusScale: CastFaceCard.focusScale,
                         // No depress. This card is what the detail pane grows
@@ -577,9 +572,9 @@ struct CastPanelView: View {
 private struct CastFaceCard: View {
     @Environment(\.playerControlForeground) private var foreground
     @Environment(\.playerCardMetrics) private var metrics
+    @Environment(\.isFocused) private var focused
     let person: MediaPerson
     let width: CGFloat
-    let focused: Bool
 
     /// The labels' own inset, which is narrower — they may run closer to the
     /// card's edge than the circle does.

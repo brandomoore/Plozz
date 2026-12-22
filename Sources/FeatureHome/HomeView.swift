@@ -534,7 +534,8 @@ public struct HomeView: View {
             )
             let presentationRows = viewModel.presentationRows(
                 rows: rows, content: content, visibility: visibility.visibility, liveTV: liveTV,
-                presentation: libraryPresentation?.settings ?? .default
+                presentation: libraryPresentation?.settings ?? .default,
+                showsEmptySectionMessages: focusHeroSettings == nil
             )
             let heroContent = HomeHeroLaunchPolicy.content(
                 content,
@@ -616,7 +617,7 @@ public struct HomeView: View {
             Group {
                 if let focusHeroSettings {
                     focusHeroHome(
-                        rows: rows, content: content, settings: focusHeroSettings,
+                        rows: presentationRows, content: content, settings: focusHeroSettings,
                         discoverItems: displayHeroItems,
                         showsFeaturedHero: heroSlotState != .hidden,
                         discoverState: HomeHeroSlotState.resolve(
@@ -927,14 +928,11 @@ public struct HomeView: View {
                 }
             }
         }
-        .onReceive(
-            NotificationCenter.default.publisher(
-                for: .universalWatchlistDidChange
-            )
-        ) { _ in
-            refreshHeroSourceEligibility()
-            watchlistIntentRevision &+= 1
-            viewModel.scheduleDurableWatchlistRefresh()
+        .background {
+            HomeWatchlistRefreshObserver(viewModel: viewModel) {
+                refreshHeroSourceEligibility()
+                watchlistIntentRevision &+= 1
+            }
         }
         .onReceive(
             NotificationCenter.default.publisher(
@@ -944,35 +942,6 @@ public struct HomeView: View {
             refreshHeroSourceEligibility()
             watchlistIntentRevision &+= 1
         }
-        .onReceive(
-            NotificationCenter.default.publisher(
-                for: .universalWatchlistCacheDidLoad
-            )
-        ) { _ in
-            // Startup cache is already in memory, but it can arrive just after
-            // Home becomes interactive. Publishing it immediately rebuilt the row
-            // under someone who started holding RIGHT on the first frame: focus
-            // stopped, then the rail visibly reloaded. Use the same pending fold
-            // as ordinary Watchlist changes. With no input it still lands after
-            // 350ms; every move re-arms it until navigation settles.
-            refreshHeroSourceEligibility()
-            watchlistIntentRevision &+= 1
-            viewModel.scheduleDurableWatchlistRefresh()
-        }
-        .onReceive(
-            NotificationCenter.default.publisher(
-                for: .universalWatchlistLoadingProgressDidChange
-            )
-        ) { _ in
-            if mediaItemActionHandler?.isDurableWatchlistPresentationReady() == true,
-               mediaItemActionHandler?.durableWatchlistLoadingTargetCount() == nil {
-                refreshHeroSourceEligibility()
-                watchlistIntentRevision &+= 1
-            }
-            viewModel.refreshWatchlistLoadingProgress()
-        }
-        // New content that lands while the viewer sits on Home appears without a
-        // navigation round trip. Zero-size and render-isolated — see the type.
         .onMoveCommand { _ in
             navigationActivity.recordInteraction()
             viewModel.noteHomeNavigationInteraction()
@@ -1674,8 +1643,7 @@ public struct HomeView: View {
     /// Home's rows in the order the classic layout shows them, merged or per
     /// library, each paired with what the hero needs to know about it.
     private func focusHomeRows(
-        rows: [HomeRow],
-        content: HomeViewModel.Content,
+        rows: [HomePresentationRow],
         discoverItems: [MediaItem],
         discoverState: HomeHeroSlotState
     ) -> [(row: FocusHeroRow, source: FocusHomeRowSource)] {
@@ -1702,10 +1670,7 @@ public struct HomeView: View {
             )
         }
         var result: [(row: FocusHeroRow, source: FocusHomeRowSource)] = []
-        for presentation in viewModel.presentationRows(
-            rows: rows, content: content, visibility: visibility.visibility, liveTV: liveTV,
-            presentation: libraryPresentation?.settings ?? .default, showsEmptySectionMessages: false
-        ) {
+        for presentation in rows {
             switch presentation.source {
             case let .home(row): result.append(entry(row, presentation: presentation))
             case let .releases(releases):
@@ -1822,7 +1787,7 @@ public struct HomeView: View {
 
     @ViewBuilder
     private func focusHeroHome(
-        rows: [HomeRow],
+        rows: [HomePresentationRow],
         content: HomeViewModel.Content,
         settings: HeroSettings,
         discoverItems: [MediaItem],
@@ -1832,7 +1797,6 @@ public struct HomeView: View {
         #if os(tvOS)
         let entries = focusHomeRows(
             rows: rows,
-            content: content,
             discoverItems: discoverItems,
             discoverState: discoverState
         )
@@ -1945,7 +1909,10 @@ public struct HomeView: View {
                         showsSeriesArtwork: visibility.continueWatchingUsesSeriesArtwork,
                         onFocusEntered: reporter.entered,
                         onFocusChange: onFocusChange,
-                        onCardFocused: reporter.cardFocused,
+                        onCardFocused: { item in
+                            viewModel.noteHomeNavigationInteraction()
+                            reporter.cardFocused(item)
+                        },
                         loadingPlaceholderCount: row.loadingPlaceholderCount,
                         reservesLoadingFocus: reservesLoadingFocus,
                         playsOnSelect: row.playsOnSelect(continueWatchingAction: visibility.continueWatchingAction),
@@ -2419,16 +2386,45 @@ enum HomeHeroDisplayResolver {
     }
 }
 
-/// A Home "Libraries" tile. Mirrors `PosterCardView`'s landscape (medium-card)
-/// chrome exactly — same glass surface, media inset, corner radii and focus
-/// lift — so a library tile sits flush with the Continue Watching / Latest cards
-/// and with the loading skeleton (which renders the same medium card). This is
-/// what makes a library's corner radius match every other card on Home.
-///
-/// Libraries frequently ship **no** artwork (notably Plex sections, which return
-/// a bare gray box), so the empty state is a themed accent→surface gradient with
-/// a large, low-contrast per-kind glyph rather than a flat fill — an imageless
-/// library still reads as an intentional, on-brand tile.
+/// Remote membership updates can arrive in bursts during startup. Keep their
+/// invalidations off the focused row; local button intent stays immediate.
+private struct HomeWatchlistRefreshObserver: View {
+    let viewModel: HomeViewModel
+    let refreshMembership: @MainActor () -> Void
+    @Environment(\.mediaItemActionHandler) private var handler
+    @Environment(\.plozzPrefersFlatCompositing) private var legacyTV
+    @State private var revision: Int?
+
+    var body: some View {
+        Color.clear.frame(width: 0, height: 0)
+            .onReceive(NotificationCenter.default.publisher(for: .universalWatchlistDidChange)) { _ in
+                membershipChanged()
+                viewModel.scheduleDurableWatchlistRefresh()
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .universalWatchlistCacheDidLoad)) { _ in
+                membershipChanged()
+                viewModel.scheduleDurableWatchlistRefresh()
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .universalWatchlistLoadingProgressDidChange)) { _ in
+                if handler?.isDurableWatchlistPresentationReady() == true,
+                   handler?.durableWatchlistLoadingTargetCount() == nil {
+                    membershipChanged()
+                }
+                viewModel.refreshWatchlistLoadingProgress()
+            }
+            .task(id: revision) {
+                guard revision != nil else { return }
+                do { try await viewModel.waitForHomeNavigationToSettle() } catch is CancellationError { return }
+                catch { assertionFailure("Unexpected Home navigation error: \(error)"); return }
+                revision = nil
+                refreshMembership()
+            }
+    }
+
+    private func membershipChanged() {
+        if legacyTV { revision = (revision ?? 0) &+ 1 } else { refreshMembership() }
+    }
+}
 
 /// Keeps Home current while the viewer sits on it: polls the share catalogs, and
 /// reloads when a scan finishes.
@@ -2657,6 +2653,16 @@ struct HomeLibrariesRow: View {
     }
 }
 
+/// A Home "Libraries" tile. Mirrors `PosterCardView`'s landscape (medium-card)
+/// chrome exactly — same glass surface, media inset, corner radii and focus
+/// lift — so a library tile sits flush with the Continue Watching / Latest cards
+/// and with the loading skeleton (which renders the same medium card). This is
+/// what makes a library's corner radius match every other card on Home.
+///
+/// Libraries frequently ship **no** artwork (notably Plex sections, which return
+/// a bare gray box), so the empty state is a themed accent→surface gradient with
+/// a large, low-contrast per-kind glyph rather than a flat fill — an imageless
+/// library still reads as an intentional, on-brand tile.
 struct LibraryCardView: View {
     let aggregated: AggregatedLibrary
     let subtitle: String   // l10n:content — library card subtitle from the server

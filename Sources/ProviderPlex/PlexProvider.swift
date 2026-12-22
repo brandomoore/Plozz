@@ -1098,7 +1098,8 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryCatalogCandida
             let container = try await client.sectionItems(
                 sectionID: containerID, type: type, start: page.startIndex,
                 size: page.limit, sort: page.sort, filters: page.filters, genreID: genreID,
-                includeCollections: page.usesServerCollections(for: kind)
+                includeCollections: page.usesServerCollections(for: kind),
+                includeStreams: kind != .series && !IdentityEnrichment.isBackgroundScan
             )
             if page.usesServerCollections(for: kind) {
                 try Self.validateCollectionPage(container, startIndex: page.startIndex)
