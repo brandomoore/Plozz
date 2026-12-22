@@ -252,18 +252,18 @@ It's free either way.
 Thank you to the people helping improve Plozz.
 
 <p>
-  <a href="https://github.com/tresby"><img src="docs/assets/contributors/profiles/tresby.png" width="146" alt="tresby" /></a>
-  <a href="https://github.com/moofone"><img src="docs/assets/contributors/profiles/moofone.png" width="146" alt="moofone" /></a>
-  <a href="https://github.com/kristofferR"><img src="docs/assets/contributors/profiles/kristofferR.png" width="146" alt="kristofferR" /></a>
-  <a href="https://github.com/mossline"><img src="docs/assets/contributors/profiles/mossline.png" width="146" alt="mossline" /></a>
-  <a href="https://github.com/MargeyShah"><img src="docs/assets/contributors/profiles/MargeyShah.png" width="146" alt="MargeyShah" /></a>
-  <a href="https://github.com/lenisko"><img src="docs/assets/contributors/profiles/lenisko.png" width="146" alt="lenisko" /></a>
-  <a href="https://github.com/Fletcher-Alderton"><img src="docs/assets/contributors/profiles/Fletcher-Alderton.png" width="146" alt="Fletcher-Alderton" /></a>
-  <a href="https://github.com/gbballpack"><img src="docs/assets/contributors/profiles/gbballpack.png" width="146" alt="gbballpack" /></a>
-  <a href="https://github.com/pkajaba"><img src="docs/assets/contributors/profiles/pkajaba.png" width="146" alt="pkajaba" /></a>
-  <a href="https://github.com/sumps71"><img src="docs/assets/contributors/profiles/sumps71.png" width="146" alt="sumps71" /></a>
-  <a href="https://github.com/teymourb"><img src="docs/assets/contributors/profiles/teymourb.png" width="146" alt="teymourb" /></a>
-  <a href="https://github.com/tobiasosDev"><img src="docs/assets/contributors/profiles/tobiasosDev.png" width="146" alt="tobiasosDev" /></a>
+  <a href="https://github.com/tresby"><img src="docs/assets/contributors/profiles/tresby.png" width="148" alt="tresby" /></a>
+  <a href="https://github.com/moofone"><img src="docs/assets/contributors/profiles/moofone.png" width="148" alt="moofone" /></a>
+  <a href="https://github.com/kristofferR"><img src="docs/assets/contributors/profiles/kristofferR.png" width="148" alt="kristofferR" /></a>
+  <a href="https://github.com/mossline"><img src="docs/assets/contributors/profiles/mossline.png" width="148" alt="mossline" /></a>
+  <a href="https://github.com/MargeyShah"><img src="docs/assets/contributors/profiles/MargeyShah.png" width="148" alt="MargeyShah" /></a>
+  <a href="https://github.com/lenisko"><img src="docs/assets/contributors/profiles/lenisko.png" width="148" alt="lenisko" /></a>
+  <a href="https://github.com/Fletcher-Alderton"><img src="docs/assets/contributors/profiles/Fletcher-Alderton.png" width="148" alt="Fletcher-Alderton" /></a>
+  <a href="https://github.com/gbballpack"><img src="docs/assets/contributors/profiles/gbballpack.png" width="148" alt="gbballpack" /></a>
+  <a href="https://github.com/pkajaba"><img src="docs/assets/contributors/profiles/pkajaba.png" width="148" alt="pkajaba" /></a>
+  <a href="https://github.com/sumps71"><img src="docs/assets/contributors/profiles/sumps71.png" width="148" alt="sumps71" /></a>
+  <a href="https://github.com/teymourb"><img src="docs/assets/contributors/profiles/teymourb.png" width="148" alt="teymourb" /></a>
+  <a href="https://github.com/tobiasosDev"><img src="docs/assets/contributors/profiles/tobiasosDev.png" width="148" alt="tobiasosDev" /></a>
 </p>
 
 [Contributions and original references](CONTRIBUTORS.md) ·

@@ -1,5 +1,5 @@
 {
-  "purpose": "Source portraits for the README contributor links. The profiles/ images pair each portrait with its GitHub username on a rounded background.",
+  "purpose": "Source portraits for the README contributor links. The profiles/ tiles center each portrait above its GitHub username on a flat #12171e background with a #30363d border and a one-pixel wordmark-color ring at 25% opacity.",
   "treatment": "Centered circular crops with transparent, antialiased edges; no other artwork changes.",
   "rights": "Profile images belong to their respective owners. Plozz's license does not relicense these images.",
   "retrievedOn": "2026-11-16",
