@@ -1,4 +1,5 @@
 import importlib.util
+from datetime import datetime
 from pathlib import Path
 import plistlib
 import tempfile
@@ -13,6 +14,40 @@ SPEC.loader.exec_module(PACKAGE)
 
 
 class MacPackageTests(unittest.TestCase):
+    def test_direct_profile_must_authorize_the_existing_production_container(self):
+        team = "ABCDE12345"
+        claims = {
+            "com.apple.application-identifier": team + ".com.thatcube.Plozz.Direct",
+            "com.apple.developer.team-identifier": team,
+            "com.apple.developer.icloud-container-identifiers": ["iCloud.com.thatcube.Plozz"],
+            "com.apple.developer.icloud-container-environment": "Production",
+            "com.apple.developer.aps-environment": "production",
+            "com.apple.developer.icloud-services": "*",
+            "com.apple.developer.ubiquity-kvstore-identifier": team + ".*",
+        }
+        profile = {"TeamIdentifier": [team], "Platform": ["OSX"], "ProvisionsAllDevices": True,
+                   "ExpirationDate": datetime(2099, 1, 1), "Entitlements": claims,
+                   "UUID": "abcdef01-1234-4567-89ab-123456789012"}
+        with patch.object(PACKAGE.subprocess, "check_output", side_effect=lambda *a, **kw: plistlib.dumps(profile)):
+            self.assertEqual(PACKAGE.direct_profile("fixture", team), profile["UUID"])
+            for obj, key, value in [
+                (profile, "ExpirationDate", datetime(2000, 1, 1)),
+                (profile, "ProvisionsAllDevices", False),
+                (claims, "com.apple.developer.icloud-container-identifiers", []),
+                (claims, "com.apple.developer.icloud-container-identifiers", ["iCloud.com.thatcube.Plozz.Direct"]),
+                (claims, "com.apple.developer.icloud-container-environment", "Development"),
+                (claims, "com.apple.developer.aps-environment", "development"),
+                (claims, "com.apple.application-identifier", team + ".com.thatcube.Plozz"),
+            ]:
+                with self.subTest(key=key, value=value), patch.dict(obj, {key: value}), self.assertRaises(ValueError):
+                    PACKAGE.direct_profile("fixture", team)
+        # A profile may allow wildcards; the executable must select actual services.
+        with self.assertRaises(ValueError):
+            PACKAGE.validate_cloud(claims, team)
+        claims["com.apple.developer.icloud-services"] = ["CloudKit"]
+        claims["com.apple.developer.ubiquity-kvstore-identifier"] = team + ".com.thatcube.Plozz"
+        PACKAGE.validate_cloud(claims, team)
+
     def test_direct_image_is_isolated_and_cannot_carry_local_credentials(self):
         with tempfile.TemporaryDirectory() as directory:
             app = Path(directory) / "Plozz.app"
@@ -46,6 +81,8 @@ class MacPackageTests(unittest.TestCase):
                     PACKAGE.validate_direct(app, "", "", "arm64", "B" * 43 + "=")
                 with self.assertRaisesRegex(ValueError, "release identity"):
                     PACKAGE.validate_direct(app, "release/080", "80", "arm64", key)
+                with self.assertRaisesRegex(ValueError, "CloudKit"):
+                    PACKAGE.validate_direct(app, "", "", "arm64", key, "missing-cloud-capabilities")
                 for bundle, field, value in [
                     (widget, "com.apple.security.application-groups", ["ABCDE12345.com.thatcube.Plozz"]),
                     (app, "com.apple.security.app-sandbox", False),

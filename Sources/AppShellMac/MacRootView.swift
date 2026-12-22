@@ -1087,7 +1087,9 @@ public final class MacSession {
             try activate(profileID)
         } catch {
             store = nil
-            failure = (error as? AppError)?.userMessage ?? "Couldn’t open your accounts."
+            // Restoration validates local membership before any provider request.
+            PlozzLog.auth.error("Mac account or profile restoration failed.")
+            failure = "Couldn’t open your accounts."
         }
     }
 

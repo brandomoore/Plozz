@@ -1,6 +1,10 @@
 include:
   - project.yml
 targets:
+  PlozzMacWidgets:
+    settings:
+      base:
+        CODE_SIGN_STYLE: Manual
   PlozzMac:
     info:
       path: .build/mac-direct/PlozzDirect-Info.plist
@@ -14,7 +18,9 @@ targets:
         SUVerifyUpdateBeforeExtraction: true
     settings:
       base:
-        CODE_SIGN_ENTITLEMENTS: Config/MacDirect.entitlements
+        PLOZZ_DIRECT_ENTITLEMENTS: Config/MacDirect.entitlements
+        CODE_SIGN_ENTITLEMENTS: "$(PLOZZ_DIRECT_ENTITLEMENTS)"
+        PROVISIONING_PROFILE: "$(PLOZZ_DIRECT_PROFILE)"
         SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) PLOZZ_DIRECT"
     dependencies:
       - framework: ${PLOZZ_SPARKLE_PATH}/Sparkle.framework

@@ -2,6 +2,28 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "id": "release/080.2",
+      "version": "2026.12.21",
+      "marketingVersion": "2026.12.20",
+      "build": "80.2",
+      "releasedAt": "2026-12-21",
+      "sections": [
+        {
+          "category": "Updated",
+          "items": [
+            {"text": "The Mac app is now named Plozz.", "platforms": ["macOS"]},
+            {"text": "Each copy of Plozz keeps its sign-ins separate. You may need to reconnect accounts that weren’t synced to iCloud.", "platforms": ["macOS"]}
+          ]
+        },
+        {
+          "category": "Fixed",
+          "items": [
+            {"text": "Repeated Keychain password prompts and a misleading provider error at startup.", "platforms": ["macOS"]}
+          ]
+        }
+      ]
+    },
+    {
       "id": "release/080.1",
       "version": "2026.12.21",
       "marketingVersion": "2026.12.20",

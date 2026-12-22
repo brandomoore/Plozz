@@ -142,7 +142,8 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: "$(PLOZZ_MAC_APP_ID)"
         CODE_SIGN_ENTITLEMENTS: App/PlozzMac/PlozzMac.entitlements
-        PRODUCT_NAME: PlozzMac
+        PRODUCT_NAME: Plozz
+        PRODUCT_MODULE_NAME: PlozzMac
         GENERATE_INFOPLIST_FILE: YES
         TARGETED_DEVICE_FAMILY: ""
         LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/../Frameworks"
@@ -238,7 +239,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.thatcube.Plozz.MacTests
         GENERATE_INFOPLIST_FILE: YES
         TARGETED_DEVICE_FAMILY: ""
-        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/PlozzMac.app/Contents/MacOS/PlozzMac"
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/Plozz.app/Contents/MacOS/Plozz"
         OTHER_LDFLAGS: "$(inherited) -framework AetherEngine"
         BUNDLE_LOADER: "$(TEST_HOST)"
         LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/../Frameworks @loader_path/../Frameworks"
