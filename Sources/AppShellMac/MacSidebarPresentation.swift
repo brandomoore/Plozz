@@ -16,12 +16,30 @@ final class MacSidebarPresentation {
         }
     }
     private(set) var isPeeking = false
+    private(set) var isPinning = false
+    private(set) var isDocked = false
     @ObservationIgnored private var atEdge = false
 
     func toggle(reduceMotion: Bool = false) {
-        // A visible peek is already at the destination. Swap columns without replaying the entrance.
-        var transaction = Transaction(animation: .snappy(duration: 0.22))
-        if isPeeking || reduceMotion {
+        guard !isPinning else { return }
+        if isPeeking && !reduceMotion {
+            // Dock the visible panel while the split view makes room underneath it.
+            withAnimation(.easeInOut(duration: 0.32), completionCriteria: .removed) {
+                isPinning = true
+                columns = .all
+            } completion: {
+                // Keep glass behind the list until the page has moved clear.
+                withAnimation(.easeOut(duration: 0.12), completionCriteria: .removed) {
+                    self.isDocked = true
+                } completion: {
+                    self.isPinning = false
+                    self.isDocked = false
+                }
+            }
+            return
+        }
+        var transaction = Transaction(animation: .easeInOut(duration: 0.32))
+        if reduceMotion {
             transaction.animation = nil
             transaction.disablesAnimations = true
         }
@@ -74,6 +92,7 @@ struct MacSidebarSelectionStyle: NSViewRepresentable {
 }
 
 struct MacSidebarHeader: View {
+    static let height: CGFloat = 52
     let toggle: () -> Void
     @State var hovering = false
     @State private var hoveringToggle = false
@@ -117,7 +136,7 @@ struct MacSidebarHeader: View {
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 14)
-        .frame(height: 52)
+        .frame(height: Self.height)
     }
 
     private func color(_ kind: NSWindow.ButtonType) -> Color {
@@ -174,6 +193,53 @@ struct MacSidebarWindowButton: NSViewRepresentable {
     }
 }
 
+// Reserve titlebar space without covering the sidebar's own window buttons.
+private struct MacSidebarToolbarInset: NSViewRepresentable {
+    let width: CGFloat
+
+    final class SpacerView: NSView {
+        override func hitTest(_ point: NSPoint) -> NSView? {
+            guard let content = window?.contentView, let parent = superview,
+                  frame.contains(point) else { return nil }
+            // Returning nil leaves the titlebar container intercepting the click.
+            return content.hitTest(parent.convert(point, to: content.superview))
+        }
+    }
+
+    final class Anchor: NSView {
+        let accessory = NSTitlebarAccessoryViewController()
+        var inset: CGFloat = 0 { didSet { if oldValue != inset { update() } } }
+
+        override func viewWillMove(toWindow newWindow: NSWindow?) {
+            if window !== newWindow { accessory.removeFromParent() }
+            super.viewWillMove(toWindow: newWindow)
+        }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            update()
+        }
+
+        private func update() {
+            guard let window, inset > 0 else {
+                accessory.removeFromParent()
+                return
+            }
+            if !accessory.isViewLoaded {
+                accessory.layoutAttribute = .leading
+                accessory.view = SpacerView()
+            }
+            accessory.view.setFrameSize(.init(width: inset, height: MacSidebarHeader.height))
+            if !window.titlebarAccessoryViewControllers.contains(accessory) {
+                window.addTitlebarAccessoryViewController(accessory)
+            }
+        }
+    }
+
+    func makeNSView(context: Context) -> Anchor { Anchor() }
+    func updateNSView(_ view: Anchor, context: Context) { view.inset = width }
+}
+
 struct MacSidebarPeek<Sidebar: View>: ViewModifier {
     let presentation: MacSidebarPresentation
     let sidebar: Sidebar
@@ -187,21 +253,28 @@ struct MacSidebarPeek<Sidebar: View>: ViewModifier {
     func body(content: Content) -> some View {
         let width = presentation.width + 2 * MacSidebarPresentation.inset
         content
+            .background {
+                MacSidebarToolbarInset(width: mounted ? presentation.width : 0)
+            }
             .overlay(alignment: direction == .leftToRight ? .leading : .trailing) {
-                if mounted && presentation.columns == .detailOnly {
+                if mounted && (presentation.columns == .detailOnly || presentation.isPinning) {
                     sidebar
                         .frame(width: presentation.width)
-                        .background { surface }
-                        .shadow(color: .black.opacity(0.22), radius: 12, y: 4)
-                        .padding(MacSidebarPresentation.inset)
+                        .background {
+                            surface
+                                .shadow(color: .black.opacity(0.22), radius: 12, y: 4)
+                                .opacity(presentation.isDocked ? 0 : 1)
+                        }
+                        .padding(presentation.isPinning ? 0 : MacSidebarPresentation.inset)
                         .ignoresSafeArea(.container, edges: .top)
                         .offset(x: revealed ? 0 : -width)
+                        .transition(.identity)
                         .allowsHitTesting(presentation.isPeeking)
                         .accessibilityHidden(!presentation.isPeeking)
                         .onAppear { if presentation.isPeeking { reveal(true) } }
                 }
             }
-            .onChange(of: presentation.isPeeking, initial: true) { _, peeking in
+            .onChange(of: presentation.isPeeking || presentation.isPinning, initial: true) { _, peeking in
                 if presentation.columns != .detailOnly {
                     mounted = false
                     revealed = false

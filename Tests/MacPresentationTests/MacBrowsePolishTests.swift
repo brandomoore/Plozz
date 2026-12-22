@@ -1199,7 +1199,8 @@ final class MacBrowsePolishTests: XCTestCase {
         library.loaded = true
         let window = keyboardFixtureWindow(size: .init(width: 1100, height: 720))
         let opaque = await useOpaqueFixtureSurface(window)
-        let host = NSHostingView(rootView: MacBrowser(library: library).environment(session)
+        let presentation = MacSidebarPresentation()
+        let host = NSHostingView(rootView: MacBrowser(library: library, sidebar: presentation).environment(session)
             .defaultAppStorage(defaults).macAppearance(session.viewer?.appearance).environment(\.appearsActive, true)
             .environment(\._accessibilityReduceTransparency, opaque))
         host.sizingOptions = []
@@ -1271,6 +1272,18 @@ final class MacBrowsePolishTests: XCTestCase {
         try await rendered("Search result", at: card, matches: orange)
         try click(window, at: .init(x: card.x, y: host.bounds.height - card.y))
         try await rendered("Search detail", at: hero, matches: blue)
+        presentation.toggle(reduceMotion: true)
+        try await waitFor("Back did not move to the leading edge") {
+            guard let back = self.firstView(MacDetailBackAction.Target.self, in: frame) else { return false }
+            return back.convert(back.bounds, to: nil).minX < presentation.width
+        }
+        presentation.hover(.active(.init(x: 3, y: 200)))
+        try await waitFor("Floating sidebar covered Back") {
+            guard let back = self.firstView(MacDetailBackAction.Target.self, in: frame) else { return false }
+            return back.convert(back.bounds, to: nil).minX > presentation.width + MacSidebarPresentation.inset
+        }
+        presentation.toggle(reduceMotion: true)
+        try await waitFor("Sidebar did not return") { !sidebar.isHiddenOrHasHiddenAncestor }
         let saved = try XCTUnwrap(session.searchHistory(for: library)).store.results()
         guard case .item(let selected) = saved.first else { return XCTFail("Opening a result didn't save the title") }
         XCTAssertEqual(selected.id, "sun")

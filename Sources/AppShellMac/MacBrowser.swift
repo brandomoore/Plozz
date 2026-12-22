@@ -203,14 +203,19 @@ struct MacBrowser: View {
                 .padding(.trailing, 10)
                 .padding(.vertical, 6)
             }
-        let navigation = VStack(spacing: 0) {
-            MacSidebarHeader { sidebar.toggle(reduceMotion: reduceMotion) }
-            rows
+        let navigation = { (floating: Bool) in
+            VStack(spacing: 0) {
+                MacSidebarHeader { sidebar.toggle(reduceMotion: reduceMotion) }
+                    .offset(y: floating && !sidebar.isPinning ? -MacSidebarPresentation.inset : 0)
+                rows
+            }
+            .macContentScheme()
         }
-        .macContentScheme()
         let browser = NavigationSplitView(columnVisibility: $sidebar.columns) {
-            navigation
+            navigation(false)
                 .ignoresSafeArea(.container, edges: .top)
+                .opacity(sidebar.isPinning ? 0 : 1)
+                .animation(nil, value: sidebar.isPinning)
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
                     if sidebar.columns != .detailOnly, width >= 160 { sidebar.width = width }
                 }
@@ -332,7 +337,7 @@ struct MacBrowser: View {
                 .frame(width: detailWidth)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { musicInset = $0 }
         }
-        .modifier(MacSidebarPeek(presentation: sidebar, sidebar: navigation))
+        .modifier(MacSidebarPeek(presentation: sidebar, sidebar: navigation(true)))
 
         // The native column and temporary overlay share a single presentation and discovery lifetime.
         let presented = browser.sheet(item: $pinAction) { action in
@@ -468,7 +473,8 @@ struct MacBrowser: View {
     }
 
     private func sidebarRows(plan: MacNavigationPlan, page: Binding<Destination?>) -> some View {
-        List(selection: page) {
+        let editable = MacNavigationSettings.canEdit(session) && session.library === library
+        return List(selection: page) {
             ForEach(plan.visible) { item in
                 if item.rows.count > 1 || item.id == NavigationLibraryLayout.musicKey {
                     Section {
@@ -476,9 +482,18 @@ struct MacBrowser: View {
                             MacSidebarRow(item: item, row: row, selected: page.wrappedValue == row.id).tag(row.id)
                         }
                     } header: { item.title.font(.subheadline.weight(.semibold)).foregroundStyle(.secondary) }
+                    .moveDisabled(!editable || !plan.sections.enabled.contains(item.id))
                 } else if let row = item.rows.first {
-                    MacSidebarRow(item: item, row: row, selected: page.wrappedValue == row.id).tag(row.id)
+                    MacSidebarRow(item: item, row: row, selected: page.wrappedValue == row.id)
+                        .tag(row.id)
+                        .moveDisabled(!editable || !plan.sections.enabled.contains(item.id))
                 }
+            }
+            .onMove { offsets, destination in
+                guard MacNavigationSettings.canEdit(session), session.library === library,
+                      library.viewer.navigation === plan.navigation,
+                      MacNavigationPlan(library: library).sections == plan.sections else { return }
+                plan.move(from: offsets, to: min(destination, plan.sections.enabled.count))
             }
         }
     }
@@ -3332,6 +3347,7 @@ private struct MacSearch: View {
         .searchable(text: $search.query, placement: .toolbar, prompt: Text(prompt))
         .searchFocused($focused)
         .onAppear { if search.query.isEmpty { focused = true } }
+        .onDisappear { focused = false }
     }
 }
 

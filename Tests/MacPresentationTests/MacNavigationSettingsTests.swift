@@ -247,14 +247,14 @@ final class MacNavigationSettingsTests: XCTestCase {
         let sidebar = MacSidebarPresentation()
         let host = NSHostingView(rootView: MacBrowser(library: root, sidebar: sidebar)
             .environment(session).defaultAppStorage(defaults).macAppearance(root.viewer.appearance)
-            .environment(\.macTransparencyPreference, .off)
+            .environment(\.macTransparencyPreference, .default)
             .environment(\._accessibilityReduceMotion, false))
         let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 1040, height: 680),
                               styleMask: [.titled, .fullSizeContentView, .resizable], backing: .buffered, defer: false)
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
         window.isReleasedWhenClosed = false
-        window.alphaValue = 0
+        window.ignoresMouseEvents = true
         window.setFrameOrigin(.init(x: (NSScreen.screens.map(\.frame.maxX).max() ?? 0) + 100, y: 0))
         host.sizingOptions = []
         window.contentView = host
@@ -289,10 +289,20 @@ final class MacNavigationSettingsTests: XCTestCase {
         let pinnedTable = try XCTUnwrap(find(NSTableView.self, in: split))
         let pinnedWidth = pinnedTable.bounds.width
         let pinnedRow = pinnedTable.convert(pinnedTable.rect(ofRow: 0), to: nil)
+        let detail = try XCTUnwrap(split.arrangedSubviews.last)
+        let page = try XCTUnwrap(find(NSScrollView.self, in: detail))
+        let rail = try XCTUnwrap(find(NSScrollView.self, in: try XCTUnwrap(page.documentView))?.documentView)
+        func pageWidth() -> CGFloat {
+            guard let layer = rail.layer?.presentation(), let parent = host.layer?.presentation() else { return rail.bounds.width }
+            return host.bounds.width - layer.convert(layer.bounds, to: parent).minX
+        }
+        let narrow = pageWidth()
+        var expanding: [CGFloat] = []
         var frames: [NSBitmapImageRep] = []
         func sample() async throws {
             let start = ContinuousClock.now
             repeat {
+                expanding.append(pageWidth())
                 frames.append(try renderedShelf(host))
                 try await Task.sleep(for: .milliseconds(24))
             } while ContinuousClock.now - start < .milliseconds(360)
@@ -300,6 +310,8 @@ final class MacNavigationSettingsTests: XCTestCase {
         sidebar.toggle()
         try await sample()
         let full = try await renderedPoint("The Crossing", in: host)
+        let wide = pageWidth()
+        XCTAssertTrue(expanding.contains { $0 > narrow + 5 && $0 < wide - 5 }, "Page snapped open: \(narrow) \(expanding) \(wide)")
         XCTAssertLessThan(full.x, pinned.x - 50)
         let firstFullFrame = frames.count
         frames.append(try renderedShelf(host))
@@ -360,25 +372,74 @@ final class MacNavigationSettingsTests: XCTestCase {
         try await waitForLayout {
             guard let table = find(NSTableView.self, in: host, excluding: split),
                   let layer = table.layer?.presentation(), let parent = host.layer?.presentation() else { return false }
-            return layer.convert(layer.bounds, to: parent).maxX >= pinnedWidth
+            return layer.convert(layer.bounds, to: parent).maxX >= pinnedWidth + MacSidebarPresentation.inset - 0.5
         }
-        try queueClick(window, at: .init(x: 111 + MacSidebarPresentation.inset, y: host.bounds.height - 26 - MacSidebarPresentation.inset))
+        let panel = try XCTUnwrap(find(NSTableView.self, in: host, excluding: split))
+        try captureControl(try await compositedFixture(window), name: "Sidebar-BeforeDock")
+        try queueClick(window, at: .init(x: 111 + MacSidebarPresentation.inset, y: host.bounds.height - 26))
         let column = try XCTUnwrap(split.arrangedSubviews.first)
-        try await waitForLayout { sidebar.columns == .all && !split.isSubviewCollapsed(column) }
+        var docking: [CGFloat] = []
+        var shrinking: [CGFloat] = []
+        let deadline = ContinuousClock.now + .milliseconds(550)
+        repeat {
+            shrinking.append(pageWidth())
+            if let layer = panel.layer?.presentation(), let parent = host.layer?.presentation(), panel.window != nil {
+                docking.append(layer.convert(layer.bounds, to: parent).minX)
+            }
+            try await Task.sleep(for: .milliseconds(8))
+        } while ContinuousClock.now < deadline
+        XCTAssertTrue(docking.contains { $0 > 1 && $0 < MacSidebarPresentation.inset - 1 }, "No docking motion: \(docking)")
+        XCTAssertTrue(docking.allSatisfy { $0 >= -1 }, "Sidebar slid offscreen: \(docking)")
+        XCTAssertTrue(shrinking.contains { $0 > narrow + 5 && $0 < wide - 5 }, "Page snapped shut: \(shrinking)")
+        try await waitForLayout { sidebar.columns == .all && !sidebar.isPinning && !split.isSubviewCollapsed(column) }
         XCTAssertNil(find(NSTableView.self, in: host, excluding: split))
         let layer = try XCTUnwrap(column.layer)
         XCTAssertEqual((layer.presentation() ?? layer).frame.minX, column.frame.minX, accuracy: 1)
+        pinnedTable.selectRowIndexes(IndexSet(integer: 1), byExtendingSelection: false)
+        let frame = try XCTUnwrap(host.superview)
+        try await waitForLayout { find(NSSearchField.self, in: frame) != nil }
+        let field = try XCTUnwrap(find(NSSearchField.self, in: frame))
+        XCTAssertTrue(window.makeFirstResponder(field))
+        sidebar.toggle(reduceMotion: true)
+        try await waitForLayout { split.isSubviewCollapsed(column) }
+        sidebar.hover(.ended)
+        sidebar.hover(.active(.init(x: 3, y: 200)))
+        try await waitForLayout {
+            guard let table = find(NSTableView.self, in: host, excluding: split),
+                  let layer = table.layer?.presentation(), let parent = host.layer?.presentation() else { return false }
+            return layer.convert(layer.bounds, to: parent).minX >= MacSidebarPresentation.inset - 0.5
+        }
+        try captureControl(try await compositedFixture(window), name: "Sidebar-Search")
+        let searchFrame = field.convert(field.bounds, to: nil)
+        XCTAssertGreaterThan(searchFrame.minX, pinnedWidth + MacSidebarPresentation.inset)
+        XCTAssertEqual(searchFrame.midY, host.bounds.height - 26, accuracy: 2)
+        try queueClick(window, at: .init(x: 111 + MacSidebarPresentation.inset, y: host.bounds.height - 26))
+        var searchPositions: [CGFloat] = []
+        let end = ContinuousClock.now + .milliseconds(650)
+        repeat {
+            searchPositions.append(field.convert(field.bounds, to: nil).minX)
+            try await Task.sleep(for: .milliseconds(12))
+        } while ContinuousClock.now < end
+        XCTAssertTrue(searchPositions.allSatisfy { $0 >= pinnedWidth && $0 <= searchFrame.minX + 2 }, "\(searchPositions)")
+        try await waitForLayout { sidebar.columns == .all && !sidebar.isPinning }
+        XCTAssertTrue(window.titlebarAccessoryViewControllers.isEmpty)
+        try captureControl(try await compositedFixture(window), name: "Sidebar-Search-Pinned")
     }
 
     func testMountedSidebarKeepsSelectionThroughReorderAndRecoversWhenHidden() async throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
-        let root = try makeLibrary(defaults: defaults)
+        let session = MacSession(defaults: defaults, initialVolume: 0)
+        session.restore { AccountStore(secureStore: InMemorySecureStore()) }
+        session.choosingServer = true
+        let server = MediaServer(id: "s", name: "Cinema", baseURL: try XCTUnwrap(URL(string: "https://example.invalid")),
+                                 provider: .jellyfin)
+        try session.connect(.init(server: server, userID: "viewer", userName: "Viewer", deviceID: "test", accessToken: "fixture"))
+        let root = try XCTUnwrap(session.library)
         defer { root.deactivate() }
         root.loaded = true
         root.hero.settings.isEnabled = false
-        let session = MacSession(defaults: defaults, initialVolume: 0)
         let host = NSHostingView(rootView: MacBrowser(library: root).environment(session)
             .defaultAppStorage(defaults).transaction { $0.disablesAnimations = true })
         let window = offscreenWindow(size: .init(width: 1040, height: 680))
@@ -405,7 +466,15 @@ final class MacNavigationSettingsTests: XCTestCase {
             XCTAssertEqual(table.selectedRow, selected)
         }
         try await expectSidebar(rows: 3, selected: 0)
-        MacNavigationPlan(library: root).apply(.moveUp, to: Key.searchKey)
+        let table = try XCTUnwrap(sidebar(host))
+        XCTAssertTrue(MacNavigationSettings.canEdit(session))
+        if let outline = table as? NSOutlineView {
+            let item = try XCTUnwrap(outline.item(atRow: 1))
+            XCTAssertNotNil(outline.dataSource?.outlineView?(outline, pasteboardWriterForItem: item), "\(outline.registeredDraggedTypes)")
+        } else {
+            XCTAssertNotNil(table.dataSource?.tableView?(table, pasteboardWriterForRow: 1), "\(table.registeredDraggedTypes)")
+        }
+        MacNavigationPlan(library: root).move(from: IndexSet(integer: 1), to: 0)
         try await expectSidebar(rows: 3, selected: 1)
         MacNavigationPlan(library: root).apply(.hide, to: Key.homeKey)
         try await expectSidebar(rows: 2, selected: 0)
