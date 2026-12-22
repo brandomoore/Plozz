@@ -611,7 +611,9 @@ When hidden, move the pointer to the left edge of the window to reveal
 the sidebar over the current page at its last pinned width. Move away to
 dismiss it without resizing the page, or pin it in place. The panel stays
 visible as the page moves aside, unless Reduce Motion skips the transition.
-Search stays centered in the window as the sidebar opens and closes.
+The native Search field stays centered as the sidebar opens and closes.
+While browsing details, only the open page scrolls. Back restores the
+underlying page without remounting it.
 The window buttons show their colors on hover. Use Filter to the right
 of Search to narrow Discover.
 Drag shortcuts in the sidebar to change their order for the current profile.

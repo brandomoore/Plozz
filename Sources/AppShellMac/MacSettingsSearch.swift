@@ -656,9 +656,8 @@ struct MacSearchField: NSViewRepresentable {
         field.focusOnMount = focusOnMount
         field.controlSize = size
         if size == .large {
+            if #available(macOS 26, *) { field.controlSize = .extraLarge }
             field.font = .systemFont(ofSize: NSFont.systemFontSize(for: size))
-            field.isBezeled = false
-            field.drawsBackground = false
         }
         field.delegate = context.coordinator
         field.recentsAutosaveName = nil

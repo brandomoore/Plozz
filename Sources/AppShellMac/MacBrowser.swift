@@ -262,6 +262,11 @@ struct MacBrowser: View {
                         }
                     }
                 }
+                // AppKit can expose the retained root during split-view resizing.
+                // Keep its scroll state, but only the current page may paint or receive input.
+                .opacity(path.wrappedValue.isEmpty ? 1 : 0)
+                .allowsHitTesting(path.wrappedValue.isEmpty)
+                .accessibilityHidden(!path.wrappedValue.isEmpty)
                 .navigationDestination(for: MacMusicRoute.self) { route in
                     MacLinkedMusicPage(route: route)
                 }
