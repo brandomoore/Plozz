@@ -3039,6 +3039,24 @@ struct MacVersionChoice: View {
     }
 }
 
+struct MacProfileNavigationButton: View {
+    let back: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(role: .cancel, action: action) {
+            Label(back ? "Back" : "Close", systemImage: back ? "chevron.backward" : "xmark")
+        }
+        .labelStyle(.iconOnly)
+        .help(back ? "Back" : "Close")
+        .buttonStyle(.bordered)
+        .buttonBorderShape(.circle)
+        .controlSize(.large)
+        .keyboardShortcut(.cancelAction)
+        .padding(16)
+    }
+}
+
 struct MacPINField: View {
     let label: LocalizedStringResource
     @Binding var pin: String
@@ -3138,7 +3156,9 @@ struct MacProfilePIN: View {
             }
             if failed { Text(request == nil ? "Couldn’t update the PIN." : "Couldn’t unlock this profile.") }
             HStack {
-                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction).disabled(submitting)
+                if request == nil {
+                    Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction).disabled(submitting)
+                }
                 Button(removing ? "Remove" : request == nil ? "Save" : "Unlock", role: removing ? .destructive : nil) { submitting = true }
                     .keyboardShortcut(.defaultAction)
                     .disabled(submitting || (editing && !ProfileLock.isValidPIN(currentPIN)) ||
@@ -3148,6 +3168,11 @@ struct MacProfilePIN: View {
         }
         .textFieldStyle(.roundedBorder).controlSize(.regular)
         .padding(24).frame(width: 360)
+        .overlay(alignment: .topLeading) {
+            if request != nil {
+                MacProfileNavigationButton(back: false) { dismiss() }.disabled(submitting)
+            }
+        }
         .macSheetSurface()
         .interactiveDismissDisabled(submitting)
         .task(id: submitting) {

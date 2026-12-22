@@ -155,6 +155,7 @@ struct MacPlexUnlock: View {
                 Text(verbatim: request.pinUser?.name ?? profile.name).font(.title2.bold())
             } else {
                 Text("Which Plex user are you?").font(.title.bold()).accessibilityAddTraits(.isHeader)
+                    .padding(.horizontal, 36)
             }
             if running { ProgressView() }
             else if let challenge {
@@ -170,17 +171,27 @@ struct MacPlexUnlock: View {
                 }
             }
             if failed { Text("Couldn’t unlock this profile.") }
-            HStack {
-                Button("Cancel") { session.cancelPlexSwitch() }.keyboardShortcut(.cancelAction)
-                if !running && request.choices.isEmpty {
-                    Button(challenge == nil ? "Retry" : "Unlock") { running = true }
-                        .keyboardShortcut(.defaultAction)
-                        .disabled(challenge != nil && !ProfileLock.isValidPIN(pin))
-                }
+            if !running && request.choices.isEmpty {
+                Button(challenge == nil ? "Retry" : "Unlock") { running = true }
+                    .keyboardShortcut(.defaultAction)
+                    .controlSize(.large)
+                    .disabled(challenge != nil && !ProfileLock.isValidPIN(pin))
             }
         }
         .multilineTextAlignment(.center)
         .padding(24).frame(width: 416)
+        .overlay(alignment: .topLeading) {
+            if !running, let challenge, request.selections[challenge.id] != nil {
+                MacProfileNavigationButton(back: true) {
+                    pin = ""
+                    request.selections[challenge.id] = nil
+                    request.pinUser = nil
+                    running = true
+                }
+            } else {
+                MacProfileNavigationButton(back: false) { session.cancelPlexSwitch() }
+            }
+        }
         .macSheetSurface()
         .interactiveDismissDisabled()
         .task(id: running) {

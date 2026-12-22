@@ -383,6 +383,7 @@ struct MacProviderSheet<Content: View, Actions: View>: View {
     var groupedForm = false
     var provider: ProviderKind?
     var onCancel: (() -> Void)?
+    var profileBack: (() -> Void)?
     @ViewBuilder let content: Content
     @ViewBuilder let actions: Actions
     @Environment(\.dismiss) private var dismiss
@@ -403,6 +404,7 @@ struct MacProviderSheet<Content: View, Actions: View>: View {
                 title.font(.title.bold()).multilineTextAlignment(.center)
                     .lineLimit(2).help(title).accessibilityAddTraits(.isHeader)
             }
+            .padding(.horizontal, profileBack == nil ? 0 : 36)
             if groupedForm {
                 Form { content }
                     .formStyle(.grouped)
@@ -418,24 +420,31 @@ struct MacProviderSheet<Content: View, Actions: View>: View {
                 .textFieldStyle(.roundedBorder)
                 .frame(height: height)
             }
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 12) {
-                    cancel
-                    actions
+            if profileBack != nil {
+                actions
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 12) {
+                        cancel
+                        actions
+                    }
+                    .fixedSize(horizontal: true, vertical: false)
+                    VStack {
+                        cancel
+                        actions
+                    }
                 }
-                .fixedSize(horizontal: true, vertical: false)
-                VStack {
-                    cancel
-                    actions
-                }
+                .frame(maxWidth: .infinity, alignment: .center)
+                .controlSize(.large)
             }
-            .frame(maxWidth: .infinity, alignment: .center)
-            .controlSize(.large)
         }
         .controlSize(.regular)
         .tint(palette.accent)
         .padding(24)
         .frame(width: width)
+        .overlay(alignment: .topLeading) {
+            if let profileBack { MacProfileNavigationButton(back: true, action: profileBack) }
+        }
         .macSheetSurface()
     }
 }
@@ -740,17 +749,16 @@ struct MacSiloForm: View {
                 }
             } actions: {}
         case .pin(let profile):
-            MacProviderSheet(title: Text(verbatim: profile.name), height: 194, provider: .silo) {
+            MacProviderSheet(title: Text(verbatim: profile.name), height: 194, provider: .silo, profileBack: {
+                pin = ""
+                model.chooseAnotherProfile()
+            }) {
                 MacServerPortrait(name: profile.name, url: model.portraitURL(for: profile),
                                   source: .init(accountID: profile.id), size: 64)
                 MacPINField("PIN", pin: $pin, variableLength: true).disabled(model.checkingPIN)
                 if let error = model.pinError { MacSetupIssue(message: Text(error)) }
             } actions: {
-                Button("Choose another profile") {
-                    pin = ""
-                    model.chooseAnotherProfile()
-                }.disabled(model.checkingPIN)
-                Button("Continue") {
+                Button("Unlock") {
                     model.submitPIN(pin, for: profile)
                     pin = ""
                 }

@@ -667,7 +667,19 @@ final class MacSetupPresentationTests: XCTestCase {
         try await render("SiloPIN-light-760", size: CGSize(width: 760, height: 480), scheme: .light) {
             MacSiloForm(model: model).environment(\.macSignInBack, model.cancel)
         }
-        model.chooseAnotherProfile()
+        let host = NSHostingView(rootView: MacSiloForm(model: model)
+            .environment(\.macSignInBack, { XCTFail("Back left the sign-in flow") })
+            .environment(\.locale, Locale(identifier: "en_US")))
+        let window = offscreenWindow(size: host.fittingSize)
+        window.contentView = host
+        window.orderBack(nil)
+        defer { window.close() }
+        let unlock = try await renderedPoint("Unlock", in: host)
+        XCTAssertEqual(unlock.x, host.bounds.midX, accuracy: 12)
+        try click(window, at: .init(x: 32, y: host.bounds.height - 32))
+        try await waitFor("Back should return to the Silo chooser") {
+            if case .profiles = model.phase { true } else { false }
+        }
         XCTAssertNil(model.pinError)
         model.select(profile)
         model.submitPIN("0246", for: profile)
