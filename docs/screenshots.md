@@ -1,7 +1,12 @@
 # Screenshots and media credits
 
-The README uses selected published App Store artwork: Home on Apple TV,
-offline downloads on iPhone, and Live TV on iPad. Each image highlights a
+The README hero uses a crop of [the Mac detail view](assets/readme/mac-detail.webp)
+with the Plozz wordmark and animated pixel art outside the app. The app itself
+is stationary. Both the hero and the Apple TV playback GIF have still alternatives
+for reduced motion. See the [film credits](../README.md#license-and-credits).
+
+The README also uses published App Store artwork for offline downloads on iPhone
+and Live TV on iPad. Each image highlights a
 different feature, with real app captures in promotional layouts. Local, content-versioned
 JPEG copies keep the gallery independent of Apple's image URLs.
 [App Store image records](assets/app-store/provenance.json) retain the source

@@ -1,29 +1,17 @@
 <p align="center">
   <a href="https://plozz.app"><picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://plozz.app/plozz-wordmark.svg" />
-    <img src="https://raw.githubusercontent.com/brandomoore/brando/main/logos/lockups/plozz-light.svg" alt="Plozz" width="180" />
+    <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/readme/hero-still.webp" />
+    <img src="docs/assets/readme/hero.png" width="100%" alt="Plozz — Your media. One library. Movies, shows, music and live TV across your Apple devices. Sprite Fright in Plozz for Mac." />
   </picture></a>
 </p>
 
 <p align="center">
-  <strong>Your movies, shows, music and live TV in one library.</strong><br />
-  Plozz is a free, open-source player for Apple TV, iPhone, iPad and Mac. No ads or paywalls.
+  <strong>Free and open source. No ads or paywalls.</strong>
 </p>
 
 <p align="center">
-  <a href="https://apps.apple.com/app/plozz-player/id6782668147"><img src="docs/assets/app-store-badge.svg" alt="Download Plozz Player on the App Store" width="180" /></a>
-</p>
-
-<p align="center">
-  <strong>Mac beta</strong> &nbsp;·&nbsp; <a href="https://testflight.apple.com/join/EKfReNMu">TestFlight</a> &nbsp;·&nbsp; <a href="https://github.com/brandomoore/Plozz/releases/download/release/080.2/Plozz-AppleSilicon.dmg">Apple silicon DMG</a> &nbsp;·&nbsp; <a href="https://github.com/brandomoore/Plozz/releases/download/release/080.2/Plozz-Intel.dmg">Intel DMG</a><br />
-  <sub>macOS 15 or later &nbsp;·&nbsp; <a href="https://github.com/brandomoore/Plozz/releases/tag/release/080.2">Checksums and release notes</a> &nbsp;·&nbsp; <a href="#get-started">Installation</a></sub>
-</p>
-
-<p align="center">
-  <picture>
-    <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/readme/tv-home.webp" />
-    <img src="docs/assets/readme/tv-playback.gif" width="800" alt="Plozz on Apple TV: Sol Levante on Home, Big Buck Bunny in Continue Watching, and Sprite Fright in the player" />
-  </picture>
+  <a href="https://apps.apple.com/app/plozz-player/id6782668147"><img src="docs/assets/readme/app-store.png" alt="View Plozz for Apple TV, iPhone and iPad in the App Store" width="208" /></a>
+  <a href="#mac-beta"><img src="docs/assets/readme/mac-beta.png" alt="Download for Mac — beta options" width="216" /></a>
 </p>
 
 <p align="center">
@@ -37,17 +25,26 @@
 
 **Apple TV, iPhone and iPad** (OS 18 or later) · [App Store](https://apps.apple.com/app/plozz-player/id6782668147) or [TestFlight](https://testflight.apple.com/join/EKfReNMu)
 
-**Mac** (macOS 15 or later) · Open the Apple menu and choose **About This Mac**. If you see **Chip**, choose [TestFlight](https://testflight.apple.com/join/EKfReNMu) or the [Apple silicon DMG](https://github.com/brandomoore/Plozz/releases/download/release/080.2/Plozz-AppleSilicon.dmg). If you see an Intel **Processor**, use the [Intel DMG](https://github.com/brandomoore/Plozz/releases/download/release/080.2/Plozz-Intel.dmg). Open the DMG and drag Plozz into Applications.
+### Mac beta
+
+macOS 15 or later · [Apple silicon DMG](https://github.com/brandomoore/Plozz/releases/download/release/080.2/Plozz-AppleSilicon.dmg) · [Intel DMG](https://github.com/brandomoore/Plozz/releases/download/release/080.2/Plozz-Intel.dmg) · [TestFlight](https://testflight.apple.com/join/EKfReNMu)
+
+<details>
+<summary>Which Mac download should I use?</summary>
+
+Open the Apple menu and choose **About This Mac**. If you see **Chip**, choose Apple silicon or TestFlight. For an Intel **Processor**, choose Intel. [Check the download](https://github.com/brandomoore/Plozz/releases/tag/release/080.2), open the DMG and drag Plozz into Applications.
 
 Both DMGs are signed and notarized. Turn on **iCloud Sync** to restore profiles, settings, Watchlist and supported sign-ins from your other Plozz devices. You may need to reconnect unsynced accounts. Some third-party integrations are unavailable in direct downloads.
 
 **Mac updates:** TestFlight updates copies installed through Apple. Direct downloads check automatically. Enable automatic installation in **Settings → General → Software Updates**, or choose **Plozz → Check for Updates…**. Intel build 80 needs one manual upgrade to get the updater. Switching between Apple and direct downloads does not move local downloads.
 
+</details>
+
+## Connect your library
+
 Connect a media server, network share or IPTV source. **Plozz supplies no movies, music, channels or subscriptions.** Your server’s access rules and any subscriptions it requires still apply.
 
 Availability varies by device and release. Mobile music and Navidrome/Subsonic onboarding are in development and TestFlight builds, not yet in the App Store version.
-
-## Connect your library
 
 ### Media servers
 
@@ -100,7 +97,10 @@ Live TV is experimental; Plozz supplies no channels or IPTV subscription.
 ## Watch, listen and take it with you
 
 <p align="center">
-  <img src="docs/assets/readme/mac-detail.webp" width="800" alt="Sprite Fright with playback controls, movie details and the native Mac sidebar" />
+  <picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/readme/tv-home.webp" />
+    <img src="docs/assets/readme/tv-playback.gif" width="800" alt="Plozz on Apple TV: Sol Levante on Home, Big Buck Bunny in Continue Watching, and Sprite Fright in the player" />
+  </picture>
 </p>
 
 On Mac, open local files with **⌘O**, play music from your library, or jump to a
