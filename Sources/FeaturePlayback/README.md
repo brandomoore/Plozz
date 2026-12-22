@@ -451,6 +451,8 @@ level that brightens on touch. Drag vertically to adjust without resizing
 the tile. Opening a menu blocks input without removing the level tiles.
 The lower pane mirrors the fitted picture without its black bars. The blurred
 reflection peaks behind the transport and fades to black before the tabs.
+As the hinge opens toward flat, the reflection contracts toward the fold,
+softens and dims. Only the display division controls the player layout.
 Reduce Transparency leaves the lower background black. Flat
 and book layouts, inline previews and external displays keep their usual layout.
 

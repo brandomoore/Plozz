@@ -68,6 +68,37 @@ final class LiveTVPreviewPresentationTests: XCTestCase {
         XCTAssertTrue(try XCTUnwrap(reflection.subviews.first { $0 is UIVisualEffectView }).isHidden)
     }
 
+    func testTabletopReflectionRecedesAsHingeFlattensWithoutMovingThePicture() throws {
+        let view = VideoPresentationView.VideoPreviewReflectionView(frame: CGRect(x: 0, y: 0, width: 660, height: 940))
+        view.videoSize = CGSize(width: 660, height: 470)
+        view.picture = CGRect(x: 0, y: 97, width: 660, height: 276)
+        view.insets.bottom = 470
+        view.tabletop = true
+        view.layoutIfNeeded()
+        let fade = try XCTUnwrap(view.layer.mask?.mask?.mask?.sublayers?.first?.mask as? CAGradientLayer)
+        let blur = try XCTUnwrap(view.subviews.first { $0 is UIVisualEffectView })
+        let mirror = try XCTUnwrap(view.source.superview?.superview?.superview?.layer as? CAReplicatorLayer)
+        let fullDepth = fade.frame.height
+        let initialBlur = blur.transform.a
+        let picture = view.source.convert(view.source.bounds, to: view)
+        view.hingeAngle = .pi * 5 / 6
+        view.layoutIfNeeded()
+        XCTAssertLessThan(fade.frame.height, fullDepth)
+        XCTAssertEqual(fade.frame.minY, 470)
+        XCTAssertGreaterThan(fade.opacity, 0)
+        XCTAssertLessThan(fade.opacity, 1)
+        XCTAssertGreaterThan(blur.transform.a, initialBlur)
+        XCTAssertEqual(-mirror.instanceTransform.m22 * view.picture.height, fade.frame.height * 0.8, accuracy: 0.01)
+        XCTAssertEqual(view.source.convert(view.source.bounds, to: view), picture)
+        view.hingeAngle = .pi
+        view.layoutIfNeeded()
+        XCTAssertEqual(fade.opacity, 0)
+        view.hingeAngle = .pi / 2
+        view.layoutIfNeeded()
+        XCTAssertEqual(fade.frame.height, fullDepth)
+        XCTAssertEqual(fade.opacity, 1)
+    }
+
     func testNativeToolbarSearchEditsAndClearsTheQueryWithoutTokens() async throws {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let previous = scene.windows.first(where: \.isKeyWindow)

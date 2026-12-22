@@ -631,7 +631,29 @@ final class VideoPresentationView: UIView {
     /// Replicates the existing compositor surface, not a second player or decoded frame.
     final class VideoPreviewReflectionView: UIView {
         var tabletop = false {
-            didSet { if oldValue != tabletop { setNeedsLayout() } }
+            didSet {
+                guard oldValue != tabletop else { return }
+                #if canImport(SwiftUI, _version: 8.0.85)
+                if #available(iOS 27.1, *) {
+                    if tabletop {
+                        let interaction = UIHingeInteraction { [weak self] _, update in
+                            self?.hingeAngle = update.hinge?.angle
+                        }
+                        hingeInteraction = interaction
+                        addInteraction(interaction)
+                    } else if let hingeInteraction {
+                        removeInteraction(hingeInteraction)
+                        self.hingeInteraction = nil
+                        hingeAngle = nil
+                    }
+                }
+                #endif
+                setNeedsLayout()
+            }
+        }
+        private var hingeInteraction: UIInteraction?
+        var hingeAngle: CGFloat? {
+            didSet { if oldValue != hingeAngle { setNeedsLayout() } }
         }
         let source = UIView()
         var videoSize: CGSize = .zero {
@@ -751,17 +773,19 @@ final class VideoPresentationView: UIView {
                              extent: right, pictureLength: visiblePicture.width, enabled: reflects && !lightAppearance)
             configureReplica(leftReplicas, horizontal: true, edge: visiblePicture.minX,
                              extent: left, pictureLength: visiblePicture.width, enabled: reflects && !lightAppearance)
-            // Don't stretch widescreen color all the way through the dark end of the pane.
+            // Compress the mirror and its feather together as the two panes approach flat.
+            let openness = min(1, max(0, (hingeAngle ?? .pi / 2) / (.pi / 2) - 1))
+            let depth = 1 - openness * 0.65
             configureReplica(replicas, horizontal: false, edge: sample.maxY,
-                             extent: tabletop ? bottom * 0.8 : bottom, pictureLength: sample.height,
+                             extent: tabletop ? bottom * 0.8 * depth : bottom, pictureLength: sample.height,
                              enabled: reflects && !lightAppearance,
-                             offset: visiblePicture.maxY - sample.maxY)
+                             offset: visiblePicture.maxY - sample.maxY, fitExtent: tabletop)
             configureReplica(topReplicas, horizontal: false, edge: visiblePicture.minY,
                              extent: top, pictureLength: visiblePicture.height, enabled: reflects && !lightAppearance)
             blur.isHidden = !reflects || lightAppearance
             glow.frame = bounds
             glow.isHidden = !reflects || !lightAppearance
-            let blurScale: CGFloat = tabletop ? 1.8 : 4
+            let blurScale: CGFloat = tabletop ? 1.05 + openness * 0.55 : 4
             blur.bounds = CGRect(x: 0, y: 0, width: bounds.width / blurScale, height: bounds.height / blurScale)
             blur.center = CGPoint(x: bounds.midX, y: bounds.midY)
             blur.transform = CGAffineTransform(scaleX: blurScale, y: blurScale)
@@ -781,7 +805,8 @@ final class VideoPresentationView: UIView {
             pictureVisibility.path = UIBezierPath(roundedRect: translatedPicture, cornerRadius: radius).cgPath
             // Feather only the reflection. The separate picture mask stays fully opaque.
             if tabletop {
-                tabletopFade.frame = CGRect(x: 0, y: videoSize.height, width: bounds.width, height: bottom)
+                tabletopFade.frame = CGRect(x: 0, y: videoSize.height, width: bounds.width, height: bottom * depth)
+                tabletopFade.opacity = Float(1 - openness * openness)
             }
             surroundingVisibility.mask = tabletop ? tabletopFade : nil
             configureFade(fade, before: top, pictureLength: visiblePicture.height, after: tabletop ? 0 : bottom)
@@ -791,12 +816,12 @@ final class VideoPresentationView: UIView {
 
         private func configureReplica(
             _ view: VideoPreviewReplicaView, horizontal: Bool, edge: CGFloat,
-            extent: CGFloat, pictureLength: CGFloat, enabled: Bool, offset: CGFloat = 0
+            extent: CGFloat, pictureLength: CGFloat, enabled: Bool, offset: CGFloat = 0, fitExtent: Bool = false
         ) {
             view.replicaLayer.instanceCount = enabled && extent > 0 ? 2 : 1
             view.replicaLayer.instanceAlphaOffset = 0
             // Stretch only the reflected tile when a narrow picture has wider gutters.
-            let scale = max(1, extent / max(1, pictureLength))
+            let scale = max(fitExtent ? 0 : 1, extent / max(1, pictureLength))
             let anchor = (horizontal ? videoSize.width : videoSize.height) / 2
             let translation = (1 + scale) * (edge - anchor) + offset
             view.replicaLayer.instanceTransform = CATransform3DConcat(
