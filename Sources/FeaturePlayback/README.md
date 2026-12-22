@@ -513,7 +513,9 @@ iPad app running on a Mac. Turning it off leaves manual PiP, AirPlay and
 background audio independent.
 
 On iPhone and iPad, a non-interactive external display scene hosts the fullscreen
-video and subtitles at the display's preferred mode. Transport controls stay
+video and subtitles at the display's preferred mode. On iOS 27 and later, the
+device player registers a scene accessory for its entire presentation, including
+recovery. Earlier systems connect the scene from the manifest. Transport controls stay
 on the device. Guide previews, multiview, interactive menus, PiP and AirPlay
 do not use this output. The player releases its display wake lease and requests
 continued background playback while connected. iOS and the adapter determine

@@ -371,6 +371,15 @@ public struct PlayerView: View {
             )
         } else {
             ordinaryPhaseContent
+                #if os(iOS)
+                .externalVideoDisplay(
+                    eligible: !showsSharedControls && !viewModel.isDiscMenuPlayback
+                        && !viewModel.controls.presentation.systemPresentationActive
+                        && (viewModel.phase == .ready ||
+                            (viewModel.phase == .loading && viewModel.controls.externalDisplayActive)),
+                    changed: viewModel.setExternalDisplayActive
+                )
+                #endif
         }
         #else
         ordinaryPhaseContent
@@ -402,13 +411,6 @@ public struct PlayerView: View {
 
         case .ready:
             readyPlayerContainer
-                #if os(iOS)
-                .externalVideoDisplay(
-                    eligible: !showsSharedControls && !viewModel.isDiscMenuPlayback
-                        && !viewModel.systemPresentationActive,
-                    changed: viewModel.setExternalDisplayActive
-                )
-                #endif
 
         case .failed where viewModel.isCinemaPreview:
             Color.black.ignoresSafeArea()

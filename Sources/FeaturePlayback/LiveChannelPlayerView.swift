@@ -2161,8 +2161,10 @@ final class LiveChannelPlayerModel {
     var subtitles: LiveSubtitleModel { trackState.subtitles }
 
     private(set) var networkBlock: LiveTVNetworkBlock?
-    private(set) var continuesExternally = false
-    private(set) var externalDisplayActive = false
+    private let presentation = PlayerPresentationState()
+    var continuesExternally: Bool { presentation.systemPresentationActive }
+    var externalDisplayActive: Bool { presentation.externalDisplayActive }
+    private var hasExternalPresentation = false
     private var isVisible = true
     private var sceneIsActive = true
     let automaticPiP = AutomaticPictureInPictureHandoff()
@@ -2600,11 +2602,18 @@ final class LiveChannelPlayerModel {
         #else
         let actual = false
         #endif
-        let next = !stopped && permitsExternalPresentation && networkBlock == nil
-            && (presentationRequestedContinuation || actual)
-        guard next != continuesExternally else { return }
+        let permitted = !stopped && permitsExternalPresentation && networkBlock == nil
+        // Only PiP/AirPlay replace the embedded video. The wired scene still
+        // needs that view, but grants the same continuation to the guide.
+        let system = permitted && (presentationRequestedContinuation || actual)
+        let next = system || (permitted && externalDisplayActive)
+        if system != continuesExternally {
+            automaticPiP.cancel()
+            presentation.systemPresentationActive = system
+        }
+        guard next != hasExternalPresentation else { return }
         automaticPiP.cancel()
-        continuesExternally = next
+        hasExternalPresentation = next
         onExternalContinuationChanged?(next)
         if !next, !isVisible {
             stop()
@@ -2794,7 +2803,7 @@ final class LiveChannelPlayerModel {
             lastSessionState = nil
         }
         sessionReporting = reporting
-        if changed, reporting != nil, continuesExternally {
+        if changed, reporting != nil, hasExternalPresentation {
             onExternalContinuationChanged?(true)
         }
     }
@@ -2846,15 +2855,11 @@ final class LiveChannelPlayerModel {
 
     #if os(iOS)
     func setExternalDisplayActive(_ active: Bool) {
-        guard active != externalDisplayActive else { return }
-        externalDisplayActive = active
-        automaticPiP.cancel()
+        guard !stopped, active != externalDisplayActive else { return }
+        presentation.externalDisplayActive = active
         engine.setExternalDisplayActive(active)
-        if active {
-            idleSleepGuard.allowSleep()
-        } else if !sceneIsActive && !stopped && !continuesExternally {
-            handleScenePhase(.background, allowAutomaticStart: false)
-        }
+        if active { idleSleepGuard.allowSleep() }
+        refreshExternalContinuation()
     }
     #endif
 
@@ -2862,7 +2867,7 @@ final class LiveChannelPlayerModel {
         sceneIsActive = scenePhase == .active
         refreshExternalContinuation()
         guard !stopped else { return }
-        if continuesExternally || (externalDisplayActive && permitsExternalPresentation && networkBlock == nil) {
+        if hasExternalPresentation {
             isSuspended = false
             idleSleepGuard.allowSleep()
             return
@@ -2930,8 +2935,15 @@ final class LiveChannelPlayerModel {
         onPresentationInvalidated?()
         onPresentationInvalidated = nil
         presentationRequestedContinuation = false
-        if continuesExternally {
-            continuesExternally = false
+        presentation.systemPresentationActive = false
+        #if os(iOS)
+        if externalDisplayActive {
+            presentation.externalDisplayActive = false
+            engine.setExternalDisplayActive(false)
+        }
+        #endif
+        if hasExternalPresentation {
+            hasExternalPresentation = false
             onExternalContinuationChanged?(false)
         }
         onExternalContinuationChanged = nil

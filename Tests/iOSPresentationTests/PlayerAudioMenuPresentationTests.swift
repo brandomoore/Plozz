@@ -1,6 +1,7 @@
 #if os(iOS)
 import AVFoundation
 import CoreModels
+import FeatureLiveTVCore
 import Observation
 import SwiftUI
 import UIKit
@@ -128,13 +129,25 @@ final class PlayerAudioMenuPresentationTests: XCTestCase {
         let engine = AudioMenuLiveEngine()
         let model = LiveChannelPlayerModel(engine: engine, streamURL: URL(string: "https://fixture.invalid/live.m3u8")!)
         defer { model.stop() }
+        var transitions: [Bool] = []
+        model.onExternalContinuationChanged = { transitions.append($0) }
+        func backgroundActivity() -> LiveTVPlaybackActivity {
+            LiveTVPlaybackActivity(
+                isDestinationActive: true, isSceneActive: false, isInBackground: true,
+                isAuthorized: true, allowsPlayback: true, hasAuthorizedExternalPresentation: transitions.last == true
+            )
+        }
         await model.start()
         model.setExternalDisplayActive(true)
+        XCTAssertTrue(backgroundActivity().isPlaybackActive)
+        XCTAssertFalse(model.continuesExternally, "The scene still needs the Live TV picture surface")
         model.handleScenePhase(.inactive)
         model.handleScenePhase(.background)
         XCTAssertFalse(engine.isPaused)
         XCTAssertEqual(engine.stopCount, 0)
         model.setExternalDisplayActive(false)
+        XCTAssertFalse(backgroundActivity().isPlaybackActive)
+        XCTAssertEqual(transitions, [true, false])
         XCTAssertEqual(engine.stopCount, 1)
     }
 

@@ -11,6 +11,19 @@ import XCTest
 
 @MainActor
 final class PlayerTransportPositionTests: XCTestCase {
+    func testDisplayAccessoryOnlyRoutesToItsRegisteringPlayer() {
+        let display = ExternalVideoDisplay()
+        let first = UUID(), second = UUID()
+        let monitor = UIWindow(frame: .zero)
+        display.setEligible(true, player: first)
+        display.setEligible(true, player: second)
+        display.connect(monitor, owner: first)
+        XCTAssertIdentical(display.destination(for: first), monitor)
+        XCTAssertNil(display.destination(for: second))
+        display.disconnect(monitor)
+        XCTAssertNil(display.destination(for: first))
+    }
+
     func testExternalDisplayMovesPictureNotControlsAndRestoresBackgroundPolicy() async throws {
         XCTAssertEqual(UISceneSession.Role.windowExternalDisplayNonInteractive.rawValue,
                        "UIWindowSceneSessionRoleExternalDisplayNonInteractive")
@@ -85,6 +98,15 @@ final class PlayerTransportPositionTests: XCTestCase {
         try await wait { model.controls.externalDisplayActive && engine.output.window === monitor }
         model.didBecomeInactive()
         model.didEnterBackground()
+        XCTAssertFalse(engine.isPaused)
+        for phase in [PlayerViewModel.Phase.loading, .ready] {
+            let previousHost = try XCTUnwrap(engine.output.superview)
+            model.handoffSetPhase(phase)
+            try await wait {
+                engine.output.superview !== previousHost && engine.output.window === monitor
+                    && model.controls.externalDisplayActive
+            }
+        }
         XCTAssertFalse(engine.isPaused)
         display.disconnect(monitor)
         try await wait { engine.isPaused && !model.controls.externalDisplayActive }

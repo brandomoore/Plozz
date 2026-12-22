@@ -2282,6 +2282,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
 
     public func setExternalDisplayActive(_ active: Bool) {
         externalDisplayActive = active
+        engine.softwarePiPSource?.layer.preventsDisplaySleepDuringVideoPlayback = !active
         if let player = engine.currentAVPlayer { applyDisplayPolicy(to: player) }
     }
 
@@ -2707,6 +2708,15 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
                 self?.restoreVolumeBoostIfReady()
             }
             .store(in: &cancellables)
+        #if os(iOS)
+        engine.$softwarePiPSource
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] source in
+                guard let self, let source else { return }
+                source.layer.preventsDisplaySleepDuringVideoPlayback = !self.externalDisplayActive
+            }
+            .store(in: &cancellables)
+        #endif
         // AirPlay: opt the engine's AVPlayer into external playback as it is
         // (re)created. The engine republishes `currentAVPlayer` on every audio
         // track reload, so a one-shot assignment at load would go stale and the

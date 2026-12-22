@@ -18,7 +18,11 @@ public final class ExternalDisplaySceneDelegate: UIResponder, UIWindowSceneDeleg
         let window = UIWindow(windowScene: scene)
         window.backgroundColor = .black
         self.window = window
-        ExternalVideoDisplay.shared.connect(window)
+        if #available(iOS 27, *) {
+            ExternalVideoDisplay.shared.connect(window, owner: connectionOptions.sceneAccessoryUserInfo as? UUID)
+        } else {
+            ExternalVideoDisplay.shared.connect(window)
+        }
     }
 
     public func sceneDidDisconnect(_ scene: UIScene) {
@@ -33,18 +37,18 @@ public final class ExternalDisplaySceneDelegate: UIResponder, UIWindowSceneDeleg
 @MainActor @Observable
 final class ExternalVideoDisplay {
     static let shared = ExternalVideoDisplay()
-    private var windows: [UIWindow] = []
+    private var windows: [(window: UIWindow, owner: UUID?)] = []
     private var players: [UUID] = []
 
-    func connect(_ window: UIWindow) {
-        guard !windows.contains(window) else { return }
-        windows.append(window)
+    func connect(_ window: UIWindow, owner: UUID? = nil) {
+        guard !windows.contains(where: { $0.window === window }) else { return }
+        windows.append((window, owner))
     }
 
     func disconnect(_ window: UIWindow) {
         window.isHidden = true
         window.rootViewController = nil
-        windows.removeAll { $0 === window }
+        windows.removeAll { $0.window === window }
     }
 
     func setEligible(_ eligible: Bool, player: UUID) {
@@ -56,7 +60,8 @@ final class ExternalVideoDisplay {
     }
 
     func destination(for player: UUID) -> UIWindow? {
-        players.last == player ? windows.first : nil
+        if let owned = windows.first(where: { $0.owner == player }) { return owned.window }
+        return players.last == player ? windows.first(where: { $0.owner == nil })?.window : nil
     }
 }
 
@@ -84,6 +89,12 @@ struct ExternalVideoSurface<Picture: View>: View {
                 picture
             }
         }
+        .background {
+            if #available(iOS 27, *), eligible {
+                ExternalDisplayRegistration(player: player)
+                    .allowsHitTesting(false)
+            }
+        }
         .onAppear { display.setEligible(eligible, player: player) }
         .onChange(of: eligible) { _, eligible in
             display.setEligible(eligible, player: player)
@@ -93,6 +104,33 @@ struct ExternalVideoSurface<Picture: View>: View {
             display.setEligible(false, player: player)
             if destination != nil { changed(false) }
         }
+    }
+}
+
+// On iOS 27 the manifest alone no longer connects an external scene. Keep the
+// registration in the device hierarchy even while its picture is elsewhere.
+@available(iOS 27, *)
+private struct ExternalDisplayRegistration: UIViewControllerRepresentable {
+    let player: UUID
+
+    final class Controller: UIViewController {
+        var registration: UISceneAccessoryRegistration?
+    }
+
+    func makeUIViewController(context: Context) -> Controller {
+        let controller = Controller()
+        let configuration = UISceneConfiguration(name: "Plozz Video", sessionRole: .windowExternalDisplayNonInteractive)
+        configuration.delegateClass = ExternalDisplaySceneDelegate.self
+        controller.registration = controller.registerSceneAccessory(
+            .externalNonInteractive(sceneConfiguration: configuration, userInfo: player)
+        )
+        return controller
+    }
+
+    func updateUIViewController(_ controller: Controller, context: Context) {}
+
+    static func dismantleUIViewController(_ controller: Controller, coordinator: ()) {
+        if let registration = controller.registration { controller.unregisterSceneAccessory(registration) }
     }
 }
 

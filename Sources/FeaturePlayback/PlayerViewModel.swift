@@ -2872,12 +2872,9 @@ public final class PlayerViewModel {
     }
 
     #if os(iOS)
-    private(set) var systemPresentationActive = false
-
     func setExternalDisplayActive(_ active: Bool) {
-        guard controls.externalDisplayActive != active else { return }
-        controls.externalDisplayActive = active
-        if didStop && active { return }
+        guard controls.externalDisplayActive != active, !didStop || !active else { return }
+        controls.presentation.externalDisplayActive = active
         automaticPiP.cancel()
         engine.setExternalDisplayActive(active)
         guard !didStop else { return }
@@ -2911,7 +2908,8 @@ public final class PlayerViewModel {
         // PiP window the instant it became useful and stopped an AirPlay stream
         // the moment the phone was put down. The checkpoint above still runs, so
         // resume position stays correct either way.
-        if ((playbackSettings.backgroundAudio || controls.externalDisplayActive) && phase == .ready)
+        if (playbackSettings.backgroundAudio && phase == .ready)
+            || controls.externalDisplayActive
             || pictureInPictureEngine?.continuesPlaybackInBackground == true {
             HandoffDiagnostics.emit(
                 "session SUSPEND_CONTINUING vm=\(instanceID) pausedIntent=\(!intendsPlayback)"
@@ -2964,7 +2962,7 @@ public final class PlayerViewModel {
     }
 
     public func externalPlaybackChanged(continuing: Bool, whileAppInBackground: Bool) {
-        systemPresentationActive = continuing
+        controls.presentation.systemPresentationActive = continuing
         automaticPiP.cancel()
         // Restoration also ends the window, but must not pause the returning player.
         guard !continuing, whileAppInBackground, isInBackground, !didStop else { return }
