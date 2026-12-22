@@ -159,7 +159,7 @@ actor VideoPreviewColorWorker {
 
     func mirror(in image: CIImage) -> Mirror? {
         guard !Task.isCancelled, !image.extent.isEmpty, !image.extent.isInfinite else { return nil }
-        let size = CGSize(width: 128, height: 80)
+        let size = CGSize(width: 128, height: 128)
         let bounds = CGRect(origin: .zero, size: size)
         let small = image.transformed(by: CGAffineTransform(
             scaleX: size.width / image.extent.width, y: size.height / image.extent.height

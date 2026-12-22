@@ -61,7 +61,8 @@ struct PlayerLayoutFixture: View {
         model.controls.duration = ProcessInfo.processInfo.arguments.contains("--long-video") ? 5_400 : 1_200
         model.controls.currentSeconds = ProcessInfo.processInfo.arguments.contains("--timeline-rollovers") ? 0 : 600
         model.controls.bufferedSeconds = 900
-        model.controls.title = Self.capturesFilm ? "Big Buck Bunny" : "Wayward"
+        let filmTitle = ProcessInfo.processInfo.environment["PLOZZ_SHOTS_FILM_TITLE"] ?? Self.sample.title
+        model.controls.title = Self.capturesFilm ? filmTitle : "Wayward"
         model.controls.subtitle = Self.capturesFilm ? "" : "S1 E4 - Mud"
         model.controls.intendsPause = !Self.capturesFilm && !ProcessInfo.processInfo.arguments.contains("--playing")
         model.controls.isScrubbing = ProcessInfo.processInfo.arguments.contains("--scrubbing")
@@ -130,6 +131,7 @@ struct PlayerLayoutFixture: View {
     }
 
     var body: some View {
+        let originalControls = ProcessInfo.processInfo.arguments.contains("--tabletop-original-controls")
         // Exercise the lower pane on ordinary landscape simulators without requiring a physical fold.
         let layout = ProcessInfo.processInfo.arguments.contains("--tabletop-menu")
             ? PlayerTabletop(size: CGSize(width: 669, height: 490), division: CGRect(x: 0, y: 1, width: 669, height: 14))
@@ -162,8 +164,10 @@ struct PlayerLayoutFixture: View {
                     PlozziOSPlayerControlsOverlay(
                         viewModel: model, keyboardActions: PlozziOSPlayerKeyboardActions(),
                         hasVersions: Self.populated, versionsPresented: showsVersions,
-                        onShowVersions: { showsVersions = true }, onClose: {}, tabletop: layout
+                        onShowVersions: { showsVersions = true }, onClose: {},
+                        tabletop: originalControls ? PlayerTabletop() : layout, overlaysVideo: !layout.isActive
                     )
+                    .padding(.top, originalControls ? layout.controlsInset : 0)
                     .plozzSheet(isPresented: $showsVersions) {
                         PlozziOSPlayerVersionSheet(item: Self.sample, mediaSourceID: version) { version = $0 }
                     }
@@ -453,6 +457,7 @@ struct PlayerLayoutFixture: View {
 private struct TabletopVideoFixture: View {
     let model: PlayerViewModel
     @State private var engine = NativeVideoEngine(startsMuted: true)
+    @State private var replay: Task<Void, Never>?
 
     var body: some View {
         CustomPlayerContainer(
@@ -467,11 +472,24 @@ private struct TabletopVideoFixture: View {
         )
             .ignoresSafeArea()
             .task {
+                if PlayerLayoutFixture.capturesFilm {
+                    engine.onEnded = { [weak engine, _replay] in
+                        _replay.wrappedValue = Task { @MainActor in
+                            await engine?.seek(to: 0)
+                            guard !Task.isCancelled else { return }
+                            engine?.play()
+                        }
+                    }
+                }
                 await engine.load(request: PlaybackRequest(
                     item: MediaItem(id: "tabletop", title: "Tabletop", kind: .movie), streamURL: PlayerLayoutFixture.videoURL
                 ), startPosition: 0)
             }
-            .onDisappear { engine.stop() }
+            .onDisappear {
+                engine.onEnded = nil
+                replay?.cancel()
+                engine.stop()
+            }
     }
 }
 

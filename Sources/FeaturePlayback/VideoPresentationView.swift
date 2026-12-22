@@ -737,7 +737,7 @@ final class VideoPresentationView: UIView {
         }()
         private lazy var blurRamp: CAGradientLayer = {
             let ramp = CAGradientLayer()
-            ramp.locations = [0, 0.1, 0.22, 0.34, 0.45, 0.6, 0.78, 1]
+            ramp.locations = [0, 0.06, 0.14, 0.24, 0.36, 0.54, 0.76, 1]
             ramp.startPoint = CGPoint(x: 0.5, y: 1)
             ramp.endPoint = CGPoint(x: 0.5, y: 0)
             return ramp
@@ -749,7 +749,7 @@ final class VideoPresentationView: UIView {
         private let surroundingVisibility = CALayer()
         private lazy var tabletopFade: CAGradientLayer = {
             let fade = CAGradientLayer()
-            fade.colors = [CGFloat(0), 0.018, 0.15, 0.39, 0.57, 0.64, 0.64, 0.57, 0.41, 0.23, 0.07, 0]
+            fade.colors = [CGFloat(0), 0.055, 0.29, 0.58, 0.77, 0.84, 0.77, 0.63, 0.43, 0.22, 0.06, 0]
                 .map { UIColor.white.withAlphaComponent($0).cgColor }
             return fade
         }()
@@ -880,12 +880,12 @@ final class VideoPresentationView: UIView {
                 let closing = max(0, 1 - angle / (.pi / 2))
                 let depth = 0.28 + 0.72 * projection
                 // Once the mirror fills the pane, shorten only its trailing feather.
-                let tail = 0.6 - 0.22 * projection - 0.2 * closing
-                tabletopFade.locations = [0, 0.04, 0.1, 0.17, 0.24, 0.32, 1 - tail,
-                                           1 - tail * 0.8, 1 - tail * 0.6, 1 - tail * 0.4, 1 - tail * 0.2, 1]
+                let tail = 0.7 - 0.15 * projection - 0.23 * closing
+                tabletopFade.locations = [0, 0.025, 0.065, 0.11, 0.16, 0.2, 1 - tail,
+                                           1 - tail * 0.8, 1 - tail * 0.6, 1 - tail * 0.4, 1 - tail * 0.16, 1]
                     .map { NSNumber(value: Double($0)) }
                 tabletopFade.frame = CGRect(x: 0, y: translatedPicture.maxY, width: bounds.width, height: bottom * depth)
-                tabletopFade.opacity = Float(projection)
+                tabletopFade.opacity = Float(projection * projection * (3 - 2 * projection))
                 layoutMirror(height: bottom * (0.28 + 1.22 * projection + 0.7 * closing),
                              openness: 1 - projection, sample: sample)
             } else {

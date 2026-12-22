@@ -44,6 +44,7 @@ struct PlozziOSPlayerControlsOverlay: View {
     let onShowVersions: () -> Void
     let onClose: (() -> Void)?
     let tabletop: PlayerTabletop
+    let overlaysVideo: Bool
 
     @State private var controlsVisible: Bool
     @State private var scrubPreviewCoordinator: ScrubPreviewCoordinator?
@@ -78,7 +79,7 @@ struct PlozziOSPlayerControlsOverlay: View {
     init(
         viewModel: PlayerViewModel, keyboardActions: PlozziOSPlayerKeyboardActions,
         hasVersions: Bool, versionsPresented: Bool, onShowVersions: @escaping () -> Void,
-        onClose: (() -> Void)? = nil, tabletop: PlayerTabletop = PlayerTabletop()
+        onClose: (() -> Void)? = nil, tabletop: PlayerTabletop = PlayerTabletop(), overlaysVideo: Bool = true
     ) {
         self.viewModel = viewModel
         self.keyboardActions = keyboardActions
@@ -87,6 +88,7 @@ struct PlozziOSPlayerControlsOverlay: View {
         self.onShowVersions = onShowVersions
         self.onClose = onClose
         self.tabletop = tabletop
+        self.overlaysVideo = overlaysVideo
         // A paused or scrubbing handoff is already interactive. Fresh playback
         // must not mount the transport even for a single frame.
         _controlsVisible = State(initialValue: !viewModel.isDiscMenuPlayback
@@ -149,7 +151,7 @@ struct PlozziOSPlayerControlsOverlay: View {
                 )
             }
 
-            if !tabletop.isActive && (controlsVisible || touchGestures.skip != nil) {
+            if overlaysVideo && !tabletop.isActive && (controlsVisible || touchGestures.skip != nil) {
                 LinearGradient(
                     colors: [
                         .black.opacity(controlsVisible ? 0.65 : 0),

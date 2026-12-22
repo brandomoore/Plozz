@@ -86,14 +86,14 @@ final class LiveTVPreviewPresentationTests: XCTestCase {
             XCTAssertEqual(colors.first?.alpha, 0)
             XCTAssertEqual(colors.last?.alpha, 0)
             let peak = try XCTUnwrap(colors.map(\.alpha).max())
-            XCTAssertGreaterThan(peak, 0)
-            XCTAssertLessThan(peak, 0.65)
+            XCTAssertGreaterThan(peak, 0.75)
+            XCTAssertLessThan(peak, 1)
             let stops = zip(try XCTUnwrap(fade.locations), colors).map { ($0.doubleValue, $1.alpha) }
             let peakDepth = try XCTUnwrap(stops.first { $0.1 == peak }).0
-            XCTAssertTrue((0.2...0.4).contains(peakDepth))
+            XCTAssertTrue((0.15...0.23).contains(peakDepth))
             let darkDepth = try XCTUnwrap(stops.first { $0.0 > peakDepth && $0.1 == 0 }).0
             XCTAssertEqual(fade.frame.minY + darkDepth * fade.frame.height, reflection.bounds.maxY, accuracy: 0.01)
-            XCTAssertTrue(stops.contains { $0.0 >= 0.6 && $0.1 == peak })
+            XCTAssertTrue(stops.contains { $0.0 >= 0.5 && $0.1 > peak * 0.7 })
             XCTAssertTrue(stops.contains { $0.0 > 0.9 && $0.1 > 0 && $0.1 < peak / 4 })
             XCTAssertGreaterThanOrEqual(reflectedEnd + 0.01, fade.frame.minY + darkDepth * fade.frame.height)
         }
@@ -114,13 +114,13 @@ final class LiveTVPreviewPresentationTests: XCTestCase {
         let fade = try XCTUnwrap(view.layer.mask?.mask?.mask?.sublayers?.first?.mask as? CAGradientLayer)
         let mirror = view.mirror
         let fullDepth = fade.frame.height
-        func fadeStart() throws -> CGFloat {
+        func brightReach() throws -> CGFloat {
             let colors = try XCTUnwrap(fade.colors as? [CGColor])
             let peak = try XCTUnwrap(colors.map(\.alpha).max())
-            let lastPeak = try XCTUnwrap(colors.lastIndex { $0.alpha == peak })
-            return CGFloat(try XCTUnwrap(fade.locations)[lastPeak].doubleValue) * fade.frame.height
+            let lastBright = try XCTUnwrap(colors.lastIndex { $0.alpha >= peak * 0.9 })
+            return CGFloat(try XCTUnwrap(fade.locations)[lastBright].doubleValue) * fade.frame.height
         }
-        let uprightFadeStart = try fadeStart()
+        let uprightReach = try brightReach()
         let ramp = try XCTUnwrap(mirror.sublayers?.first?.mask as? CAGradientLayer)
         let alphas = try XCTUnwrap(ramp.colors as? [CGColor]).map(\.alpha)
         XCTAssertEqual(alphas.first, 1)
@@ -133,13 +133,13 @@ final class LiveTVPreviewPresentationTests: XCTestCase {
         view.layoutIfNeeded()
         XCTAssertGreaterThan(mirror.frame.height, uprightHeight)
         XCTAssertEqual(fade.frame.height, fullDepth)
-        XCTAssertGreaterThan(try fadeStart(), uprightFadeStart)
+        XCTAssertGreaterThan(try brightReach(), uprightReach)
         XCTAssertEqual(fade.opacity, 1)
         view.hingeAngle = 128 * .pi / 180
         view.layoutIfNeeded()
         XCTAssertGreaterThan(mirror.frame.height, fullDepth * 1.2)
         XCTAssertLessThan(mirror.frame.height, uprightHeight)
-        XCTAssertLessThan(try fadeStart(), uprightFadeStart)
+        XCTAssertLessThan(try brightReach(), uprightReach)
         let partiallyOpenHeight = mirror.frame.height
         view.hingeAngle = .pi * 5 / 6
         view.layoutIfNeeded()

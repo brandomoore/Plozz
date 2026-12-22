@@ -451,7 +451,7 @@ level that brightens on touch. Drag vertically to adjust without resizing
 the tile. Opening a menu blocks input without removing the level tiles.
 The lower pane mirrors a small copy of the current decoder frame without
 adding a material tint or boosting saturation. The blurred
-reflection keeps colors distinct in the middle and diffuses at both edges
+reflection is brightest near the fold and diffuses at both edges
 as it fades into black. The image extends past the fade
 so the whole frame isn't compressed into the visible glow.
 While folding, the mirror can appear in unused space below the picture
