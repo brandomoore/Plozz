@@ -1,7 +1,10 @@
 # Screenshots and media credits
 
-The README hero uses a crop of [the Mac detail view](assets/readme/mac-detail.webp)
-with the gradient wordmark from plozz.app. Only the wordmark animates.
+The README hero animates two Plozz for Mac captures: a scroll over
+[Sprite Fright details](assets/readme/mac-detail.webp) and a crossfade to
+Big Buck Bunny on Home. The motion is composed from stills, not a screen recording.
+The gradient wordmark and Apple icon ([Simple Icons](https://simpleicons.org/))
+match plozz.app. The two download links are separate from the animation.
 Both the hero and the Apple TV playback GIF have still alternatives
 for reduced motion. See the [film credits](../README.md#license-and-credits).
 

@@ -1,7 +1,7 @@
 <p align="center">
   <a href="https://plozz.app"><picture>
     <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/readme/hero-still.webp" />
-    <img src="docs/assets/readme/hero.png" width="100%" alt="Plozz — A free, open-source media player for Apple TV, Mac, iPhone and iPad. Sprite Fright in Plozz for Mac." />
+    <img src="docs/assets/readme/hero.webp" width="100%" alt="Plozz — A free, open-source media player for Apple TV, Mac, iPhone and iPad. Movie details and Home in Plozz for Mac." />
   </picture></a>
 </p>
 
