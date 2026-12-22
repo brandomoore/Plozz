@@ -12,6 +12,12 @@ extension View {
     func macAppearance(_ model: ThemeSettingsModel?) -> some View {
         modifier(MacAppearance(model: model))
     }
+
+    func macSheetSurface(settings: Bool = false) -> some View {
+        background { MacPageBackground(settings: settings) }
+            .clipShape(.rect(cornerRadius: 20, style: .continuous))
+            .presentationBackground(.clear)
+    }
 }
 
 private struct MacAppearance: ViewModifier {

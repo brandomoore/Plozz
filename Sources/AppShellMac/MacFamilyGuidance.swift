@@ -131,7 +131,7 @@ private struct MacFamilyGuidanceSheet: View {
                 Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
             }.padding(16)
         }
-        .background { MacPageBackground(settings: true) }
+        .macSheetSurface(settings: true)
         .tint(palette.accent)
         .accessibilityLabel("Family guidance")
         .onExitCommand { dismiss() }

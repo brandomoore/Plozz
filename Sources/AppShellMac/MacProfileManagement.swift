@@ -227,7 +227,7 @@ private struct MacProfileUnlock: View {
 
     var body: some View {
         Section {
-            SecureField("Profile PIN", text: $pin)
+            MacPINField("Profile PIN", pin: $pin)
                 .disabled(submitting)
             Button { submitting = true } label: { Text(ProfileLockCopy.unlockToEdit) }
                 .disabled(submitting || !ProfileLock.isValidPIN(pin))
@@ -491,7 +491,7 @@ private struct MacPlexProfilePicker: View {
             Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
         }
         .padding(20).frame(width: 416)
-        .background { MacPageBackground() }
+        .macSheetSurface()
         .task(id: retry) {
             failed = false
             users = nil

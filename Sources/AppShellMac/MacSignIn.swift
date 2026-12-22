@@ -436,7 +436,7 @@ struct MacProviderSheet<Content: View, Actions: View>: View {
         .tint(palette.accent)
         .padding(24)
         .frame(width: width)
-        .background { MacPageBackground() }
+        .macSheetSurface()
     }
 }
 
@@ -740,10 +740,10 @@ struct MacSiloForm: View {
                 }
             } actions: {}
         case .pin(let profile):
-            MacProviderSheet(title: Text(verbatim: profile.name), height: 176, provider: .silo) {
+            MacProviderSheet(title: Text(verbatim: profile.name), height: 194, provider: .silo) {
                 MacServerPortrait(name: profile.name, url: model.portraitURL(for: profile),
                                   source: .init(accountID: profile.id), size: 64)
-                SecureField("PIN", text: $pin).disabled(model.checkingPIN)
+                MacPINField("PIN", pin: $pin, variableLength: true).disabled(model.checkingPIN)
                 if let error = model.pinError { MacSetupIssue(message: Text(error)) }
             } actions: {
                 Button("Choose another profile") {

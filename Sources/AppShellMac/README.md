@@ -90,6 +90,9 @@ eligible connected accounts. Account photos are stored as local thumbnails.
 The profile chooser resolves synced pictures without switching viewers. A
 Plex Home member uses their own portrait, not the server owner's. Profile
 photos carry through to the PIN prompt; a missing picture never blocks selection.
+Mac profile, parental and Plex Home PINs use four masked slots in one secure
+field. Silo doesn't report a PIN length, so its field expands as you type and
+switches to standard secure entry beyond eight characters.
 
 On Continue Watching cards, **Details** opens the episode's series, just like
 **Go to Show**. **Play** and **Start Over** still target the episode.

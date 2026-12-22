@@ -1395,7 +1395,7 @@ struct MacHome: View {
                     }
                     Button("Done") { dismiss() }.keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent)
                 }.padding(.horizontal, 24)
-            }.padding(.vertical, 16).frame(width: 430, height: 380).background { MacPageBackground(settings: true) }
+            }.padding(.vertical, 16).frame(width: 430, height: 380).macSheetSurface(settings: true)
                 .onChange(of: library?.active, initial: true) {
                     if library?.active == false { dismiss() }
                 }
@@ -1577,7 +1577,7 @@ struct MacHomeRowEditor: View {
                 }.buttonStyle(.borderedProminent).tint(palette.primaryText).keyboardShortcut(.defaultAction)
             }
         }
-        .padding(24).frame(width: resumeDraft == nil ? 460 : 560).background { MacPageBackground(settings: true) }
+        .padding(24).frame(width: resumeDraft == nil ? 460 : 560).macSheetSurface(settings: true)
     }
 }
 

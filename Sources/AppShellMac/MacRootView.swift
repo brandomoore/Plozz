@@ -3039,6 +3039,71 @@ struct MacVersionChoice: View {
     }
 }
 
+struct MacPINField: View {
+    let label: LocalizedStringResource
+    @Binding var pin: String
+    let variableLength: Bool
+    @FocusState private var focused: Bool
+    @Environment(\.themePalette) private var palette
+
+    init(_ label: LocalizedStringResource, pin: Binding<String>, variableLength: Bool = false) {
+        self.label = label
+        _pin = pin
+        self.variableLength = variableLength
+    }
+
+    var body: some View {
+        let count = variableLength ? max(ProfileLock.pinLength, pin.count) : ProfileLock.pinLength
+        let segmented = count <= 8
+        VStack(spacing: 6) {
+            Text(label).font(.subheadline).foregroundStyle(.secondary).accessibilityHidden(true)
+            // One native secure editor keeps paste, deletion, tab order and VoiceOver intact.
+            SecureField(text: $pin, prompt: Text(verbatim: "")) { Text(label) }
+                .labelsHidden()
+                .textFieldStyle(.plain)
+                .foregroundStyle(segmented ? Color.clear : palette.primaryText)
+                .tint(segmented ? Color.clear : palette.accent)
+                .focusEffectDisabled(segmented)
+                .focused($focused)
+                .onChange(of: pin) { previous, value in
+                    guard !variableLength else { return }
+                    if value.count > ProfileLock.pinLength || !value.allSatisfy({ $0.isASCII && $0.isNumber }) {
+                        pin = previous
+                    }
+                }
+                .padding(.horizontal, 10)
+                .frame(width: segmented ? CGFloat(count) * 46 - 8 : 220, height: 44)
+                .background {
+                    if !segmented { RoundedRectangle(cornerRadius: 10).fill(palette.fill) }
+                }
+                .overlay {
+                    if segmented {
+                        HStack(spacing: 8) {
+                            ForEach(0..<count, id: \.self) { index in
+                                let active = focused && index == min(pin.count, count - 1)
+                                let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                shape.fill(palette.fill)
+                                    .overlay {
+                                        shape.strokeBorder(active ? palette.primaryText : palette.secondaryText.opacity(0.36),
+                                                           lineWidth: active ? 2 : 1)
+                                    }
+                                    .overlay {
+                                        if index < pin.count { Circle().fill(palette.primaryText).frame(width: 10, height: 10) }
+                                    }
+                                    .frame(width: 38, height: 44)
+                            }
+                        }
+                        .environment(\.layoutDirection, .leftToRight)
+                        .accessibilityHidden(true)
+                        .allowsHitTesting(false)
+                    }
+                }
+                .contentShape(.rect)
+                .onTapGesture { focused = true }
+        }
+    }
+}
+
 struct MacProfilePIN: View {
     let request: MacSession.UnlockRequest?
     var editing = false
@@ -3066,10 +3131,10 @@ struct MacProfilePIN: View {
             else if removing { Text(ProfileLockCopy.delete).font(.title2) }
             else if editing { Text(ProfileLockCopy.editPIN).font(.title2) }
             else { Text(ProfileLockCopy.createTitle).font(.title2) }
-            if editing { SecureField("Current PIN", text: $currentPIN) }
+            if editing { MacPINField("Current PIN", pin: $currentPIN) }
             if !removing {
-                SecureField(editing ? "New 4-digit PIN" : "4-digit PIN", text: $pin)
-                if request == nil { SecureField("Confirm PIN", text: $confirmation) }
+                MacPINField(editing ? "New 4-digit PIN" : "4-digit PIN", pin: $pin)
+                if request == nil { MacPINField("Confirm PIN", pin: $confirmation) }
             }
             if failed { Text(request == nil ? "Couldn’t update the PIN." : "Couldn’t unlock this profile.") }
             HStack {
@@ -3083,7 +3148,7 @@ struct MacProfilePIN: View {
         }
         .textFieldStyle(.roundedBorder).controlSize(.regular)
         .padding(24).frame(width: 360)
-        .background { MacPageBackground() }
+        .macSheetSurface()
         .interactiveDismissDisabled(submitting)
         .task(id: submitting) {
             guard submitting else { return }

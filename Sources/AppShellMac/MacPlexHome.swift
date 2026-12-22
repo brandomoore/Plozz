@@ -160,7 +160,7 @@ struct MacPlexUnlock: View {
             else if let challenge {
                 Text(verbatim: challenge.server.name).foregroundStyle(.secondary)
                 if request.choices.isEmpty {
-                    SecureField("Plex PIN", text: $pin).textFieldStyle(.roundedBorder)
+                    MacPINField("Plex PIN", pin: $pin)
                 } else {
                     MacPlexUserChoices(account: challenge, users: request.choices) { user in
                         request.selections[challenge.id] = user.id
@@ -181,7 +181,7 @@ struct MacPlexUnlock: View {
         }
         .multilineTextAlignment(.center)
         .padding(24).frame(width: 416)
-        .background { MacPageBackground() }
+        .macSheetSurface()
         .interactiveDismissDisabled()
         .task(id: running) {
             guard running else { return }

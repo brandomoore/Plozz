@@ -209,7 +209,7 @@ struct MacCustomRowSources: View {
         .padding()
         .frame(minWidth: 380, idealWidth: 520, maxWidth: .infinity,
                minHeight: 300, idealHeight: 460, maxHeight: .infinity)
-        .background { MacPageBackground(settings: true) }
+        .macSheetSurface(settings: true)
         .tint(palette.primaryText)
         .onExitCommand {
             if choosingList { choosingList = false }

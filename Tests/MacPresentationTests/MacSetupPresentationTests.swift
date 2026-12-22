@@ -339,11 +339,70 @@ final class MacSetupPresentationTests: XCTestCase {
                 try await waitFor("Locked avatar bypassed the PIN prompt") { session.unlockRequest?.profile.id == locked.id }
                 XCTAssertNil(session.viewer)
                 let request = try XCTUnwrap(session.unlockRequest)
-                try await render("Chooser-PIN", size: .init(width: 360, height: 276), scheme: .dark) {
+                try await render("Chooser-PIN", size: .init(width: 460, height: 380), scheme: .dark) {
                     MacProfilePIN(request: request).environment(session)
                 }
             }
         }
+    }
+
+    @Observable fileprivate final class PINEntryFixture { var value = "" }
+
+    func testPINSlotsKeepOneSecureEditorThroughPasteAndDeletion() async throws {
+        @Bindable var entry = PINEntryFixture()
+        let host = NSHostingView(rootView: MacPINField("PIN", pin: $entry.value, variableLength: true)
+            .padding(24).macSheetSurface().frame(width: 460, height: 200)
+            .environment(\.themePalette, .dark).environment(\.colorScheme, .dark))
+        host.sizingOptions = []
+        let window = keyboardFixtureWindow(size: .init(width: 460, height: 200))
+        window.contentView = host
+        window.orderBack(nil)
+        window.makeKey()
+        defer { window.close() }
+        await Task.yield()
+        host.layoutSubtreeIfNeeded()
+        try click(window, at: .init(x: 161, y: 90))
+        await Task.yield()
+        try await waitFor("Clicking a PIN slot should focus the editor") { window.firstResponder is NSTextView }
+        let editor = try XCTUnwrap(window.firstResponder as? NSTextView)
+        let initialWidth = editor.bounds.width
+        editor.insertText("012345", replacementRange: editor.selectedRange())
+        try await waitFor("A longer Silo PIN should expand the row") {
+            entry.value == "012345" && editor.bounds.width > initialWidth
+        }
+        try attach(renderedShelf(host), name: "PIN-six")
+        editor.deleteBackward(nil)
+        try await waitFor("Delete should remove one digit") { entry.value == "01234" }
+        editor.insertText("6789", replacementRange: editor.selectedRange())
+        try await waitFor("Long server PIN was truncated") { entry.value == "012346789" }
+        XCTAssertTrue(window.firstResponder === editor)
+        editor.selectAll(nil)
+        editor.insertText("02", replacementRange: editor.selectedRange())
+        try await waitFor("Replacement must return to four slots") { entry.value == "02" && editor.bounds.width == initialWidth }
+        try attach(renderedShelf(host), name: "PIN-partial")
+    }
+
+    func testFixedPINRejectsInvalidPasteWithoutTruncatingToAnAcceptedCode() async throws {
+        @Bindable var entry = PINEntryFixture()
+        let host = NSHostingView(rootView: MacPINField("4-digit PIN", pin: $entry.value)
+            .frame(width: 360, height: 160))
+        host.sizingOptions = []
+        let window = keyboardFixtureWindow(size: .init(width: 360, height: 160))
+        window.contentView = host
+        window.orderBack(nil)
+        window.makeKey()
+        defer { window.close() }
+        await Task.yield()
+        host.layoutSubtreeIfNeeded()
+        try click(window, at: .init(x: 111, y: 70))
+        try await waitFor("Missing PIN editor") { window.firstResponder is NSTextView }
+        let editor = try XCTUnwrap(window.firstResponder as? NSTextView)
+        for value in ["12345", "12a4"] {
+            editor.insertText(value, replacementRange: editor.selectedRange())
+            try await waitFor("Invalid paste must be rejected as a whole") { editor.string.isEmpty && entry.value.isEmpty }
+        }
+        editor.insertText("0123", replacementRange: editor.selectedRange())
+        try await waitFor("Valid PIN with a leading zero was rejected") { entry.value == "0123" }
     }
 
     func testPlexChooserShowsTheHomeUsersOwnPhotoAndSelectsTheRightIdentity() async throws {
@@ -360,7 +419,7 @@ final class MacSetupPresentationTests: XCTestCase {
                        PlexHomeUser(id: "child", name: "Sam", requiresPIN: false, isRestricted: true)]
         var selected: String?
         let host = NSHostingView(rootView: MacPlexUserChoices(account: account, users: choices) { selected = $0.id }
-            .padding(16).frame(width: 416, height: 272).background { MacPageBackground() }
+            .padding(16).frame(width: 416, height: 272).macSheetSurface()
             .environment(\.themePalette, .dark).environment(\.colorScheme, .dark))
         host.sizingOptions = []
         let window = offscreenWindow(size: .init(width: 416, height: 272))
