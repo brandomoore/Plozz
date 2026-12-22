@@ -1,0 +1,28 @@
+<?xml version="1.0" standalone="yes"?><!-- sparkle-sign-warning:
+IMPORTANT: This file was signed by Sparkle. Any modifications to this file requires re-signing this file with generate_appcast or sign_update! The signed signature will be embedded at the end of this file.
+--><rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0">
+    <channel>
+        <title>Plozz</title>
+        <sparkle:bundleIdentifier>com.thatcube.Plozz.Direct</sparkle:bundleIdentifier>
+        <item>
+            <title>2026.12.20</title>
+            <pubDate>Mon, 21 Dec 2026 20:44:06 -0500</pubDate>
+            <sparkle:version>80.1</sparkle:version>
+            <sparkle:shortVersionString>2026.12.20</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+            <description sparkle:format="plain-text"><![CDATA[Plozz 2026.12.21 (80.1)
+
+New
+• Direct downloads are now available for Apple silicon and Intel Macs running macOS 15 or later.
+• Plozz checks for updates automatically. To install updates when you quit, turn on automatic installation in Settings → General → Software Updates.
+• If you use Intel build 80, install this update manually once.
+• Direct downloads use a separate sign-in and local profiles. iCloud sync, push notifications and some third-party integrations are unavailable.
+]]></description>
+            <enclosure url="https://github.com/brandomoore/Plozz/releases/download/release/080.1/Plozz-AppleSilicon.dmg" length="91965246" type="application/octet-stream" sparkle:edSignature="C6V0FmvCeBmzdsnTwUN6+lKyWTGwO0bjgU8VdgpQfUOfXRlFnBkwnM8mflug3mSMxEXmUg4DVJNhhg5sRVnOCw=="></enclosure>
+        </item>
+    </channel>
+</rss><!-- sparkle-signatures:
+edSignature: VuqNKMWKrSeYAEimk7eTbzqACTicu6ZueaWnMjTCvFx96LnWzmmCX7GBWDfK0DmUpxT+S49j2Ziqd4R+yzHDAA==
+length: 1805
+-->

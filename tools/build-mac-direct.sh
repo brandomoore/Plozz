@@ -129,6 +129,12 @@ if [[ "$identity" != - ]]; then
     team="$(awk '$1 == "DEVELOPMENT_TEAM:" { print $2 }' project.yml)"
     [[ "$team" =~ ^[A-Z0-9]{10}$ ]] || { echo 'Expected one development team in project.yml' >&2; exit 1; }
     settings+=("DEVELOPMENT_TEAM=$team" OTHER_CODE_SIGN_FLAGS=--timestamp)
+    # Xcode's CodeSignOnCopy signs the framework, not its embedded executables.
+    framework="$sparkle/Sparkle.framework/Versions/B"
+    for helper in Autoupdate Updater.app XPCServices/Installer.xpc XPCServices/Downloader.xpc; do
+        codesign --force --sign "$identity" --options runtime --timestamp "$framework/$helper"
+    done
+    codesign --force --sign "$identity" --options runtime --timestamp "$sparkle/Sparkle.framework"
 fi
 
 (
@@ -137,6 +143,12 @@ fi
     python3 tools/run-bounded.py 2400 'Direct Mac Release build' -- xcodebuild -quiet "${settings[@]}" build
 )
 app="$derived/Build/Products/Release/PlozzMac.app"
+if [[ "$identity" != - ]]; then
+    for helper in Autoupdate Updater.app XPCServices/Installer.xpc XPCServices/Downloader.xpc; do
+        codesign --verify --strict -R "=anchor apple generic and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate leaf[subject.OU] = \"$team\"" \
+            "$app/Contents/Frameworks/Sparkle.framework/Versions/B/$helper"
+    done
+fi
 python3 tools/validate-disc-runtime.py --app "$app" --require-arch "$arch"
 python3 tools/validate-mac-package.py --direct "$app" "${PLOZZ_RELEASE_ID:-}" "${PLOZZ_BUILD_NUMBER:-}" \
     --arch "$arch" --public-key "$key"
