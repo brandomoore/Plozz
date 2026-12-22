@@ -3477,7 +3477,7 @@ struct MacSettingsRowLabel<Icon: View, Title: View>: View {
     @ViewBuilder let title: Title
 
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 8) {
             icon.frame(width: 20).accessibilityHidden(true)
             title
         }
