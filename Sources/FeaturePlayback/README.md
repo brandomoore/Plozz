@@ -447,7 +447,7 @@ Both panes accept playback gestures. The title, timeline and actions have their
 own rounded glass tiles. In tabletop mode each native menu opens from its
 own button, including its glass background. Brightness and volume flank the playback buttons
 at full row height when level gestures are enabled. Each tile shows a faint
-level that brightens and widens inward on touch. Drag vertically to adjust.
+level that brightens on touch. Drag vertically to adjust without shifting the playback buttons.
 Buttons and level sliders share the same native press lift, limited to
 3 points into the 8-point gap between tiles.
 Scrubbing expands the timeline into the rows above and below while keeping

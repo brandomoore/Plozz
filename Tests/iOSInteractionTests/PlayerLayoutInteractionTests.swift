@@ -76,6 +76,9 @@ final class PlayerLayoutInteractionTests: XCTestCase {
         let row = [brightness, app.buttons["Jump back"], app.buttons["Jump forward"], volume]
         let frames = row.map(\.frame)
         XCTAssertTrue(frames.allSatisfy { !$0.isEmpty })
+        brightness.tap()
+        XCTAssertTrue(brightness.isSelected)
+        XCTAssertEqual(row.map(\.frame), frames)
         playbackOptions(in: app).tap()
         XCTAssertTrue(app.buttons["Zoom"].waitForExistence(timeout: 5))
         XCTAssertEqual(row.map(\.frame), frames)
@@ -102,34 +105,24 @@ final class PlayerLayoutInteractionTests: XCTestCase {
             brightness.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: y))
         }
         point(0.5).press(forDuration: 0.1, thenDragTo: point(-0.6))
-        XCTAssertGreaterThan(brightness.frame.width, originalFrame.width)
-        XCTAssertEqual(brightness.frame.minX, originalFrame.minX, accuracy: 1)
-        XCTAssertEqual(brightness.frame.height, originalFrame.height, accuracy: 1)
+        XCTAssertEqual(brightness.frame, originalFrame)
         XCTAssertEqual(brightness.value as? String, "100%")
         XCTAssertTrue(brightness.isSelected)
         XCTAssertTrue(brightness.wait(for: \.isSelected, toEqual: false, timeout: 5))
         XCTAssertEqual(brightness.value as? String, "100%")
         brightness.tap()
-        XCTAssertTrue(brightness.wait(for: \.frame, toEqual: CGRect(
-            origin: originalFrame.origin, size: CGSize(width: 96, height: originalFrame.height)
-        ), timeout: 2))
-        let expanded = brightness.frame
-        XCTAssertGreaterThan(expanded.width, originalFrame.width)
+        XCTAssertTrue(brightness.isSelected)
+        XCTAssertEqual(brightness.frame, originalFrame)
         XCTAssertNotNil(brightness.value as? String)
         point(0.25).press(forDuration: 0.1, thenDragTo: point(0.75))
         let percent = try XCTUnwrap(brightness.value as? String)
-        XCTAssertEqual(brightness.frame, expanded)
+        XCTAssertEqual(brightness.frame, originalFrame)
         XCTAssertEqual(try XCTUnwrap(Int(percent.filter(\.isNumber))), 25, accuracy: 2)
         let volumeFrame = volume.frame
         volume.tap()
-        if volume.isSelected {
-            XCTAssertGreaterThan(volume.frame.width, volumeFrame.width)
-        } else {
-            XCTAssertTrue(app.staticTexts["Volume unavailable"].exists)
-            XCTAssertEqual(volume.frame, volumeFrame)
-        }
-        XCTAssertEqual(volume.frame.maxX, volumeFrame.maxX, accuracy: 1)
-        XCTAssertTrue(brightness.wait(for: \.frame, toEqual: originalFrame, timeout: 2))
+        XCTAssertTrue(volume.isSelected || app.staticTexts["Volume unavailable"].exists)
+        XCTAssertEqual(volume.frame, volumeFrame)
+        XCTAssertEqual(brightness.frame, originalFrame)
     }
 
     func testVolumeBoostStaysOpenAndChecksOnlyAppliedLevels() {
