@@ -46,6 +46,15 @@ elif [[ $# == 1 && "$1" == --distribution ]]; then
     : "${PLOZZ_RELEASE_ID:?Select an approved Mac release}"
     : "${PLOZZ_BUILD_NUMBER:?Select the approved build number}"
     [[ "$PLOZZ_RELEASE_ID" != release/080 ]] || { echo 'Build 80 already shipped without Sparkle. Select a new release.' >&2; exit 1; }
+    [[ "$PLOZZ_RELEASE_ID" =~ ^release/[0-9]{3,4}(\.[0-9]{1,2}){0,2}$ ]] || {
+        echo 'Expected a release tag such as release/080.1' >&2; exit 1;
+    }
+    apple_source="$(git rev-parse --verify "refs/tags/$PLOZZ_RELEASE_ID^{commit}")" || {
+        echo 'Fetch the Mac Apple release tag before building direct updates.' >&2; exit 1;
+    }
+    [[ "$apple_source" == "$(git rev-parse HEAD)" ]] || {
+        echo 'Direct updates must use the exact tagged Apple release commit.' >&2; exit 1;
+    }
     prefix="https://github.com/brandomoore/Plozz/releases/download/$PLOZZ_RELEASE_ID/"
     if [[ -n "${PLOZZ_NOTARY_PROFILE:-}" ]]; then
         notary_args=(--keychain-profile "$PLOZZ_NOTARY_PROFILE")
@@ -74,6 +83,7 @@ fi
 configure_plozz_package_resolution "$PWD/.build/package-workspaces/mac-direct"
 python3 - "$derived/ReleaseNotes.json" "$arch" <<'PY'
 import json
+import os
 from pathlib import Path
 import runpy
 import sys
@@ -81,6 +91,10 @@ import sys
 tool = runpy.run_path("tools/release-notes.py")
 catalog = tool["load_catalog"](Path("App/Resources/ReleaseNotes.json"))
 direct = tool["load_catalog"](Path("App/Resources/Direct/ReleaseNotes.json"))
+if release_id := os.environ.get("PLOZZ_RELEASE_ID"):
+    apple = tool["selected_release"](catalog, release_id, None, os.environ["PLOZZ_BUILD_NUMBER"])
+    if not tool["render"](apple, "macOS"):
+        raise SystemExit("The tagged release has no Mac Apple notes")
 for release in direct["releases"]:
     if release["id"] == "release/080" and sys.argv[2] != "x86_64":
         continue

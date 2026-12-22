@@ -140,7 +140,12 @@ For a separately approved direct release:
 1. Use a clean, committed release candidate. Add the approved Mac-only
    direct notes in `App/Resources/Direct/ReleaseNotes.json` with the same
    release ID, version, marketing version and build as the main catalog.
-   Increment `CFBundleVersion` even if the date hasn't changed.
+   Increment `CFBundleVersion` even if the date hasn't changed. Submit the
+   Apple Mac build first. Fetch its `release/<build>` tag and build both
+   DMGs from that exact commit. A tag alone does not prove availability:
+   confirm external TestFlight availability for a beta or Mac App Store
+   availability for a stable release before publishing the matching feeds.
+   Never distribute an in-app updater in the Apple build.
 2. On the authorized signing Mac, use the verified Sparkle tools from a
    local build (`.build/mac-direct/sparkle-*/bin`). On first setup only,
    run `generate_keys --account com.thatcube.Plozz.Direct`, back up the
