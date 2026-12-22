@@ -52,15 +52,6 @@ struct MacDiscoverBrowse: View {
     var body: some View {
         if discovery.permits(scope), let library = discovery.root {
             VStack(alignment: .leading, spacing: 18) {
-                HStack {
-                    Text("Discover").macRailHeading()
-                    Spacer()
-                    if discovery.seer.isConfigured {
-                        NavigationLink("My Requests", value: MacDiscoverRoute(scope: scope, content: .requests))
-                    }
-                    if let model { MacDiscoverFilters(model: model) }
-                    Button("Refresh", systemImage: "arrow.clockwise", action: reload).labelStyle(.iconOnly)
-                }.macPageControl().padding(.horizontal, MacRailLayout.inset)
                 if let model {
                     VStack(alignment: .leading, spacing: 18) {
                         ForEach(model.visibleRows) { row in
@@ -89,6 +80,16 @@ struct MacDiscoverBrowse: View {
                     .id(ObjectIdentifier(model))
                 } else {
                     MacPosterGridLoading(captionView: .search)
+                }
+            }
+            .toolbar {
+                ToolbarItemGroup(placement: .primaryAction) {
+                    if discovery.seer.isConfigured {
+                        NavigationLink("My Requests", value: MacDiscoverRoute(scope: scope, content: .requests))
+                    }
+                    if let model { MacDiscoverFilters(model: model) }
+                    Button("Refresh", systemImage: "arrow.clockwise", action: reload)
+                        .accessibilityIdentifier("discover-refresh")
                 }
             }
             .onAppear {
@@ -126,6 +127,7 @@ private struct MacDiscoverFilters: View {
         } label: {
             Label("Filter", systemImage: "line.3.horizontal.decrease")
         }.fixedSize()
+        .accessibilityIdentifier("discover-filter")
     }
 }
 

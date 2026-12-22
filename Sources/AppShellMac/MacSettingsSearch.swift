@@ -332,7 +332,7 @@ struct MacSettingsNavigation<Destination: View>: View {
         HStack(spacing: 0) {
             VStack(spacing: 0) {
                 if canSearch {
-                    MacSettingsField(query: $query, focusRequest: focusRequest, move: { step in
+                    MacSearchField(query: $query, focusRequest: focusRequest, move: { step in
                         guard let active, let index = results.firstIndex(of: active) else { return }
                         opened = nil
                         selected = results[min(max(0, index + step), results.count - 1)].id
@@ -583,14 +583,29 @@ private struct MacSettingsMatches: View {
     }
 }
 
-private struct MacSettingsField: NSViewRepresentable {
+struct MacSearchField: NSViewRepresentable {
     @Binding var query: String
     let focusRequest: Int
-    let move: (Int) -> Void
-    let open: () -> Void
-    let close: () -> Void
+    var prompt: LocalizedStringResource = "Search settings"
+    var size: NSControl.ControlSize = .regular
+    var focusOnMount = false
+    var move: ((Int) -> Void)?
+    var open: (() -> Void)?
+    var close: (() -> Void)?
 
     final class Field: NSSearchField {
+        var focusOnMount = false
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            guard window != nil, focusOnMount else { return }
+            Task { @MainActor [weak self] in
+                guard let self, let window, focusOnMount else { return }
+                focusOnMount = false
+                window.makeFirstResponder(self)
+            }
+        }
+
         override func performKeyEquivalent(with event: NSEvent) -> Bool {
             if event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
                event.charactersIgnoringModifiers == "f" {
@@ -602,8 +617,8 @@ private struct MacSettingsField: NSViewRepresentable {
     }
 
     final class Coordinator: NSObject, NSSearchFieldDelegate {
-        var parent: MacSettingsField
-        init(_ parent: MacSettingsField) { self.parent = parent }
+        var parent: MacSearchField
+        init(_ parent: MacSearchField) { self.parent = parent }
 
         func controlTextDidChange(_ notification: Notification) {
             if let field = notification.object as? NSSearchField { parent.query = field.stringValue }
@@ -612,13 +627,16 @@ private struct MacSettingsField: NSViewRepresentable {
         func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
             guard !textView.hasMarkedText() else { return false }
             switch selector {
-            case #selector(NSResponder.moveDown(_:)): parent.move(1)
-            case #selector(NSResponder.moveUp(_:)): parent.move(-1)
+            case #selector(NSResponder.moveDown(_:)), #selector(NSResponder.moveUp(_:)):
+                guard let move = parent.move else { return false }
+                move(selector == #selector(NSResponder.moveDown(_:)) ? 1 : -1)
             case #selector(NSResponder.insertNewline(_:)):
-                parent.open()
+                guard let open = parent.open else { return false }
+                open()
                 control.window?.makeFirstResponder(nil)
             case #selector(NSResponder.cancelOperation(_:)):
-                parent.close()
+                guard let close = parent.close else { return false }
+                close()
                 control.window?.makeFirstResponder(nil)
             default: return false
             }
@@ -630,6 +648,8 @@ private struct MacSettingsField: NSViewRepresentable {
 
     func makeNSView(context: Context) -> Field {
         let field = Field()
+        field.focusOnMount = focusOnMount
+        field.controlSize = size
         field.delegate = context.coordinator
         field.recentsAutosaveName = nil
         field.maximumRecents = 0
@@ -638,7 +658,7 @@ private struct MacSettingsField: NSViewRepresentable {
     }
 
     func updateNSView(_ field: Field, context: Context) {
-        let placeholder = LocalizedStringResource("Search settings").macString(locale: context.environment.locale)
+        let placeholder = prompt.macString(locale: context.environment.locale)
         if field.placeholderString != placeholder {
             field.placeholderString = placeholder
             field.setAccessibilityLabel(placeholder)

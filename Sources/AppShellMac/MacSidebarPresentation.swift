@@ -103,16 +103,15 @@ struct MacSidebarHeader: View {
         HStack(spacing: 10) {
             HStack(spacing: 10) {
                 ForEach([NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton], id: \.rawValue) { kind in
-                    let tinted = hovering || differentiate || contrast == .increased
                     MacSidebarWindowButton(kind: kind)
                         .frame(width: 14, height: 14)
                         .overlay {
-                            Circle().fill(tinted ? color(kind) : Color.primary.opacity(0.16))
+                            Circle().fill(hovering ? color(kind) : Color.primary.opacity(contrast == .increased ? 0.32 : 0.16))
                                 .overlay {
-                                    if tinted {
+                                    if hovering || differentiate || contrast == .increased {
                                         Image(systemName: symbol(kind))
                                             .font(.system(size: 8, weight: .heavy))
-                                            .foregroundStyle(.black.opacity(0.65))
+                                            .foregroundStyle(hovering ? Color.black.opacity(0.65) : Color.primary)
                                     }
                                 }
                                 .allowsHitTesting(false).accessibilityHidden(true)
@@ -156,16 +155,21 @@ struct MacSidebarHeader: View {
     }
 }
 
-// Use AppKit's standard buttons, without reparenting the window's titlebar views.
+// Keep the standard window actions and accessibility roles without reparenting titlebar views.
 struct MacSidebarWindowButton: NSViewRepresentable {
     let kind: NSWindow.ButtonType
 
     func makeNSView(context: Context) -> NSButton {
         let mask: NSWindow.StyleMask = [.titled, .closable, .miniaturizable, .resizable]
-        guard let button = NSWindow.standardWindowButton(kind, for: mask) else {
+        guard let standard = NSWindow.standardWindowButton(kind, for: mask) else {
             preconditionFailure("Expected a standard titlebar button for \(kind)")
         }
-        button.isTransparent = true
+        // Standard window buttons can repaint their colored bezel when the window becomes key.
+        let button = NSButton()
+        button.isBordered = false
+        button.title = ""
+        button.setAccessibilityLabel(standard.accessibilityLabel())
+        button.setAccessibilitySubrole(standard.accessibilitySubrole())
         button.target = context.coordinator
         button.action = #selector(Coordinator.perform(_:))
         return button
@@ -196,9 +200,23 @@ struct MacSidebarWindowButton: NSViewRepresentable {
 // Reserve titlebar space without covering the sidebar's own window buttons.
 private struct MacSidebarToolbarInset: NSViewRepresentable {
     let width: CGFloat
+    let search: MacSearchField?
+    let fieldWidth: CGFloat
 
     final class SpacerView: NSView {
+        var field: NSHostingView<MacSearchField>?
+        var fieldWidth: CGFloat = 0
+
+        override func layout() {
+            super.layout()
+            guard let field, let window else { return }
+            // AppKit offsets leading accessories differently for each toolbar style.
+            let center = convert(NSPoint(x: window.frame.width / 2, y: 0), from: nil)
+            field.frame = CGRect(x: center.x - fieldWidth / 2, y: 0, width: fieldWidth, height: MacSidebarHeader.height)
+        }
+
         override func hitTest(_ point: NSPoint) -> NSView? {
+            if let hit = super.hitTest(point), hit !== self { return hit }
             guard let content = window?.contentView, let parent = superview,
                   frame.contains(point) else { return nil }
             // Returning nil leaves the titlebar container intercepting the click.
@@ -208,10 +226,13 @@ private struct MacSidebarToolbarInset: NSViewRepresentable {
 
     final class Anchor: NSView {
         let accessory = NSTitlebarAccessoryViewController()
-        var inset: CGFloat = 0 { didSet { if oldValue != inset { update() } } }
+        let spacer = SpacerView()
+        var inset: CGFloat = 0
 
         override func viewWillMove(toWindow newWindow: NSWindow?) {
-            if window !== newWindow { accessory.removeFromParent() }
+            if window !== newWindow {
+                accessory.removeFromParent()
+            }
             super.viewWillMove(toWindow: newWindow)
         }
 
@@ -220,29 +241,60 @@ private struct MacSidebarToolbarInset: NSViewRepresentable {
             update()
         }
 
-        private func update() {
+        func update() {
             guard let window, window.styleMask.contains(.titled), inset > 0 else {
                 accessory.removeFromParent()
                 return
             }
             if !accessory.isViewLoaded {
                 accessory.layoutAttribute = .leading
-                accessory.view = SpacerView()
+                accessory.view = spacer
             }
-            accessory.view.setFrameSize(.init(width: inset, height: MacSidebarHeader.height))
+            // Reattach to update the toolbar hit region, preserving the active editor.
+            let editor = window.firstResponder as? NSTextView
+            let field = editor?.delegate as? NSSearchField
+            let selection = field?.isDescendant(of: spacer) == true ? editor?.selectedRange() : nil
+            if spacer.frame.width != inset { accessory.removeFromParent() }
+            spacer.setFrameSize(.init(width: inset, height: MacSidebarHeader.height))
             if !window.titlebarAccessoryViewControllers.contains(accessory) {
                 window.addTitlebarAccessoryViewController(accessory)
+            }
+            if let field, let selection, window.makeFirstResponder(field) {
+                field.currentEditor()?.selectedRange = selection
             }
         }
     }
 
     func makeNSView(context: Context) -> Anchor { Anchor() }
-    func updateNSView(_ view: Anchor, context: Context) { view.inset = width }
+    func updateNSView(_ view: Anchor, context: Context) {
+        if view.inset != width {
+            view.inset = width
+            view.update()
+        }
+        let spacer = view.spacer
+        if let search {
+            let field = spacer.field ?? NSHostingView(rootView: search)
+            if spacer.field == nil {
+                field.sizingOptions = []
+                spacer.addSubview(field)
+                spacer.field = field
+            }
+            field.rootView = search
+            spacer.fieldWidth = fieldWidth
+            spacer.needsLayout = true
+        } else {
+            spacer.field?.removeFromSuperview()
+            spacer.field = nil
+        }
+    }
 }
 
 struct MacSidebarPeek<Sidebar: View>: ViewModifier {
     let presentation: MacSidebarPresentation
     let sidebar: Sidebar
+    let showsSearch: Bool
+    @Bindable var search: MacSearchState
+    let prompt: LocalizedStringResource
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.layoutDirection) private var direction
     @Environment(\.macReduceTransparency) private var opaque
@@ -253,9 +305,6 @@ struct MacSidebarPeek<Sidebar: View>: ViewModifier {
     func body(content: Content) -> some View {
         let width = presentation.width + 2 * MacSidebarPresentation.inset
         content
-            .background {
-                MacSidebarToolbarInset(width: presentation.width)
-            }
             .overlay(alignment: direction == .leftToRight ? .leading : .trailing) {
                 if mounted && (presentation.columns == .detailOnly || presentation.isPinning) {
                     sidebar
@@ -273,6 +322,19 @@ struct MacSidebarPeek<Sidebar: View>: ViewModifier {
                         .accessibilityHidden(!presentation.isPeeking)
                         .onAppear { if presentation.isPeeking { reveal(true) } }
                 }
+            }
+            .overlay(alignment: .top) {
+                GeometryReader { proxy in
+                    let margin = max(228, presentation.width + 12)
+                    let fieldWidth = min(325, max(120, proxy.size.width - 2 * margin))
+                    let field = MacSearchField(query: $search.query, focusRequest: search.focusRequest,
+                                               prompt: prompt, size: .large, focusOnMount: search.query.isEmpty)
+                    MacSidebarToolbarInset(width: showsSearch ? (proxy.size.width + fieldWidth) / 2 : presentation.width,
+                                           search: showsSearch ? field : nil, fieldWidth: fieldWidth)
+                        .allowsHitTesting(false)
+                }
+                .frame(height: MacSidebarHeader.height)
+                .ignoresSafeArea(.container, edges: .top)
             }
             .overlay(alignment: direction == .leftToRight ? .topLeading : .topTrailing) {
                 MacSidebarHeader { presentation.toggle(reduceMotion: reduceMotion) }

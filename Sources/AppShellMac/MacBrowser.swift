@@ -332,7 +332,9 @@ struct MacBrowser: View {
                 .frame(width: detailWidth)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { musicInset = $0 }
         }
-        .modifier(MacSidebarPeek(presentation: sidebar, sidebar: navigation))
+        .modifier(MacSidebarPeek(presentation: sidebar, sidebar: navigation,
+                                 showsSearch: current == .search && paths[.search]?.isEmpty != false,
+                                 search: search, prompt: library.searchPrompt))
 
         // The native column and temporary overlay share a single presentation and discovery lifetime.
         let presented = browser.sheet(item: $pinAction) { action in
@@ -3322,31 +3324,27 @@ private struct MacSectionPage: View {
 private struct MacSearch: View {
     let library: MacLibrary
     @Bindable var search: MacSearchState
-    @FocusState private var focused: Bool
-
-    private var prompt: LocalizedStringKey {
-        ([library] + library.additional).contains { $0.active && $0.provider is any LibraryStudioProviding }
-            ? "Search titles, people, and studios" : "Search titles and people"
-    }
 
     var body: some View {
         let request = search.request(in: library)
         Group {
             if request.term.isEmpty {
-                MacSearchLanding(library: library, prompt: prompt) { focused = true }
+                MacSearchLanding(library: library, prompt: library.searchPrompt) { search.focusRequest += 1 }
             } else {
                 MacSearchResults(library: library, search: search, request: request)
                     .id(request.term)
             }
         }
-        .searchable(text: $search.query, placement: .toolbar, prompt: Text(prompt))
-        .searchFocused($focused)
-        .onAppear { if search.query.isEmpty { focused = true } }
-        .onDisappear { focused = false }
+        .toolbar { MacDetailToolbarSpacer() }
     }
 }
 
 extension MacLibrary {
+    var searchPrompt: LocalizedStringResource {
+        ([self] + additional).contains { $0.active && $0.provider is any LibraryStudioProviding }
+            ? "Search titles, people, and studios" : "Search titles and people"
+    }
+
     var searchSuggestions: [MediaItem] {
         guard home.isGlobalRowEnabled(.recentlyAdded) else { return [] }
         return HomeRecentlyAddedPolicy.items(visibleSearchItems(recent), hideWatched: home.visibility.hideWatchedRecentlyAdded)
@@ -3371,7 +3369,7 @@ extension MacLibrary {
 
 struct MacSearchLanding: View {
     let library: MacLibrary
-    let prompt: LocalizedStringKey
+    let prompt: LocalizedStringResource
     let focusSearch: () -> Void
     @Environment(MacSession.self) private var session
     @Environment(\.macBrowserPath) private var path
@@ -3385,10 +3383,12 @@ struct MacSearchLanding: View {
         let recent = history?.audience == audience ? selections : []
         ScrollView {
             LazyVStack(alignment: .leading, spacing: MacPageLayout.spacing) {
-                MacPageHeader(Text("Search"))
                 if suggestions.isEmpty && recent.isEmpty && !failed && library.searchDiscovery == nil {
-                    ContentUnavailableView(prompt, systemImage: "magnifyingglass",
-                                           description: Text("Results come from your selected libraries."))
+                    ContentUnavailableView {
+                        Label { Text(prompt) } icon: { Image(systemName: "magnifyingglass") }
+                    } description: {
+                        Text("Results come from your selected libraries.")
+                    }
                         .frame(maxWidth: .infinity)
                 }
                 if let history, !recent.isEmpty || failed {

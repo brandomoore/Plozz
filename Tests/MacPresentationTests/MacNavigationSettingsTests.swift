@@ -202,7 +202,8 @@ final class MacNavigationSettingsTests: XCTestCase {
         window.isReleasedWhenClosed = false
         defer { window.close() }
         var toggled = false
-        let host = NSHostingView(rootView: MacSidebarHeader(toggle: { toggled.toggle() }, hovering: true))
+        let host = NSHostingView(rootView: MacSidebarHeader(toggle: { toggled.toggle() }, hovering: true)
+            .environment(\._accessibilityDifferentiateWithoutColor, true))
         window.contentView = host
         window.makeKeyAndOrderFront(nil)
         host.layoutSubtreeIfNeeded()
@@ -213,7 +214,26 @@ final class MacNavigationSettingsTests: XCTestCase {
         let buttons = controls(host).sorted { $0.convert($0.bounds, to: nil).midX < $1.convert($1.bounds, to: nil).midX }
         XCTAssertEqual(buttons.count, 3)
         XCTAssertTrue(buttons.allSatisfy { $0.isEnabled })
-        try captureControl(renderedShelf(host), name: "Sidebar-Controls")
+        func checkButtons(_ host: NSView, hovering: Bool) throws {
+            let image = try renderedShelf(host)
+            try captureControl(image, name: hovering ? "Sidebar-Controls" : "Sidebar-Controls-Neutral")
+            let scale = CGFloat(image.pixelsWide) / host.bounds.width
+            for button in controls(host) {
+                let rect = button.convert(button.bounds, to: host)
+                let pixel = try XCTUnwrap(image.colorAt(x: Int((rect.midX + 5) * scale), y: Int(rect.midY * scale))?.usingColorSpace(.sRGB))
+                let channels = [pixel.redComponent, pixel.greenComponent, pixel.blueComponent]
+                let spread = try XCTUnwrap(channels.max()) - XCTUnwrap(channels.min())
+                if hovering { XCTAssertGreaterThan(spread, 0.25) }
+                else { XCTAssertLessThan(spread, 0.05) }
+            }
+        }
+        try checkButtons(host, hovering: true)
+        let idle = NSHostingView(rootView: MacSidebarHeader(toggle: {})
+            .environment(\._accessibilityDifferentiateWithoutColor, true))
+        idle.frame = host.bounds
+        idle.layoutSubtreeIfNeeded()
+        XCTAssertEqual(controls(idle).count, 3)
+        try checkButtons(idle, hovering: false)
         try click(window, at: CGPoint(x: 111, y: host.bounds.midY))
         XCTAssertTrue(toggled)
         let close = try XCTUnwrap(buttons.first)
@@ -401,12 +421,13 @@ final class MacNavigationSettingsTests: XCTestCase {
         try await waitForLayout { find(NSSearchField.self, in: frame) != nil }
         let field = try XCTUnwrap(find(NSSearchField.self, in: frame))
         XCTAssertTrue(window.makeFirstResponder(field))
-        _ = try await renderedPoint("Search", in: host)
+        _ = try await renderedPoint("Results come from", in: host)
         let pinnedSearch = field.convert(field.bounds, to: nil)
+        XCTAssertEqual(pinnedSearch.midX, host.bounds.midX, accuracy: 1)
         sidebar.toggle(reduceMotion: true)
         try await waitForLayout { split.isSubviewCollapsed(column) }
         try await waitForLayout { find(NSTableView.self, in: host, excluding: split) == nil }
-        _ = try await renderedPoint("Search", in: host)
+        _ = try await renderedPoint("Results come from", in: host)
         try captureControl(try await compositedFixture(window), name: "Sidebar-Search-Hidden")
         XCTAssertEqual(field.convert(field.bounds, to: nil), pinnedSearch)
         sidebar.hover(.ended)

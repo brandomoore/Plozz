@@ -605,7 +605,9 @@ When hidden, move the pointer to the left edge of the window to reveal
 the sidebar over the current page at its last pinned width. Move away to
 dismiss it without resizing the page, or pin it in place. The panel stays
 visible as the page moves aside, unless Reduce Motion skips the transition.
-Back and Search keep their positions as the sidebar opens and closes.
+Search stays centered in the window as the sidebar opens and closes.
+The window buttons show their colors on hover. Discover filters and refresh
+sit to the right of Search.
 Drag shortcuts in the sidebar to change their order for the current profile.
 In fullscreen, move the pointer to the top edge to reveal the toolbar.
 Below the sidebar divider, the gear opens Settings (Command-comma) and
