@@ -199,7 +199,7 @@ public struct MediaVersionPicker: View {
                             .accessibilityIdentifier("version-choice-\(version.id)")
                         }
                         #if os(tvOS)
-                        .onAppear { focusedID = selectedVersionID ?? inventory.first?.id }
+                        .onAppear { focusedID = inventory.first?.id }
                         #endif
                     }
                     if let footer {
@@ -228,7 +228,7 @@ public struct MediaVersionPicker: View {
                 #endif
             }
             #if os(tvOS)
-            .defaultFocus($focusedID, selectedVersionID ?? versions.first?.id)
+            .defaultFocus($focusedID, versions.first?.id)
             #endif
         }
     }

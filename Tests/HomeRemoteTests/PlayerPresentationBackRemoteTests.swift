@@ -141,6 +141,13 @@ final class PlayerPresentationBackRemoteTests: XCTestCase {
         let app = launch(extra: ["--player-back-versions"])
         defer { app.terminate() }
         XCTAssertTrue(app.buttons["version-choice-cancel"].waitForExistence(timeout: 10))
+        waitUntil("The first server file receives focus even when a higher resolution follows") {
+            app.buttons["version-choice-low"].hasFocus
+        }
+        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        screenshot.name = "Server order on Apple TV"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
         expect(app, "player-back-preparing", "true")
         expect(app, "player-back-make-count", "0")
         XCUIRemote.shared.press(.menu)
@@ -159,7 +166,7 @@ final class PlayerPresentationBackRemoteTests: XCTestCase {
         XCUIRemote.shared.press(.select)
         let high = app.buttons["version-choice-high"]
         let low = app.buttons["version-choice-low"]
-        waitUntil("The preferred version must receive focus without a directional press") { high.exists && high.hasFocus }
+        waitUntil("The first server version must receive focus without a directional press") { high.exists && high.hasFocus }
         XCUIRemote.shared.press(.down)
         waitUntil("Down must stay inside the version choices") { low.exists && low.hasFocus }
         XCUIRemote.shared.press(.select)
@@ -229,8 +236,10 @@ final class PlayerPresentationBackRemoteTests: XCTestCase {
         let next = app.buttons["player-up-next"]
         waitUntil("Up Next must receive native focus") { next.exists && next.hasFocus }
         XCUIRemote.shared.press(.select)
-        let version = app.buttons["version-choice-low"]
-        waitUntil("The remembered second row must own focus before Back") { version.exists && version.hasFocus }
+        let version = app.buttons["version-choice-high"]
+        waitUntil("Focus starts at the top even when the second row is remembered") { version.exists && version.hasFocus }
+        XCUIRemote.shared.press(.down)
+        waitUntil("The remembered version remains reachable") { app.buttons["version-choice-low"].hasFocus }
         XCUIRemote.shared.press(.menu)
         waitUntil("Back must return focus to Up Next without dismissing playback") {
             !version.exists && next.exists && next.hasFocus
@@ -264,7 +273,7 @@ final class PlayerPresentationBackRemoteTests: XCTestCase {
         waitUntil("Reading help must leave the choices usable") { ask.hasFocus }
         XCUIRemote.shared.press(.select)
         let version = app.buttons["version-choice-high"]
-        waitUntil("Choosing Ask must move focus to the preferred file") { version.exists && version.hasFocus }
+        waitUntil("Choosing Ask must move focus to the first file") { version.exists && version.hasFocus }
     }
 
     func testRateLimitedVersionLookupRetriesWithoutClosingPlayer() {

@@ -198,8 +198,8 @@ private struct PlaybackVersionChoiceList: View {
             .frame(maxWidth: .infinity)
         }
         #if os(tvOS)
-        .defaultFocus($focusedID, prompt.selectedVersionID ?? prompt.versions.first?.id, priority: .userInitiated)
-        .onAppear { focusedID = prompt.selectedVersionID ?? prompt.versions.first?.id }
+        .defaultFocus($focusedID, prompt.versions.first?.id, priority: .userInitiated)
+        .onAppear { focusedID = prompt.versions.first?.id }
         #endif
     }
 }
