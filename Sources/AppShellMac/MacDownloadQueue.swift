@@ -52,11 +52,8 @@ extension MacLibrary {
         let request = try await provider.playbackInfo(for: source.itemID, mediaSourceID: source.mediaSourceID, forceTranscode: false)
         await MacPlaybackRequest.video(request).release(on: provider)
         try OfflineMode.shared.requireNetworkAccess()
-        guard authorized, case .authenticatedHTTP(let locator) = request.downloadableOriginalSource,
-              locator.deliveryMode == .directFile, locator.accountID == account.id, locator.itemID == source.itemID,
-              source.mediaSourceID == nil || locator.mediaSourceID == source.mediaSourceID else {
-            throw MediaDownloadError.unsupportedSource
-        }
+        guard authorized else { throw AppError.accessRestricted }
+        let locator = try ManagedDownloadResolution.originalLocator(for: source, playback: request)
         return try await resolver.resolve(locator)
     }
 }

@@ -175,6 +175,7 @@ targets:
       - path: Tests/DownloadPresentationSupport
       - path: Tests/FeatureHomeCoreTests/DiscoverBrowseModelTests.swift
       - path: Tests/AppRuntimeTests/DiscoverRuntimeTests.swift
+      - path: Tests/AppRuntimeTests/SeerCredentialSyncTests.swift
       - path: Tests/SeerServiceTests/SeerRecordingHTTPClient.swift
       - path: Tests/SeerServiceTests/SeerAccountConnectionsTests.swift
       - path: Tests/SeerServiceTests/SeerBrowseTests.swift

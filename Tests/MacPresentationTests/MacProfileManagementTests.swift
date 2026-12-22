@@ -277,6 +277,78 @@ final class MacProfileManagementTests: XCTestCase {
         XCTAssertEqual(session.viewer?.home.visibility.disabledKeys, [])
     }
 
+    func testSourcesOpensSignInAndProfileAccessInSettings() async throws {
+        let (session, store, profiles) = try household()
+        let sources = try [account("Cinema", provider: .emby, in: store), account("Family", provider: .plex, in: store)]
+        let profile = Profile(id: ProfileStore.defaultProfileID, name: "Viewer")
+        profiles.saveProfiles([profile])
+        profiles.setActiveAccountIDs(sources.map(\.id), forProfile: profile.id)
+        profiles.setActiveProfileID(profile.id)
+        session.restore { store }
+        let root = try XCTUnwrap(session.library)
+        defer { root.deactivate() }
+        let cinema = try XCTUnwrap(root.source(sources[0].id))
+        cinema.libraries = [.init(id: "movies", title: "Movies", kind: .movie),
+                            .init(id: "shows", title: "TV Shows", kind: .series)]
+        let family = try XCTUnwrap(root.source(sources[1].id))
+        family.libraries = [.init(id: "movies", title: "Movies", kind: .movie)]
+        XCTAssertEqual(MacSettingsCatalog(session: session).pages["sources-add-source"], .libraries)
+        let host = NSHostingView(rootView: MacPlaybackSettings(session: session, page: .libraries)
+            .defaultAppStorage(session.cloud.defaults).environment(\.locale, Locale(identifier: "en_US"))
+            .environment(\.appearsActive, true).transaction { $0.disablesAnimations = true })
+        host.sizingOptions = []
+        let window = offscreenWindow(size: .init(width: 800, height: 620))
+        window.contentView = host
+        window.orderBack(nil)
+        defer { window.close() }
+        let point = try await renderedPoint("Cinema", in: host, capture: "Sources-accounts")
+        try click(window, at: point)
+        _ = try await renderedPoint("Rename source", in: host, capture: "Sources-expanded")
+        try click(window, at: try await renderedPoint("Movies", in: host))
+        XCTAssertFalse(root.home.isEnabled("\(cinema.account.id):movies"))
+        XCTAssertTrue(root.home.isEnabled("\(family.account.id):movies"))
+        try queueClick(window, at: try await renderedPoint("Add Source", in: host))
+        try await waitForSheet(window, open: true)
+        XCTAssertEqual(session.serverSheet, .settings)
+        let picker = try XCTUnwrap(window.attachedSheet)
+        _ = try await renderedPoint("Connect a server", in: XCTUnwrap(picker.contentView), capture: "Sources-add")
+        try press("\u{1b}", code: 53, in: picker)
+        try await waitForSheet(window, open: false)
+        XCTAssertFalse(session.choosingServer)
+        try queueClick(window, at: try await renderedPoint("Manage Profiles", in: host))
+        try await waitForSheet(window, open: true)
+        let editor = try XCTUnwrap(window.attachedSheet)
+        _ = try await renderedPoint("Cinema", in: XCTUnwrap(editor.contentView), capture: "Sources-profiles")
+        try press("\u{1b}", code: 53, in: editor)
+        try await waitForSheet(window, open: false)
+    }
+
+    func testSidebarLabelsOnlyDisambiguateAccountsWithIncludedLibraries() throws {
+        let (session, store, profiles) = try household()
+        let first = try account("North", provider: .jellyfin, in: store)
+        let second = try account("South", provider: .plex, in: store)
+        let profile = Profile(id: ProfileStore.defaultProfileID, name: "Viewer")
+        profiles.saveProfiles([profile])
+        profiles.setActiveAccountIDs([first.id, second.id], forProfile: profile.id)
+        session.restore { store }
+        defer { session.library?.deactivate() }
+        let root = try XCTUnwrap(session.library)
+        let north = try XCTUnwrap(root.source(first.id))
+        let south = try XCTUnwrap(root.source(second.id))
+        north.libraries = [.init(id: "films", title: "Movies", kind: .movie), .init(id: "tv", title: "TV", kind: .series)]
+        south.libraries = []
+        func source(_ account: Account) throws -> String? {
+            let plan = MacNavigationPlan(library: root)
+            return try XCTUnwrap(plan.shortcuts["\(account.id):films"]?.rows.first).source
+        }
+        XCTAssertNil(try source(first))
+        south.libraries = [.init(id: "films", title: "Movies", kind: .movie)]
+        XCTAssertEqual(try source(first), "North · Owner")
+        XCTAssertEqual(try source(second), "South · Owner")
+        root.home.setEnabled(false, for: "\(second.id):films")
+        XCTAssertNil(try source(first))
+    }
+
     func testRenameSourceUpdatesOnlyTheSelectedAccountAndSurvivesRelaunch() async throws {
         let (session, store, profiles) = try household()
         let server = MediaServer(id: "cinema", name: "Cinema", baseURL: try XCTUnwrap(URL(string: "https://example.invalid")),
@@ -301,7 +373,7 @@ final class MacProfileManagementTests: XCTestCase {
         XCTAssertNotEqual(ownerID, peerID)
         XCTAssertEqual(root.sourceName, peer.sourceName)
         XCTAssertEqual(MacSettingsCatalog(session: session).pages["mac-rename-source"], .libraries)
-        let host = NSHostingView(rootView: MacLibrarySettings(session: session, library: root, live: false)
+        let host = NSHostingView(rootView: MacSourcesSettings(session: session)
             .formStyle(.grouped).environment(\.locale, Locale(identifier: "en_US")))
         host.sizingOptions = []
         let window = offscreenWindow(size: .init(width: 560, height: 400))
@@ -311,7 +383,8 @@ final class MacProfileManagementTests: XCTestCase {
         await Task.yield()
         host.layoutSubtreeIfNeeded()
         window.displayIfNeeded()
-        try click(window, at: .init(x: 478, y: 400 - 68))
+        try click(window, at: try await renderedPoint(root.account.userName, in: host))
+        try click(window, at: try await renderedPoint("Rename source", in: host))
         let deadline = ContinuousClock.now + .seconds(3)
         while !(window.attachedSheet?.firstResponder is NSTextView), ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(15))
@@ -441,6 +514,7 @@ final class MacProfileManagementTests: XCTestCase {
         let library = try XCTUnwrap(session.library)
         XCTAssertFalse(session.canManageProfiles)
         XCTAssertFalse(session.canOpenFile)
+        XCTAssertNil(MacSettingsCatalog(session: session).pages["sources-add-source"])
         let own = try MacHousehold(session: session)
         XCTAssertEqual(own.profiles, [renamed])
         XCTAssertThrowsError(try own.renameSource(library.account, to: "Restricted", in: session))

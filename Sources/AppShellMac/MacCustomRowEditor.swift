@@ -93,7 +93,7 @@ struct MacCustomRowEditor: View {
         .tint(palette.accent)
         .padding(20)
         .frame(width: 680, height: 420)
-        .background { MacPageBackground(settings: true) }
+        .macSheetSurface(settings: true)
         .onChange(of: isCurrent, initial: true) { _, current in if !current { dismiss() } }
         .onChange(of: edit.section) { saveError = nil }
         .onChange(of: edit.section.sources) {

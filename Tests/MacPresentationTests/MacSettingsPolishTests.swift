@@ -75,7 +75,7 @@ final class MacSettingsPolishTests: XCTestCase {
         window.contentView = host
         window.orderBack(nil)
         defer { window.close() }
-        for x in [35, 245, 473] {
+        for x in [6, 35, 245, 473] {
             await Task.yield()
             host.layoutSubtreeIfNeeded()
             try click(window, at: CGPoint(x: x, y: 468))
@@ -101,6 +101,10 @@ final class MacSettingsPolishTests: XCTestCase {
         XCTAssertTrue(ids().isEmpty)
         session.restore { AccountStore(secureStore: InMemorySecureStore()) }
         XCTAssertTrue(ids().contains("theme"))
+        XCTAssertTrue(ids().contains("sources-add-source"))
+        let sourceSearch = SettingsSearchIndex(entries: MacSettingsCatalog(session: session).entries, locale: Locale(identifier: "en"))
+        XCTAssertEqual(sourceSearch.results(for: "Connect a server").first?.id, "sources-add-source")
+        XCTAssertTrue(MacPlaybackSettings(session: session).sidebarGroups.flatMap(\.pages).contains(.libraries))
         XCTAssertFalse(ids().contains("external-template"))
         XCTAssertEqual(MacSettingsCatalog(session: session).pages["icloud-sync"], .sync)
         XCTAssertTrue(ids().contains("audio-language"))

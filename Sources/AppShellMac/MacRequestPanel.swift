@@ -338,13 +338,21 @@ private struct MacSeasonRequestButton: View {
             button(title: Text("Retry Seasons"), symbol: "arrow.clockwise", progress: nil)
         } else if let coverage = state.status.availability?.markingPresentInLibrary((children ?? []).compactMap(\.seasonNumber)) {
             let presentation = SeasonRequestPresentation(availability: coverage, isSubmitting: state.submitting)
-            if coverage.hasSeasonRequestContent || coverage.hasDownloadActivity || coverage.downloadProgress != nil
-                || (children != nil && !coverage.canonicalNumberedSeasons.isEmpty && !presentation.allSeasonsAvailable) {
-                let canRequest = !coverage.requestableMissingSeasonNumbers.isEmpty
-                let downloading = !coverage.hasSeasonRequestContent && (coverage.hasDownloadActivity || coverage.downloadProgress != nil)
-                let title = children != nil && canRequest ? Text("Request Seasons")
-                    : downloading ? Text("Downloading") : Text(presentation.title)
-                button(title: title, symbol: canRequest ? "plus.circle" : presentation.systemImage, progress: coverage.downloadProgress)
+            if children != nil, !coverage.hasNothingLeftToRequest(verifiedSeasons: []) {
+                let canRequest = !coverage.requestableSeasonNumbers.isEmpty
+                if canRequest {
+                    button(title: Text("Request Seasons"), symbol: "plus.circle", progress: coverage.downloadProgress)
+                } else if !presentation.hasFailures, !presentation.allActiveRequestsAwaitRelease,
+                          presentation.hasActiveRequests || coverage.hasDownloadActivity ||
+                            coverage.status == .pending || coverage.status == .processing {
+                    button(title: Text("Requested"), symbol: "clock", progress: coverage.downloadProgress)
+                } else {
+                    button(title: Text(presentation.title), symbol: presentation.systemImage, progress: coverage.downloadProgress)
+                }
+            } else if children == nil, coverage.hasSeasonRequestContent || coverage.hasDownloadActivity || coverage.downloadProgress != nil {
+                let title = coverage.hasSeasonRequestContent ? Text(presentation.title) : Text("Downloading")
+                let symbol = coverage.requestableMissingSeasonNumbers.isEmpty ? presentation.systemImage : "plus.circle"
+                button(title: title, symbol: symbol, progress: coverage.downloadProgress)
             } else if children == nil {
                 MacSeriesRequestStatus(availability: coverage)
                 Button("Refresh Status", systemImage: "arrow.clockwise", action: refresh)
@@ -367,7 +375,7 @@ private struct MacSeasonRequestButton: View {
         .accessibilityHint("View season statuses or request missing seasons")
         .accessibilityIdentifier("detail-season-requests")
         if children != nil {
-            button.buttonStyle(MacSeasonActionStyle())
+            button.labelStyle(.iconOnly)
                 .accessibilityLabel("Season Requests")
                 .accessibilityValue(progress.map { Text("Server download: \($0, format: .percent.precision(.fractionLength(0)))") } ?? title)
                 .help(title)
@@ -413,33 +421,22 @@ private struct MacSeasonRequestSheet: View {
                                             requestAvailability: state.status.availability)
         let selected = seasons.rows.first { $0.id == selection }
         VStack(alignment: .leading, spacing: 16) {
-            HStack(spacing: 12) {
-                if selected != nil {
-                    Button("Back", systemImage: "chevron.backward") {
-                        selection = nil
-                        retry = nil
-                        state.clearEpisodes()
-                    }
-                    .labelStyle(.iconOnly).help("Back")
-                    .accessibilityIdentifier("requests-back")
-                }
-                (selected?.macTitle ?? Text("Requests"))
-                    .font(.title2.bold()).lineLimit(1).accessibilityAddTraits(.isHeader)
-                Spacer()
+            MacSheetHeader(title: selected?.macTitle ?? Text("Requests"), back: selected == nil ? nil : back) {
                 if state.refreshing || state.submitting {
                     ProgressView().controlSize(.small)
                         .accessibilityLabel(state.submitting ? Text("Requesting…") : Text("Refreshing…"))
                 }
-                Button("Refresh Status", systemImage: "arrow.clockwise") {
+                Button {
                     if selected != nil { retry = UUID() }
                     refresh()
+                } label: {
+                    Image(systemName: "arrow.clockwise").frame(width: 16, height: 16)
                 }
-                .labelStyle(.iconOnly).help("Refresh Status")
+                .buttonBorderShape(.circle)
+                .accessibilityLabel("Refresh Status").help("Refresh Status")
                 .disabled(state.refreshing)
                 .accessibilityIdentifier("requests-refresh")
-                Button("Close", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
             }
-            .controlSize(.large).buttonBorderShape(.capsule)
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     if state.refreshFailed {
@@ -471,6 +468,12 @@ private struct MacSeasonRequestSheet: View {
         .tint(palette.accent)
         .onChange(of: discovery.root?.revision) { dismiss() }
         .onChange(of: discovery.audience) { if discovery.audience != scope { dismiss() } }
+    }
+
+    private func back() {
+        selection = nil
+        retry = nil
+        state.clearEpisodes()
     }
 
     @ViewBuilder

@@ -78,6 +78,15 @@ public struct CloudSyncSchemaDescriptor: Sendable, Equatable {
         maximumPayloadBytes: 512 * 1_024
     )
 
+    // Reuse the deployed encrypted field, but keep older server-credential
+    // decoders from ever seeing a Seerr payload.
+    public static let seerCredentialsV1 = CloudSyncSchemaDescriptor(
+        recordType: providerCredentialsV1.recordType,
+        encryptsValue: true,
+        zoneName: "PlozzSeerCredentialsV1Zone",
+        maximumPayloadBytes: providerCredentialsV1.maximumPayloadBytes
+    )
+
     public static let mediaStateV1 = CloudSyncSchemaDescriptor(
         recordType: "PlozzMediaStateV1Record",
         zoneName: "PlozzMediaStateV1Zone",

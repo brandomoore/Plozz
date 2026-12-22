@@ -528,7 +528,7 @@ public final class SiloProvider: MediaProvider, CapabilityReporting, MediaSortFi
         Self.resourceURL(value, relativeTo: client.baseURL)
     }
 
-    static func resourceURL(_ value: String?, relativeTo baseURL: URL) -> URL? {
+    package static func resourceURL(_ value: String?, relativeTo baseURL: URL) -> URL? {
         guard let value, !value.isEmpty,
               let url = URL(string: value, relativeTo: baseURL)?.absoluteURL, url.host?.isEmpty == false,
               ["http", "https"].contains(url.scheme?.lowercased() ?? ""),

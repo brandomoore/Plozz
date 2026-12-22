@@ -152,7 +152,8 @@ and series details on the same cached images after a server artwork change.
 Missing tags or a different parent keep the unversioned series fallback.
 
 Movie and series `Thumb` images populate the shared `landscapeCard` artwork
-placement, independently of Home/detail backdrop ordering. The same mapping
+placement, never the alternate hero backdrop. With one backdrop, Home and
+Details reuse it rather than switching to a thumbnail. The same mapping
 applies to Emby. Only advertised images are used; episode thumbnails keep their
 existing placement. Shared row presentation decides whether to use that key art
 or a clean backdrop with a logo; it does not branch on the server brand.

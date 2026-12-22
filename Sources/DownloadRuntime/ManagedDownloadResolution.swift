@@ -19,6 +19,18 @@ package enum ProviderDownloadError: LocalizedError {
 }
 
 package enum ManagedDownloadResolution {
+    package static func originalLocator(
+        for source: ManagedHTTPDownloadSource, playback: PlaybackRequest
+    ) throws -> AuthenticatedHTTPPlaybackLocator {
+        guard case .authenticatedHTTP(let locator) = playback.downloadableOriginalSource,
+              locator.deliveryMode == .directFile, locator.provider == source.provider,
+              locator.accountID == source.accountID, locator.itemID == source.itemID,
+              source.mediaSourceID == nil || locator.mediaSourceID == source.mediaSourceID else {
+            throw MediaDownloadError.unsupportedSource
+        }
+        return locator
+    }
+
     package static func prepare(
         source: ManagedHTTPDownloadSource, provider: any MediaProvider,
         resolve: @escaping @Sendable (AuthenticatedHTTPPlaybackLocator) async throws -> URL,
@@ -153,13 +165,7 @@ package enum ManagedDownloadResolution {
                 cleanupURL: nil
             )
         }
-        guard case .authenticatedHTTP(let locator) =
-                playback.downloadableOriginalSource,
-              locator.deliveryMode == .directFile else {
-            throw MediaTransportError.unsupportedCapability(
-                "managed background download requires a direct file"
-            )
-        }
+        let locator = try originalLocator(for: source, playback: playback)
         return .init(
             url: try await resolve(locator),
             expectedDuration: playback.item.runtime,

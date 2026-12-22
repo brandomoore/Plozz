@@ -47,7 +47,7 @@ household multi-user UI on top of `CoreModels.ProfileStore`.
   PIN gate; live Plex checks still decide whether authorization is required.
 - `ProfilePhotoCandidate` — value type for profile photos borrowed from
   connected accounts and Plex Home users. A choice follows the server identity,
-  even when its photo moves to a different URL. Both apps refresh eligible
+  even when its photo moves to a different URL. Mac, TV and mobile refresh eligible
   connected sources at launch and on foreground return. Emby/Jellyfin and
   Subsonic supply authenticated image bytes; Plex and Silo supply image URLs.
   An unchanged URL can return new pixels. Thumbnails are cached locally without

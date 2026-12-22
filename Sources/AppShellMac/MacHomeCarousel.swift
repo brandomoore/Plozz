@@ -10,9 +10,12 @@ import SwiftUI
 extension MacLibrary {
     var accountLibraries: [AggregatedLibrary] {
         libraries.map {
-            AggregatedLibrary(accountID: account.id, accountName: account.userName, serverName: sourceName,
-                              providerKind: provider.kind, library: $0)
+            AggregatedLibrary(library: $0, account: account, sourceName: sourceName)
         }
+    }
+
+    var sourceChoices: [AggregatedLibrary] {
+        AggregatedLibrary.sourceChoices(for: account, in: accountLibraries)
     }
 
     var homeLibraries: [AggregatedLibrary] {
@@ -27,11 +30,15 @@ extension MacLibrary {
         homeLibraries.filter { $0.library.kind == .movie || $0.library.kind == .series }
     }
 
-    var awaitingHeroFeeds: Bool {
+    var pendingHomeFeeds: Set<HomeRowKind> {
         var loading = feeds.loadingRows
-        if !loaded && feeds.loadingRows.isEmpty { loading.formUnion([.continueWatching, .recentlyAdded, .libraries]) }
+        if !loaded && !feeds.refreshing { loading.formUnion([.continueWatching, .recentlyAdded, .libraries]) }
         if hasWatchlist, feeds.watchlist == nil, !feeds.watchlistFailed { loading.insert(.watchlist) }
-        return HomeHeroLaunchPolicy.isAwaitingSources(settings: hero.effectiveSettings, loadingRows: loading)
+        return loading
+    }
+
+    var awaitingHeroFeeds: Bool {
+        HomeHeroLaunchPolicy.isAwaitingSources(settings: hero.effectiveSettings, loadingRows: pendingHomeFeeds)
     }
 
     var macFeaturedSources: [HeroSourceKind] {
@@ -441,7 +448,7 @@ struct MacHomeCarousel: View {
             cancelSlide()
             commit(id)
         } else {
-            let artwork = MacEpisodeArtwork(hero: item, spoilers: session.spoilers)
+            let artwork = MacEpisodeArtwork(hero: item, session: session)
             selections.append(Selection(target: id, forward: forward, artwork: artwork,
                                         lookup: lookup(item, artwork), owner: session.library?.artwork.id, automatic: automatic))
         }
@@ -459,7 +466,7 @@ struct MacHomeCarousel: View {
         for case let .networkFile(file) in request.artwork.candidates {
             guard let library = session.library, library.shares?.artwork.owner(for: file, in: library) != nil else { return false }
         }
-        return MacEpisodeArtwork(hero: item, spoilers: session.spoilers) == request.artwork
+        return MacEpisodeArtwork(hero: item, session: session) == request.artwork
     }
 
     private func prepare(_ request: Selection, bitmap: CGImage?) {

@@ -40,6 +40,52 @@ extension View {
     }
 }
 
+struct MacSheetNavigationButton: View {
+    let back: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(role: .cancel, action: action) {
+            Image(systemName: back ? "chevron.backward" : "xmark")
+                .frame(width: 16, height: 16)
+        }
+        .accessibilityLabel(back ? "Back" : "Close")
+        .help(back ? "Back" : "Close")
+        .buttonStyle(.bordered)
+        .buttonBorderShape(.circle)
+        .imageScale(.large)
+        .macPageControl()
+        .keyboardShortcut(.cancelAction)
+    }
+}
+
+struct MacSheetHeader<Actions: View>: View {
+    let title: Text
+    let back: (() -> Void)?
+    @ViewBuilder let actions: Actions
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        HStack(spacing: 12) {
+            MacSheetNavigationButton(back: back != nil) {
+                if let back { back() } else { dismiss() }
+            }
+            // Re-register Escape when the sheet's cancel action changes from Close to Back.
+            .id(back != nil)
+            .accessibilityIdentifier(back == nil ? "sheet-close" : "sheet-back")
+            Spacer()
+            actions
+        }
+        .macPageControl()
+        .overlay {
+            title
+                .font(.title2.bold()).lineLimit(1)
+                .padding(.horizontal, 2 * MacPageLayout.headerHeight + 12)
+                .accessibilityAddTraits(.isHeader)
+        }
+    }
+}
+
 struct MacPageHeader<Actions: View>: View {
     private let title: Text
     private let count: Int?

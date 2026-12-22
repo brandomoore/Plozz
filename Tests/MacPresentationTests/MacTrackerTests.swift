@@ -975,6 +975,37 @@ final class MacTrackerTests: XCTestCase {
         } catch is CancellationError {}
     }
 
+    func testTraktQRCodePrefillsThePublicCodeThroughSignIn() async throws {
+        try await verifyTrackerDeviceLink(page: .trakt, button: "Connect Trakt", address: "https://auth.trakt.tv/activate",
+                                          expected: "https://auth.trakt.tv/activate?user_code=EXAMPLE1")
+    }
+
+    func testWeTrakrQRCodeUsesItsOwnCodeParameter() async throws {
+        try await verifyTrackerDeviceLink(page: .wetrakr, button: "Connect WeTrakr", address: "https://wetrakr.com/activate",
+                                          expected: "https://wetrakr.com/activate?code=EXAMPLE1")
+    }
+
+    private func verifyTrackerDeviceLink(page: SettingsSearchPage, button: String, address: String, expected: String) async throws {
+        let fixture = try Fixture()
+        defer { fixture.defaults.removePersistentDomain(forName: fixture.suite) }
+        try fixture.traktTokens.clear()
+        fixture.http.stub(pathSuffix: "/oauth/device/code", json: """
+            {"device_code":"poll-only","user_code":"EXAMPLE1","verification_url":"\(address)",
+             "expires_in":600,"interval":60}
+            """)
+        let session = try fixture.session()
+        defer { fixture.close(session) }
+        let runtime = try XCTUnwrap(session.trackers)
+        let host = NSHostingView(rootView: MacTrackerSettings(runtime: runtime, selected: .constant(page))
+            .formStyle(.grouped).environment(\.locale, Locale(identifier: "en_US")))
+        let panel = offscreenWindow(size: .init(width: 560, height: 580))
+        panel.contentView = host
+        panel.orderFront(nil)
+        defer { panel.close() }
+        try await press(button, in: host)
+        try await verifyApprovalCode(in: host, expected: expected, name: "\(page.rawValue) device code")
+    }
+
     func testMountedDeviceCodeIsCancelledWhenViewerChanges() async throws {
         let fixture = try Fixture()
         defer { fixture.defaults.removePersistentDomain(forName: fixture.suite) }

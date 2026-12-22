@@ -97,11 +97,12 @@ struct MacOfflineBrowser: View {
                     SettingsLink()
                 }.padding()
             }
+            .macContentScheme()
         } detail: {
             if selection == .downloads, let source = sources.first {
                 NavigationStack {
                     MacDownloadsView(downloads: source, notificationID: downloadNotificationID)
-                }.id(downloadNotificationID)
+                }.id(downloadNotificationID).macContentScheme()
             } else if !session.switchingProfile {
                 NavigationStack {
                     List {
@@ -126,10 +127,11 @@ struct MacOfflineBrowser: View {
                         if failed { ContentUnavailableView("Couldn’t load downloads", systemImage: "exclamationmark.triangle") }
                         else if visibleItems.isEmpty { ContentUnavailableView("No Downloads", systemImage: "arrow.down.circle") }
                     }
-                }.id(selection)
+                }.id(selection).macContentScheme()
             }
         }
         .background { MacPageBackground() }
+        .background { MacBrowseEscape(session: session) }
         .task(id: session.downloadPresentationID) {
             guard !Task.isCancelled, session.offlineMode, let id = session.claimDownloadTab(in: library) else { return }
             downloadNotificationID = id
@@ -247,7 +249,7 @@ struct MacOfflineDetail: View {
                     if (item.resumePosition ?? 0) > 0 {
                         Button("Start Over") { play(version, restart: true) }
                     }
-                }.controlSize(.large).buttonBorderShape(.capsule)
+                }.macPageControl()
                 if !session.spoilers.shouldHideText(for: item), let overview = item.overview {
                     Text(verbatim: overview)
                 }

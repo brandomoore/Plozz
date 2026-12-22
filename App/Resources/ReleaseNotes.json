@@ -2,6 +2,38 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "id": "release/080.3",
+      "version": "2026.12.22",
+      "marketingVersion": "2026.12.20",
+      "build": "80.3",
+      "releasedAt": "2026-12-22",
+      "sections": [
+        {
+          "category": "New",
+          "items": [
+            {"text": "Cast and director credits on wide detail pages, with studio and source details for anime.", "platforms": ["macOS"]}
+          ]
+        },
+        {
+          "category": "Updated",
+          "items": [
+            {"text": "Simpler sign-in, profile selection and PIN entry.", "platforms": ["macOS"]},
+            {"text": "Larger buttons, more room for badges and clearer navigation in Requests and Downloads.", "platforms": ["macOS"]},
+            {"text": "Jellyfin reuses recent file details when you choose a version to play.", "platforms": ["macOS"]}
+          ]
+        },
+        {
+          "category": "Fixed",
+          "items": [
+            {"text": "Emby and Jellyfin thumbnails appearing instead of backdrops on detail pages.", "platforms": ["macOS"]},
+            {"text": "Missing profile photos that required editing each profile to restore.", "platforms": ["macOS"]},
+            {"text": "Duplicate Download buttons and missing season requests on TV show pages.", "platforms": ["macOS"]},
+            {"text": "Trakt asking you to reenter the code after scanning the QR code.", "platforms": ["macOS"]}
+          ]
+        }
+      ]
+    },
+    {
       "id": "release/080.2",
       "version": "2026.12.21",
       "marketingVersion": "2026.12.20",

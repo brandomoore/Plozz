@@ -407,16 +407,15 @@ public struct ProfileSourceDetail<LiveControls: View>: View {
 
     @ViewBuilder
     private func librarySection(_ scope: ProfileLibrariesScope, account: Account) -> some View {
-        let available = (scope.discoveredLibraries.value ?? []).filter { $0.accountID == accountID }
-        let libraries = account.server.baseURL.scheme?.lowercased() == "smb"
-            ? AggregatedLibrary.smbPickerChoices(available, rootName: account.server.name) : available
+        let libraries = AggregatedLibrary.sourceChoices(for: account, in: scope.discoveredLibraries.value ?? [])
         if !libraries.isEmpty {
             SettingsSectionGroup("Libraries") {
                 ForEach(libraries) { library in
                     Button {
-                        guard let (liveScope, _, _) = current,
-                              liveScope.discoveredLibraries.value?.contains(where: { $0.key == library.key }) == true else { return }
-                        liveScope.homeVisibility.setEnabled(!liveScope.homeVisibility.isVisibleOnHome(library), for: library.key)
+                        guard let (liveScope, _, account) = current else { return }
+                        let choices = AggregatedLibrary.sourceChoices(for: account, in: liveScope.discoveredLibraries.value ?? [])
+                        liveScope.homeVisibility.setIncluded(!liveScope.homeVisibility.isVisibleOnHome(library),
+                                                             library: library, choices: choices)
                     } label: {
                         HStack {
                             library.library.displayName

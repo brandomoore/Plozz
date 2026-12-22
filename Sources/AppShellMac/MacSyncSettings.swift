@@ -48,7 +48,7 @@ struct MacSyncLifecycle: ViewModifier {
             .signInSyncPermission(cloud.credentials?.publicationPermission,
                                   canPresent: cloud.enabled && session.canManageSync && session.player == nil &&
                                       !session.needsSetup && cloud.restoration.phase == .hidden,
-                                  sourceNames: { $0.accounts.map { "\($0.server.name) — \($0.userName)" }.joined(separator: "\n") }) {
+                                  sourceNames: { $0.sourceNames }) {
                 request, allow in
                 if cloud.credentials?.resolvePublicationPermission(request, allow: allow) == true { cloud.schedulePublish() }
                 else { session.failure = "Couldn't save sign-in sync permission." }
@@ -73,7 +73,7 @@ struct MacCloudOnboarding: View {
                 } else {
                     Button("Enable iCloud Sync") { cloud.setEnabled(true) }.macProviderPrimary()
                 }
-            }.controlSize(.large)
+            }.macPageControl()
             Text("You can change this in Settings.").foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -104,6 +104,7 @@ struct MacCloudRestoration: View {
                     Button("Set up manually", action: cloud.manualSetup)
                     if phase == .unavailable { Button("Retry", action: cloud.retryRestoration).macProviderPrimary() }
                 }
+                .macPageControl()
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)

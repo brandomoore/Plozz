@@ -183,10 +183,6 @@ final class MacHomeFeeds {
         }
         let store = completeRoster && !root.playback.trackerWatchHistory.enabled
             ? launchStore(root, accounts: accounts, request: request) : nil
-        if root.hero.effectiveSettings.isActive, heroFreshness == nil {
-            await prepareExposureHistory(in: root)
-            guard isCurrent(id, root, request) else { return }
-        }
         root.failure = nil
         var rows: Set<HomeRowKind> = [.libraries]
         if request.history { rows.insert(.continueWatching) }
@@ -196,6 +192,10 @@ final class MacHomeFeeds {
         var loader = aggregator(rows, accounts: accounts, viewer: root.viewer)
         loadingRows = root.loaded ? [] : rows
         defer { if generation == id { loadingRows = [] } }
+        if root.hero.effectiveSettings.isActive, heroFreshness == nil {
+            await prepareExposureHistory(in: root)
+            guard isCurrent(id, root, request) else { return }
+        }
         if lastVisibility == visibility { loader.previousHistory = previousHistory }
         if !root.loaded, let store {
             let cached = await HomeContentPrewarmer.shared.rows(from: store)
@@ -205,7 +205,7 @@ final class MacHomeFeeds {
         let result = await loader.feeds(from: accounts, visibility: visibility) {
             [weak self, weak root] update in
             guard let self, let root else { return }
-            await self.publish(update, id: id, root: root, request: request)
+            await self.publish(update, id: id, root: root, request: request, visibility: visibility)
         }
         guard isCurrent(id, root, request) else { return }
         let authorized = completeRoster && owners.allSatisfy(\.authorized)
@@ -219,8 +219,7 @@ final class MacHomeFeeds {
         }
         rowFailures = result.failures
         if !authorized || !result.failures.isEmpty { root.failure = "Some server rows couldn’t load." }
-        previousHistory = authorized && !denied ? result.sourceHistory ?? [:] : [:]
-        lastVisibility = visibility
+        if accessDenied || result.sourceHistory == nil { previousHistory = [:] }
         snapshotRevision = UUID()
         root.loaded = true
         guard let store else { return }
@@ -238,7 +237,8 @@ final class MacHomeFeeds {
         !Task.isCancelled && generation == id && root.active && root.homeRequest == request
     }
 
-    private func publish(_ update: HomeAggregator.Progress, id: UUID, root: MacLibrary, request: MacLibrary.HomeRequest) async {
+    private func publish(_ update: HomeAggregator.Progress, id: UUID, root: MacLibrary, request: MacLibrary.HomeRequest,
+                         visibility: HomeLibraryVisibility) async {
         guard isCurrent(id, root, request) else { return }
         let mutations = await root.trackers?.pendingHomeMutations() ?? []
         guard isCurrent(id, root, request) else { return }
@@ -255,9 +255,17 @@ final class MacHomeFeeds {
                 if owner.libraries != libraries { owner.libraries = libraries }
             } else if update.sourceFailures[.libraries]?[key] != nil { owner.libraries = [] }
         }
-        if request.history, update.sourceHistory != nil || !update.loadingRows.contains(.continueWatching) || !denied.isEmpty {
-            let items = update.content.continueWatching.filter { $0.belongsToHomeAccounts(allowed) }
-            continuing = reconciled(items, with: mutations)
+        if request.history {
+            // A superseding refresh must not resurrect a source that already returned empty.
+            if update.sourceHistory != nil || !update.loadingRows.contains(.continueWatching) {
+                previousHistory = update.sourceHistory?.filter { allowed.contains($0.key) } ?? [:]
+                lastVisibility = visibility
+                let items = update.content.continueWatching.filter { $0.belongsToHomeAccounts(allowed) }
+                continuing = reconciled(items, with: mutations)
+            } else if !denied.isEmpty {
+                previousHistory = previousHistory.filter { allowed.contains($0.key) }
+                continuing.removeAll { !$0.belongsToHomeAccounts(allowed) }
+            }
         }
         let candidates = update.content.recentlyAddedCandidates ?? update.content.latest
         if request.recent, !candidates.isEmpty || !update.loadingRows.contains(.recentlyAdded) || !denied.isEmpty {

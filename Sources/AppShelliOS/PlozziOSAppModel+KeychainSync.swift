@@ -11,7 +11,8 @@ import CoreSecureStore
 // MARK: - Legacy mobile publication and pairing
 //
 // New server restoration uses ProviderCredentialSync on both platforms. Keep
-// Keychain publication for older mobile clients and the separate Seerr connection.
+// Keychain publication for older mobile clients. Seerr now publishes only
+// through its consent-checked CloudKit channel; legacy items remain readable.
 // Generated SSH private keys remain device-local.
 extension PlozziOSAppModel {
 
@@ -111,15 +112,14 @@ extension PlozziOSAppModel {
     func publishPortableCredentials() {
         guard !isOfflineMode, applicationIsActive else { return }
         guard SyncSetupFeatureFlag().allowsAutomaticSync else { return }
-        let captured = Self.buildSecretsBundle(accounts: accountsProviders.accounts, accountStore: accountStore)
+        let captured = SyncSecretsBundle.portable(accounts: accountsProviders.accounts, store: accountStore)
         let bundle = SyncSecretsBundle(
             accounts: captured.accounts.filter {
                 providerCredentialSync.mayPublish(accountID: $0.accountID, credential: $0.token)
             },
             shares: captured.shares.filter {
                 providerCredentialSync.mayPublish(accountID: $0.accountID, credential: $0.credentialEnvelope)
-            },
-            seerrProfiles: captured.seerrProfiles)
+            })
         portableCredentialPublisher.publish {
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.sortedKeys]
@@ -129,12 +129,6 @@ extension PlozziOSAppModel {
             }
             for share in bundle.shares {
                 records[share.accountID] = String(decoding: try encoder.encode(share), as: UTF8.self)
-            }
-            if let seerr = bundle.seerr {
-                records[Self.portableSeerrKey] = String(decoding: try encoder.encode(seerr), as: UTF8.self)
-            }
-            if let profiles = bundle.seerrProfiles, !profiles.isEmpty {
-                records[Self.portableSeerrProfilesKey] = String(decoding: try encoder.encode(profiles), as: UTF8.self)
             }
             return records
         }

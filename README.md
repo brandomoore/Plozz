@@ -1,29 +1,13 @@
 <p align="center">
   <a href="https://plozz.app"><picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://plozz.app/plozz-wordmark.svg" />
-    <img src="https://raw.githubusercontent.com/brandomoore/brando/main/logos/lockups/plozz-light.svg" alt="Plozz" width="180" />
+    <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/readme/hero-still.webp" />
+    <img src="docs/assets/readme/hero.webp" width="100%" alt="Plozz — A free, open-source media player for Apple TV, Mac, iPhone and iPad. The Movies library on Mac." />
   </picture></a>
 </p>
 
 <p align="center">
-  <strong>Your movies, shows, music and live TV in one library.</strong><br />
-  Plozz is a free, open-source player for Apple TV, iPhone, iPad and Mac. No ads or paywalls.
-</p>
-
-<p align="center">
-  <a href="https://apps.apple.com/app/plozz-player/id6782668147"><img src="docs/assets/app-store-badge.svg" alt="Download Plozz Player on the App Store" width="180" /></a>
-</p>
-
-<p align="center">
-  <strong>Mac beta</strong> &nbsp;·&nbsp; <a href="https://testflight.apple.com/join/EKfReNMu">TestFlight</a> &nbsp;·&nbsp; <a href="https://github.com/brandomoore/Plozz/releases/download/release/080.2/Plozz-AppleSilicon.dmg">Apple silicon DMG</a> &nbsp;·&nbsp; <a href="https://github.com/brandomoore/Plozz/releases/download/release/080.2/Plozz-Intel.dmg">Intel DMG</a><br />
-  <sub>macOS 15 or later &nbsp;·&nbsp; <a href="https://github.com/brandomoore/Plozz/releases/tag/release/080.2">Checksums and release notes</a> &nbsp;·&nbsp; <a href="#get-started">Installation</a></sub>
-</p>
-
-<p align="center">
-  <picture>
-    <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/readme/tv-home.webp" />
-    <img src="docs/assets/readme/tv-playback.gif" width="800" alt="Plozz on Apple TV: Sol Levante on Home, Big Buck Bunny in Continue Watching, and Sprite Fright in the player" />
-  </picture>
+  <a href="https://apps.apple.com/app/plozz-player/id6782668147"><img src="docs/assets/readme/app-store.png" alt="View Plozz for Apple TV, iPhone and iPad in the App Store" width="208" /></a>
+  <a href="#mac-beta"><img src="docs/assets/readme/mac-beta.png" alt="Download for Mac — beta options" width="216" /></a>
 </p>
 
 <p align="center">
@@ -37,17 +21,26 @@
 
 **Apple TV, iPhone and iPad** (OS 18 or later) · [App Store](https://apps.apple.com/app/plozz-player/id6782668147) or [TestFlight](https://testflight.apple.com/join/EKfReNMu)
 
-**Mac** (macOS 15 or later) · Open the Apple menu and choose **About This Mac**. If you see **Chip**, choose [TestFlight](https://testflight.apple.com/join/EKfReNMu) or the [Apple silicon DMG](https://github.com/brandomoore/Plozz/releases/download/release/080.2/Plozz-AppleSilicon.dmg). If you see an Intel **Processor**, use the [Intel DMG](https://github.com/brandomoore/Plozz/releases/download/release/080.2/Plozz-Intel.dmg). Open the DMG and drag Plozz into Applications.
+### Mac beta
+
+macOS 15 or later · [Apple silicon DMG](https://github.com/brandomoore/Plozz/releases/download/release/080.2/Plozz-AppleSilicon.dmg) · [Intel DMG](https://github.com/brandomoore/Plozz/releases/download/release/080.2/Plozz-Intel.dmg) · [TestFlight](https://testflight.apple.com/join/EKfReNMu)
+
+<details>
+<summary>Which Mac download should I use?</summary>
+
+Open the Apple menu and choose **About This Mac**. If you see **Chip**, choose Apple silicon or TestFlight. For an Intel **Processor**, choose Intel. [Check the download](https://github.com/brandomoore/Plozz/releases/tag/release/080.2), open the DMG and drag Plozz into Applications.
 
 Both DMGs are signed and notarized. Turn on **iCloud Sync** to restore profiles, settings, Watchlist and supported sign-ins from your other Plozz devices. You may need to reconnect unsynced accounts. Some third-party integrations are unavailable in direct downloads.
 
 **Mac updates:** TestFlight updates copies installed through Apple. Direct downloads check automatically. Enable automatic installation in **Settings → General → Software Updates**, or choose **Plozz → Check for Updates…**. Intel build 80 needs one manual upgrade to get the updater. Switching between Apple and direct downloads does not move local downloads.
 
+</details>
+
+## Connect your library
+
 Connect a media server, network share or IPTV source. **Plozz supplies no movies, music, channels or subscriptions.** Your server’s access rules and any subscriptions it requires still apply.
 
 Availability varies by device and release. Mobile music and Navidrome/Subsonic onboarding are in development and TestFlight builds, not yet in the App Store version.
-
-## Connect your library
 
 ### Media servers
 
@@ -100,7 +93,10 @@ Live TV is experimental; Plozz supplies no channels or IPTV subscription.
 ## Watch, listen and take it with you
 
 <p align="center">
-  <img src="docs/assets/readme/mac-detail.webp" width="800" alt="Sprite Fright with playback controls, movie details and the native Mac sidebar" />
+  <picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/readme/tv-home.webp" />
+    <img src="docs/assets/readme/tv-playback.gif" width="800" alt="Plozz on Apple TV: Sol Levante on Home, Big Buck Bunny in Continue Watching, and Sprite Fright in the player" />
+  </picture>
 </p>
 
 On Mac, open local files with **⌘O**, play music from your library, or jump to a
@@ -235,7 +231,7 @@ details; messages you send are included as written. No advertising or usage anal
 
 ## AI Disclaimer: How Plozz is built
 
-My day job is as a full-time designer. Plozz is a side project for me and I've spent hundreds and hundreds of hours designing, developing, and thinking about how Plozz looks and works. I decide how it looks, behaves, and the scope of the features. I use coding agents powered by large language models (LLMs) to help write and debug the code. Without these AI agents, I couldn’t build a media player anywhere near this scope.
+My day job is as a full-time designer. Plozz is a side project for me and I've spent hundreds and hundreds of hours designing, developing, and thinking about Plozz. I decide how it looks, behaves, and the scope of the features. I use coding agents powered by large language models (LLMs) to help write and debug the code. Without these AI agents, I couldn’t build a media player anywhere near this scope.
 
 I write most of the app’s English text myself. LLMs translate it for all 38 other localizations, so I can keep them up to date as Plozz changes.
 
@@ -255,28 +251,20 @@ It's free either way.
 
 Thank you to the people helping improve Plozz.
 
-<table>
-  <tr>
-    <td align="center" width="100"><a href="https://github.com/tresby"><img src="docs/assets/contributors/tresby.png" width="64" height="64" alt="" /><br /><sub>tresby</sub></a></td>
-    <td align="center" width="100"><a href="https://github.com/moofone"><img src="docs/assets/contributors/moofone.png" width="64" height="64" alt="" /><br /><sub>moofone</sub></a></td>
-    <td align="center" width="100"><a href="https://github.com/kristofferR"><img src="docs/assets/contributors/kristofferR.png" width="64" height="64" alt="" /><br /><sub>kristofferR</sub></a></td>
-  </tr>
-  <tr>
-    <td align="center" width="100"><a href="https://github.com/mossline"><img src="docs/assets/contributors/mossline.png" width="64" height="64" alt="" /><br /><sub>mossline</sub></a></td>
-    <td align="center" width="100"><a href="https://github.com/MargeyShah"><img src="docs/assets/contributors/MargeyShah.png" width="64" height="64" alt="" /><br /><sub>MargeyShah</sub></a></td>
-    <td align="center" width="100"><a href="https://github.com/lenisko"><img src="docs/assets/contributors/lenisko.png" width="64" height="64" alt="" /><br /><sub>lenisko</sub></a></td>
-  </tr>
-  <tr>
-    <td align="center" width="100"><a href="https://github.com/Fletcher-Alderton"><img src="docs/assets/contributors/Fletcher-Alderton.png" width="64" height="64" alt="" /><br /><sub>Fletcher-Alderton</sub></a></td>
-    <td align="center" width="100"><a href="https://github.com/gbballpack"><img src="docs/assets/contributors/gbballpack.png" width="64" height="64" alt="" /><br /><sub>gbballpack</sub></a></td>
-    <td align="center" width="100"><a href="https://github.com/pkajaba"><img src="docs/assets/contributors/pkajaba.png" width="64" height="64" alt="" /><br /><sub>pkajaba</sub></a></td>
-    <td align="center" width="100"><a href="https://github.com/sumps71"><img src="docs/assets/contributors/sumps71.png" width="64" height="64" alt="" /><br /><sub>sumps71</sub></a></td>
-  </tr>
-  <tr>
-    <td align="center" width="100"><a href="https://github.com/teymourb"><img src="docs/assets/contributors/teymourb.png" width="64" height="64" alt="" /><br /><sub>teymourb</sub></a></td>
-    <td align="center" width="100"><a href="https://github.com/tobiasosDev"><img src="docs/assets/contributors/tobiasosDev.png" width="64" height="64" alt="" /><br /><sub>tobiasosDev</sub></a></td>
-  </tr>
-</table>
+<p>
+  <a href="https://github.com/tresby"><picture><source media="(prefers-color-scheme: light)" srcset="docs/assets/contributors/profiles/tresby-light.png" /><img src="docs/assets/contributors/profiles/tresby.png" width="148" alt="tresby" /></picture></a>
+  <a href="https://github.com/moofone"><picture><source media="(prefers-color-scheme: light)" srcset="docs/assets/contributors/profiles/moofone-light.png" /><img src="docs/assets/contributors/profiles/moofone.png" width="148" alt="moofone" /></picture></a>
+  <a href="https://github.com/kristofferR"><picture><source media="(prefers-color-scheme: light)" srcset="docs/assets/contributors/profiles/kristofferR-light.png" /><img src="docs/assets/contributors/profiles/kristofferR.png" width="148" alt="kristofferR" /></picture></a>
+  <a href="https://github.com/mossline"><picture><source media="(prefers-color-scheme: light)" srcset="docs/assets/contributors/profiles/mossline-light.png" /><img src="docs/assets/contributors/profiles/mossline.png" width="148" alt="mossline" /></picture></a>
+  <a href="https://github.com/MargeyShah"><picture><source media="(prefers-color-scheme: light)" srcset="docs/assets/contributors/profiles/MargeyShah-light.png" /><img src="docs/assets/contributors/profiles/MargeyShah.png" width="148" alt="MargeyShah" /></picture></a>
+  <a href="https://github.com/lenisko"><picture><source media="(prefers-color-scheme: light)" srcset="docs/assets/contributors/profiles/lenisko-light.png" /><img src="docs/assets/contributors/profiles/lenisko.png" width="148" alt="lenisko" /></picture></a>
+  <a href="https://github.com/Fletcher-Alderton"><picture><source media="(prefers-color-scheme: light)" srcset="docs/assets/contributors/profiles/Fletcher-Alderton-light.png" /><img src="docs/assets/contributors/profiles/Fletcher-Alderton.png" width="148" alt="Fletcher-Alderton" /></picture></a>
+  <a href="https://github.com/gbballpack"><picture><source media="(prefers-color-scheme: light)" srcset="docs/assets/contributors/profiles/gbballpack-light.png" /><img src="docs/assets/contributors/profiles/gbballpack.png" width="148" alt="gbballpack" /></picture></a>
+  <a href="https://github.com/pkajaba"><picture><source media="(prefers-color-scheme: light)" srcset="docs/assets/contributors/profiles/pkajaba-light.png" /><img src="docs/assets/contributors/profiles/pkajaba.png" width="148" alt="pkajaba" /></picture></a>
+  <a href="https://github.com/sumps71"><picture><source media="(prefers-color-scheme: light)" srcset="docs/assets/contributors/profiles/sumps71-light.png" /><img src="docs/assets/contributors/profiles/sumps71.png" width="148" alt="sumps71" /></picture></a>
+  <a href="https://github.com/teymourb"><picture><source media="(prefers-color-scheme: light)" srcset="docs/assets/contributors/profiles/teymourb-light.png" /><img src="docs/assets/contributors/profiles/teymourb.png" width="148" alt="teymourb" /></picture></a>
+  <a href="https://github.com/tobiasosDev"><picture><source media="(prefers-color-scheme: light)" srcset="docs/assets/contributors/profiles/tobiasosDev-light.png" /><img src="docs/assets/contributors/profiles/tobiasosDev.png" width="148" alt="tobiasosDev" /></picture></a>
+</p>
 
 [Contributions and original references](CONTRIBUTORS.md) ·
 [Commit contributors](https://github.com/brandomoore/Plozz/graphs/contributors)
@@ -316,7 +304,8 @@ by any of the services below.
 - **Screenshot artwork** — [creators, licenses and adaptations](https://plozz.app/media-credits/);
   [image provenance](docs/screenshots.md). Demonstration media is not bundled
   with Plozz and is not covered by the app's license.
-  The Mac and Apple TV captures use resized film frames and high-contrast white title lettering:
+  The [Mac demo library](docs/assets/readme/poster-credits.json) uses resized posters.
+  The Apple TV captures use film frames and high-contrast white title lettering:
   [Sol Levante](https://opencontent.netflix.com/) by Netflix / Production I.G. and
   [Sprite Fright](https://studio.blender.org/films/sprite-fright/) by Blender Studio
   ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)), and

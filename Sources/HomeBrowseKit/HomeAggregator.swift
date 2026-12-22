@@ -776,9 +776,11 @@ public struct HomeAggregator: Sendable {
                             let history = accounts.indices.map { index in
                                 let id = accounts[index].account.id
                                 let feed = perAccount[index]
+                                // A faster peer's response says nothing about this server's
+                                // membership. Only a completed read can confirm an empty feed.
                                 if accounts[index].provider.trackerWatchHistory?.enabled != true,
-                                   let failure = feed.failures[.continueWatching], !failure.deniesLibraryAccess,
-                                   feed.failures[.libraries]?.deniesLibraryAccess != true {
+                                   !feed.failures.values.contains(where: \.deniesLibraryAccess),
+                                   !feed.completed.contains(.continueWatching) || feed.failures[.continueWatching] != nil {
                                     return plan.previousHistory[id] ?? []
                                 }
                                 return groups[index]
@@ -1256,14 +1258,7 @@ public struct HomeAggregator: Sendable {
     }
 
     private static func aggregated(_ library: MediaLibrary, from resolved: ResolvedAccount) -> AggregatedLibrary {
-        AggregatedLibrary(
-            accountID: resolved.account.id,
-            accountName: resolved.account.userName,
-            serverName: resolved.account.server.name,
-            providerKind: resolved.account.server.provider,
-            transportKind: MediaShareTransportKind(mediaShareScheme: resolved.account.server.baseURL.scheme),
-            library: library.taggingSource(resolved.account.id)
-        )
+        AggregatedLibrary(library: library, account: resolved.account)
     }
 
     /// Names every next-up suggestion the policy retired, so a title vanishing from

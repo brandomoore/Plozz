@@ -9,6 +9,38 @@ import SharedRendering
 import SwiftUI
 import UniformTypeIdentifiers
 
+extension View {
+    func macServerSheet(_ session: MacSession, in window: MacSession.ServerSheet) -> some View {
+        sheet(isPresented: Binding(get: { session.serverSheet == window }, set: { presented in
+            if !presented, session.serverSheet == window { session.serverSheet = nil }
+        }), onDismiss: {
+            guard !session.choosingServer else { return }
+            session.initialProvider = nil
+            session.cloud.suggestedServer = nil
+            session.cloud.refreshPending()
+        }) {
+            if let store = session.store, let owner = session.viewer {
+                MacSignIn(deviceID: store.deviceID(), connect: { user in
+                    guard session.serverSheet == window, session.viewer === owner else { throw AppError.accessRestricted }
+                    try session.connect(user)
+                }, connectMany: { users in
+                    guard session.serverSheet == window, session.viewer === owner else { throw AppError.accessRestricted }
+                    try session.connectServers(users)
+                }, initialProvider: session.initialProvider, suggestedServer: session.cloud.suggestedServer) { prepare in
+                    guard session.serverSheet == window, session.viewer === owner else { throw AppError.accessRestricted }
+                    try session.connectShare(prepare)
+                }
+                .onChange(of: session.viewer.map(ObjectIdentifier.init)) {
+                    if session.serverSheet == window { session.serverSheet = nil }
+                }
+                .onDisappear {
+                    if session.serverSheet == window { session.serverSheet = nil }
+                }
+            }
+        }
+    }
+}
+
 struct MacSignIn: View {
     let deviceID: String
     let connect: (UserSession) throws -> Void
@@ -86,7 +118,7 @@ struct MacSignIn: View {
         } else if let plex {
             switch plex.phase {
             case .awaitingLink(let code, let url, let expiresAt):
-                MacAccountPairing(code: code, url: url, expiresAt: expiresAt, method: .plex)
+                MacAccountPairing(code: code, url: url, countdown: (expiresAt, plex.codeLifetime), method: .plex)
                     .id(expiresAt)
             case .selectingServer(let servers):
                 MacPlexServers(servers: servers, submit: plex.selectServers)
@@ -271,7 +303,7 @@ struct MacEmbyConnect: View {
     var body: some View {
         switch model.phase {
         case .waiting(let code):
-            MacAccountPairing(code: code, url: EmbyConnectService.approvalURL, expiresAt: nil, method: .emby)
+            MacAccountPairing(code: code, url: EmbyConnectService.approvalURL, countdown: nil, method: .emby)
         case .servers(let servers) where !servers.isEmpty:
             MacProviderSheet(title: Text("Choose a server"), height: 210, provider: .emby) {
                 ForEach(servers) { server in
@@ -343,12 +375,11 @@ struct MacQuickConnect: View {
     let showPassword: () -> Void
 
     var body: some View {
-        MacProviderSheet(title: Text("Quick Connect"), height: 150, provider: .jellyfin) {
+        MacProviderSheet(title: Text("Quick Connect"), height: 80, provider: .jellyfin) {
             switch model.phase {
             case .awaitingApproval(let code, let expiresAt):
-                MacPairingCode(code: code, expiresAt: expiresAt) {
-                    Text("Enter this code in Jellyfin’s Quick Connect.").font(.headline)
-                }
+                MacPairingCode(code: code, countdown: (expiresAt, model.codeLifetime))
+                    .accessibilityHint("Enter this code in Jellyfin’s Quick Connect.")
             case .error(let message): MacSetupIssue(message: Text(message))
             default: ProgressView()
             }
@@ -390,8 +421,8 @@ struct MacProviderSheet<Content: View, Actions: View>: View {
     @Environment(\.themePalette) private var palette
 
     var body: some View {
-        let cancel = Button(back == nil ? "Cancel" : "Back", role: .cancel) {
-            if let onCancel { onCancel() } else if let back { back() } else { dismiss() }
+        let cancel = Button("Cancel", role: .cancel) {
+            if let onCancel { onCancel() } else { dismiss() }
         }
         .buttonStyle(.bordered)
         .keyboardShortcut(.cancelAction)
@@ -403,6 +434,7 @@ struct MacProviderSheet<Content: View, Actions: View>: View {
                 title.font(.title.bold()).multilineTextAlignment(.center)
                     .lineLimit(2).help(title).accessibilityAddTraits(.isHeader)
             }
+            .padding(.horizontal, back == nil ? 0 : MacPageLayout.headerHeight)
             if groupedForm {
                 Form { content }
                     .formStyle(.grouped)
@@ -418,25 +450,34 @@ struct MacProviderSheet<Content: View, Actions: View>: View {
                 .textFieldStyle(.roundedBorder)
                 .frame(height: height)
             }
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 12) {
-                    cancel
-                    actions
+            if back == nil || Actions.self != EmptyView.self {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 12) {
+                        if back == nil { cancel }
+                        actions
+                    }
+                    .fixedSize(horizontal: true, vertical: false)
+                    VStack {
+                        if back == nil { cancel }
+                        actions
+                    }
                 }
-                .fixedSize(horizontal: true, vertical: false)
-                VStack {
-                    cancel
-                    actions
-                }
+                .frame(maxWidth: .infinity, alignment: .center)
+                .macPageControl()
             }
-            .frame(maxWidth: .infinity, alignment: .center)
-            .controlSize(.large)
         }
         .controlSize(.regular)
         .tint(palette.accent)
         .padding(24)
         .frame(width: width)
-        .background { MacPageBackground() }
+        .overlay(alignment: .topLeading) {
+            if let back {
+                MacSheetNavigationButton(back: true, action: onCancel ?? back)
+                    .padding(16)
+                    .accessibilityIdentifier("provider-cancel")
+            }
+        }
+        .macSheetSurface()
     }
 }
 
@@ -446,8 +487,7 @@ private struct MacProviderPrimary: ViewModifier {
     func body(content: Content) -> some View {
         content.buttonStyle(.borderedProminent)
             .tint(palette.accent)
-            .controlSize(.large)
-            .font(.headline)
+            .macPageControl()
     }
 }
 
@@ -499,32 +539,42 @@ struct MacAccountPairing: View {
 
     let code: String
     let url: URL
-    let expiresAt: Date?
+    let countdown: (expiresAt: Date, lifetime: TimeInterval)?
     let method: Method
     @Environment(\.openURL) private var openURL
     @State private var browserFailed = false
 
     var body: some View {
-        MacProviderSheet(title: Text(method.title), height: browserFailed || method.provider == .silo ? 264 : 220,
+        MacProviderSheet(title: Text(method.title), height: browserFailed ? 264 : 220,
                          width: 552, provider: method.provider) {
             HStack(alignment: .top, spacing: 20) {
                 VStack(spacing: 12) {
-                    Text("Scan with your phone").font(.headline)
+                    if method.provider != .silo {
+                        Text("Scan with your phone").font(.headline)
+                    }
                     QRCodeView(url.absoluteString)
                         .frame(width: 144, height: 144)
                         .padding(12)
                         .background(.white, in: .rect(cornerRadius: 14))
                 }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Scan with your phone")
                 VStack(spacing: 12) {
-                    Text(method.provider == .emby ? "Enter this code at" : method.address == nil ? "Sign-in code" : "Or enter a code at")
-                        .font(.headline)
-                    MacPairingCode(code: code, expiresAt: expiresAt, minimumHeight: 168) {
+                    if method.provider != .silo {
+                        Text(method.provider == .emby ? "Enter this code at" : "Or enter a code at").font(.headline)
+                    }
+                    VStack(spacing: 16) {
                         if let address = method.address {
                             Text(verbatim: address)
                                 .font(method.provider == .silo ? .headline : .title2.bold())
+                                .multilineTextAlignment(.center)
                                 .textSelection(.enabled)
+                        } else {
+                            Text("Sign-in code").font(.headline)
                         }
+                        MacPairingCode(code: code, countdown: countdown)
                     }
+                    .frame(minHeight: 168)
                 }.frame(maxWidth: .infinity)
             }
             if case .silo(_, let match) = method, !match.isEmpty {
@@ -544,33 +594,32 @@ struct MacAccountPairing: View {
     }
 }
 
-private struct MacPairingCode<Instruction: View>: View {
+private struct MacPairingCode: View {
     let code: String
-    let expiresAt: Date?
-    var minimumHeight: CGFloat = 128
-    @ViewBuilder let instruction: Instruction
+    let countdown: (expiresAt: Date, lifetime: TimeInterval)?
     @Environment(\.themePalette) private var palette
 
     var body: some View {
-        VStack(spacing: 12) {
-            instruction
-            Text(verbatim: code)
-                .font(.largeTitle.bold().monospaced())
-                .tracking(5).lineLimit(1).minimumScaleFactor(0.6)
-                .textSelection(.enabled).speechSpellsOutCharacters()
-                .accessibilityIdentifier("provider-pairing-code")
-            if let expiresAt {
-                let now = Date()
-                let timer = Text(timerInterval: now...max(now, expiresAt), countsDown: true)
-                Text("Expires in \(timer)").monospacedDigit().foregroundStyle(palette.secondaryText)
-            } else {
+        VStack(spacing: 16) {
+            HStack(spacing: 16) {
+                Text(verbatim: code)
+                    .font(.largeTitle.bold().monospaced())
+                    .tracking(5).lineLimit(1).minimumScaleFactor(0.6)
+                    .textSelection(.enabled).speechSpellsOutCharacters()
+                    .accessibilityIdentifier("provider-pairing-code")
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 8)
+                    .background(palette.fillSubtle, in: CardGeometry.content)
+                if let countdown {
+                    LinkCodeExpiryCountdown(expiresAt: countdown.expiresAt, lifetime: countdown.lifetime,
+                                            size: 44, showsMinutes: true, tint: palette.secondaryText)
+                }
+            }
+            if countdown == nil {
                 Text("Waiting for approval…").foregroundStyle(palette.secondaryText)
             }
         }
         .multilineTextAlignment(.center)
-        .padding()
-        .frame(maxWidth: .infinity, minHeight: minimumHeight)
-        .background(palette.cardSurface, in: CardGeometry.card)
     }
 }
 
@@ -719,18 +768,19 @@ struct MacSiloForm: View {
         let title = Text(verbatim: ProviderKind.silo.displayName)
         switch model.phase {
         case .pairing(let code, let match, let url, let expiresAt):
-            MacAccountPairing(code: code, url: url, expiresAt: expiresAt,
+            MacAccountPairing(code: code, url: url, countdown: (expiresAt, model.codeLifetime),
                               method: .silo(address: model.verificationURL, match: match))
                 .id(expiresAt)
         case .profiles(let profiles):
-            MacProviderSheet(title: Text("Choose a profile"), height: 220, provider: .silo) {
+            MacProviderSheet(title: Text("Choose a profile"), height: min(256, CGFloat(profiles.count) * 84), provider: .silo) {
                 ForEach(profiles) { profile in
                     Button { model.select(profile) } label: {
-                        HStack {
-                            Label { Text(verbatim: profile.name) } icon: {
-                                Image(systemName: profile.has_pin ? "lock.fill" : "person.fill")
-                            }
+                        HStack(spacing: 12) {
+                            MacServerPortrait(name: profile.name, url: model.portraitURL(for: profile),
+                                              source: .init(accountID: profile.id))
+                            Text(verbatim: profile.name).font(.headline)
                             Spacer()
+                            if profile.has_pin { Image(systemName: "lock.fill").foregroundStyle(.secondary) }
                             Image(systemName: "chevron.forward").foregroundStyle(.secondary).accessibilityHidden(true)
                         }.padding(6).contentShape(.rect)
                     }
@@ -739,21 +789,23 @@ struct MacSiloForm: View {
                 }
             } actions: {}
         case .pin(let profile):
-            MacProviderSheet(title: Text(verbatim: profile.name), provider: .silo) {
-                SecureField("PIN", text: $pin).disabled(model.checkingPIN)
+            MacProviderSheet(title: Text(verbatim: profile.name), height: 194, provider: .silo) {
+                MacServerPortrait(name: profile.name, url: model.portraitURL(for: profile),
+                                  source: .init(accountID: profile.id), size: 64)
+                MacPINField("PIN", pin: $pin, variableLength: true).disabled(model.checkingPIN)
                 if let error = model.pinError { MacSetupIssue(message: Text(error)) }
             } actions: {
-                Button("Choose another profile") {
-                    pin = ""
-                    model.chooseAnotherProfile()
-                }.disabled(model.checkingPIN)
-                Button("Continue") {
+                Button("Unlock") {
                     model.submitPIN(pin, for: profile)
                     pin = ""
                 }
                 .macProviderPrimary()
                 .disabled(model.checkingPIN || pin.isEmpty)
             }
+            .environment(\.macSignInBack, {
+                pin = ""
+                model.chooseAnotherProfile()
+            })
         case .error(let message):
             MacProviderSheet(title: title, provider: .silo) { MacSetupIssue(message: Text(message)) } actions: {
                 Button("Try Again", action: model.retry).macProviderPrimary()

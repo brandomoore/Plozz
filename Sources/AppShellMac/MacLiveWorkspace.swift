@@ -250,7 +250,6 @@ private struct MacMultiviewPicker: View {
                     playback.choose(route, replacing: replacing)
                     dismiss()
                 }
-                .background { MacPageBackground() }
                 .id(owner.contextID)
                 .disabled(restoring != nil)
                 .overlay { if restoring != nil { ProgressView() } }
@@ -275,6 +274,7 @@ private struct MacMultiviewPicker: View {
             }
         }
         .frame(minWidth: 680, minHeight: 400)
+        .macSheetSurface()
         .task(id: restoring) {
             guard let restoring else { return }
             await playback.restore(restoring)

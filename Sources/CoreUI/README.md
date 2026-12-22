@@ -2,7 +2,7 @@
 
 `SharedRendering` owns the portable theme palette, gradient mesh, swatches,
 hero scrim and fade curves, landscape detail height, technical format badges,
-onboarding mark, profile lock and avatar copy,
+onboarding mark, sign-in code countdown, profile lock and avatar copy,
 Home Live TV card layout, Continue Watching presentation
 preferences, media chrome, resume progress capsule, library collage composition
 title and crew facts (`MediaDetailFact`), and the `MediaRailLayout` /

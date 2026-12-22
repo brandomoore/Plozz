@@ -977,6 +977,63 @@ final class MacHomeBrowseTests: XCTestCase {
         }
     }
 
+    func testHomeReservesContinueWatchingWhileHistoryIsPending() async throws {
+        let gate = AsyncStream.makeStream(of: Void.self)
+        let server = try LoopbackHTTPServer { request in
+            if request.target.contains("/Resume") {
+                for await _ in gate.stream { break }
+                return .json("""
+                {"Items":[{"Id":"orbit","Name":"Orbit","Type":"Movie","RunTimeTicks":36000000000,
+                "UserData":{"PlaybackPositionTicks":1200000000,"PlayedPercentage":3,"Played":false}}],"TotalRecordCount":1}
+                """)
+            }
+            if request.target.contains("/Latest") {
+                return .json(#"[{"Id":"first","Name":"First Light","Type":"Movie"}]"#)
+            }
+            return .json(#"{"Items":[],"TotalRecordCount":0}"#)
+        }
+        addTeardownBlock { gate.continuation.finish(); await server.stop() }
+        let session = try session(at: await server.start(), users: ["viewer"])
+        let root = try XCTUnwrap(session.library)
+        defer { root.deactivate() }
+        root.hero.settings.isEnabled = false
+        let choices = MacHome.choices(for: root)
+        let enabled: [HomeRowID] = [.global(.continueWatching), .global(.recentlyAdded)]
+        root.home.applyRows(.init(enabled: enabled, disabled: choices.map(\.id).filter { !enabled.contains($0) }), choices: choices)
+        let refresh = Task { await root.refresh() }
+        defer { gate.continuation.finish(); refresh.cancel() }
+        let (window, _) = mount(root, session: session)
+        defer { window.close() }
+        let host = try XCTUnwrap(window.contentView)
+        func rails(_ view: NSView) -> [NSScrollView] {
+            if let scroll = view as? NSScrollView, scroll.bounds.height < 400 { return [scroll] }
+            return view.subviews.flatMap { rails($0) }
+        }
+        try await wait {
+            host.layoutSubtreeIfNeeded()
+            return !root.recent.isEmpty && root.pendingHomeFeeds.contains(.continueWatching) && rails(host).count == 2
+        }
+        let pending = root.homePresentations(saved: [], loadingRows: root.pendingHomeFeeds)
+        guard case let .home(row) = pending.first(where: { $0.id == enabled[0] })?.source else {
+            return XCTFail("Missing history placeholder")
+        }
+        XCTAssertGreaterThan(row.loadingPlaceholderCount, 0)
+        try capture(host, "Home-Pending")
+        let before = rails(host).map { $0.convert($0.bounds, to: host).midY }.sorted()
+        gate.continuation.finish()
+        await refresh.value
+        XCTAssertEqual(root.continuing.first?.id, "orbit")
+        XCTAssertFalse(root.pendingHomeFeeds.contains(.continueWatching))
+        try await wait {
+            host.layoutSubtreeIfNeeded()
+            return rails(host).count == 2 && rails(host).allSatisfy { ($0.documentView?.bounds.width ?? 0) <= $0.bounds.width }
+        }
+        try capture(host, "Home-Ready")
+        let after = rails(host).map { $0.convert($0.bounds, to: host).midY }.sorted()
+        XCTAssertEqual(after.count, 2)
+        for (old, new) in zip(before, after) { XCTAssertEqual(old, new, accuracy: 1) }
+    }
+
     func testMountedSeeAllOpensTheWholeNamedRowAndPopsBack() async throws {
         let artwork = LinearGradient(colors: [.indigo, .teal], startPoint: .topLeading, endPoint: .bottomTrailing)
             .frame(width: 210, height: 315).overlay { Image(systemName: "moon.stars.fill").font(.system(size: 56)) }

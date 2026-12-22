@@ -21,12 +21,16 @@ struct MacLibraryRecommendations: View {
     var body: some View {
         let request = Request(revision: session.library?.revision, history: owner.playback.trackerWatchHistory.revision, retry: retry)
         let address = LibraryPresentationSettings.rowAddress(accountID: owner.account.id, libraryID: section.id)
-        let visible = owner.homePresentation.settings.visibleRows(rows ?? [], at: address)
+        let visible = owner.homePresentation.settings.visibleRows(rows ?? [
+            LibrarySection(id: "continueWatching", title: "Continue Watching", localizedTitle: "Continue Watching",
+                           style: .landscape, items: []),
+            LibrarySection(id: "recentlyAdded", title: "Recently Added", localizedTitle: "Recently Added", items: [])
+        ], at: address)
         ScrollView {
             LazyVStack(alignment: .leading, spacing: MacPageLayout.spacing) {
                 MacPageHeader(section.displayName)
                 if let failure { MacBrowseFailure(message: failure) { retry = UUID() } }
-                if rows == nil {
+                if rows == nil && visible.isEmpty {
                     ProgressView().frame(maxWidth: .infinity)
                 } else if visible.isEmpty && failure == nil {
                     ContentUnavailableView("No recommendations in this library.", systemImage: "film")

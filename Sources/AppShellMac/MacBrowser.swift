@@ -22,7 +22,7 @@ struct MacProfilePicker: View {
         Picker("Profile", selection: Binding(get: { session.profileID }, set: { session.select(profile: $0) })) {
             ForEach(session.selectableProfiles, id: \.id) { profile in
                 Label { Text(verbatim: profile.name) } icon: {
-                    MacProfileAvatar.menuImage(for: profile)
+                    MacProfileAvatar.menuImage(for: profile, photo: session.portraits[profile])
                 }.tag(profile.id)
             }
         }
@@ -65,7 +65,7 @@ struct MacBrowser: View {
     @State private var selection: Destination = .home
     @State private var temporary: Destination?
     @State private var stackID = UUID()
-    @State private var columns = NavigationSplitViewVisibility.automatic
+    @State private var sidebar: MacSidebarPresentation
     @State private var detailWidth: CGFloat?
     @State private var musicInset: CGFloat = 0
     @State private var paths: [Destination: NavigationPath] = [:]
@@ -83,7 +83,13 @@ struct MacBrowser: View {
     @State private var signingOut = false
     @State private var removingEverywhere = false
 
+    init(library: MacLibrary, sidebar: MacSidebarPresentation? = nil) {
+        self.library = library
+        _sidebar = State(initialValue: sidebar ?? MacSidebarPresentation())
+    }
+
     var body: some View {
+        @Bindable var sidebar = sidebar
         let plan = MacNavigationPlan(library: library, including: temporary)
         let current = plan.resolvedSelection(selection)
         let activation = stackID
@@ -95,41 +101,11 @@ struct MacBrowser: View {
                 selection = next
             }
         }).macPageSelection(reduceMotion: reduceMotion)
-        NavigationSplitView(columnVisibility: $columns) {
-            List(selection: page) {
-                ForEach(plan.visible) { item in
-                    if item.rows.count > 1 || item.id == NavigationLibraryLayout.musicKey {
-                        Section {
-                            ForEach(item.rows) { row in
-                                MacSidebarLabel(item: item, row: row).tag(row.id)
-                            }
-                        } header: { item.title.font(.subheadline.weight(.semibold)).foregroundStyle(.secondary) }
-                    } else if let row = item.rows.first {
-                        MacSidebarLabel(item: item, row: row).tag(row.id)
-                    }
-                }
-            }
+        let rows = sidebarRows(plan: plan, page: page)
+            .listStyle(.plain)
+            .contentMargins(.top, 0, for: .scrollContent)
             .foregroundStyle(palette.primaryText)
             .tint(palette.accent)
-            .toolbar(removing: .sidebarToggle)
-            .task(id: library.liveTVRevision) { await library.discoverLiveTV() }
-            .onReceive(NotificationCenter.default.publisher(for: .plozzLiveTVPortableStateDidApply)
-                .receive(on: DispatchQueue.main)) { notification in
-                guard session.library === library, notification.object as? String == library.profileID else { return }
-                library.liveCatalog.model.reloadPreferences()
-                session.recheckLiveTVAccess()
-            }
-            .onReceive(NotificationCenter.default.publisher(for: .plozzLiveTVPortableStateDidChange)
-                .receive(on: DispatchQueue.main)) { notification in
-                guard session.library === library, notification.object as? String == library.profileID else { return }
-                session.recheckLiveTVAccess()
-            }
-            .onReceive(NotificationCenter.default.publisher(for: .plozzLiveTVPreferencesDidChange)
-                .receive(on: DispatchQueue.main)) { notification in
-                guard session.library === library,
-                      library.liveCatalog.acceptsPreferencesChange(notification) else { return }
-                library.liveCatalog.model.reloadPreferences()
-            }
             .macBrowseSidebar {
                 let profile = session.roster.first { $0.id == session.profileID }
                 let profileMenu = Menu {
@@ -202,40 +178,8 @@ struct MacBrowser: View {
                         Text(verbatim: profile?.name ?? library.account.userName)
                             .font(.headline)
                     } icon: {
-                        if let profile { MacProfileAvatar.menuImage(for: profile) }
+                        if let profile { MacProfileAvatar.menuImage(for: profile, photo: session.portraits[profile]) }
                         else { Image(systemName: "person.crop.circle") }
-                    }
-                }
-                .sheet(item: $pinAction) { action in
-                    MacProfilePIN(request: nil, editing: action != .create, removing: action == .remove)
-                        .environment(session)
-                }
-                .sheet(item: $editingProfile) { profile in
-                    MacProfileEditor(profile: profile) { editingProfile = nil }
-                        .environment(session).padding(24).frame(width: 648)
-                }
-                .sheet(isPresented: $managingProfiles, onDismiss: {
-                    guard let (user, source) = plexSelection, session.library === library else { return }
-                    plexSelection = nil
-                    do { try session.addPlexProfile(user, from: source) }
-                    catch { session.failure = "Couldn’t add this profile." }
-                }) {
-                    MacProfileManagement(session: session) { plexSelection = ($0, $1) }
-                }
-                .sheet(isPresented: $addingProfile) { MacNewProfile(session: session) }
-                .confirmationDialog("Sign out of this account for all profiles?", isPresented: $signingOut, titleVisibility: .visible) {
-                    if session.cloud.enabled && session.canManageSync {
-                        Button("This Device Only", role: .destructive) { session.disconnect() }
-                        Button("All Devices", role: .destructive) { removingEverywhere = true }
-                    } else {
-                        Button("Sign Out", role: .destructive) { session.disconnect() }
-                    }
-                }
-                .confirmationDialog("Remove this account from all devices?", isPresented: $removingEverywhere,
-                                    titleVisibility: .visible) {
-                    Button("Remove from All Devices", role: .destructive) {
-                        guard session.library === library else { return }
-                        session.disconnect(everywhere: true)
                     }
                 }
                 .menuStyle(.borderlessButton)
@@ -259,7 +203,19 @@ struct MacBrowser: View {
                 .padding(.trailing, 10)
                 .padding(.vertical, 6)
             }
-            .navigationSplitViewColumnWidth(min: 160, ideal: 205, max: 300)
+        let navigation = rows
+            .padding(.top, MacSidebarHeader.height)
+            .macContentScheme()
+        let browser = NavigationSplitView(columnVisibility: $sidebar.columns) {
+            navigation
+                .ignoresSafeArea(.container, edges: .top)
+                .opacity(sidebar.isPinning ? 0 : 1)
+                .animation(nil, value: sidebar.isPinning)
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
+                    if sidebar.columns != .detailOnly, width >= 160 { sidebar.width = width }
+                }
+                .toolbar(removing: .sidebarToggle)
+                .navigationSplitViewColumnWidth(min: 160, ideal: MacSidebarPresentation.defaultWidth, max: 300)
         } detail: {
             let path = Binding(get: { paths[current] ?? NavigationPath() }, set: { path in
                 // An outgoing stack can still publish an empty path after a rapid return to the same tab.
@@ -328,7 +284,7 @@ struct MacBrowser: View {
                             MacSourceDetail(root: library, owner: owner, item: item, opensSeries: route.opensSeries)
                                 .environment(\.macBrowserPath, path)
                                 .environment(\.macPlaylistOrigin, route.playlistOrigin)
-                                .modifier(MacDetailEntrance())
+                                .modifier(MacDetailEntrance(animatesBack: true))
                         }
                     } else {
                         ContentUnavailableView("Server unavailable", systemImage: "externaldrive.badge.xmark")
@@ -340,7 +296,7 @@ struct MacBrowser: View {
                 .navigationDestination(for: MacDiscoverRoute.self) { route in
                     let page = MacDiscoverDestination(library: library, route: route)
                     Group {
-                        if case .title = route.content { page.modifier(MacDetailEntrance()) }
+                        if case .title = route.content { page.modifier(MacDetailEntrance(animatesBack: true)) }
                         else { page }
                     }
                     .environment(\.macBrowserPath, path)
@@ -356,28 +312,91 @@ struct MacBrowser: View {
                 }
             }
             .environment(\.macBrowserPath, path)
+            .macContentScheme()
             .safeAreaPadding(.bottom, musicInset)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { detailWidth = $0 }
             .id(current)
             .id(activation)
             .transition(.opacity)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .toolbar {
-                ToolbarItem(placement: .navigation) {
-                    Button("Toggle Sidebar", systemImage: "sidebar.left") {
-                        columns = columns == .detailOnly ? .automatic : .detailOnly
-                    }
-                    .help("Toggle Sidebar")
-                    .keyboardShortcut("s", modifiers: [.control, .command])
-                }
-            }
         }
-        .background { MacPageBackground() }
+        .background {
+            MacPageBackground()
+            Button("Toggle Sidebar") { sidebar.toggle(reduceMotion: reduceMotion) }
+                .keyboardShortcut("s", modifiers: [.control, .command])
+                .frame(width: 0, height: 0).clipped().accessibilityHidden(true).allowsHitTesting(false)
+        }
         // Keep the dock outside the keyed stacks so navigation never replaces the active timeline.
         .overlay(alignment: .bottomTrailing) {
             MacMusicDock()
                 .frame(width: detailWidth)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { musicInset = $0 }
+        }
+        .modifier(MacSidebarPeek(presentation: sidebar, sidebar: navigation,
+                                 showsSearch: current == .search && paths[.search]?.isEmpty != false,
+                                 search: search, prompt: library.searchPrompt))
+
+        // The native column and temporary overlay share a single presentation and discovery lifetime.
+        let presented = browser.sheet(item: $pinAction) { action in
+            MacProfilePIN(request: nil, editing: action != .create, removing: action == .remove)
+                .environment(session)
+        }
+        .sheet(item: $editingProfile) { profile in
+            MacProfileEditor(profile: profile) { editingProfile = nil }
+                .environment(session).padding(24).frame(width: 648)
+        }
+        .sheet(isPresented: $managingProfiles, onDismiss: {
+            guard let (user, source) = plexSelection, session.library === library else { return }
+            plexSelection = nil
+            do { try session.addPlexProfile(user, from: source) }
+            catch { session.failure = "Couldn’t add this profile." }
+        }) {
+            MacProfileManagement(session: session) { plexSelection = ($0, $1) }
+        }
+        .sheet(isPresented: $addingProfile) { MacNewProfile(session: session) }
+        .confirmationDialog("Sign out of this account for all profiles?", isPresented: $signingOut, titleVisibility: .visible) {
+            if session.cloud.enabled && session.canManageSync {
+                Button("This Device Only", role: .destructive) { session.disconnect() }
+                Button("All Devices", role: .destructive) { removingEverywhere = true }
+            } else {
+                Button("Sign Out", role: .destructive) { session.disconnect() }
+            }
+        }
+        .confirmationDialog("Remove this account from all devices?", isPresented: $removingEverywhere,
+                            titleVisibility: .visible) {
+            Button("Remove from All Devices", role: .destructive) {
+                guard session.library === library else { return }
+                session.disconnect(everywhere: true)
+            }
+        }
+        .task(id: library.liveTVRevision) { await library.discoverLiveTV() }
+        .onReceive(NotificationCenter.default.publisher(for: .plozzLiveTVPortableStateDidApply)
+            .receive(on: DispatchQueue.main)) { notification in
+            guard session.library === library, notification.object as? String == library.profileID else { return }
+            library.liveCatalog.model.reloadPreferences()
+            session.recheckLiveTVAccess()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .plozzLiveTVPortableStateDidChange)
+            .receive(on: DispatchQueue.main)) { notification in
+            guard session.library === library, notification.object as? String == library.profileID else { return }
+            session.recheckLiveTVAccess()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .plozzLiveTVPreferencesDidChange)
+            .receive(on: DispatchQueue.main)) { notification in
+            guard session.library === library,
+                  library.liveCatalog.acceptsPreferencesChange(notification) else { return }
+            library.liveCatalog.model.reloadPreferences()
+        }
+        presented.background {
+            MacBrowseEscape(session: session, dismissPeek: {
+                guard sidebar.isPeeking else { return false }
+                sidebar.dismissPeek()
+                return true
+            }, pop: {
+                guard activation == stackID, selection == current, paths[current]?.isEmpty == false else { return false }
+                paths[current]?.removeLast()
+                return true
+            })
         }
         .task(id: session.mediaLinks.widgetRequest(in: session)) {
             guard let tap = session.mediaLinks.widgetRequest(in: session) else { return }
@@ -449,6 +468,59 @@ struct MacBrowser: View {
         .onChange(of: [library.home.visibility.intent.separatesNextUp, library.home.visibility.intent.mergesNextUpRows,
                        library.home.visibility.hideWatchedRecentlyAdded]) { _, _ in library.revision = UUID() }
     }
+
+    private func sidebarRows(plan: MacNavigationPlan, page: Binding<Destination?>) -> some View {
+        let editable = MacNavigationSettings.canEdit(session) && session.library === library
+        return List(selection: page) {
+            ForEach(plan.visible) { item in
+                if item.rows.count > 1 || item.id == NavigationLibraryLayout.musicKey {
+                    Section {
+                        ForEach(item.rows) { row in
+                            MacSidebarRow(item: item, row: row, selected: page.wrappedValue == row.id).tag(row.id)
+                        }
+                    } header: { item.title.font(.subheadline.weight(.semibold)).foregroundStyle(.secondary) }
+                    .moveDisabled(!editable || !plan.sections.enabled.contains(item.id))
+                } else if let row = item.rows.first {
+                    MacSidebarRow(item: item, row: row, selected: page.wrappedValue == row.id)
+                        .tag(row.id)
+                        .moveDisabled(!editable || !plan.sections.enabled.contains(item.id))
+                }
+            }
+            .onMove { offsets, destination in
+                guard MacNavigationSettings.canEdit(session), session.library === library,
+                      library.viewer.navigation === plan.navigation,
+                      MacNavigationPlan(library: library).sections == plan.sections else { return }
+                plan.move(from: offsets, to: min(destination, plan.sections.enabled.count))
+            }
+        }
+    }
+}
+
+private struct MacSidebarRow: View {
+    let item: MacNavigationPlan.Shortcut
+    let row: MacNavigationPlan.Row
+    let selected: Bool
+    @State private var hovered = false
+    @Environment(\.themePalette) private var palette
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    var body: some View {
+        let opacity = selected ? (hovered ? 0.16 : 0.12) : (hovered ? 0.07 : 0)
+        MacSidebarLabel(item: item, row: row)
+            .fontWeight(selected ? .semibold : .regular)
+            .frame(maxWidth: .infinity, minHeight: MacPageLayout.sidebarRowHeight, alignment: .leading)
+            .contentShape(.rect)
+            .background {
+                RoundedRectangle(cornerRadius: 7)
+                    .fill(palette.primaryText.opacity(contrast == .increased ? opacity * 1.8 : opacity))
+                    .padding(.horizontal, -6)
+                if selected { MacSidebarSelectionStyle() }
+            }
+            .onHover { hovered = $0 }
+            .listRowInsets(.init(top: 4, leading: 8, bottom: 4, trailing: 8))
+            .listRowSeparator(.hidden)
+            .help(row.title ?? item.title)
+    }
 }
 
 private struct MacSidebarLabel: View {
@@ -465,8 +537,6 @@ private struct MacSidebarLabel: View {
                 }
             }
         } icon: { Image(systemName: item.symbol).foregroundStyle(palette.primaryText) }
-        .listRowSeparator(.hidden)
-        .help(row.title ?? item.title)
     }
 }
 
@@ -478,8 +548,7 @@ private struct MacAllLibraries: View {
     @State private var model: HomeRowBrowseModel?
 
     var body: some View {
-        let heading = library.viewer.navigation.libraryLayout.customNames[NavigationLibraryLayout.allLibrariesKey]
-            ?? AllLibrariesBrowse.title.macString(locale: locale)
+        let heading = library.allLibrariesHeading(locale: locale)
         Group {
             if let model { MacRowGrid(library: library, model: model).id(model.id) }
             else {
@@ -492,30 +561,38 @@ private struct MacAllLibraries: View {
         }
         .task(id: heading) {
             if let model, model.scopeIsCurrent, model.title == heading { return }
-            let accounts = library.customRowAccounts
-            let ids = Set(entries.map(\.accountID))
-            let sources = entries.compactMap { entry -> HomeContentSource? in
-                guard let account = accounts.first(where: { $0.account.id == entry.accountID }) else { return nil }
-                return HomeContentSource(feed: .library(entry.library.kind), accountID: entry.accountID,
-                                         serverUserID: account.plexHomeUserID ?? account.provider.session.userID,
-                                         libraryID: entry.library.id, title: entry.library.title)
-            }
-            let current: @MainActor @Sendable () -> Bool = { [weak library, weak session, entries] in
-                guard let library, let session, session.library === library, !session.switchingProfile,
-                      session.profileID == library.profileID, ids.allSatisfy({ library.source($0)?.authorized == true })
-                else { return false }
-                return NavigationRailPlan.browsableLibraries(library.navigationLibraries) == entries
-            }
-            let loader = HomeContentPageLoader.Session(accounts: accounts, visibility: library.home.visibility,
-                                                       homeSnapshot: { _ in throw AppError.notFound })
-            let pager = HomeContentPager(sources: sources, serverInfo: accounts.sourceServerInfo()) { source, start, limit in
-                guard await current() else { throw CancellationError() }
-                return try await loader.load(source, start: start, limit: limit)
-            }
-            let grid = HomeRowBrowseModel(title: heading, contentPager: pager, isCurrent: current)
-            for id in ids { library.source(id)?.rowBrowsers.add(grid) }
-            model = grid
+            model = library.allLibrariesGrid(locale: locale, entries: entries, session: session)
         }
+    }
+}
+
+extension MacLibrary {
+    fileprivate func allLibrariesHeading(locale: Locale) -> String {
+        viewer.navigation.libraryLayout.customNames[NavigationLibraryLayout.allLibrariesKey]
+            ?? AllLibrariesBrowse.title.macString(locale: locale)
+    }
+
+    func allLibrariesGrid(locale: Locale, entries: [AggregatedLibrary], session: MacSession) -> HomeRowBrowseModel {
+        let ids = Set(entries.map(\.accountID))
+        let isCurrent: @MainActor @Sendable () -> Bool = { [weak self, weak session] in
+            guard let self, let session, session.library === self, !session.switchingProfile,
+                  session.profileID == profileID, ids.allSatisfy({ self.source($0)?.authorized == true })
+            else { return false }
+            return NavigationRailPlan.browsableLibraries(navigationLibraries) == entries
+        }
+        let provider = resolveAllLibrariesBrowse(
+            libraries: entries, in: customRowAccounts, identitySources: homeIdentitySources,
+            identityRevision: trackers?.identityIndex.identityRevisionProvider ?? { @Sendable in 0 }
+        )
+        let grid = HomeRowBrowseModel(title: allLibrariesHeading(locale: locale), loaders: [{ start, limit in
+            guard await isCurrent() else { throw CancellationError() }
+            guard let provider else { throw AppError.notFound }
+            let page = try await provider.items(in: AllLibrariesBrowse.containerID, kind: .unknown,
+                                                page: .init(startIndex: start, limit: limit))
+            return try HomeRowPage(page)
+        }], isCurrent: isCurrent)
+        for id in ids { source(id)?.rowBrowsers.add(grid) }
+        return grid
     }
 }
 
@@ -1013,7 +1090,8 @@ struct MacHome: View {
             $0.id == .global(.continueWatching) || $0.id == .global(.recentlyAdded) || $0.id.isUpcoming
                 || ($0.id == .global(.watchlist) && library.hasWatchlist)
                 || ($0.id == .liveTV && !library.liveTVAccounts.isEmpty)
-                || ($0.id == .libraries && !libraries.isEmpty) || $0.id.libraryKey != nil || $0.collectionSection != nil
+                || ($0.id == .libraries && (!libraries.isEmpty || library.pendingHomeFeeds.contains(.libraries)))
+                || $0.id.libraryKey != nil || $0.collectionSection != nil
                 || $0.serverRow != nil
         }
         let known = Set(available.map(\.id))
@@ -1036,8 +1114,9 @@ struct MacHome: View {
             || (library.hasWatchlist && settings.isActive && settings.isEnabled(.watchlist))
         let saved = showsSaved ? library.feeds.watchlist : nil
         let savedFailed = showsSaved && library.feeds.watchlistFailed
-        let presentations = Dictionary(library.homePresentations(saved: saved ?? [], issues: issues).map { ($0.id, $0) },
-                                       uniquingKeysWith: { first, _ in first })
+        let feeds = library.pendingHomeFeeds
+        let homeRows = library.homePresentations(saved: saved ?? [], issues: issues, loadingRows: feeds)
+        let presentations = Dictionary(homeRows.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let heroRequest = MacHeroSourceRequest(library)
         let visible = !obscured && !customizing && phase == .active
         let refreshHero = settings.isActive && visible && session.player == nil
@@ -1066,23 +1145,21 @@ struct MacHome: View {
                         let section = library.presentedRow(saved)
                         MacCustomRowResults(library: library, section: section)
                             .id(MacCustomRowRequest(library: library, section: section))
-                    } else if let presentation = presentations[row], case .releases(let releases) = presentation.source {
-                        MacCardRail(title: Text("Upcoming"), customTitle: name,
-                                    preferredWidth: appearance.style?.macWidth ?? FeaturedArtwork.releaseDesktopWidth,
-                                    browse: .page(.upcoming)) { width in
-                            ForEach(releases) { release in
-                                MacUpcomingLink(release: release, library: library, appearance: appearance).frame(width: width)
-                            }
-                        }
+                    } else if row.isUpcoming {
+                        MacUpcomingRail(library: library, source: presentations[row]?.source, name: name, appearance: appearance)
                     } else if let presentation = presentations[row], case .library(let shelf) = presentation.source,
                               let issue = shelf.issue {
                         MacHomeIssueView(library: library, issue: issue).padding(.horizontal, MacPageLayout.inset)
                     } else if row == .liveTV {
                         MacLiveRail(catalog: library.liveCatalog, name: name, style: appearance.style ?? .landscape)
                     } else if row == .libraries {
+                        let entries = library.homeLibraries
                         MacCardRail(title: Text("Libraries"), customTitle: name,
-                                    preferredWidth: (appearance.style ?? .landscape).macWidth) { width in
-                            ForEach(library.homeLibraries) { entry in
+                                    preferredWidth: (appearance.style ?? .landscape).macWidth,
+                                    loadingCard: entries.isEmpty && feeds.contains(.libraries)
+                                        ? .init(style: appearance.style ?? .landscape, showsSubtitle: !library.additional.isEmpty,
+                                                layout: .library(aspect: appearance.style?.macAspect ?? 1 / 0.6)) : nil) { width in
+                            ForEach(entries) { entry in
                                 Button { openLibrary(entry) } label: {
                                     MacLibraryCard(entry: entry, width: width, showServer: !library.additional.isEmpty,
                                                    style: appearance.style)
@@ -1090,7 +1167,7 @@ struct MacHome: View {
                             }
                         }
                     } else if let presentation = presentations[row], case let .library(shelf) = presentation.source,
-                              !shelf.section.items.isEmpty {
+                              !shelf.section.items.isEmpty || shelf.isLoading {
                         let section = shelf.section
                         let choice = choices.first { $0.id == row } ?? presentation.choice
                         let title = name.map { Text(verbatim: $0) } ?? choice.macTitle
@@ -1103,14 +1180,15 @@ struct MacHome: View {
                         } else {
                             let layout = appearance.style == nil && landscape ? HomeRowAppearance(style: .landscape) : appearance
                             MacCardRail(title: title, customTitle: nil,
-                                        preferredWidth: (layout.style ?? .poster).macWidth, browse: browse) { width in
+                                        preferredWidth: (layout.style ?? .poster).macWidth, browse: browse,
+                                        loadingCard: shelf.isLoading ? .init(style: layout.style ?? .poster, titleLogo: layout.titleLogo) : nil) { width in
                                 ForEach(section.items, id: \.stablePresentationID) { item in
                                     MacPoster(item: item, appearance: layout).frame(width: width)
                                 }
                             }
                         }
                     } else if case .global(let kind) = row, let presentation = presentations[row],
-                              case let .home(shelf) = presentation.source, !shelf.items.isEmpty {
+                              case let .home(shelf) = presentation.source, !shelf.items.isEmpty || shelf.loadingPlaceholderCount > 0 {
                         let title = name.map { Text(verbatim: $0) } ?? Text(kind.title)
                         let browse = browseAction(for: presentation, title: title)
                         if kind == .continueWatching {
@@ -1156,7 +1234,9 @@ struct MacHome: View {
                 } else if heroSlot == .placeholder {
                     EmptyView()
                 } else if !library.loaded || (titles.isEmpty && (library.shelves.loading || library.shelves.loadingServerRows || pending)) {
-                    ProgressView().frame(maxWidth: .infinity, minHeight: 300)
+                    if presentations.isEmpty && !rows.contains(.libraries) {
+                        ProgressView().frame(maxWidth: .infinity, minHeight: 300)
+                    }
                 } else if titles.isEmpty && rows.isEmpty {
                     ContentUnavailableView("Home rows are hidden", systemImage: "eye.slash")
                 } else if titles.isEmpty && !savedFailed && !rows.contains(.libraries) && !rows.contains(.liveTV)
@@ -1395,7 +1475,7 @@ struct MacHome: View {
                     }
                     Button("Done") { dismiss() }.keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent)
                 }.padding(.horizontal, 24)
-            }.padding(.vertical, 16).frame(width: 430, height: 380).background { MacPageBackground(settings: true) }
+            }.padding(.vertical, 16).frame(width: 430, height: 380).macSheetSurface(settings: true)
                 .onChange(of: library?.active, initial: true) {
                     if library?.active == false { dismiss() }
                 }
@@ -1577,7 +1657,7 @@ struct MacHomeRowEditor: View {
                 }.buttonStyle(.borderedProminent).tint(palette.primaryText).keyboardShortcut(.defaultAction)
             }
         }
-        .padding(24).frame(width: resumeDraft == nil ? 460 : 560).background { MacPageBackground(settings: true) }
+        .padding(24).frame(width: resumeDraft == nil ? 460 : 560).macSheetSurface(settings: true)
     }
 }
 
@@ -1618,15 +1698,11 @@ struct MacEpisodeArtwork: Equatable {
     let candidates: [ArtworkReference]
     let blurred: Bool
 
-    init(hero item: MediaItem, spoilers: SpoilerSettings, detail: Bool = false) {
-        let placement: ArtworkPlacement = detail ? .detailBackdrop : .homeHero
-        let candidates: [ArtworkReference]
-        if item.artworkSelections.contains(where: { $0.placement == placement }) {
-            candidates = item.artworkReferences(for: placement)
-        } else {
-            candidates = (item.heroBackdropURL ?? item.backdropURL ?? item.fallbackArtworkURL).map { [.remote($0)] } ?? []
-        }
-        self.init(item, candidates: candidates, spoilers: spoilers)
+    @MainActor init(hero item: MediaItem, session: MacSession, detail: Bool = false) {
+        let settings = session.viewer?.cards.artwork ?? .default
+        let candidates = settings.artworkReferences(for: item, placement: detail ? .detailBackdrop : .homeHero,
+                                                     in: detail ? .details : .home)
+        self.init(item, candidates: candidates, spoilers: session.spoilers)
     }
 
     init(_ item: MediaItem, candidates: [ArtworkReference], spoilers: SpoilerSettings, portrait: Bool = false) {
@@ -1744,7 +1820,7 @@ struct MacHero: View {
 
     var body: some View {
         let spoilers = session.spoilers
-        let artwork = MacEpisodeArtwork(hero: item, spoilers: spoilers, detail: detail)
+        let artwork = MacEpisodeArtwork(hero: item, session: session, detail: detail)
         let target = libraryTarget ?? item
         let trailer = session.ambient.trailer
         let showingTrailer = ambientEnabled && slide == nil &&
@@ -1796,42 +1872,47 @@ struct MacHero: View {
             .modifier(MacHeroPull())
             .allowsHitTesting(false)
             .overlay(alignment: .bottomLeading) {
-                VStack(alignment: .leading, spacing: 12) {
-                    let credits = hero.discoveryAttributionSources(for: item)
-                    if !detail, !credits.isEmpty {
-                        Text(verbatim: credits.map(\.displayName).joined(separator: " · ")).font(.subheadline)
-                    }
-                    MacHeroMetadata(item: target, detail: detail, spoilers: spoilers,
-                                    ratings: ratings, logoSize: logoSize, textSize: textSize, version: version,
-                                    familyGuidanceAge: preferences.headerFamilyGuidanceAge(
-                                        from: item.familyGuidance?.recommendedAge, hidesRatings: hidesRatings))
-                    HStack(spacing: 12) {
-                        if [.movie, .episode, .video, .series, .season].contains(target.kind),
-                           target.heroCTA(seerConnected: false) == .play, !target.opensExternalSource, !target.isUpcomingUnaired {
-                            MacHeroPlay(item: target, detail: detail, version: version, quality: quality)
-                                .id(target.stablePresentationID)
+                HStack(alignment: .bottom, spacing: 32) {
+                    VStack(alignment: .leading, spacing: 12) {
+                        let credits = hero.discoveryAttributionSources(for: item)
+                        if !detail, !credits.isEmpty {
+                            Text(verbatim: credits.map(\.displayName).joined(separator: " · ")).font(.subheadline)
                         }
-                        if detail {
-                            detailActions
-                        } else {
-                            if let owner = session.library?.source(item.sourceAccountID), owner.supportsFavorites,
-                               item.sourceAccountID != nil || owner.canToggleFavorite(item),
-                               [.movie, .series].contains(item.watchlistSubject.kind),
-                               owner.universal != nil || owner.provider.kind != .plex || item.providerIDs["PlexGuid"] != nil || item.seriesID != nil {
-                                MacHeroWatchlist(owner: owner, item: item).id(item.stablePresentationID)
+                        MacHeroMetadata(item: target, detail: detail, spoilers: spoilers,
+                                        ratings: ratings, logoSize: logoSize, textSize: textSize, version: version,
+                                        familyGuidanceAge: preferences.headerFamilyGuidanceAge(
+                                            from: item.familyGuidance?.recommendedAge, hidesRatings: hidesRatings))
+                        HStack(spacing: 12) {
+                            if [.movie, .episode, .video, .series, .season].contains(target.kind),
+                               target.heroCTA(seerConnected: false) == .play, !target.opensExternalSource, !target.isUpcomingUnaired {
+                                MacHeroPlay(item: target, detail: detail, version: version, quality: quality)
+                                    .id(target.stablePresentationID)
+                            }
+                            if detail {
+                                detailActions
+                            } else {
+                                if let owner = session.library?.source(item.sourceAccountID), owner.supportsFavorites,
+                                   item.sourceAccountID != nil || owner.canToggleFavorite(item),
+                                   [.movie, .series].contains(item.watchlistSubject.kind),
+                                   owner.universal != nil || owner.provider.kind != .plex || item.providerIDs["PlexGuid"] != nil || item.seriesID != nil {
+                                    MacHeroWatchlist(owner: owner, item: item).id(item.stablePresentationID)
+                                        .fixedSize()
+                                }
+                                NavigationLink(value: MacTitleRoute(item: target, opensSeries: true)) { Label("Details", systemImage: "info.circle") }
+                                    .modifier(MacHeroButton(.icon))
+                                    .labelStyle(.iconOnly)
+                                    .help("Details")
                                     .fixedSize()
                             }
-                            NavigationLink(value: MacTitleRoute(item: target, opensSeries: true)) { Label("Details", systemImage: "info.circle") }
-                                .modifier(MacHeroButton(.icon))
-                                .labelStyle(.iconOnly)
-                                .help("Details")
-                                .fixedSize()
                         }
+                        .environment(\.macHeroControlSize, MacHeroButtonMetrics.controlSize)
+                        .layoutPriority(1)
                     }
-                    .environment(\.macHeroControlSize, MacHeroButtonMetrics.controlSize)
-                    .layoutPriority(1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    if detail, detailWidth >= 920, !spoilers.shouldHideText(for: target) {
+                        MacHeroCredits(item: target, textSize: textSize, width: min(280, detailWidth * 0.24))
+                    }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, MacPageLayout.inset)
                 .padding(.bottom, detail ? 24 : 40)
                 .opacity(foregroundVisible ? 1 : 0)
@@ -1875,6 +1956,12 @@ struct MacHeroCopy {
         return badges.isEmpty ? first.technicalBadges : badges
     }
 
+    static func safeMetadata(_ item: MediaItem) -> MediaItem {
+        var metadata = item
+        if let runtime = item.runtime, !runtime.isFinite || runtime >= Double(Int.max) { metadata.runtime = nil }
+        return metadata
+    }
+
     init(item: MediaItem, detail: Bool, spoilers: SpoilerSettings) {
         let hidden = spoilers.shouldHideText(for: item)
         if hidden {
@@ -1885,8 +1972,7 @@ struct MacHeroCopy {
         }
         logoURL = hidden ? nil : item.logoURL
 
-        var metadata = item
-        if let runtime = item.runtime, !runtime.isFinite || runtime >= Double(Int.max) { metadata.runtime = nil }
+        let metadata = Self.safeMetadata(item)
         details = ([item.seasonEpisodeLabel].compactMap { $0 } + metadata.metadataComponents(maxGenres: 0))
             .joined(separator: "  ·  ")
         genres = hidden ? "" : GenreDisplayFormatter.displayNames(for: Array(item.genres.prefix(3))).joined(separator: "  ·  ")
@@ -1902,6 +1988,42 @@ struct MacHeroCopy {
         }
         summary = candidates.lazy.compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
             .first { !$0.isEmpty }.map { $0.contains("[") ? $0.overviewPlainText : $0 }
+    }
+}
+
+private struct MacHeroCredits: View {
+    let item: MediaItem
+    let textSize: HeroTextSize
+    let width: CGFloat
+    @Environment(\.themePalette) private var palette
+    @ScaledMetric(relativeTo: .subheadline) private var pointSize: CGFloat = 13
+
+    var body: some View {
+        let root = HeroPresentation(item: MacHeroCopy.safeMetadata(item), artworkStyle: .landscape, surface: .detail)
+        let stars = !root.isAnime && [.movie, .series].contains(root.kind) ? root.starringNames : []
+        let directors = !root.isAnime && root.kind == .movie ? root.directorNames : []
+        let studios = root.isAnime ? root.studios : []
+        let material = root.isAnime ? root.sourceMaterial : nil
+        if !stars.isEmpty || !directors.isEmpty || !studios.isEmpty || material != nil {
+            VStack(alignment: .leading, spacing: 7) {
+                credit("Starring", stars)
+                credit("Director", directors)
+                credit("Studio", studios)
+                if let material { credit("Based on", [material]) }
+            }
+            .font(.system(size: pointSize * textSize.scale, weight: .medium))
+            .frame(width: width, alignment: .trailing)
+            .shadow(color: (palette.isLight ? Color.white : .black).opacity(0.65), radius: 3, y: 1)
+            .allowsHitTesting(false)
+        }
+    }
+
+    @ViewBuilder private func credit(_ label: LocalizedStringResource, _ names: [String]) -> some View {
+        if !names.isEmpty {
+            (Text(label).foregroundStyle(palette.secondaryText) + Text(verbatim: " " + names.formatted()).foregroundStyle(palette.primaryText))
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+        }
     }
 }
 
@@ -1922,8 +2044,10 @@ struct MacHeroMetadata: View {
     var body: some View {
         let copy = MacHeroCopy(item: item, detail: detail, spoilers: spoilers)
         let font = Font.system(size: bodySize * textSize.scale)
+        let copyWidth = detail ? 480 : max(420, 320 * logoSize.scale)
         VStack(alignment: .leading, spacing: 9) {
             MacHeroWordmark(title: copy.title, url: copy.logoURL, size: logoSize)
+                .frame(maxWidth: copyWidth, alignment: .leading)
                 .font(.system(size: titleSize * textSize.scale, weight: .bold))
                 .accessibilityAddTraits(.isHeader)
             let certificate = showsContentRatings ? item.ratingBadge : nil
@@ -1938,11 +2062,13 @@ struct MacHeroMetadata: View {
                     }
                 }
                 .lineLimit(1)
+                .frame(maxWidth: copyWidth, alignment: .leading)
             }
             if let summary = copy.summary {
                 Text(verbatim: summary)
                     .font(font).lineSpacing(2)
                     .lineLimit(textSize.descriptionLineLimit(base: detail ? 3 : 2))
+                    .frame(maxWidth: copyWidth, alignment: .leading)
                     .help(summary)
             }
             MacHeroBadges(ratings: ratings, familyGuidanceAge: familyGuidanceAge,
@@ -1953,7 +2079,7 @@ struct MacHeroMetadata: View {
         }
         .foregroundStyle(palette.primaryText)
         .shadow(color: (palette.isLight ? Color.white : .black).opacity(0.65), radius: 3, y: 1)
-        .frame(maxWidth: detail ? 480 : max(420, 320 * logoSize.scale), alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -2217,7 +2343,7 @@ struct MacContinueWatchingRail: View {
         }
         MacCardRail(title: title, customTitle: customTitle,
                     preferredWidth: (style.layout == .portrait ? CollectionSection.CardStyle.poster : .landscape).macWidth,
-                    browse: browse) { width in
+                    browse: browse, loadingCard: items.isEmpty ? .init(layout: .resume(style)) : nil) { width in
             ForEach(items, id: \.stablePresentationID) { item in
                 MacContinueWatchingCard(item: item, style: style, details: details, action: action,
                                         openDetails: { openDetails(item) }, showsCaption: captions, reservesSubtitle: reservesSubtitle)
@@ -2272,7 +2398,8 @@ struct MacRail: View {
 
     var body: some View {
         MacCardRail(title: Text(title), customTitle: customTitle, preferredWidth: (appearance.style ?? .poster).macWidth,
-                    browse: browse) { width in
+                    browse: browse, loadingCard: items.isEmpty ? .init(style: appearance.style ?? .poster,
+                        captionView: captionView, titleLogo: appearance.titleLogo) : nil) { width in
             ForEach(items, id: \.stablePresentationID) { item in
                 MacPoster(item: item, appearance: appearance, captionView: captionView).frame(width: width)
             }
@@ -2365,8 +2492,9 @@ private struct MacLiveRail: View {
 
     var body: some View {
         let channels = catalog.snapshot.channels
-        if !channels.isEmpty {
-            MacCardRail(title: Text("Live TV"), customTitle: name, preferredWidth: style.macWidth) { width in
+        if !channels.isEmpty || catalog.loading {
+            MacCardRail(title: Text("Live TV"), customTitle: name, preferredWidth: style.macWidth,
+                        loadingCard: channels.isEmpty ? .init(layout: .artwork(aspect: style.macAspect)) : nil) { width in
                 ForEach(channels) { channel in
                     Button { session.tune(channel.route) } label: {
                         MacLiveCard(channel: channel, style: style, width: width)
@@ -2790,14 +2918,14 @@ private struct MacFeaturedCaption<Caption: View>: View {
 
 extension View {
     func macWatchStatus(_ item: MediaItem, spoilers: SpoilerSettings, visible: Bool = true,
-                        seerConnected: Bool = false) -> some View {
+                        seerConnected: Bool = false, cornerRadius: CGFloat = CardGeometry.radius) -> some View {
         overlay(alignment: .topTrailing) {
             if visible {
                 MacCardWatchMark(item, spoilers: spoilers, seerConnected: seerConnected)
                     .allowsHitTesting(false).accessibilityHidden(true)
             }
         }
-        .clipShape(CardGeometry.card)
+        .clipShape(.rect(cornerRadius: cornerRadius, style: .continuous))
     }
 }
 
@@ -2850,6 +2978,7 @@ struct MacCardFace: View {
     var showsStatus = true
     var seerConnected = false
     var featuredSubtitle: LocalizedStringResource?
+    var cornerRadius = CardGeometry.radius
     @Environment(MacSession.self) private var session
     @Environment(\.plozzShowsProgressBars) private var progressBars
     @Environment(\.plozzShowsContentRatings) private var showsContentRatings
@@ -2883,7 +3012,8 @@ struct MacCardFace: View {
                 MacPreferredArtwork(item: item, area: area, placements: style == .poster ? [.poster] : [.landscapeCard, .detailBackdrop],
                                     local: artwork.candidates) { candidates in
                     MacPosterArtwork(candidates: candidates, blurred: artwork.blurred, symbol: .init(for: item),
-                                     title: needsTitle ? Text(verbatim: spoilers.title(for: item)) : nil)
+                                     title: needsTitle ? Text(verbatim: spoilers.title(for: item)) : nil,
+                                     cornerRadius: cornerRadius)
                 }
             }
         Group {
@@ -2893,7 +3023,8 @@ struct MacCardFace: View {
                 decorated(face, spoilers: spoilers)
             }
         }
-        .macWatchStatus(item, spoilers: spoilers, visible: showsStatus, seerConnected: seerConnected)
+        .macWatchStatus(item, spoilers: spoilers, visible: showsStatus, seerConnected: seerConnected,
+                        cornerRadius: cornerRadius)
     }
 
     private func decorated(_ face: some View, spoilers: SpoilerSettings) -> some View {
@@ -3200,30 +3331,27 @@ private struct MacSectionPage: View {
 private struct MacSearch: View {
     let library: MacLibrary
     @Bindable var search: MacSearchState
-    @FocusState private var focused: Bool
-
-    private var prompt: LocalizedStringKey {
-        ([library] + library.additional).contains { $0.active && $0.provider is any LibraryStudioProviding }
-            ? "Search titles, people, and studios" : "Search titles and people"
-    }
 
     var body: some View {
         let request = search.request(in: library)
         Group {
             if request.term.isEmpty {
-                MacSearchLanding(library: library, prompt: prompt) { focused = true }
+                MacSearchLanding(library: library, prompt: library.searchPrompt) { search.focusRequest += 1 }
             } else {
                 MacSearchResults(library: library, search: search, request: request)
                     .id(request.term)
             }
         }
-        .searchable(text: $search.query, placement: .toolbar, prompt: Text(prompt))
-        .searchFocused($focused)
-        .onAppear { if search.query.isEmpty { focused = true } }
+        .toolbar { MacDetailToolbarSpacer() }
     }
 }
 
 extension MacLibrary {
+    var searchPrompt: LocalizedStringResource {
+        ([self] + additional).contains { $0.active && $0.provider is any LibraryStudioProviding }
+            ? "Search titles, people, and studios" : "Search titles and people"
+    }
+
     var searchSuggestions: [MediaItem] {
         guard home.isGlobalRowEnabled(.recentlyAdded) else { return [] }
         return HomeRecentlyAddedPolicy.items(visibleSearchItems(recent), hideWatched: home.visibility.hideWatchedRecentlyAdded)
@@ -3248,7 +3376,7 @@ extension MacLibrary {
 
 struct MacSearchLanding: View {
     let library: MacLibrary
-    let prompt: LocalizedStringKey
+    let prompt: LocalizedStringResource
     let focusSearch: () -> Void
     @Environment(MacSession.self) private var session
     @Environment(\.macBrowserPath) private var path
@@ -3262,10 +3390,12 @@ struct MacSearchLanding: View {
         let recent = history?.audience == audience ? selections : []
         ScrollView {
             LazyVStack(alignment: .leading, spacing: MacPageLayout.spacing) {
-                MacPageHeader(Text("Search"))
                 if suggestions.isEmpty && recent.isEmpty && !failed && library.searchDiscovery == nil {
-                    ContentUnavailableView(prompt, systemImage: "magnifyingglass",
-                                           description: Text("Results come from your selected libraries."))
+                    ContentUnavailableView {
+                        Label { Text(prompt) } icon: { Image(systemName: "magnifyingglass") }
+                    } description: {
+                        Text("Results come from your selected libraries.")
+                    }
                         .frame(maxWidth: .infinity)
                 }
                 if let history, !recent.isEmpty || failed {
@@ -3334,8 +3464,10 @@ struct MacSearchLanding: View {
             library.openSearchItem(item, path: path)
         } label: {
             HStack(spacing: 14) {
-                MacCardFace(item: item, style: .poster, titleLogo: .off, area: .search, showsStatus: false)
-                    .frame(width: 44).frame(width: 54, alignment: .leading)
+                let width: CGFloat = 44
+                MacCardFace(item: item, style: .poster, titleLogo: .off, area: .search, showsStatus: false,
+                            cornerRadius: CardGeometry.compactSearchRadius(width: width))
+                    .frame(width: width).frame(width: 54, alignment: .leading)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(verbatim: session.spoilers.title(for: item)).font(.headline).lineLimit(2)
                     if let label = item.seasonEpisodeLabel ?? item.productionYear.map(String.init) {
@@ -3467,26 +3599,70 @@ private struct MacWatchlist: View {
 /// macOS doesn't offer the mobile artwork zoom. Animate the destination
 /// outside the source picker and any asynchronously replaced detail content.
 struct MacDetailEntrance: ViewModifier {
+    private static let duration = 0.22
     private let covered: Bool
+    private let animatesBack: Bool
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.macBrowserPath) private var path
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var entered: Bool
+    @State private var exiting = false
 
-    init(initiallyVisible: Bool = false, covered: Bool = false) {
+    init(initiallyVisible: Bool = false, covered: Bool = false, animatesBack: Bool = false) {
         self.covered = covered
+        self.animatesBack = animatesBack
         _entered = State(initialValue: initiallyVisible)
     }
 
     func body(content: Content) -> some View {
         let settled = reduceMotion || entered
-        content
+        let page = content
             .scaleEffect(settled ? 1 : 0.97, anchor: .top)
             .opacity(settled ? 1 : 0.65)
             // NavigationStack keeps the previous page mounted on macOS.
             .onChange(of: covered, initial: true) { _, covered in
                 if covered { entered = false; return }
                 guard !entered else { return }
-                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.22)) { entered = true }
+                withAnimation(reduceMotion ? nil : .easeOut(duration: Self.duration)) { entered = true }
             }
+        if animatesBack && !reduceMotion {
+            // Native Back removes the destination before onDisappear can animate it.
+            page
+                .allowsHitTesting(!exiting)
+                .navigationBarBackButtonHidden()
+                .toolbar {
+                    ToolbarItem(placement: .navigation) {
+                        Button("Back", systemImage: "chevron.backward", action: back)
+                            .labelStyle(.iconOnly).help("Back")
+                            .keyboardShortcut("[")
+                            .accessibilityIdentifier("mac-detail-back")
+                            .background { MacDetailBackAction(back: back) }
+                    }
+                }
+                .onDisappear {
+                    if exiting { entered = true; exiting = false }
+                }
+        } else {
+            page
+        }
+    }
+
+    private func back() {
+        guard !exiting else { return }
+        exiting = true
+        let original = path?.wrappedValue
+        withAnimation(.easeIn(duration: Self.duration)) {
+            entered = false
+        } completion: {
+            guard exiting else { return }
+            // A new deep link may already have pushed another destination.
+            guard path?.wrappedValue == original else {
+                entered = true
+                exiting = false
+                return
+            }
+            dismiss()
+        }
     }
 }
 
@@ -3591,11 +3767,6 @@ struct MacDetailActions: View {
             let saved = library.universal?.universalWatchlistMembership(item) ?? item.isFavorite
             let action: MediaItemAction = saved ? .removeFromWatchlist : .addToWatchlist
             icon(action.title, symbol: saved ? "bookmark.fill" : "bookmark") { update(item, true) }
-        }
-        if let downloads = library.downloads, canPlay, downloads.canSave,
-           downloads.eligible(item, version: downloadVersion) || item.kind == .series || item.kind == .season {
-            MacDownloadAction(downloads: downloads, item: item, version: downloadVersion)
-                .id(downloadVersion?.id ?? item.stablePresentationID)
         }
         if library.provider is any MediaFileBrowsing, item.kind != .folder,
            let container = item.fileBrowserContainerID, !container.isEmpty {
@@ -3787,6 +3958,16 @@ private struct MacDetailExtras: View {
     }
 }
 
+struct MacDetailToolbarSpacer: ToolbarContent {
+    var body: some ToolbarContent {
+        if #available(macOS 26, *) {
+            ToolbarSpacer(.flexible, placement: .primaryAction)
+        } else {
+            ToolbarItem(placement: .primaryAction) { Spacer() }
+        }
+    }
+}
+
 struct MacDetail: View {
     static let pageInset = MacRailLayout.inset
     let library: MacLibrary
@@ -3828,7 +4009,12 @@ struct MacDetail: View {
                                       set: { quality = $0 })
         let policy = library.viewer.heroBackground.settings.trailerSources
         let visibleExtras = extras.filter { $0.kind != .trailer || policy.allows($0.playbackItem) }
-        let actions = resolved.map { media in
+        let subject = resolved.map { media in
+            // Sparse detail replies can inherit visibility only from the same library copy.
+            let sameCopy = media.id == item.id && media.sourceAccountID == library.account.id && item.sourceAccountID == library.account.id
+            return media.taggingLibrary(media.libraryID ?? (sameCopy ? item.libraryID : nil))
+        }
+        let actions = subject.map { media in
             MacDetailActions(
                 library: library, item: media,
                 downloadVersion: downloadVersion,
@@ -3842,10 +4028,8 @@ struct MacDetail: View {
                 MacHero(item: heroItem, detail: true, detailWidth: width, version: selectedVersion, quality: quality, detailActions: actions,
                         ambientEnabled: resolved != nil)
                     .contextMenu {
-                        if let resolved {
-                            let origin = item.id == resolved.id && item.sourceAccountID == library.account.id ? item.libraryID : nil
-                            let subject = resolved.taggingLibrary(resolved.libraryID ?? origin)
-                            let current = { @MainActor [session, library] in session.library?.source(resolved.sourceAccountID) === library }
+                        if let subject {
+                            let current = { @MainActor [session, library] in session.library?.source(subject.sourceAccountID) === library }
                             MacDownloadMenuAction(item: subject, version: downloadVersion, request: $download, isCurrent: current)
                             MacProviderActions(item: subject, isCurrent: current)
                         }
@@ -3869,14 +4053,13 @@ struct MacDetail: View {
                         }
                     }
                 if versionError { Text("Couldn't load versions").padding(.horizontal, Self.pageInset) }
-                if let resolved {
+                if let resolved = subject {
                     MacDetailChildren(library: library, subject: resolved, items: children)
                     if !session.spoilers.shouldHideText(for: resolved) {
                         MacDetailCredits(owner: library, credits: resolved.detailCredits)
                         if !visibleExtras.isEmpty { MacDetailExtras(extras: visibleExtras) }
                         if library.hero.allowsDiscovery, session.viewer?.related.enabled == true, resolved.kind == .movie || resolved.kind == .series {
-                            let origin = item.id == resolved.id && item.sourceAccountID == library.account.id ? item.libraryID : nil
-                            MacRelatedTitles(owner: library, item: resolved.taggingLibrary(resolved.libraryID ?? origin))
+                            MacRelatedTitles(owner: library, item: resolved)
                                 .id(resolved.stablePresentationID)
                         }
                         if [.movie, .series, .episode, .video].contains(resolved.kind) {
@@ -3888,6 +4071,20 @@ struct MacDetail: View {
                 if let failure { Text(failure).padding(.horizontal, Self.pageInset) }
                 else if resolved == nil { ProgressView().frame(maxWidth: .infinity) }
             }.padding(.bottom, 28)
+        }
+        .toolbar {
+            if let subject, subject.kind != .series, let root = session.library,
+               let target = MacProviderActionTarget(item: subject, root: root, session: session,
+                                                    isCurrent: { root.source(subject.sourceAccountID) === library }),
+               let downloads = target.downloads, downloads.canSave,
+               subject.kind == .season || downloads.eligible(subject, version: downloadVersion) {
+                MacDetailToolbarSpacer()
+                ToolbarItem(placement: .primaryAction) {
+                    MacDownloadAction(downloads: downloads, item: subject, version: downloadVersion, inToolbar: true)
+                        .id(downloadVersion?.id ?? subject.stablePresentationID)
+                        .disabled(updating)
+                }
+            }
         }
         .task(id: session.library?.revision) {
             failure = nil

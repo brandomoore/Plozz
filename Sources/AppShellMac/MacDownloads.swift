@@ -235,12 +235,12 @@ private struct MacDownloadDestination: View {
                 MacSourceDetail(root: root, owner: owner, item: item)
                     .environment(\.macBrowserPath, path)
                     .environment(\.macDownloadOrigin, record.status == .completed ? MacDownloadOrigin(downloads: downloads, record: record) : nil)
-                    .modifier(MacDetailEntrance())
+                    .modifier(MacDetailEntrance(animatesBack: true))
             } else if record.status == .completed {
                 MacOfflineDetail(item: item, playDownload: { restart in
                     Task { await downloads.play(record, session: session, restart: restart) }
                 })
-                .modifier(MacDetailEntrance())
+                .modifier(MacDetailEntrance(animatesBack: true))
             } else {
                 ContentUnavailableView("Download unavailable", systemImage: "arrow.down.circle")
             }
@@ -287,7 +287,6 @@ private struct MacDownloadsActions: View {
                             .frame(maxWidth: DownloadLayout.maximumWidth)
                             .frame(maxWidth: .infinity)
                             .modifier(MacDetailEntrance())
-                            .background { MacPageBackground(settings: true) }
                             .navigationTitle("Download Settings")
                             .onAppear { showingPage = true }
                             .onDisappear { showingPage = false }

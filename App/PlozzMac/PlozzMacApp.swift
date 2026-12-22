@@ -50,7 +50,7 @@ struct PlozzMacApp: App {
                 EmptyTestScene()
             }
         }
-        .defaultSize(width: 1240, height: 800)
+        .defaultSize(MacRootView.defaultWindowSize)
         .windowStyle(.titleBar)
         .windowToolbarStyle(.unified(showsTitle: false))
         .onChange(of: session.downloadNotificationID) { _, id in
