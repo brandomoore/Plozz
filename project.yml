@@ -82,10 +82,12 @@ targets:
     deploymentTarget: "15.0"
     sources:
       - path: App/PlozzMac
+        excludes:
+          - Info.plist
       - path: App/Shared/PlozzVideoIntents.swift
       - path: App/Shared/MediaVoiceIntents.swift
       - path: App/Shared/AudioSchemas.swift
-      - path: App/Resources/ReleaseNotes.json
+      - path: ${PLOZZ_MAC_NOTES_PATH}
       - path: Sources/CoreUI/Resources/BrandAssets.xcassets
       - path: Sources/CoreUI/Resources/ProviderAssets.xcassets
       - path: Sources/CoreUI/Resources/RatingAssets.xcassets
@@ -140,7 +142,8 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: "$(PLOZZ_MAC_APP_ID)"
         CODE_SIGN_ENTITLEMENTS: App/PlozzMac/PlozzMac.entitlements
-        PRODUCT_NAME: PlozzMac
+        PRODUCT_NAME: Plozz
+        PRODUCT_MODULE_NAME: PlozzMac
         GENERATE_INFOPLIST_FILE: YES
         TARGETED_DEVICE_FAMILY: ""
         LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/../Frameworks"
@@ -236,7 +239,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.thatcube.Plozz.MacTests
         GENERATE_INFOPLIST_FILE: YES
         TARGETED_DEVICE_FAMILY: ""
-        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/PlozzMac.app/Contents/MacOS/PlozzMac"
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/Plozz.app/Contents/MacOS/Plozz"
         OTHER_LDFLAGS: "$(inherited) -framework AetherEngine"
         BUNDLE_LOADER: "$(TEST_HOST)"
         LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/../Frameworks @loader_path/../Frameworks"
@@ -580,6 +583,9 @@ targets:
           UISceneConfigurations:
             UIWindowSceneSessionRoleApplication:
               - UISceneConfigurationName: Default Configuration
+            UIWindowSceneSessionRoleExternalDisplayNonInteractive:
+              - UISceneConfigurationName: Plozz Video
+                UISceneDelegateClassName: PlozzExternalDisplaySceneDelegate
             CPTemplateApplicationSceneSessionRoleApplication:
               - UISceneClassName: CPTemplateApplicationScene
                 UISceneConfigurationName: Plozz CarPlay
@@ -908,6 +914,7 @@ targets:
       - path: Tests/CoreUITests/PlozzStartupLogoTests.swift
       - path: Tests/EnginePlozzigenTests/SpatialAudioLayoutPreferenceTests.swift
       - path: Tests/FeaturePlaybackTests/NativePlaybackLifecycleTests.swift
+      - path: Tests/FeaturePlaybackTests/LiveChannelExternalPlaybackPolicyTests.swift
       - path: Tests/FeaturePlaybackTests/PlayerVideoZoomTests.swift
       - path: Tests/FeaturePlaybackTests/PlayerViewModelEOFTests.swift
       - path: Tests/FeaturePlaybackTests/VideoNowPlayingCoordinatorTests.swift

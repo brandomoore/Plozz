@@ -1,0 +1,71 @@
+{
+  "schemaVersion": 1,
+  "releases": [
+    {
+      "id": "release/080.2",
+      "version": "2026.12.21",
+      "marketingVersion": "2026.12.20",
+      "build": "80.2",
+      "releasedAt": "2026-12-21",
+      "sections": [
+        {
+          "category": "New",
+          "items": [
+            {"text": "Turn on iCloud Sync to bring over profiles, settings, Watchlist and supported sign-ins from your other Plozz devices.", "platforms": ["macOS"]}
+          ]
+        },
+        {
+          "category": "Updated",
+          "items": [
+            {"text": "The Mac app is now named Plozz.", "platforms": ["macOS"]},
+            {"text": "Each copy of Plozz keeps its sign-ins separate. You may need to reconnect accounts that weren’t synced to iCloud.", "platforms": ["macOS"]}
+          ]
+        },
+        {
+          "category": "Fixed",
+          "items": [
+            {"text": "Repeated Keychain password prompts and a misleading provider error at startup.", "platforms": ["macOS"]}
+          ]
+        }
+      ]
+    },
+    {
+      "id": "release/080.1",
+      "version": "2026.12.21",
+      "marketingVersion": "2026.12.20",
+      "build": "80.1",
+      "releasedAt": "2026-12-21",
+      "sections": [
+        {
+          "category": "New",
+          "items": [
+            {"text": "Direct downloads are now available for Apple silicon and Intel Macs running macOS 15 or later.", "platforms": ["macOS"]},
+            {"text": "Plozz checks for updates automatically. To install updates when you quit, turn on automatic installation in Settings → General → Software Updates.", "platforms": ["macOS"]},
+            {"text": "If you use Intel build 80, install this update manually once.", "platforms": ["macOS"]},
+            {"text": "Direct downloads use a separate sign-in and local profiles. iCloud sync, push notifications and some third-party integrations are unavailable.", "platforms": ["macOS"]}
+          ]
+        }
+      ]
+    },
+    {
+      "id": "release/080",
+      "version": "2026.12.20",
+      "marketingVersion": "2026.12.20",
+      "build": 80,
+      "releasedAt": "2026-12-20",
+      "sections": [
+        {
+          "category": "New",
+          "items": [
+            {"text": "The first Plozz beta for Intel Macs. Requires macOS 15 or later.", "platforms": ["macOS"]},
+            {"text": "Connect your servers and network shares, search your libraries, play movies and music, and open local files with Command-O.", "platforms": ["macOS"]},
+            {"text": "Watch up to four Live TV channels at once with Multiview.", "platforms": ["macOS"]},
+            {"text": "Download movies and shows for offline viewing from supported sources.", "platforms": ["macOS"]},
+            {"text": "Add Continue Watching and Upcoming widgets to your desktop.", "platforms": ["macOS"]},
+            {"text": "Sign in separately on this Mac. Profiles stay local. iCloud sync, push notifications and some third-party integrations are unavailable.", "platforms": ["macOS"]}
+          ]
+        }
+      ]
+    }
+  ]
+}

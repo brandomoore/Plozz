@@ -152,6 +152,15 @@
 					<string>Default Configuration</string>
 				</dict>
 			</array>
+			<key>UIWindowSceneSessionRoleExternalDisplayNonInteractive</key>
+			<array>
+				<dict>
+					<key>UISceneConfigurationName</key>
+					<string>Plozz Video</string>
+					<key>UISceneDelegateClassName</key>
+					<string>PlozzExternalDisplaySceneDelegate</string>
+				</dict>
+			</array>
 		</dict>
 	</dict>
 	<key>UIBackgroundModes</key>

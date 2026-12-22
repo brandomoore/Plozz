@@ -31,7 +31,7 @@ class DiscArtifactTests(unittest.TestCase):
             (framework / "Resources/Info.plist").write_bytes(plistlib.dumps({"CFBundleExecutable": "Example"}))
 
             def command(*args):
-                if args[0] == "lipo": return "x86_64 arm64"
+                if args[0] == "lipo": return framework_archs if Path(args[-1]).name == "Example" else "x86_64 arm64"
                 if args[0] == "nm": return " U _malloc\n"
                 if args[0] == "codesign": return ""
                 if args[0] == "otool":
@@ -46,7 +46,12 @@ class DiscArtifactTests(unittest.TestCase):
             with patch.object(ARTIFACT, "command", side_effect=command):
                 arm_platform = "1"
                 runpath = "@executable_path/../Frameworks"
-                self.assertEqual(ARTIFACT.validate(app), 3)
+                framework_archs = "x86_64 arm64"
+                self.assertEqual(ARTIFACT.validate(app, require_arch="x86_64"), 3)
+                framework_archs = "arm64"
+                with self.assertRaisesRegex(ValueError, "Example: missing x86_64"):
+                    ARTIFACT.validate(app, require_arch="x86_64")
+                framework_archs = "x86_64 arm64"
                 arm_platform = "IOS"
                 with self.assertRaisesRegex(ValueError, "invalid device platform"):
                     ARTIFACT.validate(app)

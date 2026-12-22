@@ -37,7 +37,7 @@ struct MacSettingsCatalog {
     let pages: [String: Page]
     let entries: [SettingsSearchEntry]
 
-    init(session: MacSession) {
+    init(session: MacSession, hasUpdates: Bool = false) {
         guard let viewer = session.viewer, viewer.profileID == session.profileID, !session.switchingProfile,
               let profile = session.roster.first(where: { $0.id == viewer.profileID }) else {
             pages = [:]
@@ -50,6 +50,15 @@ struct MacSettingsCatalog {
         var nativeEntries: [SettingsSearchEntry] = []
         func add(_ page: Page, _ ids: [String]) {
             for id in ids { routes[id] = page }
+        }
+        if hasUpdates && !profile.isKids {
+            let updateEntries: [SettingsSearchEntry] = [
+                .init("mac-update-checks", page: .releaseNotes, title: MacSoftwareUpdateSettings.automaticTitle, keywords: "Software Updates"),
+                .init("mac-update-install", page: .releaseNotes, title: MacSoftwareUpdateSettings.installTitle, keywords: "Software Updates"),
+                .init("mac-update-now", page: .releaseNotes, title: MacSoftwareUpdateSettings.checkTitle, keywords: "Software Updates")
+            ]
+            add(.general, updateEntries.map(\.id))
+            nativeEntries += updateEntries
         }
         if session.canManageSync { add(.sync, ["icloud-sync"]) }
         add(.language, ["language"])
@@ -303,7 +312,7 @@ struct MacSettingsNavigation<Destination: View>: View {
     }
 
     var body: some View {
-        let catalog = searching ? MacSettingsCatalog(session: session) : nil
+        let catalog = searching ? MacSettingsCatalog(session: session, hasUpdates: pages.contains(.general)) : nil
         let entries = catalog.map { catalog in
             let availablePages = Set(pages)
             return catalog.entries.filter { catalog.pages[$0.id].map(availablePages.contains) == true }
@@ -443,7 +452,7 @@ struct MacSettingsNavigation<Destination: View>: View {
     }
 
     private func reveal(_ entry: SettingsSearchEntry) {
-        guard MacSettingsCatalog(session: session).entries.contains(entry) else { return }
+        guard MacSettingsCatalog(session: session, hasUpdates: pages.contains(.general)).entries.contains(entry) else { return }
         selected = entry.id
         opened = entry.id
     }

@@ -76,12 +76,13 @@ public struct HomeWidgetStore: Sendable {
     private static let maximumBytes = 4 * 1_024 * 1_024
     private static let log = Logger(subsystem: "com.plozz.app", category: "home-widgets")
     #if os(macOS)
-    // Preview, native Release and Designed for iPad may each have a different active viewer.
+    // Each Mac distribution and Designed for iPad may have a different active viewer.
     static func macGroup(bundleID: String?, groups: [String]) -> String? {
         let appID: String
         switch bundleID {
         case "com.thatcube.Plozz", "com.thatcube.Plozz.Widgets": appID = "com.thatcube.Plozz"
         case "com.thatcube.Plozz.Mac", "com.thatcube.Plozz.Mac.Widgets": appID = "com.thatcube.Plozz.Mac"
+        case "com.thatcube.Plozz.Direct", "com.thatcube.Plozz.Direct.Widgets": appID = "com.thatcube.Plozz.Direct"
         default: return nil
         }
         return groups.first { group in

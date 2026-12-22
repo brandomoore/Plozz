@@ -1087,7 +1087,9 @@ public final class MacSession {
             try activate(profileID)
         } catch {
             store = nil
-            failure = (error as? AppError)?.userMessage ?? "Couldn’t open your accounts."
+            // Restoration validates local membership before any provider request.
+            PlozzLog.auth.error("Mac account or profile restoration failed.")
+            failure = "Couldn’t open your accounts."
         }
     }
 
@@ -3148,15 +3150,65 @@ public struct MacMediaCommands: Commands {
     }
 }
 
+@MainActor
+public protocol MacSoftwareUpdating: AnyObject, Observable {
+    var canCheck: Bool { get }
+    var automatic: Bool { get }
+    var installs: Bool { get }
+    var lastChecked: Date? { get }
+    func check()
+    func setAutomatic(_ enabled: Bool)
+    func setInstalls(_ enabled: Bool)
+}
+
+public struct MacSoftwareUpdateSettings: View {
+    public static let checkTitle: LocalizedStringResource = "Check for Updates…"
+    static let automaticTitle: LocalizedStringResource = "Automatically check for updates"
+    static let installTitle: LocalizedStringResource = "Automatically download and install updates"
+    let updates: any MacSoftwareUpdating
+
+    public var body: some View {
+        Form {
+            MacSettingsSection(title: "Software Updates", systemImage: "arrow.triangle.2.circlepath") {
+                Toggle(Self.automaticTitle, isOn: Binding(get: { updates.automatic }, set: updates.setAutomatic))
+                    .macSetting("mac-update-checks")
+                Toggle(isOn: Binding(get: { updates.automatic && updates.installs }, set: updates.setInstalls)) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(Self.installTitle)
+                        Text("Updates install when you quit Plozz.").font(.subheadline).foregroundStyle(.secondary)
+                    }
+                }
+                .disabled(!updates.automatic)
+                .opacity(updates.automatic ? 1 : 0.55)
+                .macSetting("mac-update-install")
+                LabeledContent {
+                    Button(Self.checkTitle, action: updates.check)
+                        .disabled(!updates.canCheck)
+                } label: {
+                    if let date = updates.lastChecked {
+                        Text("Last checked: \(date, format: .dateTime.month().day().hour().minute())")
+                    } else {
+                        Text("Last checked: Never")
+                    }
+                }
+                .macSetting("mac-update-now")
+            }
+        }
+    }
+}
+
 public struct MacPlaybackSettings: View {
     let session: MacSession
+    let updates: (any MacSoftwareUpdating)?
     enum Page: String {
+        case general
         case appearance, libraries, playback, subtitles, trackers, trailersAndMusic, liveTV, downloads
         case navigation, ratingsAndSpoilers, editHome, libraryPresentation, detail, musicPlayer
         case profiles, sync, language, metadata, support, seerr
 
         var title: Text {
             switch self {
+            case .general: Text("General")
             case .support: Text("Help & Diagnostics")
             case .metadata: Text("Metadata Providers")
             case .libraryPresentation: Text(SettingsCopy.libraries)
@@ -3169,6 +3221,7 @@ public struct MacPlaybackSettings: View {
 
         var icon: String {
             switch self {
+            case .general: "gearshape"
             case .support: "questionmark.circle"
             case .metadata: SettingsSearchPage.metadata.symbol
             case .libraryPresentation: "books.vertical"
@@ -3188,15 +3241,19 @@ public struct MacPlaybackSettings: View {
 
     private let initialPage: Page
 
-    public init(session: MacSession) { self.init(session: session, page: .appearance) }
+    public init(session: MacSession, updates: (any MacSoftwareUpdating)? = nil) {
+        self.init(session: session, page: .appearance, updates: updates)
+    }
 
-    init(session: MacSession, page: Page) {
+    init(session: MacSession, page: Page, updates: (any MacSoftwareUpdating)? = nil) {
         self.session = session
+        self.updates = updates
         initialPage = page
     }
 
     private func isAvailable(_ page: Page) -> Bool {
         switch page {
+        case .general: updates != nil && !session.switchingProfile && !session.needsUnlock && session.activeProfile?.isKids != true
         case .appearance, .playback: true
         case .navigation: !session.switchingProfile && (MacNavigationSettings.canEdit(session) || session.viewer?.discovery?.authorized == true)
         case .support: session.canManageProfiles && session.activeProfile?.isKids == false
@@ -3225,7 +3282,7 @@ public struct MacPlaybackSettings: View {
             }
             return SidebarGroup(title: section.title, pages: pages.filter(isAvailable))
         }
-        groups.append(SidebarGroup(title: SettingsCopy.everyone, pages: [.profiles, .sync, .metadata].filter(isAvailable)))
+        groups.append(SidebarGroup(title: SettingsCopy.everyone, pages: [.general, .profiles, .sync, .metadata].filter(isAvailable)))
         if isAvailable(.support) { groups.append(SidebarGroup(title: "About", pages: [.support])) }
         return groups.filter { !$0.pages.isEmpty }
     }
@@ -3250,6 +3307,8 @@ public struct MacPlaybackSettings: View {
 
     @ViewBuilder private func settings(_ page: Page, target: SettingsSearchEntry?, tracker: Binding<SettingsSearchPage?>) -> some View {
         switch page {
+        case .general:
+            if let updates { MacSoftwareUpdateSettings(updates: updates) }
         case .language:
             if let viewer = session.viewer { Form { MacLanguagePicker(model: viewer.appLanguage) } }
         case .support:

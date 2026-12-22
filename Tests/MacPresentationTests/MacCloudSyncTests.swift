@@ -261,6 +261,32 @@ final class MacCloudSyncTests: XCTestCase {
         XCTAssertTrue(SyncedTokenRegistry.shared.isSignedOut(account))
     }
 
+    func testIsolatedMacKeychainRestoresOnceOnlyWithPriorSyncConsent() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let flag = SyncSetupFeatureFlag(defaults: defaults)
+        flag.prepareForLaunch(hasExistingInstallation: false)
+        MacCloudSync.prepareCredentialRestore(defaults: defaults, installation: UUID())
+        XCTAssertTrue(flag.needsOnboardingChoice)
+        XCTAssertFalse(flag.isInitialRestorationPending)
+        flag.isEnabled = false
+        MacCloudSync.prepareCredentialRestore(defaults: defaults, installation: UUID())
+        XCTAssertFalse(flag.isEnabled)
+        XCTAssertFalse(flag.isInitialRestorationPending)
+        flag.isEnabled = true
+        let installation = UUID()
+        MacCloudSync.prepareCredentialRestore(defaults: defaults, installation: installation)
+        XCTAssertTrue(flag.isInitialRestorationPending)
+        flag.isInitialRestorationPending = false
+        MacCloudSync.prepareCredentialRestore(defaults: defaults, installation: installation)
+        XCTAssertFalse(flag.isInitialRestorationPending)
+        flag.isManualSetupPending = true
+        MacCloudSync.prepareCredentialRestore(defaults: defaults, installation: UUID())
+        XCTAssertTrue(flag.isManualSetupPending)
+        XCTAssertFalse(flag.isInitialRestorationPending)
+    }
+
     func testUnentitledHostCannotActivateCloudKitOrOptInByRestoring() throws {
         let session = try makeSession()
         let flag = SyncSetupFeatureFlag(defaults: session.cloud.defaults)

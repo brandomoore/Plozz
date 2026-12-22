@@ -1,0 +1,32 @@
+<?xml version="1.0" standalone="yes"?><!-- sparkle-sign-warning:
+IMPORTANT: This file was signed by Sparkle. Any modifications to this file requires re-signing this file with generate_appcast or sign_update! The signed signature will be embedded at the end of this file.
+--><rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0">
+    <channel>
+        <title>Plozz</title>
+        <sparkle:bundleIdentifier>com.thatcube.Plozz.Direct</sparkle:bundleIdentifier>
+        <item>
+            <title>2026.12.20</title>
+            <pubDate>Mon, 21 Dec 2026 23:33:24 -0500</pubDate>
+            <sparkle:version>80.2</sparkle:version>
+            <sparkle:shortVersionString>2026.12.20</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+            <description sparkle:format="plain-text"><![CDATA[Plozz 2026.12.21 (80.2)
+
+New
+• Turn on iCloud Sync to bring over profiles, settings, Watchlist and supported sign-ins from your other Plozz devices.
+
+Updated
+• The Mac app is now named Plozz.
+• Each copy of Plozz keeps its sign-ins separate. You may need to reconnect accounts that weren’t synced to iCloud.
+
+Fixed
+• Repeated Keychain password prompts and a misleading provider error at startup.
+]]></description>
+            <enclosure url="https://github.com/brandomoore/Plozz/releases/download/release/080.2/Plozz-AppleSilicon.dmg" length="91968356" type="application/octet-stream" sparkle:edSignature="Zj2U05fJnBQWF9KWBSLNVDIeSmRVDniAy7RyxJtIn6G2ulHKKifUYgT/Kpa+qf8FPi1BLbAl5IyJy6tLANpdAQ=="></enclosure>
+        </item>
+    </channel>
+</rss><!-- sparkle-signatures:
+edSignature: A7wT6iMGBaYtuifKkS0qu5h0J/nISKSOckGJKdOJMvPnGfDICmFad5UaV6m1xtCbUyq2FPeTwCIAm9rzrcKzAw==
+length: 1715
+-->

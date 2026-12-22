@@ -545,7 +545,12 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
         model.videoZoom.supportsActivePicture = engine.supportsActivePictureAnalysis
         videoPresentation.frame = view.bounds
         videoPresentation.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        #if os(iOS)
+        // A returning host can be reused after another window took the renderer.
+        videoPresentation.attach(engine, deferringOffscreenAttachment: true)
+        #else
         videoPresentation.attach(engine)
+        #endif
         videoPresentation.update(zoom: model.videoZoom.settings, fitsInsideSafeArea: fitsInsideSafeArea)
         view.insertSubview(videoPresentation, at: 0)
     }

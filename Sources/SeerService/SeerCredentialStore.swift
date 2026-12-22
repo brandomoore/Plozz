@@ -1,4 +1,5 @@
 import Foundation
+import CoreModels
 #if canImport(Security)
 import Security
 #endif
@@ -70,11 +71,15 @@ public final class KeychainSeerCredentialStore: SeerCredentialStoring, @unchecke
     }
 
     private func baseQuery(account: String) -> [String: Any] {
-        [
+        var query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
             kSecAttrAccount as String: account
         ]
+        #if os(macOS)
+        MacKeychainScope.current.apply(to: &query, service: service)
+        #endif
+        return query
     }
 
     public func load() -> SeerCredentials? {

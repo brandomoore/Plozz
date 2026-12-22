@@ -23,11 +23,13 @@ set -eu
 cd "$(dirname "$0")/.."
 
 BAKE_ONLY=0
+spec=project.yml
 for arg in "$@"; do
   case "$arg" in
     --bake-only) BAKE_ONLY=1 ;;
+    --mac-direct) spec=project-mac-direct.yml ;;
     -h|--help)
-      echo "usage: tools/generate-project.sh [--bake-only]"
+      echo "usage: tools/generate-project.sh [--bake-only] [--mac-direct]"
       echo "  --bake-only  update version/build settings in an existing project without running XcodeGen"
       exit 0
       ;;
@@ -49,6 +51,10 @@ export PLOZZ_ID_SUFFIX="${PLOZZ_ID_SUFFIX:-}"
 export PLOZZ_NAME_SUFFIX="${PLOZZ_NAME_SUFFIX:-}"
 export PLOZZ_PAIRING_SERVICE_TYPE="${PLOZZ_PAIRING_SERVICE_TYPE:-_plozz-pair._tcp}"
 export PLOZZ_URL_SCHEME="${PLOZZ_URL_SCHEME:-plozz}"
+export PLOZZ_MAC_NOTES_PATH=App/Resources/ReleaseNotes.json
+if [ "$spec" = project-mac-direct.yml ]; then
+  export PLOZZ_MAC_NOTES_PATH=.build/mac-direct/ReleaseNotes.json
+fi
 # tvOS entitlements paths — canonical by default. A --branded build overrides
 # these with the stripped variants (User Management + App Group removed) so a
 # fresh per-branch App ID can sign without those special capabilities.
@@ -82,6 +88,10 @@ workspace_package_lock="${proj_dir}/project.xcworkspace/xcshareddata/swiftpm/Pac
 generation_signature="$(
   {
     shasum -a 256 project.yml Package.swift "$canonical_package_lock"
+    if [ "$spec" = project-mac-direct.yml ]; then
+      shasum -a 256 "$spec"
+      printf 'Sparkle=%s\n' "${PLOZZ_SPARKLE_PATH:?Use tools/build-mac-direct.sh}"
+    fi
     printf '%s\n' \
       "PLOZZ_ID_SUFFIX=${PLOZZ_ID_SUFFIX}" \
       "PLOZZ_NAME_SUFFIX=${PLOZZ_NAME_SUFFIX}" \
@@ -111,7 +121,7 @@ elif [ ! -f "$generation_signature_file" ] \
 fi
 
 if [ "$should_generate" = "1" ]; then
-  xcodegen generate
+  xcodegen generate --spec "$spec"
   printf '%s\n' "$generation_signature" > "$generation_signature_file"
 fi
 

@@ -1,6 +1,9 @@
 # Native Mac app
 
-`PlozzMac` is the native target for Apple silicon on macOS 15 and later. Generate the project with
+`PlozzMac` targets macOS 15 and later. Store, TestFlight and Preview builds
+use Apple silicon. [Direct DMGs](../../docs/release-versioning.md#direct-mac-downloads)
+support Apple silicon and Intel with their own sandbox and Sparkle updates.
+Generate the standard project with
 `tools/generate-project.sh`, select **PlozzMac** and run on **My Mac**. It has
 its own sandbox. Sign in locally, pair another device, or opt into iCloud Sync.
 For a standalone **Plozz Mac Preview**, use `tools/build-mac-preview.sh`.
@@ -11,6 +14,12 @@ can load a later build's playback engine instead of the bundled copy.
 Normal Release builds use `com.thatcube.Plozz` for the existing App Store Connect record.
 Use the [Mac-only TestFlight path](../../docs/release-versioning.md#native-mac-testflight)
 for the native app. The standard iOS/tvOS lanes do not distribute this target.
+
+Direct builds check for updates without a startup prompt. **Settings > General >
+Software Updates** shows the last check and lets you turn on automatic downloads
+and installation when Plozz quits. Turning off checks disables installation
+without forgetting your choice. **Plozz > Check for Updates…** remains available.
+Sparkle stores these preferences for the installation, not the viewer.
 
 `AppShellMac` owns the sidebar, navigation paths, media presentation and native
 menus. It uses the shared sign-in models, account store, provider APIs and
@@ -24,6 +33,16 @@ including profile and music resources and the iOS local-network permission promp
 On a fresh installation with CloudKit, onboarding offers **iCloud Sync** before
 the server chooser. **Not now** keeps setup local. Existing Mac installations
 stay local until you enable **Settings > iCloud Sync**.
+
+Each Mac installation uses its own Keychain namespace. Setup never probes
+unscoped items from older Mac builds, even if they use the same profile ID.
+When an existing iCloud-enabled installation switches namespaces it fetches
+the household and supported sign-ins before publishing, with a fresh local
+sync cursor. Previously unsynced credentials may need to be reconnected or
+transferred using **Import Setup**. Production Direct builds use the same
+CloudKit container and opt-in flow as TestFlight, but retain separate local
+storage and Sparkle updates. The original 80 and 80.1 DMGs and unsigned
+development configurations have no CloudKit access.
 
 The first released build sets a baseline without interrupting setup. Later
 updates show unseen Mac changes after setup and unlock. A pending setup request
