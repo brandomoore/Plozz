@@ -943,6 +943,11 @@ inner display to portrait. Use `--player-layout-fixture --tabletop-player`
 with `--capture-open-movie` for a muted widescreen excerpt or without it for
 the bundled 4:3 clip. Capture `--display=3`. Check both with controls hidden
 and revealed, then unfold to verify the original fullscreen layout returns.
+For a standalone movie, set `PLOZZ_SHOTS_FILM_METADATA` to the simulator path
+of a JSON-encoded `MediaItem` alongside the capture. The player uses its
+movie details and cast, and reads chapter markers from the excerpt. Add
+`--capture-movie-info` to start with the Info panel open. Leave
+the variable unset for the synthetic episode and playlist controls.
 
 The `PlozziOSPresentationTests` scheme supplies a separate iOS app scene for
 native Form/picker and sheet rendering. Run it on an explicitly owned iOS

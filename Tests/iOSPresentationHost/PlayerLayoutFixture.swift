@@ -10,6 +10,18 @@ import SwiftUI
 
 struct PlayerLayoutFixture: View {
     fileprivate static let capturesFilm = ProcessInfo.processInfo.arguments.contains("--capture-open-movie")
+    fileprivate static let movie: MediaItem? = {
+        guard capturesFilm, ProcessInfo.processInfo.arguments.contains("--tabletop-player"),
+              let path = ProcessInfo.processInfo.environment["PLOZZ_SHOTS_FILM_METADATA"] else { return nil }
+        do {
+            let data = try Data(contentsOf: URL(fileURLWithPath: path))
+            let item = try JSONDecoder().decode(MediaItem.self, from: data)
+            precondition(item.kind == .movie, "Expected a movie for tabletop playback.")
+            return item
+        } catch {
+            preconditionFailure("Could not read the tabletop movie metadata: \(error)")
+        }
+    }()
     fileprivate static var videoURL: URL {
         let url = capturesFilm
             ? URL.documentsDirectory.appendingPathComponent("player-capture.mp4")
@@ -35,19 +47,31 @@ struct PlayerLayoutFixture: View {
     private let continueWatchingFixture = ProcessInfo.processInfo.arguments.contains("--continue-watching-player-fixture")
 
     init() {
-        let provider = PlayerLayoutProvider()
+        let provider = PlayerLayoutProvider(movie: Self.movie.map { PlaybackRequest(item: $0, streamURL: Self.videoURL) })
         let isContinueWatching = ProcessInfo.processInfo.arguments.contains("--continue-watching-player-fixture")
-        let episode = MediaItem(id: "layout", title: "Mud", kind: isContinueWatching ? .movie : .episode, seriesID: "series")
+        let item = Self.movie ?? MediaItem(
+            id: "layout", title: "Mud", kind: isContinueWatching ? .movie : .episode, seriesID: "series"
+        )
         let playlist = VideoPlaylistPlaybackContext(
-            origin: .init(playlistID: "playlist", accountID: "layout", index: 0, totalCount: 1, item: episode),
+            origin: .init(playlistID: "playlist", accountID: "layout", index: 0, totalCount: 1, item: item),
             provider: provider
         )
         let model = PlayerViewModel(
-            provider: provider, itemID: episode.id, episodeItem: episode,
+            provider: provider, itemID: item.id, episodeItem: item,
             streamingOptions: Self.populated ? .init(quality: .hd1080) : nil,
+            engineFactory: EngineFactory(makeNative: { NativeVideoEngine(style: $0, startsMuted: true) }),
             preferencesStore: PlaybackPreferencesStore(namespace: "player-layout-fixture"),
-            playlistContext: isContinueWatching ? nil : playlist
+            playlistContext: isContinueWatching || Self.movie != nil ? nil : playlist
         )
+        if let movie = Self.movie {
+            model.controls.title = movie.title
+            model.controls.controlsVisible = true
+            if ProcessInfo.processInfo.arguments.contains("--capture-movie-info") {
+                PlayerScreenshotHook.pendingPanel = .info
+            }
+            _model = State(initialValue: model)
+            return
+        }
         if isContinueWatching {
             model.continueWatchingSnapshot = {
                 ["plex", "silo"].map { (accountID: String) in
@@ -107,6 +131,7 @@ struct PlayerLayoutFixture: View {
     }
 
     private struct PlayerLayoutProvider: StreamingQualityProviding {
+        let movie: PlaybackRequest?
         let kind = ProviderKind.jellyfin
         let session = UserSession(
             server: MediaServer(id: "layout", name: "Layout", baseURL: URL(string: "https://fixture.invalid")!,
@@ -122,9 +147,14 @@ struct PlayerLayoutFixture: View {
         func item(id: String) async throws -> MediaItem { throw AppError.notFound }
         func children(of itemID: String) async throws -> [MediaItem] { [] }
         func search(query: String, limit: Int) async throws -> [MediaItem] { [] }
-        func playbackInfo(for itemID: String) async throws -> PlaybackRequest { throw AppError.notFound }
+        func playbackInfo(for itemID: String) async throws -> PlaybackRequest {
+            guard let movie, movie.item.id == itemID else { throw AppError.notFound }
+            return movie
+        }
         func playbackInfo(for itemID: String, mediaSourceID: String?, forceTranscode: Bool,
-                          streaming: StreamingPlaybackOptions) async throws -> PlaybackRequest { throw AppError.notFound }
+                          streaming: StreamingPlaybackOptions) async throws -> PlaybackRequest {
+            try await playbackInfo(for: itemID)
+        }
         func releaseStreamingSession(_ request: PlaybackRequest) async {}
         func reportPlayback(_ progress: PlaybackProgress, event: PlaybackEvent) async throws {}
         func imageURL(itemID: String, kind: ImageKind, maxWidth: Int?) -> URL? { nil }
@@ -455,7 +485,7 @@ struct PlayerLayoutFixture: View {
 
 private struct TabletopVideoFixture: View {
     let model: PlayerViewModel
-    @State private var engine = NativeVideoEngine(startsMuted: true)
+    private var engine: any VideoEngine { model.videoEngine }
     @State private var replay: Task<Void, Never>?
 
     var body: some View {
@@ -471,6 +501,10 @@ private struct TabletopVideoFixture: View {
         )
             .ignoresSafeArea()
             .task {
+                if PlayerLayoutFixture.movie != nil {
+                    await model.load()
+                    guard !Task.isCancelled else { return }
+                }
                 if PlayerLayoutFixture.capturesFilm {
                     engine.onEnded = { [weak engine, _replay] in
                         _replay.wrappedValue = Task { @MainActor in
@@ -480,6 +514,7 @@ private struct TabletopVideoFixture: View {
                         }
                     }
                 }
+                guard PlayerLayoutFixture.movie == nil else { return }
                 await engine.load(request: PlaybackRequest(
                     item: MediaItem(id: "tabletop", title: "Tabletop", kind: .movie), streamURL: PlayerLayoutFixture.videoURL
                 ), startPosition: 0)
@@ -487,7 +522,11 @@ private struct TabletopVideoFixture: View {
             .onDisappear {
                 engine.onEnded = nil
                 replay?.cancel()
-                engine.stop()
+                if PlayerLayoutFixture.movie != nil {
+                    Task { await model.stop() }
+                } else {
+                    engine.stop()
+                }
             }
     }
 }

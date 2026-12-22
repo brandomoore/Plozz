@@ -94,6 +94,9 @@ final class PlayerLayoutInteractionTests: XCTestCase {
         XCTAssertLessThan(info.frame.minY, frames[2].minY)
         XCTAssertGreaterThan(info.frame.minY, frames[0].maxY)
         XCTAssertEqual(cast.frame.minY, info.frame.minY, accuracy: 1)
+        let stats = app.buttons["Playback Info"]
+        XCTAssertTrue(stats.isHittable)
+        XCTAssertLessThan(stats.frame.maxY, frames[2].maxY)
         cast.tap()
         let face = app.buttons["player-cast-face-actor"]
         XCTAssertTrue(face.waitForExistence(timeout: 3))
