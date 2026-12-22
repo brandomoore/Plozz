@@ -72,6 +72,15 @@ final class JellyfinTicksTests: XCTestCase {
 }
 
 final class JellyfinProviderMappingTests: XCTestCase {
+    func testServerDatesPreserveMillisecondsAndTimeZone() throws {
+        let plain = try XCTUnwrap(JellyfinProvider.parseDate("2026-03-03T08:00:00Z"))
+        for raw in ["2026-03-03T08:00:00.1239876Z", "2026-03-03T10:00:00.123+02:00"] {
+            let parsed = try XCTUnwrap(JellyfinProvider.parseDate(raw))
+            XCTAssertEqual(parsed.timeIntervalSince(plain), 0.123, accuracy: 0.000001)
+        }
+        XCTAssertNil(JellyfinProvider.parseDate("not-a-date"))
+    }
+
     func testGroupedLatestSortsTelevisionCardsByShowWithoutChangingTheirIdentity() async throws {
         for kind in [ProviderKind.jellyfin, .emby] {
             var session = makeSession()

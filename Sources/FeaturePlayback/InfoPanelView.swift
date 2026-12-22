@@ -443,13 +443,7 @@ struct InfoPanelView: View {
         )
     }
 
-    /// An icon-only Info-card action. At rest it shows just its glyph; while
-    /// focused it **expands** to reveal its label (the tvOS stand-in for a hover
-    /// tooltip). The width/expand animates, but the focus **colours are instant**:
-    /// the `.animation` is scoped to the label's layout only, so the capsule grows
-    /// smoothly while `InfoActionButtonStyle` swaps fill/foreground on the same
-    /// frame (the stock glass styles animate their focus tint, which can't be
-    /// disabled from outside — hence the custom style).
+    /// Only the focused action expands, without making the panel observe every move.
     private func infoActionButton(
         title: LocalizedStringResource,
         icon: String,
@@ -457,8 +451,31 @@ struct InfoPanelView: View {
         slot: PlayerControls.FocusSlot,
         action: @escaping () -> Void
     ) -> some View {
-        let isFocused = focus == slot
-        return Button(action: action) {
+        Button(action: action) {
+            ActionLabel(title: title, icon: icon, font: metrics.actionFont)
+        }
+        #if os(iOS)
+        .playerTouchPanelAction()
+        .accessibilityAddTraits(prominent ? .isSelected : [])
+        #else
+        .buttonStyle(InfoActionButtonStyle(
+            prominent: prominent,
+            hPadding: metrics.actionHPadding,
+            vPadding: metrics.actionVPadding
+        ))
+        #endif
+        .accessibilityLabel(Text(title))
+        .focused($focus, equals: slot)
+    }
+
+    private struct ActionLabel: View {
+        let title: LocalizedStringResource
+        let icon: String
+        let font: Font
+        @Environment(\.isFocused) private var isFocused
+        @Environment(\.plozzPrefersFlatCompositing) private var flatCompositing
+
+        var body: some View {
             HStack(spacing: 8) {
                 Image(systemName: icon)
                 if isFocused {
@@ -468,26 +485,11 @@ struct InfoPanelView: View {
                     Text(title).fixedSize().transition(.identity)
                 }
             }
-            .font(metrics.actionFont)
+            .font(font)
             .lineLimit(1)
-            // Scope the animation to the label's layout: the capsule (sized to the
-            // label in the style) follows this and grows smoothly, while the fill
-            // and text colours — applied OUTSIDE this scope — change instantly.
-            .animation(.easeOut(duration: 0.2), value: isFocused)
+            // On older TVs, update once instead of relaying out the action stack on each frame.
+            .animation(flatCompositing ? nil : .easeOut(duration: 0.2), value: isFocused)
         }
-        #if os(iOS)
-        .playerTouchPanelAction()
-        .accessibilityAddTraits(prominent ? .isSelected : [])
-        #else
-        .buttonStyle(InfoActionButtonStyle(
-            focused: isFocused,
-            prominent: prominent,
-            hPadding: metrics.actionHPadding,
-            vPadding: metrics.actionVPadding
-        ))
-        #endif
-        .accessibilityLabel(Text(title))
-        .focused($focus, equals: slot)
     }
 }
 

@@ -160,6 +160,21 @@ poster shelves (including the first four) load displayed art normally. Only a
 native horizontal move within the shelf starts directional poster prefetch;
 attaching the host or re-entering it vertically does not.
 
+On legacy Apple TVs, Showcase mounts distant shelves as navigation approaches
+instead of preparing them in the background. Continue Watching starts with up
+to 16 cards and moves a window of at most 32 cards in eight-card steps. This
+keeps adjacent focus targets mounted during reversals without loading the full
+history. VoiceOver keeps the native lazy row. Remote focus and selection are immediate;
+the hero waits for 280 ms of settled focus instead of 80 ms. For left-to-right
+Showcase crossfades without video, a serial worker combines the still, scrim
+and fade mask once per image. Superseded work cannot replace the latest image.
+Other hardware retains the standard focus timing and live mask.
+
+On these TVs, cached Upcoming results can display immediately. Home waits
+for the startup gate and 800 ms of quiet before fetching Upcoming. Remote
+watchlist changes also wait for 800 ms of quiet before refreshing hero
+membership. Local watchlist actions remain immediate.
+
 The featured row host releases its first-entry reservation when UIKit commits
 focus to a row. A second Down must not wait for the focus animation or a later
 SwiftUI update to make the next row eligible.

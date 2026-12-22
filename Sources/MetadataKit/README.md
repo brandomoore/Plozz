@@ -51,9 +51,10 @@ the outdated result. A new TVDB title search uses the corrected episode evidence
     / posters / per-episode stills / logos, used only when configured. Within
     each language tier, wide heroes prefer HD originals before comparing votes.
 - `MetadataDiskCache` — caches both resolved artwork URLs and provider misses.
-  Lookups publish their answers in memory without waiting for disk. One writer
-  saves the latest snapshot; a burst during a write does not queue intermediate
-  copies. Ordinary `store`, clear and budget changes wait for a write attempt.
+  Lookups publish their answers in memory immediately. One writer batches
+  changes for 250 ms from the first pending lookup, then saves the latest
+  snapshot. Continuous browsing cannot restart the window. Ordinary `store`,
+  clear and budget changes bypass the window and wait for a write attempt.
   Eviction continues while lookups arrive, but never removes a newer answer
   for the same key or applies a budget that is no longer in effect.
   A failed disk write does not undo in-memory budget eviction. The next flush

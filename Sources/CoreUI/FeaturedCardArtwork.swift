@@ -255,7 +255,7 @@ public struct FeaturedCardArtwork<Video: View>: View {
             Group {
                 if let release {
                     ReleaseCardCaption(width: size.width, cue: release.cardCue,
-                                       fontSize: metrics.resumeChipFontSize, inset: metrics.resumeChipInset) {
+                                       fontSize: metrics.resumeChipFontSize, inset: metrics.releaseCaptionInset) {
                         FeaturedCardLogo(item: item, title: title, size: size, artwork: resolvedArtwork,
                                          releasePictureHeight: releasePictureHeight)
                     } stamp: {

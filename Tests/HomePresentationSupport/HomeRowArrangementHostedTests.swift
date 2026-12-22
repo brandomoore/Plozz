@@ -4237,7 +4237,6 @@ final class HomeRowArrangementHostedTests: XCTestCase {
                 footerInk.append((cueInk, topInk.union(dateInk), dateInk.maxY))
             }
             XCTAssertEqual(footerInk[0].baseline, footerInk[1].baseline, accuracy: shot.scale, "The day must not shift between cards.")
-            #if os(iOS)
             // Measure the painted artwork, not the ink widths of the numerals.
             var columns = IndexSet()
             for y in stride(from: 0, to: bitmap.height, by: 4) {
@@ -4259,10 +4258,12 @@ final class HomeRowArrangementHostedTests: XCTestCase {
                 let left = ink.cue.minX - CGFloat(card.lowerBound)
                 let right = CGFloat(card.upperBound) - ink.date.maxX
                 let below = CGFloat(bottom) - ink.baseline
+                #if os(tvOS)
+                XCTAssertEqual(below / shot.scale, 24, accuracy: 1, "Keep the date clear of the lifted card's bottom edge.")
+                #endif
                 XCTAssertEqual(left, below, accuracy: 2 * shot.scale, "Leading and bottom ink margins")
                 XCTAssertEqual(right, below, accuracy: 2 * shot.scale, "Trailing and bottom ink margins")
             }
-            #endif
         }
     }
 
