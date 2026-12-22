@@ -44,6 +44,8 @@ final class NowPlayingSessionTests: XCTestCase {
         XCTAssertThrowsError(try NowPlayingSession.perform(.nextTrack))
         XCTAssertThrowsError(try NowPlayingSession.perform(.seek(.nan)))
         try NowPlayingSession.skip(forward: false)
+        video.publish([:], state: .paused, transport: .init(canPause: false))
+        try NowPlayingSession.perform(.pause)
         video.invalidate()
         XCTAssertThrowsError(try NowPlayingSession.perform(.play))
         XCTAssertEqual(received, [.nextTrack, .skip(-15)])

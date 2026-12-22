@@ -2963,8 +2963,10 @@ hidden episode still; blur mode blurs only the artwork, not its numbered badge.
 
 On Apple TV, paused video stops advertising Pause to Now Playing while Play
 and Toggle remain available when playback is allowed. A zero playback rate
-during buffering or seeking is not a viewer pause. Repeated Pause commands
-never toggle the video back to playing.
+during buffering or seeking is not a viewer pause. Some TVs still send Pause
+for both button presses. A second remote Pause resumes a viewer-paused video
+only when it is ready in the foreground, outside seeks, scrubbing and panels.
+Explicit Pause shortcuts remain idempotent.
 
 If tvOS delivers neither Play nor a UIKit press, the focused video player can
 resume a viewer pause from the Siri Remote's GameController button X. The

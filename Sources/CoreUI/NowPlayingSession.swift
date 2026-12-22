@@ -133,7 +133,10 @@ public final class NowPlayingSession: NowPlayingPublishing {
             guard transport.canSeek, time.isFinite, time >= 0 else { throw AppError.accessRestricted }
         case .skip(let seconds):
             guard transport.canSeek, seconds.isFinite else { throw AppError.accessRestricted }
-        case .stop, .pause: break
+        case .pause:
+            // A spoken Pause is explicit, even if the remote button is a toggle.
+            guard transport.canPause else { return }
+        case .stop: break
         }
         handle(command)
     }

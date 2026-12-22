@@ -59,7 +59,15 @@ final class VideoNowPlayingCoordinatorTests: XCTestCase {
         XCTAssertTrue(publisher.transport.canPlay)
         publisher.command?(.pause)
         XCTAssertEqual(host.playPauseCommands, [true])
-        publisher.command?(.togglePlayPause)
+        host.canResumeFromRepeatedPause = true
+        host.nowPlayingSeeking = true
+        publisher.command?(.pause)
+        host.nowPlayingSeeking = false
+        host.nowPlayingCanPlay = false
+        publisher.command?(.pause)
+        XCTAssertEqual(host.playPauseCommands, [true])
+        host.nowPlayingCanPlay = true
+        publisher.command?(.pause)
         XCTAssertEqual(host.playPauseCommands, [true, false])
         XCTAssertTrue(publisher.transport.canPause)
     }
@@ -334,6 +342,7 @@ private final class NowPlayingHostSpy: VideoNowPlayingHost {
     var nowPlayingDuration: TimeInterval = 0
     var nowPlayingSpeed = 1.0
     var nowPlayingPaused = false
+    var canResumeFromRepeatedPause = false
     var nowPlayingAdvancing = true
     var nowPlayingReady = false
     var nowPlayingSeeking = false

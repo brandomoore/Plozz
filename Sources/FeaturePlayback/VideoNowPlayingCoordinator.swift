@@ -14,6 +14,9 @@ protocol VideoNowPlayingHost: AnyObject {
     var nowPlayingDuration: TimeInterval { get }
     var nowPlayingSpeed: Double { get }
     var nowPlayingPaused: Bool { get }
+    #if os(tvOS)
+    var canResumeFromRepeatedPause: Bool { get }
+    #endif
     var nowPlayingAdvancing: Bool { get }
     var nowPlayingReady: Bool { get }
     var nowPlayingSeeking: Bool { get }
@@ -223,7 +226,16 @@ final class VideoNowPlayingCoordinator {
         case .play:
             if host.nowPlayingCanPlay { host.nowPlayingSetPaused(false) }
         case .pause:
-            if host.nowPlayingCanPause { host.nowPlayingSetPaused(true) }
+            #if os(tvOS)
+            // tvOS can send Pause for both presses even after Pause is disabled.
+            if host.nowPlayingPaused {
+                guard host.nowPlayingCanPlay, host.nowPlayingReady, !host.nowPlayingSeeking,
+                      host.canResumeFromRepeatedPause else { return }
+                host.nowPlayingSetPaused(false)
+                break
+            }
+            #endif
+            host.nowPlayingSetPaused(true)
         case .togglePlayPause:
             if !host.nowPlayingPaused || host.nowPlayingCanPlay {
                 host.nowPlayingSetPaused(!host.nowPlayingPaused)
