@@ -2729,6 +2729,7 @@ public struct MacRootView: View {
                         MacOfflineBrowser(library: library)
                     } else {
                         MacBrowser(library: library)
+                            .preference(key: SidebarWindowControls.self, value: true)
                             .modifier(MacAmbientScope(session: session, library: library))
                             .modifier(MacLiveGuideLifecycle(library: library))
                             .modifier(MacHomeReleaseLifecycle(library: library))
@@ -2921,13 +2922,22 @@ public struct MacRootView: View {
         .macAppearance(session.appearance)
         .macAppearancePreferences(session.viewer)
         .macAppLanguage(session.viewer?.appLanguage)
-        .background(MacPlaybackWindow(session: session, hideBrowserToolbar: session.player?.isMusic == false || musicDock.presented != nil))
+        .backgroundPreferenceValue(SidebarWindowControls.self) { sidebar in
+            MacPlaybackWindow(session: session, sidebarControls: sidebar,
+                              hideBrowserToolbar: session.player?.isMusic == false || musicDock.presented != nil)
+        }
         .windowToolbarFullScreenVisibility(.onHover)
     }
 }
 
+private struct SidebarWindowControls: PreferenceKey {
+    static let defaultValue = false
+    static func reduce(value: inout Bool, nextValue: () -> Bool) { value = value || nextValue() }
+}
+
 private struct MacPlaybackWindow: NSViewRepresentable {
     let session: MacSession
+    let sidebarControls: Bool
     let hideBrowserToolbar: Bool
 
     func makeNSView(context: Context) -> WindowObserver {
@@ -2937,12 +2947,18 @@ private struct MacPlaybackWindow: NSViewRepresentable {
     }
 
     func updateNSView(_ view: WindowObserver, context: Context) {
+        view.sidebarControls = sidebarControls
         view.hideBrowserToolbar = hideBrowserToolbar
     }
 
     final class WindowObserver: NSView {
         private weak var hiddenToolbar: NSToolbar?
         weak var session: MacSession?
+        var sidebarControls = false {
+            didSet {
+                if oldValue != sidebarControls { Task { @MainActor [weak self] in self?.updateChrome() } }
+            }
+        }
         var hideBrowserToolbar = false {
             didSet {
                 // SwiftUI reconciles the split view's toolbar at the end of its view update.
@@ -2952,6 +2968,7 @@ private struct MacPlaybackWindow: NSViewRepresentable {
 
         override func viewWillMove(toWindow newWindow: NSWindow?) {
             restoreToolbar()
+            if sidebarControls { setTitlebarButtonsHidden(false) }
             NotificationCenter.default.removeObserver(self, name: NSWindow.didExitFullScreenNotification, object: window)
             super.viewWillMove(toWindow: newWindow)
         }
@@ -2966,16 +2983,22 @@ private struct MacPlaybackWindow: NSViewRepresentable {
         }
 
         @objc private func updateChrome() {
-            guard hideBrowserToolbar, let window else { restoreToolbar(); return }
+            guard let window else { return }
             // SwiftUI's .toolbar(.hidden) hides the entire titlebar in a Window scene,
             // including the traffic lights. Hide only the browser's NSToolbar.
-            if let toolbar = window.toolbar, toolbar.isVisible {
+            if !hideBrowserToolbar {
+                restoreToolbar()
+            } else if let toolbar = window.toolbar, toolbar.isVisible {
                 hiddenToolbar = toolbar
                 toolbar.isVisible = false
             }
-            guard !window.styleMask.contains(.fullScreen) else { return }
+            setTitlebarButtonsHidden(sidebarControls && !hideBrowserToolbar)
+        }
+
+        private func setTitlebarButtonsHidden(_ hidden: Bool) {
+            guard let window, !window.styleMask.contains(.fullScreen) else { return }
             for kind in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
-                if let button = window.standardWindowButton(kind), button.isHidden { button.isHidden = false }
+                if let button = window.standardWindowButton(kind), button.isHidden != hidden { button.isHidden = hidden }
             }
         }
 

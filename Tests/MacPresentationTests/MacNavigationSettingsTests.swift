@@ -196,6 +196,34 @@ final class MacNavigationSettingsTests: XCTestCase {
         XCTAssertEqual(sidebar.columns, .all)
     }
 
+    func testSidebarHeaderUsesNativeWindowActionsAndRevealsColor() throws {
+        let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 248, height: 52),
+                              styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        var toggled = false
+        let host = NSHostingView(rootView: MacSidebarHeader(toggle: { toggled.toggle() }, hovering: true))
+        window.contentView = host
+        window.makeKeyAndOrderFront(nil)
+        host.layoutSubtreeIfNeeded()
+        func controls(_ view: NSView) -> [NSButton] {
+            if let button = view as? NSButton, button.target is MacSidebarWindowButton.Coordinator { return [button] }
+            return view.subviews.flatMap { controls($0) }
+        }
+        let buttons = controls(host).sorted { $0.convert($0.bounds, to: nil).midX < $1.convert($1.bounds, to: nil).midX }
+        XCTAssertEqual(buttons.count, 3)
+        XCTAssertTrue(buttons.allSatisfy { $0.isEnabled })
+        try captureControl(renderedShelf(host), name: "Sidebar-Controls")
+        try click(window, at: CGPoint(x: 100, y: host.bounds.midY))
+        XCTAssertTrue(toggled)
+        let close = try XCTUnwrap(buttons.first)
+        let frame = close.convert(close.bounds, to: nil)
+        let container = try XCTUnwrap(host.superview)
+        XCTAssertTrue(container.hitTest(.init(x: frame.midX, y: frame.midY)) === close)
+        close.performClick(nil)
+        XCTAssertFalse(window.isVisible)
+    }
+
     func testFloatingSidebarMotionKeepsDetailAtFullWidth() async throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -270,14 +298,25 @@ final class MacNavigationSettingsTests: XCTestCase {
         let floating = try XCTUnwrap(find(NSTableView.self, in: host, excluding: split))
         XCTAssertEqual(floating.selectedRow, 0)
         XCTAssertEqual(floating.numberOfRows, 5)
+        XCTAssertEqual(floating.selectionHighlightStyle, .none)
         let peek = try await renderedPoint("The Crossing", in: host, capture: "Sidebar-Floating")
         XCTAssertEqual(peek.x, full.x, accuracy: 2)
         XCTAssertEqual(peek.y, full.y, accuracy: 2)
         sidebar.hover(.active(.init(x: 440, y: 200)))
-        try await sample()
+        let start = ContinuousClock.now
+        var positions: [CGFloat] = []
+        repeat {
+            await Task.yield()
+            if let layer = floating.layer?.presentation(), let rootLayer = host.layer?.presentation() {
+                let x = layer.convert(layer.bounds, to: rootLayer).maxX
+                positions.append(x)
+            }
+            try await Task.sleep(for: .milliseconds(12))
+        } while ContinuousClock.now - start < .milliseconds(320)
         XCTAssertFalse(sidebar.isPeeking)
         try await waitForLayout { find(NSTableView.self, in: host, excluding: split) == nil }
         frames.append(try renderedShelf(host))
+        XCTAssertTrue(positions.contains(where: { (12...218).contains($0) }), "Missing slide-out frames: \(positions)")
         let center = host.convert(full, from: nil)
         func titlePixels(_ image: NSBitmapImageRep) throws -> IndexSet {
             let scale = CGFloat(image.pixelsWide) / host.bounds.width

@@ -6649,8 +6649,8 @@ final class MacSetupPresentationTests: XCTestCase {
             try attach(image, name: name)
             XCTAssertEqual(CGFloat(image.pixelsHigh) / scale, window.frame.height, accuracy: 1)
         }
-        try await waitFor("The native toolbar did not load") {
-            window.toolbar?.isVisible == true && window.toolbar?.visibleItems?.contains { $0.label == "Toggle Sidebar" } == true
+        try await waitFor("The sidebar did not take over window controls") {
+            window.standardWindowButton(.closeButton)?.isHidden == true
         }
         try await waitFor("The app root did not display the fixture artwork") {
             library.loaded && library.continuing.count == 3 && library.continuing.contains {
@@ -6659,17 +6659,12 @@ final class MacSetupPresentationTests: XCTestCase {
             }
         }
         let split = try XCTUnwrap(firstView(NSSplitView.self, in: controller.view))
-        func pressToolbar(_ title: String) throws {
-            let items = try XCTUnwrap(window.toolbar?.visibleItems)
-            let item = try XCTUnwrap(items.first { $0.label == title }, "Visible toolbar: \(items.map(\.label))")
-            XCTAssertTrue(item.isEnabled)
-            if let action = item.action {
-                XCTAssertTrue(NSApp.sendAction(action, to: item.target, from: item))
-            } else {
-                let view = try XCTUnwrap(item.view)
-                let rect = view.convert(view.bounds, to: nil)
-                try queueClick(window, at: CGPoint(x: rect.midX, y: rect.midY))
-            }
+        func toggleSidebar() throws {
+            let shortcut = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero,
+                modifierFlags: [.control, .command], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber, context: nil, characters: "\u{13}",
+                charactersIgnoringModifiers: "s", isARepeat: false, keyCode: 1))
+            XCTAssertTrue(window.performKeyEquivalent(with: shortcut))
         }
         let sidebar = try XCTUnwrap(split.arrangedSubviews.first)
         let table = try XCTUnwrap(firstView(NSTableView.self, in: sidebar))
@@ -6703,8 +6698,8 @@ final class MacSetupPresentationTests: XCTestCase {
                 window.setContentSize(.init(width: width, height: width == 760 ? 480 : 800))
                 await Task.yield()
                 try await waitFor("Sidebar did not settle after resizing", until: sidebarExpanded)
-                let labels = try XCTUnwrap(window.toolbar?.items.map(\.label))
-                XCTAssertTrue(Set(labels).isDisjoint(with: ["Upcoming", "Customize Home", "Refresh"]))
+                let labels = window.toolbar?.items.map(\.label) ?? []
+                XCTAssertTrue(Set(labels).isDisjoint(with: ["Toggle Sidebar", "Upcoming", "Customize Home", "Refresh"]))
                 try await capture("WindowHome-\(mode)-\(width)", in: window)
                 // The window bitmap omits AppKit's separately composited glass sidebar.
                 let rows = table.visibleRect
@@ -6729,20 +6724,18 @@ final class MacSetupPresentationTests: XCTestCase {
                     try await waitFor("Next did not reveal the whole last card") { rail.contentView.bounds.minX >= endX - 1 }
                     try await attach(compositedFixture(window), name: "Paged-\(mode)-760")
                     let pagedRect = rail.convert(rail.bounds, to: nil)
-                    try click(window, at: .init(x: pagedRect.minX + 30, y: pagedRect.midY))
+                    // The scroll view extends behind the pinned sidebar; its leading arrow does not.
+                    let sidebarEdge = sidebar.convert(sidebar.bounds, to: nil).maxX
+                    try click(window, at: .init(x: max(pagedRect.minX, sidebarEdge) + 30, y: pagedRect.midY))
                     try await waitFor("Previous did not restore the first card") { abs(rail.contentView.bounds.minX - initialX) < 1 }
                     XCTAssertNil(session.player)
                     page.documentView?.scroll(top)
                     try await waitFor("Home did not return to the hero") { abs(page.contentView.bounds.minY - top.y) < 1 }
                 }
-                if scheme == .light && width == 760 {
-                    let shortcut = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero,
-                        modifierFlags: [.control, .command], timestamp: ProcessInfo.processInfo.systemUptime,
-                        windowNumber: window.windowNumber, context: nil, characters: "\u{13}",
-                        charactersIgnoringModifiers: "s", isARepeat: false, keyCode: 1))
-                    XCTAssertTrue(window.performKeyEquivalent(with: shortcut))
+                if width == 1240 {
+                    try queueClick(window, at: .init(x: 100, y: window.frame.height - 21))
                 } else {
-                    try pressToolbar("Toggle Sidebar")
+                    try toggleSidebar()
                 }
                 try await waitFor("Sidebar didn't collapse") { split.isSubviewCollapsed(sidebar) }
                 try await capture("WindowWide-\(mode)-\(width)", in: window)
@@ -6759,7 +6752,7 @@ final class MacSetupPresentationTests: XCTestCase {
                     try await waitFor("Home didn't scroll back") { abs(scroll.contentView.bounds.minY - initial.y) < 1 }
                     try await capture("WindowRestored-dark-760", in: window)
                 }
-                try pressToolbar("Toggle Sidebar")
+                try toggleSidebar()
                 try await waitFor("Sidebar didn't reopen", until: sidebarExpanded)
             }
             try await moveToDestination(1)

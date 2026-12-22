@@ -747,11 +747,8 @@ final class MacPlayerChromeTests: XCTestCase {
         viewer.step = nil
         PlozzMacApp.hostedWindow.session = session
         defer { session.cancelPreparation(); session.closePlayer(); PlozzMacApp.hostedWindow.session = nil; library.deactivate() }
-        func mainWindow() -> NSWindow? {
-            NSApp.windows.first { $0.toolbar?.visibleItems?.contains { $0.label == "Toggle Sidebar" } == true }
-        }
-        try await waitFor("Missing SwiftUI main scene") { mainWindow() != nil }
-        let window = try XCTUnwrap(mainWindow())
+        try await waitFor("Missing SwiftUI main scene") { session.playbackWindow != nil }
+        let window = try XCTUnwrap(session.playbackWindow)
         let host = try XCTUnwrap(window.contentView)
         let originalFrame = window.frame
         defer {
@@ -764,7 +761,7 @@ final class MacPlayerChromeTests: XCTestCase {
         window.alphaValue = 1
         window.makeKeyAndOrderFront(nil)
         func browsingControlsVisible() -> Bool {
-            window.toolbar?.isVisible == true && window.toolbar?.visibleItems?.contains { $0.label == "Toggle Sidebar" } == true
+            window.standardWindowButton(.closeButton)?.isHidden == true
         }
         try await waitFor("Missing browsing toolbar", until: browsingControlsVisible)
         session.play(item, version: MediaVersion(id: "hd", height: 720, container: "mp4"))

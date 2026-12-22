@@ -598,7 +598,9 @@ Continue Watching, Recently Added, Watchlist and random picks from enabled
 libraries. The selected title stays in place while it remains in the lineup.
 Home resolves the preferred backdrop or its fallback before sliding and keeps
 the same image when the slide lands.
-Use **Toggle Sidebar** or Control-Command-S to hide or show the sidebar.
+Close, minimize and fullscreen sit at the top of the sidebar and show their
+colors on hover. Use **Toggle Sidebar** beside them or Control-Command-S
+to hide or pin the sidebar.
 When hidden, move the pointer to the left edge of the window to reveal
 the sidebar over the current page. Move away to dismiss it without
 resizing the page.

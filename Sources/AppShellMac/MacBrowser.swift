@@ -101,6 +101,9 @@ struct MacBrowser: View {
                 selection = next
             }
         }).macPageSelection(reduceMotion: reduceMotion)
+        let toggleSidebar = {
+            withAnimation(reduceMotion ? nil : .snappy(duration: 0.22)) { sidebar.toggle() }
+        }
         let navigation = sidebarRows(plan: plan, page: page)
             .foregroundStyle(palette.primaryText)
             .tint(palette.accent)
@@ -201,6 +204,8 @@ struct MacBrowser: View {
                 .padding(.trailing, 10)
                 .padding(.vertical, 6)
             }
+            .safeAreaInset(edge: .top, spacing: 0) { MacSidebarHeader(toggle: toggleSidebar) }
+            .ignoresSafeArea(.container, edges: .top)
             .macContentScheme()
         let browser = NavigationSplitView(columnVisibility: $sidebar.columns) {
             navigation
@@ -309,17 +314,13 @@ struct MacBrowser: View {
             .id(activation)
             .transition(.opacity)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .toolbar {
-                ToolbarItem(placement: .navigation) {
-                    Button("Toggle Sidebar", systemImage: "sidebar.left") {
-                        withAnimation(reduceMotion ? nil : .snappy(duration: 0.22)) { sidebar.toggle() }
-                    }
-                    .help("Toggle Sidebar")
-                    .keyboardShortcut("s", modifiers: [.control, .command])
-                }
-            }
         }
-        .background { MacPageBackground() }
+        .background {
+            MacPageBackground()
+            Button("Toggle Sidebar", action: toggleSidebar)
+                .keyboardShortcut("s", modifiers: [.control, .command])
+                .frame(width: 0, height: 0).clipped().accessibilityHidden(true).allowsHitTesting(false)
+        }
         // Keep the dock outside the keyed stacks so navigation never replaces the active timeline.
         .overlay(alignment: .bottomTrailing) {
             MacMusicDock()
@@ -467,14 +468,40 @@ struct MacBrowser: View {
                 if item.rows.count > 1 || item.id == NavigationLibraryLayout.musicKey {
                     Section {
                         ForEach(item.rows) { row in
-                            MacSidebarLabel(item: item, row: row).tag(row.id)
+                            MacSidebarRow(item: item, row: row, selected: page.wrappedValue == row.id).tag(row.id)
                         }
                     } header: { item.title.font(.subheadline.weight(.semibold)).foregroundStyle(.secondary) }
                 } else if let row = item.rows.first {
-                    MacSidebarLabel(item: item, row: row).tag(row.id)
+                    MacSidebarRow(item: item, row: row, selected: page.wrappedValue == row.id).tag(row.id)
                 }
             }
         }
+    }
+}
+
+private struct MacSidebarRow: View {
+    let item: MacNavigationPlan.Shortcut
+    let row: MacNavigationPlan.Row
+    let selected: Bool
+    @State private var hovered = false
+    @Environment(\.themePalette) private var palette
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    var body: some View {
+        let opacity = selected ? (hovered ? 0.16 : 0.12) : (hovered ? 0.07 : 0)
+        MacSidebarLabel(item: item, row: row)
+            .fontWeight(selected ? .semibold : .regular)
+            .frame(maxWidth: .infinity, minHeight: MacPageLayout.sidebarRowHeight, alignment: .leading)
+            .contentShape(.rect)
+            .background {
+                RoundedRectangle(cornerRadius: 7)
+                    .fill(palette.primaryText.opacity(contrast == .increased ? opacity * 1.8 : opacity))
+                    .padding(.horizontal, -6)
+                if selected { MacSidebarSelectionStyle() }
+            }
+            .onHover { hovered = $0 }
+            .listRowSeparator(.hidden)
+            .help(row.title ?? item.title)
     }
 }
 
@@ -492,8 +519,6 @@ private struct MacSidebarLabel: View {
                 }
             }
         } icon: { Image(systemName: item.symbol).foregroundStyle(palette.primaryText) }
-        .listRowSeparator(.hidden)
-        .help(row.title ?? item.title)
     }
 }
 

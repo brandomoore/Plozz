@@ -1,4 +1,5 @@
 #if os(macOS)
+import AppKit
 import SwiftUI
 
 @MainActor
@@ -40,31 +41,169 @@ final class MacSidebarPresentation {
     }
 }
 
+// Keep native keyboard selection, but let the row paint its own highlight on glass.
+struct MacSidebarSelectionStyle: NSViewRepresentable {
+    func makeNSView(context: Context) -> Marker { Marker() }
+    func updateNSView(_ view: Marker, context: Context) {}
+
+    final class Marker: NSView {
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            var ancestor = superview
+            while let view = ancestor {
+                if let table = view as? NSTableView {
+                    table.selectionHighlightStyle = .none
+                    break
+                }
+                ancestor = view.superview
+            }
+        }
+
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    }
+}
+
+struct MacSidebarHeader: View {
+    let toggle: () -> Void
+    @State var hovering = false
+    @State private var hoveringToggle = false
+    @Environment(\.accessibilityDifferentiateWithoutColor) private var differentiate
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    var body: some View {
+        HStack(spacing: 6) {
+            HStack(spacing: 8) {
+                ForEach([NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton], id: \.rawValue) { kind in
+                    let tinted = hovering || differentiate || contrast == .increased
+                    MacSidebarWindowButton(kind: kind)
+                        .frame(width: 14, height: 14)
+                        .overlay {
+                            Circle().fill(tinted ? color(kind) : Color.primary.opacity(0.16))
+                                .overlay {
+                                    if tinted {
+                                        Image(systemName: symbol(kind))
+                                            .font(.system(size: 8, weight: .heavy))
+                                            .foregroundStyle(.black.opacity(0.65))
+                                    }
+                                }
+                                .allowsHitTesting(false).accessibilityHidden(true)
+                        }
+                }
+            }
+            .padding(5)
+            .contentShape(.rect)
+            .onHover { hovering = $0 }
+            Button(action: toggle) {
+                Label("Toggle Sidebar", systemImage: "sidebar.left")
+                    .labelStyle(.iconOnly)
+                    .font(.title3)
+                    .padding(6)
+                    .contentShape(.rect)
+                    .background(.primary.opacity(hoveringToggle ? 0.1 : 0), in: .rect(cornerRadius: 6))
+            }
+            .buttonStyle(.plain)
+            .onHover { hoveringToggle = $0 }
+            .help("Toggle Sidebar")
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 10)
+        .frame(height: 42)
+    }
+
+    private func color(_ kind: NSWindow.ButtonType) -> Color {
+        switch kind {
+        case .closeButton: .red
+        case .miniaturizeButton: .yellow
+        default: .green
+        }
+    }
+
+    private func symbol(_ kind: NSWindow.ButtonType) -> String {
+        switch kind {
+        case .closeButton: "xmark"
+        case .miniaturizeButton: "minus"
+        default: "arrow.up.right.and.arrow.down.left"
+        }
+    }
+}
+
+// Use AppKit's standard buttons, without reparenting the window's titlebar views.
+struct MacSidebarWindowButton: NSViewRepresentable {
+    let kind: NSWindow.ButtonType
+
+    func makeNSView(context: Context) -> NSButton {
+        let mask: NSWindow.StyleMask = [.titled, .closable, .miniaturizable, .resizable]
+        guard let button = NSWindow.standardWindowButton(kind, for: mask) else {
+            preconditionFailure("Expected a standard titlebar button for \(kind)")
+        }
+        button.isTransparent = true
+        button.target = context.coordinator
+        button.action = #selector(Coordinator.perform(_:))
+        return button
+    }
+
+    func updateNSView(_ button: NSButton, context: Context) {}
+
+    func makeCoordinator() -> Coordinator { Coordinator(kind) }
+
+    @MainActor final class Coordinator {
+        let kind: NSWindow.ButtonType
+        init(_ kind: NSWindow.ButtonType) { self.kind = kind }
+
+        @objc func perform(_ sender: NSButton) {
+            guard let window = sender.window else { return }
+            switch kind {
+            case .closeButton: window.performClose(sender)
+            case .miniaturizeButton: window.performMiniaturize(sender)
+            case .zoomButton:
+                if NSEvent.modifierFlags.contains(.option) { window.performZoom(sender) }
+                else { window.toggleFullScreen(sender) }
+            default: break
+            }
+        }
+    }
+}
+
 struct MacSidebarPeek<Sidebar: View>: ViewModifier {
     let presentation: MacSidebarPresentation
     let sidebar: Sidebar
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.layoutDirection) private var direction
+    @State private var mounted = false
+    @State private var revealed = false
 
     func body(content: Content) -> some View {
-        let left: Edge = direction == .leftToRight ? .leading : .trailing
+        let width = MacSidebarPresentation.width + 2 * MacSidebarPresentation.inset
         content
-            .overlay(alignment: left == .leading ? .leading : .trailing) {
-                ZStack {
-                    if presentation.isPeeking {
-                        sidebar
-                            .macCardPresentation(.framed)
-                            .frame(width: MacSidebarPresentation.width)
-                            .shadow(color: .black.opacity(0.22), radius: 12, y: 4)
-                            .padding(MacSidebarPresentation.inset)
-                            .transition(.move(edge: left).combined(with: .opacity))
-                    }
+            .overlay(alignment: direction == .leftToRight ? .leading : .trailing) {
+                if mounted {
+                    sidebar
+                        .macCardPresentation(.framed)
+                        .frame(width: MacSidebarPresentation.width)
+                        .shadow(color: .black.opacity(0.22), radius: 12, y: 4)
+                        .padding(MacSidebarPresentation.inset)
+                        .ignoresSafeArea(.container, edges: .top)
+                        .offset(x: revealed ? 0 : -width)
+                        .allowsHitTesting(presentation.isPeeking)
+                        .accessibilityHidden(!presentation.isPeeking)
+                        .onAppear { if presentation.isPeeking { reveal(true) } }
                 }
-                .frame(width: MacSidebarPresentation.width + 2 * MacSidebarPresentation.inset)
-                .animation(reduceMotion ? nil : .snappy(duration: 0.22), value: presentation.isPeeking)
+            }
+            .onChange(of: presentation.isPeeking, initial: true) { _, peeking in
+                if peeking && !mounted { mounted = true }
+                else if mounted { reveal(peeking) }
             }
             .onContinuousHover(perform: presentation.hover)
             .onDisappear { presentation.hover(.ended) }
+    }
+
+    private func reveal(_ visible: Bool) {
+        // Keep the live list mounted until the slide finishes, including on Escape.
+        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.22), completionCriteria: .removed) {
+            revealed = visible
+        } completion: {
+            if !presentation.isPeeking && !revealed { mounted = false }
+        }
     }
 }
 #endif
