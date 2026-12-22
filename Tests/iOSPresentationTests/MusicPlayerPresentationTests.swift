@@ -493,7 +493,7 @@ final class MusicPlayerPresentationTests: XCTestCase {
         }
     }
 
-    func testPortraitPlayerKeepsTransportNearArtworkAcrossWindowSizes() async throws {
+    func testWidePlayerAlignsArtworkAndControlsAcrossWindowSizes() async throws {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let previous = scene.windows.first(where: \.isKeyWindow)
         let window = UIWindow(windowScene: scene)
@@ -540,17 +540,36 @@ final class MusicPlayerPresentationTests: XCTestCase {
                 $0.topCandidates(1).first?.string == "Portrait spacing"
             })
             let titleBottom = (1 - title.boundingBox.minY) * size.height
-            let artwork = try playerInkRange(
-                in: image, x: size.width / 4 - 80, width: 1, range: 20..<titleBottom - 20,
-                matches: { red, _, blue in red >= 39 && red < 60 && blue < 65 }
-            )
-            // The landscape pause glyph ends less than 100 points from the bottom.
-            // Exclude the utility row without cropping the transport itself.
+            let centerX = size.width / 4
+            func artworkRange(in frame: UIImage) throws -> ClosedRange<CGFloat> {
+                try playerInkRange(
+                    in: frame, x: centerX - 80, width: 1, range: 20..<titleBottom - 20,
+                    matches: { red, _, blue in red >= 39 && red < 60 && blue < 65 }
+                )
+            }
+            let artwork = try artworkRange(in: image)
+            // The lossless badge sits between the timeline and pause glyph.
             let transport = try playerInkRange(
-                in: image, x: size.width / 4 - 20, width: 40, range: titleBottom + 70..<size.height - 70,
+                in: image, x: centerX - 20, width: 40, range: titleBottom + 105..<size.height - 60,
                 matches: { red, green, blue in red > 220 && green > 220 && blue > 220 }
             )
-            XCTAssertGreaterThan(artwork.upperBound - artwork.lowerBound, 200)
+            let side = artwork.upperBound - artwork.lowerBound
+            let leading = centerX - side / 2
+            XCTAssertGreaterThan(side, 200)
+            XCTAssertEqual(title.boundingBox.minX * size.width, leading, accuracy: 5)
+            let scrubber = try playerInkRange(
+                in: image, x: centerX - 80, width: 1, range: titleBottom + 35..<titleBottom + 68,
+                matches: { red, _, _ in red > 39 }
+            )
+            let barY = (scrubber.lowerBound + scrubber.upperBound) / 2
+            func checkScrubberEdges(in frame: UIImage) throws {
+                for edge in [leading, leading + side] {
+                    let inset: CGFloat = edge < centerX ? 3 : -3
+                    XCTAssertGreaterThan(try pixel(in: frame, at: .init(x: edge + inset, y: barY))[0], 39)
+                    XCTAssertLessThan(try pixel(in: frame, at: .init(x: edge - inset, y: barY))[0], 39)
+                }
+            }
+            try checkScrubberEdges(in: image)
             XCTAssertEqual(transport.upperBound - transport.lowerBound, 40, accuracy: 3)
             if size.height > size.width {
                 XCTAssertLessThan(transport.lowerBound - titleBottom, 190,
@@ -559,8 +578,16 @@ final class MusicPlayerPresentationTests: XCTestCase {
                                size.height / 2, accuracy: 45,
                                "The artwork and controls must form one centered portrait group")
             } else {
+                XCTAssertGreaterThan(side, 420, "Use the available space above the transport")
                 XCTAssertLessThan(artwork.lowerBound, 110,
                                   "Landscape must retain its existing top-aligned artwork")
+                player.controller.pause()
+                try await Task.sleep(for: .milliseconds(600))
+                let paused = attach(window, name: "Music player paused in landscape")
+                let pausedArt = try artworkRange(in: paused)
+                XCTAssertLessThan(pausedArt.upperBound - pausedArt.lowerBound, side)
+                try checkScrubberEdges(in: paused)
+                player.controller.resume()
             }
         }
     }
