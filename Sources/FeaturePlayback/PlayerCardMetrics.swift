@@ -317,13 +317,15 @@ struct PlayerCardMetrics: Equatable {
             var metrics = interpolate(
                 from: horizontalNarrow,
                 to: horizontalWide,
-                at: tabletop ? 0 : progress(infoPairWidth.map { $0 / 2 } ?? width, in: horizontalBlend)
+                at: progress(infoPairWidth.map { $0 / 2 } ?? width, in: horizontalBlend)
             )
             // Height has the final say. The blend answers "how big should this
             // card be for its width", which on a short landscape screen can still
             // be more than there is room for.
             let ceiling = height * horizontalHeightShare - metrics.contentPadding * 2
-            metrics.contentHeight = tabletop ? 96 : max(min(metrics.contentHeight, ceiling), 96).rounded()
+            // The lower display has room for the compact Info action row below the synopsis.
+            let preferredHeight = tabletop ? max(metrics.contentHeight, 136) : metrics.contentHeight
+            metrics.contentHeight = max(min(preferredHeight, ceiling), 96).rounded()
             if let infoPairWidth {
                 // Size for a possible match, not its arrival or expiry. Keep both
                 // pieces of art only if the Info card also has room for text and actions.

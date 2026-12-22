@@ -58,7 +58,7 @@ public struct PlayerTouchCardStrip: View {
     }
 
     private func setPanel(_ panel: PlayerControls.Category?) {
-        // Resize the playback tiles in the same transaction as the tab row.
+        // Move the transport and the tab row in the same transaction.
         withAnimation(cardCurve) {
             openPanel = panel
             if tabletop { isCardOpen = panel != nil }
@@ -66,7 +66,8 @@ public struct PlayerTouchCardStrip: View {
     }
 
     private var metrics: PlayerCardMetrics {
-        let pairWidth = openPanel == .info && model.songRecognition.isAvailable ? stripWidth : nil
+        // A possible song match sets the height for the whole strip, not just Info.
+        let pairWidth = model.songRecognition.isAvailable ? stripWidth : nil
         return .resolved(forWidth: availableSize.width, height: availableSize.height,
                          infoPairWidth: pairWidth, tabletop: tabletop)
     }
@@ -98,7 +99,7 @@ public struct PlayerTouchCardStrip: View {
             if tabletop {
                 // Reveal the full-size card from the moving tab edge without reflowing its content.
                 Color.clear
-                    .frame(height: isCardOpen ? metrics.cardHeight + 8 : 0)
+                    .frame(maxHeight: isCardOpen ? .infinity : 0)
                     .overlay(alignment: .top) {
                         if let openPanel, isCardOpen {
                             panel(openPanel).padding(.top, 8).transition(.opacity)
@@ -110,6 +111,7 @@ public struct PlayerTouchCardStrip: View {
                     .transition(.scale(scale: 0.94, anchor: .bottom).combined(with: .opacity))
             }
         }
+        .padding(.top, tabletop && isCardOpen ? 8 : 0)
         // NO `.animation(_:value: openPanel)` here, and that is the fix rather
         // than an omission.
         //
@@ -200,11 +202,11 @@ public struct PlayerTouchCardStrip: View {
             HStack(spacing: 8) {
                 ForEach(visibleTabs, id: \.self) { category in
                     tab(category, title: Text(category.title))
-                        .frame(minWidth: tabletop ? max(88, (tabWidth + 8) / CGFloat(visibleTabs.count) - 8) : nil)
                         .accessibilityIdentifier(category.tabAccessibilityID)
                 }
                 if !tabletop { Spacer(minLength: 20) }
             }
+            .frame(minWidth: tabletop ? tabWidth : nil)
         }
         .fixedSize(horizontal: false, vertical: true)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { tabWidth = $0 }
@@ -219,7 +221,12 @@ public struct PlayerTouchCardStrip: View {
             // dismisses — there is no Menu button to fall back on here.
             setPanel(openPanel == category ? nil : category)
         } label: {
-            title
+            if tabletop {
+                title.fixedSize(horizontal: true, vertical: false)
+                    .padding(.horizontal, 10)
+            } else {
+                title
+            }
         }
         .playerTouchTab(selected: openPanel == category)
         .reportSubtitleControlsFrame(in: model.subtitleLayout, region: .tab(String(describing: category)))
@@ -280,6 +287,8 @@ public struct PlayerTouchCardStrip: View {
                     focus: $focus,
                     onClose: { setPanel(nil) }
                 )
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("player-info-panel")
             }
         }
         .modifier(PlayerCardHeight(metrics: metrics))

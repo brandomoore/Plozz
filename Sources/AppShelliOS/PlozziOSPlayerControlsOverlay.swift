@@ -199,7 +199,7 @@ struct PlozziOSPlayerControlsOverlay: View {
                         viewModel: viewModel,
                         showsTransport: controlsVisible || touchGestures.skip != nil,
                         showsUpNext: showsUpNext,
-                        playbackControls: primaryPlaybackControls(compact: !tiled || isCardOpen, tiled: tiled),
+                        playbackControls: primaryPlaybackControls(compact: !tiled, tiled: tiled),
                         timelineOnly: !controlsVisible || (isScrubbing && !tiled),
                         displayedSeconds: isScrubbing
                             ? scrubSeconds
@@ -255,7 +255,7 @@ struct PlozziOSPlayerControlsOverlay: View {
                         availableSize: availableSize,
                         tiled: tiled, onClose: onClose,
                         showsLevels: viewModel.volumeBrightnessGesturesEnabled && !isPlayingElsewhere,
-                        allowsTransportInput: transportInputEnabled
+                        allowsTransportInput: keyboardShortcutsEnabled
                     )
                     .disabled(viewModel.cinemaSession?.isInteracting == true)
                 }
@@ -274,7 +274,7 @@ struct PlozziOSPlayerControlsOverlay: View {
                 PlayerTouchGestureFeedbackView(state: touchGestures)
             }
 
-            if !showsUpNext && showsSegmentSkip {
+            if !showsUpNext && showsSegmentSkip && !(usesTiles && isCardOpen) {
                 segmentSkipButton
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
                     .padding(24)
@@ -547,12 +547,8 @@ struct PlozziOSPlayerControlsOverlay: View {
     }
 
     private var keyboardShortcutsEnabled: Bool {
-        transportInputEnabled && !isCardOpen
-    }
-
-    private var transportInputEnabled: Bool {
         !isPlayingElsewhere && presentedSheet == nil && !nativeMenuPresented
-            && !versionsPresented && !isScrubbing
+            && !versionsPresented && !isCardOpen && !isScrubbing
             && scenePhase == .active
     }
 
@@ -965,6 +961,15 @@ struct PlozziOSPlayerTransport<PlaybackControls: View>: View {
     var showsLevels = false
     var allowsTransportInput = true
     @Environment(\.playerTabletopControls) private var tabletop
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var tileTransition: AnyTransition {
+        guard !reduceMotion else { return .identity }
+        return .asymmetric(
+            insertion: .opacity.animation(.easeOut(duration: 0.16).delay(0.14)),
+            removal: .opacity.animation(.easeOut(duration: 0.08))
+        )
+    }
 
     var body: some View {
         VStack(alignment: .trailing, spacing: 16) {
@@ -1051,14 +1056,17 @@ struct PlozziOSPlayerTransport<PlaybackControls: View>: View {
             .playerCameraSafeRow()
             .playerTouchChromeHidden(!showsHeader)
 
-            if tiled {
-                playbackControls
-                    .tabletopLevels(enabled: showsLevels)
-                    .allowsHitTesting(allowsTransportInput)
-                    .reportSubtitleControlsFrame(in: viewModel.controls.subtitleLayout, region: .centerTransport)
-                    .padding(.top, 8)
+            if !tiled || !isCardOpen {
+                if tiled {
+                    playbackControls
+                        .tabletopLevels(enabled: showsLevels)
+                        .allowsHitTesting(allowsTransportInput)
+                        .reportSubtitleControlsFrame(in: viewModel.controls.subtitleLayout, region: .centerTransport)
+                        .padding(.top, 8)
+                        .transition(tileTransition)
+                }
+                timeline.transition(tiled ? tileTransition : .opacity)
             }
-            timeline
 
             PlayerTouchCardStrip(
                 model: viewModel.controls,
@@ -1081,13 +1089,13 @@ struct PlozziOSPlayerTransport<PlaybackControls: View>: View {
     }
 
     private var timeline: some View {
-        let visible = showsTransport && (tiled || !isCardOpen)
+        let visible = showsTransport && !isCardOpen
         return PlozziOSPlayerTimeline(
             model: viewModel.controls, displayedSeconds: displayedSeconds, isScrubbing: isScrubbing,
             onScrubChanged: onScrubChanged, onScrubEditingChanged: onScrubEditingChanged,
             onInteraction: onInteraction
         )
-            .playerTimelineTile(tabletop: tabletop, scrubbing: tiled && isScrubbing, compact: tiled && isCardOpen)
+            .playerTimelineTile(tabletop: tabletop, scrubbing: tiled && isScrubbing)
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("player-timeline")
             .reportSubtitleControlsFrame(

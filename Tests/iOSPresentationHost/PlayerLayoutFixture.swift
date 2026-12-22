@@ -49,6 +49,7 @@ struct PlayerLayoutFixture: View {
     init() {
         let provider = PlayerLayoutProvider(movie: Self.movie.map { PlaybackRequest(item: $0, streamURL: Self.videoURL) })
         let isContinueWatching = ProcessInfo.processInfo.arguments.contains("--continue-watching-player-fixture")
+        let allTabs = ProcessInfo.processInfo.arguments.contains("--all-player-tabs")
         let item = Self.movie ?? MediaItem(
             id: "layout", title: "Mud", kind: isContinueWatching ? .movie : .episode, seriesID: "series"
         )
@@ -72,7 +73,7 @@ struct PlayerLayoutFixture: View {
             _model = State(initialValue: model)
             return
         }
-        if isContinueWatching {
+        if isContinueWatching || allTabs {
             model.continueWatchingSnapshot = {
                 ["plex", "silo"].map { (accountID: String) in
                     MediaItem(
@@ -120,7 +121,7 @@ struct PlayerLayoutFixture: View {
             model.controls.engineCapabilities.insert(.audioDelay)
         }
         model.controls.infoCard.cast = [MediaPerson(id: "actor", name: "Actor", role: "Character")]
-        if ProcessInfo.processInfo.arguments.contains("--matched-player-song") {
+        if allTabs || ProcessInfo.processInfo.arguments.contains("--matched-player-song") {
             model.controls.infoCard.headline = "Part 1"
             model.controls.infoCard.overview = "An episode with a recognized soundtrack and a full set of player controls."
             model.controls.infoCard.episodeTag = "S1 · E1"
@@ -248,6 +249,14 @@ struct PlayerLayoutFixture: View {
             }
         }
         .task {
+            if ProcessInfo.processInfo.arguments.contains("--all-player-tabs") {
+                await model.load()
+                model.controls.infoCard.chapters = [
+                    .init(start: 0, title: "Opening"), .init(start: 540, title: "The journey")
+                ]
+                model.controls.songRecognition.isAvailable = true
+                return
+            }
             guard chapterScrollFixture else { return }
             await model.load()
             model.controls.duration = 3_600

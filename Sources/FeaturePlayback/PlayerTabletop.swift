@@ -37,10 +37,10 @@ public extension View {
         modifier(TabletopTransportLayout(enabled: enabled, scrubbing: enabled && scrubbing, dismiss: dismiss))
     }
 
-    @ViewBuilder func playerTimelineTile(tabletop: Bool, scrubbing: Bool, compact: Bool = false) -> some View {
+    @ViewBuilder func playerTimelineTile(tabletop: Bool, scrubbing: Bool) -> some View {
         if tabletop {
             padding(.horizontal, 16)
-                .frame(height: (compact ? 44 : 52) + (scrubbing ? 20 : 0))
+                .frame(height: scrubbing ? 72 : 52)
                 .playerPanelBackground(cornerRadius: 14)
                 .padding(.vertical, 8)
         } else {

@@ -61,11 +61,46 @@ final class PlayerLayoutInteractionTests: XCTestCase {
         XCTAssertTrue(play.waitForNonExistence(timeout: 3))
     }
 
+    func testLandscapePlayerPanelsKeepTheSameHeight() {
+        continueAfterFailure = false
+        let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.PresentationHost")
+        defer { app.terminate() }
+        app.launchArguments = ["--player-layout-fixture", "--all-player-tabs", "--capture-player-landscape",
+                               "-AppleLanguages", "(en)"]
+        app.launch()
+        let info = app.buttons["player-tab-info"]
+        XCTAssertTrue(info.waitForExistence(timeout: 10))
+        XCTAssertGreaterThan(app.frame.width, app.frame.height)
+        info.tap()
+        XCTAssertTrue(app.buttons["Restart"].waitForExistence(timeout: 3))
+        let top = info.frame.minY
+        let panel = app.otherElements["player-info-panel"].firstMatch
+        XCTAssertTrue(panel.waitForExistence(timeout: 3))
+        let infoFrame = panel.frame
+        XCTAssertGreaterThan(infoFrame.height, 0)
+        capture(app, name: "Landscape Info")
+        let resume = app.otherElements.matching(NSPredicate(
+            format: "identifier BEGINSWITH %@", "player-continue-watching-"
+        )).firstMatch
+        for (id, card) in [("chapters", app.buttons["player-chapter-1"]),
+                           ("cast", app.buttons["player-cast-face-actor"]),
+                           ("continue-watching", resume)] {
+            let tab = app.buttons["player-tab-\(id)"]
+            tab.tap()
+            XCTAssertTrue(tab.isSelected)
+            XCTAssertEqual(tab.frame.minY, top, accuracy: 1, id)
+            XCTAssertTrue(card.waitForExistence(timeout: 3), id)
+            XCTAssertEqual(card.frame.minY, infoFrame.minY, accuracy: 1, id)
+            XCTAssertEqual(card.frame.height, infoFrame.height, accuracy: 1, id)
+            capture(app, name: "Landscape panel \(id)")
+        }
+    }
+
     func testTabletopTabsRiseAboveCardsAndReturnOnDismissal() {
         continueAfterFailure = false
         let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.PresentationHost")
         defer { app.terminate() }
-        app.launchArguments = ["--player-layout-fixture", "--populated-player", "--tabletop-menu",
+        app.launchArguments = ["--player-layout-fixture", "--populated-player", "--tabletop-menu", "--all-player-tabs",
                                "-AppleLanguages", "(en)"]
         app.launch()
         let info = app.buttons["Info"]
@@ -75,24 +110,27 @@ final class PlayerLayoutInteractionTests: XCTestCase {
         let anchors = [app.buttons["Close player"], playbackOptions(in: app), info, cast]
         let frames = anchors.map(\.frame)
         let original = play.frame
+        let tabs = ["info", "chapters", "cast", "episodes", "playlist", "continue-watching"].map {
+            app.buttons["player-tab-\($0)"]
+        }
+        for tab in tabs {
+            XCTAssertTrue(tab.exists)
+            if app.frame.width >= 669 {
+                XCTAssertTrue(tab.isHittable, tab.identifier)
+                XCTAssertLessThanOrEqual(tab.frame.maxX, app.frame.maxX)
+            }
+        }
         info.tap()
         let timeline = app.descendants(matching: .any)["player-timeline-scrubber"].firstMatch
-        XCTAssertTrue(timeline.isHittable)
-        XCTAssertTrue(play.isHittable)
-        XCTAssertLessThan(play.frame.height, original.height)
-        XCTAssertGreaterThanOrEqual(play.frame.height, 44)
-        XCTAssertLessThan(play.frame.maxY, timeline.frame.minY)
-        XCTAssertLessThan(timeline.frame.maxY, info.frame.minY)
-        let compact = play.frame
+        XCTAssertTrue(play.waitForNonExistence(timeout: 3))
+        XCTAssertFalse(timeline.exists)
         for id in ["tabletop-brightness", "tabletop-volume"] {
-            let level = app.descendants(matching: .any)[id].firstMatch
-            XCTAssertTrue(level.isHittable)
-            XCTAssertEqual(level.frame.height, compact.height, accuracy: 1)
+            XCTAssertFalse(app.descendants(matching: .any)[id].firstMatch.exists)
         }
         let raised = anchors.map(\.frame)
         XCTAssertEqual(raised.prefix(2), frames.prefix(2))
         XCTAssertLessThan(info.frame.minY, frames[2].minY)
-        XCTAssertGreaterThan(info.frame.minY, frames[0].maxY)
+        XCTAssertEqual(info.frame.minY, frames[0].maxY + 8, accuracy: 1)
         XCTAssertEqual(cast.frame.minY, info.frame.minY, accuracy: 1)
         let stats = app.buttons["Playback Info"]
         XCTAssertTrue(stats.isHittable)
@@ -102,12 +140,7 @@ final class PlayerLayoutInteractionTests: XCTestCase {
         XCTAssertTrue(face.waitForExistence(timeout: 3))
         XCTAssertGreaterThan(face.frame.minY, cast.frame.maxY)
         XCTAssertEqual(anchors.map(\.frame), raised)
-        XCTAssertEqual(play.frame, compact)
-        timeline.coordinate(withNormalizedOffset: .init(dx: 0.4, dy: 0.5)).press(
-            forDuration: 0.2, thenDragTo: timeline.coordinate(withNormalizedOffset: .init(dx: 0.7, dy: 0.5))
-        )
-        XCTAssertTrue(face.isHittable)
-        XCTAssertEqual(play.frame, compact)
+        XCTAssertFalse(play.exists)
         cast.tap()
         XCTAssertTrue(play.wait(for: \.frame, toEqual: original, timeout: 3))
         XCTAssertEqual(anchors.map(\.frame), frames)
