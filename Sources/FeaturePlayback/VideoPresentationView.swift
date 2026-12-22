@@ -882,7 +882,7 @@ final class VideoPresentationView: UIView {
                 let depth = 0.35 + 0.65 * projection + 0.25 * closing
                 tabletopFade.frame = CGRect(x: 0, y: translatedPicture.maxY, width: bounds.width, height: bottom * depth)
                 tabletopFade.opacity = Float(projection)
-                layoutMirror(height: bottom * (0.28 + 0.87 * projection + 0.55 * closing),
+                layoutMirror(height: bottom * (0.28 + 1.22 * projection + 0.7 * closing),
                              openness: 1 - projection, sample: sample)
             } else {
                 mirror.removeFromSuperlayer()

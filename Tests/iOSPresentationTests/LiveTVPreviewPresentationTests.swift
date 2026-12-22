@@ -127,7 +127,7 @@ final class LiveTVPreviewPresentationTests: XCTestCase {
         XCTAssertEqual(fade.opacity, 1)
         view.hingeAngle = 128 * .pi / 180
         view.layoutIfNeeded()
-        XCTAssertGreaterThan(mirror.frame.height, fullDepth * 0.9)
+        XCTAssertGreaterThan(mirror.frame.height, fullDepth * 1.2)
         XCTAssertLessThan(mirror.frame.height, uprightHeight)
         let partiallyOpenHeight = mirror.frame.height
         view.hingeAngle = .pi * 5 / 6
