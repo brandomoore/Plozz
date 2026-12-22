@@ -34,6 +34,10 @@ public final class SiloAuthViewModel {
     public private(set) var checkingPIN = false
     public private(set) var pinError: LocalizedStringResource?
     private let server: MediaServer
+    package func portraitURL(for profile: SiloProfile) -> URL? {
+        SiloProvider.resourceURL(profile.avatar_url, relativeTo: server.baseURL)
+    }
+
     private let deviceID: String
     private let service: SiloAuthentication
     private let verificationOnly: Bool

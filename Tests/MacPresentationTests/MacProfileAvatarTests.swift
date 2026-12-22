@@ -7,6 +7,23 @@ import XCTest
 
 @MainActor
 final class MacProfileAvatarTests: XCTestCase {
+    func testChooserRespectsPhotoChoiceAndNeverSubstitutesPlexOwnerForMember() throws {
+        let server = MediaServer(id: "s", name: "Cinema", baseURL: try XCTUnwrap(URL(string: "https://example.invalid")), provider: .plex)
+        let account = Account(server: server, userID: "owner", userName: "Owner", deviceID: "fixture")
+        var profile = Profile(name: "Viewer", linkedAccountID: account.id, plexHomeUserID: "viewer",
+                              plexHomeUserAccountID: account.id)
+        XCTAssertEqual(MacProfilePortraits.source(for: profile, members: [account]),
+                       .init(accountID: account.id, homeUserID: "viewer"))
+        XCTAssertNil(MacProfilePortraits.source(for: profile, members: []))
+        MacAvatarChoice.emoji("🍿", color: nil).apply(to: &profile)
+        XCTAssertNil(MacProfilePortraits.source(for: profile, members: [account]))
+        profile.setAvatarPhoto(nil, source: .init(accountID: account.mediaLinkSourceID, homeUserID: "other"))
+        XCTAssertEqual(MacProfilePortraits.source(for: profile, members: [account]),
+                       .init(accountID: account.id, homeUserID: "other"))
+        profile.avatarPhotoFallbackURL = "https://plex.tv/users/other/avatar?X-Plex-Token=fixture"
+        XCTAssertNil(MacProfileAvatar.publicURL(profile))
+    }
+
     func testEmojiAndSymbolEditsSurviveRestoreAndNameOnlyEdit() throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

@@ -243,6 +243,22 @@ final class ArtworkSettingsTests: XCTestCase {
                        [.remote(selected)], "A single available image stays usable on both screens.")
     }
 
+    func testCachedCardDoesNotDisplaceTheOnlyHighResolutionBackdrop() throws {
+        let hero = try XCTUnwrap(URL(string: "https://library.example.test/backdrop?maxWidth=3840"))
+        let small = try XCTUnwrap(URL(string: "https://library.example.test/backdrop?maxWidth=1280"))
+        let card = ArtworkReference.remote(try XCTUnwrap(URL(string: "https://library.example.test/thumb")))
+        let item = MediaItem(id: "movie", title: "Movie", kind: .movie, backdropURL: small, heroBackdropURL: hero,
+                             artworkSelections: [
+                                .init(placement: .landscapeCard, references: [card]),
+                                .init(placement: .detailBackdrop, references: [card, .remote(hero)])
+                             ])
+        for preference in ArtworkPreference.allCases {
+            let settings = ArtworkSettings(preference: preference)
+            XCTAssertEqual(settings.artworkReferences(for: item, placement: .detailBackdrop, in: .details),
+                           [.remote(hero), .remote(small), card])
+        }
+    }
+
     func testProfileTransferAndSyncedResetDoNotRepeatLegacyMigration() throws {
         let name = "ArtworkSettingsTests.\(UUID())"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: name))

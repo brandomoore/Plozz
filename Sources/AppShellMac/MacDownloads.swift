@@ -287,7 +287,6 @@ private struct MacDownloadsActions: View {
                             .frame(maxWidth: DownloadLayout.maximumWidth)
                             .frame(maxWidth: .infinity)
                             .modifier(MacDetailEntrance())
-                            .background { MacPageBackground(settings: true) }
                             .navigationTitle("Download Settings")
                             .onAppear { showingPage = true }
                             .onDisappear { showingPage = false }

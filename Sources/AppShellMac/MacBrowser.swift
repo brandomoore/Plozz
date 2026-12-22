@@ -22,7 +22,7 @@ struct MacProfilePicker: View {
         Picker("Profile", selection: Binding(get: { session.profileID }, set: { session.select(profile: $0) })) {
             ForEach(session.selectableProfiles, id: \.id) { profile in
                 Label { Text(verbatim: profile.name) } icon: {
-                    MacProfileAvatar.menuImage(for: profile)
+                    MacProfileAvatar.menuImage(for: profile, photo: session.portraits[profile])
                 }.tag(profile.id)
             }
         }
@@ -202,7 +202,7 @@ struct MacBrowser: View {
                         Text(verbatim: profile?.name ?? library.account.userName)
                             .font(.headline)
                     } icon: {
-                        if let profile { MacProfileAvatar.menuImage(for: profile) }
+                        if let profile { MacProfileAvatar.menuImage(for: profile, photo: session.portraits[profile]) }
                         else { Image(systemName: "person.crop.circle") }
                     }
                 }
@@ -1618,15 +1618,11 @@ struct MacEpisodeArtwork: Equatable {
     let candidates: [ArtworkReference]
     let blurred: Bool
 
-    init(hero item: MediaItem, spoilers: SpoilerSettings, detail: Bool = false) {
-        let placement: ArtworkPlacement = detail ? .detailBackdrop : .homeHero
-        let candidates: [ArtworkReference]
-        if item.artworkSelections.contains(where: { $0.placement == placement }) {
-            candidates = item.artworkReferences(for: placement)
-        } else {
-            candidates = (item.heroBackdropURL ?? item.backdropURL ?? item.fallbackArtworkURL).map { [.remote($0)] } ?? []
-        }
-        self.init(item, candidates: candidates, spoilers: spoilers)
+    @MainActor init(hero item: MediaItem, session: MacSession, detail: Bool = false) {
+        let settings = session.viewer?.cards.artwork ?? .default
+        let candidates = settings.artworkReferences(for: item, placement: detail ? .detailBackdrop : .homeHero,
+                                                     in: detail ? .details : .home)
+        self.init(item, candidates: candidates, spoilers: session.spoilers)
     }
 
     init(_ item: MediaItem, candidates: [ArtworkReference], spoilers: SpoilerSettings, portrait: Bool = false) {
@@ -1744,7 +1740,7 @@ struct MacHero: View {
 
     var body: some View {
         let spoilers = session.spoilers
-        let artwork = MacEpisodeArtwork(hero: item, spoilers: spoilers, detail: detail)
+        let artwork = MacEpisodeArtwork(hero: item, session: session, detail: detail)
         let target = libraryTarget ?? item
         let trailer = session.ambient.trailer
         let showingTrailer = ambientEnabled && slide == nil &&
@@ -1796,42 +1792,47 @@ struct MacHero: View {
             .modifier(MacHeroPull())
             .allowsHitTesting(false)
             .overlay(alignment: .bottomLeading) {
-                VStack(alignment: .leading, spacing: 12) {
-                    let credits = hero.discoveryAttributionSources(for: item)
-                    if !detail, !credits.isEmpty {
-                        Text(verbatim: credits.map(\.displayName).joined(separator: " · ")).font(.subheadline)
-                    }
-                    MacHeroMetadata(item: target, detail: detail, spoilers: spoilers,
-                                    ratings: ratings, logoSize: logoSize, textSize: textSize, version: version,
-                                    familyGuidanceAge: preferences.headerFamilyGuidanceAge(
-                                        from: item.familyGuidance?.recommendedAge, hidesRatings: hidesRatings))
-                    HStack(spacing: 12) {
-                        if [.movie, .episode, .video, .series, .season].contains(target.kind),
-                           target.heroCTA(seerConnected: false) == .play, !target.opensExternalSource, !target.isUpcomingUnaired {
-                            MacHeroPlay(item: target, detail: detail, version: version, quality: quality)
-                                .id(target.stablePresentationID)
+                HStack(alignment: .bottom, spacing: 32) {
+                    VStack(alignment: .leading, spacing: 12) {
+                        let credits = hero.discoveryAttributionSources(for: item)
+                        if !detail, !credits.isEmpty {
+                            Text(verbatim: credits.map(\.displayName).joined(separator: " · ")).font(.subheadline)
                         }
-                        if detail {
-                            detailActions
-                        } else {
-                            if let owner = session.library?.source(item.sourceAccountID), owner.supportsFavorites,
-                               item.sourceAccountID != nil || owner.canToggleFavorite(item),
-                               [.movie, .series].contains(item.watchlistSubject.kind),
-                               owner.universal != nil || owner.provider.kind != .plex || item.providerIDs["PlexGuid"] != nil || item.seriesID != nil {
-                                MacHeroWatchlist(owner: owner, item: item).id(item.stablePresentationID)
+                        MacHeroMetadata(item: target, detail: detail, spoilers: spoilers,
+                                        ratings: ratings, logoSize: logoSize, textSize: textSize, version: version,
+                                        familyGuidanceAge: preferences.headerFamilyGuidanceAge(
+                                            from: item.familyGuidance?.recommendedAge, hidesRatings: hidesRatings))
+                        HStack(spacing: 12) {
+                            if [.movie, .episode, .video, .series, .season].contains(target.kind),
+                               target.heroCTA(seerConnected: false) == .play, !target.opensExternalSource, !target.isUpcomingUnaired {
+                                MacHeroPlay(item: target, detail: detail, version: version, quality: quality)
+                                    .id(target.stablePresentationID)
+                            }
+                            if detail {
+                                detailActions
+                            } else {
+                                if let owner = session.library?.source(item.sourceAccountID), owner.supportsFavorites,
+                                   item.sourceAccountID != nil || owner.canToggleFavorite(item),
+                                   [.movie, .series].contains(item.watchlistSubject.kind),
+                                   owner.universal != nil || owner.provider.kind != .plex || item.providerIDs["PlexGuid"] != nil || item.seriesID != nil {
+                                    MacHeroWatchlist(owner: owner, item: item).id(item.stablePresentationID)
+                                        .fixedSize()
+                                }
+                                NavigationLink(value: MacTitleRoute(item: target, opensSeries: true)) { Label("Details", systemImage: "info.circle") }
+                                    .modifier(MacHeroButton(.icon))
+                                    .labelStyle(.iconOnly)
+                                    .help("Details")
                                     .fixedSize()
                             }
-                            NavigationLink(value: MacTitleRoute(item: target, opensSeries: true)) { Label("Details", systemImage: "info.circle") }
-                                .modifier(MacHeroButton(.icon))
-                                .labelStyle(.iconOnly)
-                                .help("Details")
-                                .fixedSize()
                         }
+                        .environment(\.macHeroControlSize, MacHeroButtonMetrics.controlSize)
+                        .layoutPriority(1)
                     }
-                    .environment(\.macHeroControlSize, MacHeroButtonMetrics.controlSize)
-                    .layoutPriority(1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    if detail, detailWidth >= 920, !spoilers.shouldHideText(for: target) {
+                        MacHeroCredits(item: target, textSize: textSize, width: min(280, detailWidth * 0.24))
+                    }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, MacPageLayout.inset)
                 .padding(.bottom, detail ? 24 : 40)
                 .opacity(foregroundVisible ? 1 : 0)
@@ -1875,6 +1876,12 @@ struct MacHeroCopy {
         return badges.isEmpty ? first.technicalBadges : badges
     }
 
+    static func safeMetadata(_ item: MediaItem) -> MediaItem {
+        var metadata = item
+        if let runtime = item.runtime, !runtime.isFinite || runtime >= Double(Int.max) { metadata.runtime = nil }
+        return metadata
+    }
+
     init(item: MediaItem, detail: Bool, spoilers: SpoilerSettings) {
         let hidden = spoilers.shouldHideText(for: item)
         if hidden {
@@ -1885,8 +1892,7 @@ struct MacHeroCopy {
         }
         logoURL = hidden ? nil : item.logoURL
 
-        var metadata = item
-        if let runtime = item.runtime, !runtime.isFinite || runtime >= Double(Int.max) { metadata.runtime = nil }
+        let metadata = Self.safeMetadata(item)
         details = ([item.seasonEpisodeLabel].compactMap { $0 } + metadata.metadataComponents(maxGenres: 0))
             .joined(separator: "  ·  ")
         genres = hidden ? "" : GenreDisplayFormatter.displayNames(for: Array(item.genres.prefix(3))).joined(separator: "  ·  ")
@@ -1902,6 +1908,42 @@ struct MacHeroCopy {
         }
         summary = candidates.lazy.compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
             .first { !$0.isEmpty }.map { $0.contains("[") ? $0.overviewPlainText : $0 }
+    }
+}
+
+private struct MacHeroCredits: View {
+    let item: MediaItem
+    let textSize: HeroTextSize
+    let width: CGFloat
+    @Environment(\.themePalette) private var palette
+    @ScaledMetric(relativeTo: .subheadline) private var pointSize: CGFloat = 13
+
+    var body: some View {
+        let root = HeroPresentation(item: MacHeroCopy.safeMetadata(item), artworkStyle: .landscape, surface: .detail)
+        let stars = !root.isAnime && [.movie, .series].contains(root.kind) ? root.starringNames : []
+        let directors = !root.isAnime && root.kind == .movie ? root.directorNames : []
+        let studios = root.isAnime ? root.studios : []
+        let material = root.isAnime ? root.sourceMaterial : nil
+        if !stars.isEmpty || !directors.isEmpty || !studios.isEmpty || material != nil {
+            VStack(alignment: .leading, spacing: 7) {
+                credit("Starring", stars)
+                credit("Director", directors)
+                credit("Studio", studios)
+                if let material { credit("Based on", [material]) }
+            }
+            .font(.system(size: pointSize * textSize.scale, weight: .medium))
+            .frame(width: width, alignment: .trailing)
+            .shadow(color: (palette.isLight ? Color.white : .black).opacity(0.65), radius: 3, y: 1)
+            .allowsHitTesting(false)
+        }
+    }
+
+    @ViewBuilder private func credit(_ label: LocalizedStringResource, _ names: [String]) -> some View {
+        if !names.isEmpty {
+            (Text(label).foregroundStyle(palette.secondaryText) + Text(verbatim: " " + names.formatted()).foregroundStyle(palette.primaryText))
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+        }
     }
 }
 
@@ -1922,8 +1964,10 @@ struct MacHeroMetadata: View {
     var body: some View {
         let copy = MacHeroCopy(item: item, detail: detail, spoilers: spoilers)
         let font = Font.system(size: bodySize * textSize.scale)
+        let copyWidth = detail ? 480 : max(420, 320 * logoSize.scale)
         VStack(alignment: .leading, spacing: 9) {
             MacHeroWordmark(title: copy.title, url: copy.logoURL, size: logoSize)
+                .frame(maxWidth: copyWidth, alignment: .leading)
                 .font(.system(size: titleSize * textSize.scale, weight: .bold))
                 .accessibilityAddTraits(.isHeader)
             let certificate = showsContentRatings ? item.ratingBadge : nil
@@ -1938,11 +1982,13 @@ struct MacHeroMetadata: View {
                     }
                 }
                 .lineLimit(1)
+                .frame(maxWidth: copyWidth, alignment: .leading)
             }
             if let summary = copy.summary {
                 Text(verbatim: summary)
                     .font(font).lineSpacing(2)
                     .lineLimit(textSize.descriptionLineLimit(base: detail ? 3 : 2))
+                    .frame(maxWidth: copyWidth, alignment: .leading)
                     .help(summary)
             }
             MacHeroBadges(ratings: ratings, familyGuidanceAge: familyGuidanceAge,
@@ -1953,7 +1999,7 @@ struct MacHeroMetadata: View {
         }
         .foregroundStyle(palette.primaryText)
         .shadow(color: (palette.isLight ? Color.white : .black).opacity(0.65), radius: 3, y: 1)
-        .frame(maxWidth: detail ? 480 : max(420, 320 * logoSize.scale), alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

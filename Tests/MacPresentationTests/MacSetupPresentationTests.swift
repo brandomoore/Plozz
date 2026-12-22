@@ -256,23 +256,67 @@ final class MacSetupPresentationTests: XCTestCase {
         }
     }
 
+    func testCompactBackgroundUsesTheSameMeshScaleAsHome() throws {
+        func renderBackground(_ size: CGSize) throws -> NSBitmapImageRep {
+            let host = NSHostingView(rootView: MacPageBackground()
+                .environment(\.themePalette, .dark).environment(\.gradientBackgroundsEnabled, true))
+            host.sizingOptions = []
+            let window = offscreenWindow(size: size)
+            window.contentView = host
+            window.orderBack(nil)
+            defer { window.close() }
+            return try renderedShelf(host)
+        }
+        let home = try renderBackground(MacRootView.defaultWindowSize)
+        let sheet = try renderBackground(.init(width: 360, height: 276))
+        let dx = (home.pixelsWide - sheet.pixelsWide) / 2
+        let dy = (home.pixelsHigh - sheet.pixelsHigh) / 2
+        for x in [12, sheet.pixelsWide - 12] {
+            for y in [12, sheet.pixelsHigh - 12] {
+                let actual = try XCTUnwrap(sheet.colorAt(x: x, y: y)?.usingColorSpace(.sRGB))
+                let expected = try XCTUnwrap(home.colorAt(x: x + dx, y: y + dy)?.usingColorSpace(.sRGB))
+                XCTAssertEqual(actual.redComponent, expected.redComponent, accuracy: 0.01)
+                XCTAssertEqual(actual.greenComponent, expected.greenComponent, accuracy: 0.01)
+                XCTAssertEqual(actual.blueComponent, expected.blueComponent, accuracy: 0.01)
+            }
+        }
+    }
+
     func testProfileChooserKeepsRoundAvatarsAndPINWithoutOnboardingBranding() async throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let profiles = ProfileStore(defaults: defaults)
-        let locked = Profile(name: "Morgan", avatarSymbol: "moon.stars.fill", colorIndex: 23,
+        var locked = Profile(name: "Morgan", avatarSymbol: "moon.stars.fill", colorIndex: 23,
                              lock: try XCTUnwrap(ProfileLock.make(pin: "1234", iterations: 10)))
+        let portrait = LinearGradient(colors: [.indigo, .pink], startPoint: .topLeading, endPoint: .bottomTrailing)
+            .frame(width: 240, height: 240)
+            .overlay { Text(verbatim: "🧑🏽‍🚀").font(.system(size: 166)) }
+        let bytes = try XCTUnwrap(ImageRenderer(content: portrait).nsImage?.tiffRepresentation)
+        let server = try LoopbackHTTPServer { request in
+            guard request.target.hasPrefix("/Users/viewer/Images/Primary") else { return .init(status: 404) }
+            return .init(headers: ["Content-Type": "image/tiff"], body: bytes)
+        }
+        addTeardownBlock { await server.stop() }
+        let store = AccountStore(secureStore: InMemorySecureStore())
+        let source = MediaServer(id: suite, name: "Cinema", baseURL: try await server.start(), provider: .jellyfin)
+        let account = try store.registerAuthenticatedSession(.init(server: source, userID: "viewer", userName: "Morgan",
+                                                                   deviceID: "test", accessToken: "fixture")).account
+        locked.setAvatarPhoto(nil, source: .init(accountID: account.id))
         let household = [Profile(id: ProfileStore.defaultProfileID, name: "Alex", avatarSymbol: "film.fill", colorIndex: 5),
                          locked, Profile(name: "Sam", avatarEmoji: "🍿", avatarEmojiColorIndex: 13)]
         profiles.saveProfiles(household)
         profiles.setFirstRunProfileSetupComplete(true)
         for profile in household { profiles.setActiveAccountIDs([], forProfile: profile.id) }
+        profiles.setActiveAccountIDs([account.id], forProfile: locked.id)
         let session = MacSession(defaults: defaults, initialVolume: 0)
-        session.restore { AccountStore(secureStore: InMemorySecureStore()) }
+        session.restore { store }
+        await session.portraits.load(session)
+        XCTAssertNotNil(session.portraits[locked])
+        XCTAssertNil(session.library)
         XCTAssertNil(session.viewer)
         let model = ThemeSettingsModel(store: ThemeSettingsStore(defaults: defaults))
-        model.gradientEnabled = false
+        model.gradientEnabled = true
         let host = NSHostingView(rootView: MacWelcome().environment(session).defaultAppStorage(defaults)
             .environment(\.locale, Locale(identifier: "en_US")).macAppearance(model))
         host.sizingOptions = []
@@ -294,8 +338,43 @@ final class MacSetupPresentationTests: XCTestCase {
                 try click(window, at: .init(x: name.x, y: name.y + 68))
                 try await waitFor("Locked avatar bypassed the PIN prompt") { session.unlockRequest?.profile.id == locked.id }
                 XCTAssertNil(session.viewer)
+                let request = try XCTUnwrap(session.unlockRequest)
+                try await render("Chooser-PIN", size: .init(width: 360, height: 276), scheme: .dark) {
+                    MacProfilePIN(request: request).environment(session)
+                }
             }
         }
+    }
+
+    func testPlexChooserShowsTheHomeUsersOwnPhotoAndSelectsTheRightIdentity() async throws {
+        let suite = UUID().uuidString
+        let account = Account(server: .init(id: suite, name: "Cinema", baseURL: try XCTUnwrap(URL(string: "https://example.invalid")),
+                                            provider: .plex), userID: "owner", userName: "Owner", deviceID: "test")
+        let portrait = Color.cyan.frame(width: 128, height: 128).overlay { Text(verbatim: "🐳").font(.system(size: 84)) }
+        let bytes = try XCTUnwrap(ImageRenderer(content: portrait).nsImage?.tiffRepresentation)
+        let server = try LoopbackHTTPServer { _ in .init(headers: ["Content-Type": "image/tiff"], body: bytes) }
+        addTeardownBlock { await server.stop() }
+        let photo = try await server.start()
+        let choices = [PlexHomeUser(id: "owner", name: "Alex", requiresPIN: true, isAdmin: true),
+                       PlexHomeUser(id: "family", name: "Morgan", requiresPIN: true, avatarURL: photo),
+                       PlexHomeUser(id: "child", name: "Sam", requiresPIN: false, isRestricted: true)]
+        var selected: String?
+        let host = NSHostingView(rootView: MacPlexUserChoices(account: account, users: choices) { selected = $0.id }
+            .padding(16).frame(width: 416, height: 272).background { MacPageBackground() }
+            .environment(\.themePalette, .dark).environment(\.colorScheme, .dark))
+        host.sizingOptions = []
+        let window = offscreenWindow(size: .init(width: 416, height: 272))
+        window.contentView = host
+        window.orderBack(nil)
+        defer { window.close() }
+        try await waitFor("Member photo did not replace the initial") {
+            let image = try renderedShelf(host)
+            let pixel = try XCTUnwrap(image.colorAt(x: image.pixelsWide * 56 / 416, y: image.pixelsHigh * 118 / 272)?.usingColorSpace(.sRGB))
+            return pixel.blueComponent > pixel.redComponent + 0.25
+        }
+        let name = try await renderedPoint("Morgan", in: host, capture: "Plex-chooser")
+        try click(window, at: name)
+        XCTAssertEqual(selected, "family")
     }
 
     private struct Discovery: ServerDiscovering {

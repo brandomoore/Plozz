@@ -3121,9 +3121,7 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
     /// card-level item legitimately has a pool of one; the single-item detail fetch
     /// raises the limit and is where the second picture actually comes from.
     ///
-    /// The item's `Thumb` joins the pool last. It is landscape and is a genuinely
-    /// different frame, but it is a promo still rather than a chosen backdrop, so it
-    /// is only ever reached by a title that has no second backdrop at all.
+    /// Movie and series Thumb images are landscape cards, not alternate backdrops.
     ///
     /// Ranking and the home/detail split are ``HeroArtworkPlanner``'s, shared with
     /// Plex and the share so a title behaves the same way on every backend.
@@ -3158,7 +3156,7 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
                 )
             )
         }
-        if let thumb = dto.ImageTags?["Thumb"],
+        if landscape.isEmpty, let thumb = dto.ImageTags?["Thumb"],
            let url = client.imageURL(itemID: dto.Id, kind: .thumb, maxWidth: 3840, tag: thumb) {
             candidates.append(
                 HeroArtworkCandidate(reference: .remote(url), origin: .server, text: .unknown, score: -1000)

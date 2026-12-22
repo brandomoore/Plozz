@@ -3,6 +3,7 @@ import CoreModels
 import CoreNetworking
 import FeatureAuthCore
 import ProviderPlex
+import SharedRendering
 import SwiftUI
 
 /// Never replace the household login in AccountStore with a Home user's credentials.
@@ -32,6 +33,7 @@ final class MacPlexHome {
         let members: [Account]
         var grants: [String: MacPlexGrant] = [:]
         var choices: [PlexHomeUser] = []
+        var pinUser: PlexHomeUser?
         var selections: [String: String] = [:]
         init(selection: MacSession.Selection, members: [Account]) {
             self.selection = selection
@@ -81,7 +83,10 @@ final class MacPlexHome {
                   !profile.isKids || binding != nil || imported != nil || user.isRestricted,
                   let ownerToken = store.plexAccountToken(for: account.id) else { throw AppError.accessRestricted }
             let response = challenge == account && user.requiresPIN ? pin : nil
-            if user.requiresPIN && response == nil { return account }
+            if user.requiresPIN && response == nil {
+                request.pinUser = user
+                return account
+            }
             let auth = client(store.deviceID())
             let token = try await auth.switchHomeUser(uuid: user.id, pin: response, authToken: ownerToken)
             try check()
@@ -90,8 +95,42 @@ final class MacPlexHome {
             try check()
             guard store.plexAccountToken(for: account.id) == ownerToken else { throw AppError.accessRestricted }
             request.grants[account.id] = .init(source: account, user: user, discoverToken: token, serverToken: serverToken)
+            request.pinUser = nil
         }
         return nil
+    }
+}
+
+struct MacPlexUserChoices: View {
+    let account: Account
+    let users: [PlexHomeUser]
+    let select: (PlexHomeUser) -> Void
+
+    var body: some View {
+        ScrollView {
+            LazyVStack(spacing: 8) {
+                ForEach(users) { user in
+                    Button { select(user) } label: {
+                        HStack(spacing: 12) {
+                            MacServerPortrait(name: user.name, url: account.homePhotoURL(userID: user.id, fallback: user.avatarURL),
+                                              source: .init(accountID: account.id, homeUserID: user.id))
+                            Text(verbatim: user.name).font(.headline).lineLimit(2)
+                            Spacer(minLength: 4)
+                            if user.requiresPIN { Image(systemName: "lock.fill").foregroundStyle(.secondary) }
+                            Image(systemName: "chevron.forward").foregroundStyle(.tertiary)
+                        }
+                        .padding(.horizontal, 4)
+                        .contentShape(.rect)
+                    }
+                    .buttonStyle(MacCardButtonStyle())
+                    .accessibilityLabel(Text(verbatim: user.name))
+                    .accessibilityValue(Text("Locked"), isEnabled: user.requiresPIN)
+                }
+            }
+            .padding(6)
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .frame(height: min(242, CGFloat(users.count) * 76 + 12))
     }
 }
 
@@ -105,21 +144,29 @@ struct MacPlexUnlock: View {
 
     var body: some View {
         VStack(spacing: 16) {
-            Text(verbatim: request.selection.target.name).font(.title2)
+            let profile = request.selection.target
+            if request.choices.isEmpty {
+                if let user = request.pinUser, let challenge {
+                    MacServerPortrait(name: user.name, url: challenge.homePhotoURL(userID: user.id, fallback: user.avatarURL),
+                                      source: .init(accountID: challenge.id, homeUserID: user.id), size: 80)
+                } else {
+                    MacProfileAvatar(profile: profile, size: 80, photo: session.portraits[profile])
+                }
+                Text(verbatim: request.pinUser?.name ?? profile.name).font(.title2.bold())
+            } else {
+                Text("Which Plex user are you?").font(.title.bold()).accessibilityAddTraits(.isHeader)
+            }
             if running { ProgressView() }
             else if let challenge {
-                Text(verbatim: challenge.server.name)
+                Text(verbatim: challenge.server.name).foregroundStyle(.secondary)
                 if request.choices.isEmpty {
                     SecureField("Plex PIN", text: $pin).textFieldStyle(.roundedBorder)
                 } else {
-                    Text("Which Plex user are you?")
-                    List(request.choices) { user in
-                        Button {
-                            request.selections[challenge.id] = user.id
-                            request.choices = []
-                            running = true
-                        } label: { Text(verbatim: user.name) }.buttonStyle(.plain)
-                    }.frame(height: 180)
+                    MacPlexUserChoices(account: challenge, users: request.choices) { user in
+                        request.selections[challenge.id] = user.id
+                        request.choices = []
+                        running = true
+                    }
                 }
             }
             if failed { Text("Couldn’t unlock this profile.") }
@@ -132,7 +179,9 @@ struct MacPlexUnlock: View {
                 }
             }
         }
-        .padding(24).frame(width: 360)
+        .multilineTextAlignment(.center)
+        .padding(24).frame(width: 416)
+        .background { MacPageBackground() }
         .interactiveDismissDisabled()
         .task(id: running) {
             guard running else { return }

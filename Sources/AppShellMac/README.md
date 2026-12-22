@@ -87,6 +87,9 @@ and inset preview use the same `CardGeometry` as mobile Settings. Artwork
 clips, player rollovers and selection borders use the same continuous shape.
 Profile pictures can use categorized symbols, emoji, colors or photos from
 eligible connected accounts. Account photos are stored as local thumbnails.
+The profile chooser resolves synced pictures without switching viewers. A
+Plex Home member uses their own portrait, not the server owner's. Profile
+photos carry through to the PIN prompt; a missing picture never blocks selection.
 
 On Continue Watching cards, **Details** opens the episode's series, just like
 **Go to Show**. **Play** and **Start Over** still target the episode.
@@ -165,6 +168,10 @@ leaving room for the previous-page arrow. Browse actions use the hero's
 control size. The header keeps actions together and moves them below
 the title when space is tight. Use `macRailHeading()` for
 sections within a page. Full-bleed heroes keep their artwork edge to edge.
+Hero facts and badges use the available width independently of the synopsis.
+Wide detail heroes place cast and director credits beside the actions, with
+studio and source information for anime. Narrow windows keep the actions and
+let badges wrap rather than shrinking them.
 
 Sidebar and Settings selections crossfade the content pane. Each sidebar
 destination keeps its own navigation history. You can leave an album or a
@@ -567,7 +574,9 @@ Below the sidebar divider, the gear opens Settings (Command-comma) and
 the profile picture opens profile and server actions.
 The sidebar, profile footer and content share one window background that
 extends behind the native window controls. **Gradient Backgrounds** uses
-the theme mesh across the whole window. Turn it off for a solid color.
+the theme mesh across the whole window. Smaller windows and sheets show
+the center of the same Home-sized mesh. Pushed pages inherit the window
+background instead of drawing a new one. Turn it off for a solid color.
 On macOS 26 and later, Home and detail artwork extends behind the
 translucent sidebar as each image loads. Reducing transparency turns off
 the reflection.

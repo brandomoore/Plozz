@@ -441,7 +441,7 @@ struct MacHomeCarousel: View {
             cancelSlide()
             commit(id)
         } else {
-            let artwork = MacEpisodeArtwork(hero: item, spoilers: session.spoilers)
+            let artwork = MacEpisodeArtwork(hero: item, session: session)
             selections.append(Selection(target: id, forward: forward, artwork: artwork,
                                         lookup: lookup(item, artwork), owner: session.library?.artwork.id, automatic: automatic))
         }
@@ -459,7 +459,7 @@ struct MacHomeCarousel: View {
         for case let .networkFile(file) in request.artwork.candidates {
             guard let library = session.library, library.shares?.artwork.owner(for: file, in: library) != nil else { return false }
         }
-        return MacEpisodeArtwork(hero: item, spoilers: session.spoilers) == request.artwork
+        return MacEpisodeArtwork(hero: item, session: session) == request.artwork
     }
 
     private func prepare(_ request: Selection, bitmap: CGImage?) {

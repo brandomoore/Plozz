@@ -41,7 +41,13 @@ struct MacPageBackground: View {
     var body: some View {
         Group {
             if gradient {
-                ThemeMesh.mesh(colors: ThemeMesh.meshColors(tint: nil, palette: palette))
+                // Smaller surfaces show the center of Home's mesh, not a compressed copy.
+                let canvas = MacRootView.defaultWindowSize
+                Color.clear.overlay {
+                    ThemeMesh.mesh(colors: ThemeMesh.meshColors(tint: nil, palette: palette))
+                        .frame(minWidth: canvas.width, minHeight: canvas.height)
+                }
+                .clipped()
             } else {
                 settings ? palette.settingsBackground : palette.backgroundBase
             }
@@ -96,17 +102,18 @@ private struct MacSetupProfiles: View {
         let profiles = session.selectableProfiles
         let layout = ProfilePickerGridLayout(width: width, itemCount: profiles.count,
                                              usesAccessibleText: dynamicTypeSize.isAccessibilitySize, horizontalInset: 0)
-        VStack(spacing: 36) {
+        VStack(spacing: 24) {
             Text(profiles.count > 1 ? "Who’s watching?" : "Profiles")
-                .font(.title.bold()).foregroundStyle(palette.primaryText).accessibilityAddTraits(.isHeader)
+                .font(.largeTitle.bold()).foregroundStyle(palette.primaryText).accessibilityAddTraits(.isHeader)
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: layout.columnSpacing, alignment: .top),
                                      count: layout.columnCount), spacing: 24) {
                 ForEach(profiles) { profile in
                     Button { session.select(profile: profile.id) } label: {
-                        VStack(spacing: 10) {
-                            MacProfileAvatar(profile: profile, size: layout.avatarSize)
+                        VStack(spacing: 14) {
+                            MacProfileAvatar(profile: profile, size: layout.avatarSize, photo: session.portraits[profile])
+                                .overlay { Circle().strokeBorder(.primary.opacity(0.12)) }
                             ProfileNameLabel(profile: profile)
-                                .font(.headline).foregroundStyle(palette.primaryText)
+                                .font(.title3.weight(.medium)).foregroundStyle(palette.primaryText)
                                 .multilineTextAlignment(.center)
                                 .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
                                 .fixedSize(horizontal: false, vertical: true)
@@ -114,12 +121,28 @@ private struct MacSetupProfiles: View {
                         .frame(maxWidth: .infinity)
                         .contentShape(.rect)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(MacProfileChoiceStyle())
                     .help(Text(verbatim: profile.name))
                 }
             }
             .frame(maxWidth: min(layout.contentWidth, CGFloat(layout.columnCount) * 156))
         }
+    }
+}
+
+private struct MacProfileChoiceStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var hovered = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .padding(.vertical, 10)
+            .background(.primary.opacity(configuration.isPressed ? 0.12 : hovered ? 0.07 : 0),
+                        in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .contentShape(.focusEffect, RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .scaleEffect(reduceMotion ? 1 : configuration.isPressed ? 0.98 : hovered ? 1.035 : 1)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: hovered)
+            .onHover { hovered = $0 }
     }
 }
 
@@ -610,7 +633,7 @@ struct MacFirstRun: View {
                     .buttonBorderShape(.roundedRectangle(radius: 12))
                 case .lockOffer:
                     VStack(spacing: 12) {
-                        MacProfileAvatar(profile: profile, size: 88)
+                        MacProfileAvatar(profile: profile, size: 88, photo: session.portraits[profile])
                         Label { Text(ProfileLockCopy.title) } icon: { Image(systemName: profile.isLocked ? "lock.fill" : "lock") }
                             .font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
                         Text(verbatim: profile.name).font(.headline)
@@ -681,7 +704,7 @@ struct MacProfileEditor: View {
             VStack(spacing: 12) {
                 HStack(spacing: 20) {
                     VStack {
-                        MacProfileAvatar(profile: avatar, size: 100)
+                        MacProfileAvatar(profile: avatar, size: 100, photo: session.portraits[avatar])
                         Text("Name").font(.subheadline.weight(.semibold)).foregroundStyle(palette.secondaryText)
                             .accessibilityHidden(true)
                         TextField("Name", text: $name).labelsHidden().textFieldStyle(.roundedBorder)

@@ -464,7 +464,7 @@ private struct MacSettingsIdentity: View {
 
     var body: some View {
         let identity = HStack(spacing: 8) {
-            MacProfileAvatar(profile: profile, size: 28)
+            MacProfileAvatar(profile: profile, size: 28, photo: session.portraits[profile])
             Text(verbatim: profile.name).font(.headline).lineLimit(1)
             Spacer(minLength: 0)
         }

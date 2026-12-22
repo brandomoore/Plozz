@@ -723,14 +723,15 @@ struct MacSiloForm: View {
                               method: .silo(address: model.verificationURL, match: match))
                 .id(expiresAt)
         case .profiles(let profiles):
-            MacProviderSheet(title: Text("Choose a profile"), height: 220, provider: .silo) {
+            MacProviderSheet(title: Text("Choose a profile"), height: min(256, CGFloat(profiles.count) * 84), provider: .silo) {
                 ForEach(profiles) { profile in
                     Button { model.select(profile) } label: {
-                        HStack {
-                            Label { Text(verbatim: profile.name) } icon: {
-                                Image(systemName: profile.has_pin ? "lock.fill" : "person.fill")
-                            }
+                        HStack(spacing: 12) {
+                            MacServerPortrait(name: profile.name, url: model.portraitURL(for: profile),
+                                              source: .init(accountID: profile.id))
+                            Text(verbatim: profile.name).font(.headline)
                             Spacer()
+                            if profile.has_pin { Image(systemName: "lock.fill").foregroundStyle(.secondary) }
                             Image(systemName: "chevron.forward").foregroundStyle(.secondary).accessibilityHidden(true)
                         }.padding(6).contentShape(.rect)
                     }
@@ -739,7 +740,9 @@ struct MacSiloForm: View {
                 }
             } actions: {}
         case .pin(let profile):
-            MacProviderSheet(title: Text(verbatim: profile.name), provider: .silo) {
+            MacProviderSheet(title: Text(verbatim: profile.name), height: 176, provider: .silo) {
+                MacServerPortrait(name: profile.name, url: model.portraitURL(for: profile),
+                                  source: .init(accountID: profile.id), size: 64)
                 SecureField("PIN", text: $pin).disabled(model.checkingPIN)
                 if let error = model.pinError { MacSetupIssue(message: Text(error)) }
             } actions: {

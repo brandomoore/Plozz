@@ -129,7 +129,11 @@ struct MacProfileManagement: View {
                     Spacer()
                     if household.profiles.count > 1 {
                         Picker("Profile", selection: Binding(get: { profile.id }, set: { selected = $0 })) {
-                            ForEach(household.profiles) { Text(verbatim: $0.name).tag($0.id) }
+                            ForEach(household.profiles) { profile in
+                                Label { Text(verbatim: profile.name) } icon: {
+                                    MacProfileAvatar.menuImage(for: profile, photo: session.portraits[profile])
+                                }.tag(profile.id)
+                            }
                         }
                         .labelsHidden().frame(maxWidth: 200, alignment: .trailing)
                         .disabled(session.player != nil || session.busy)
@@ -312,7 +316,7 @@ private struct MacProfileDraft<HouseholdActions: View>: View {
     }
 
     @ViewBuilder private var draft: some View {
-        MacManagedAvatar(profile: edit.profile, name: $name, choice: $avatar)
+        MacManagedAvatar(profile: edit.profile, name: $name, choice: $avatar, photo: session.portraits[edit.profile])
             .listRowSeparator(.hidden)
         if edit.canEditAccess {
             VStack(alignment: .leading, spacing: 6) {
@@ -363,6 +367,7 @@ private struct MacProfileDraft<HouseholdActions: View>: View {
 
 private struct MacManagedAvatar: View {
     let profile: Profile
+    let photo: NSImage?
     @Binding var name: String
     @Binding var choice: MacAvatarChoice?
     @State private var emoji: Bool
@@ -371,8 +376,9 @@ private struct MacManagedAvatar: View {
     @FocusState private var focused: Bool
     @Environment(\.macReduceTransparency) private var opaque
 
-    init(profile: Profile, name: Binding<String>, choice: Binding<MacAvatarChoice?>) {
+    init(profile: Profile, name: Binding<String>, choice: Binding<MacAvatarChoice?>, photo: NSImage?) {
         self.profile = profile
+        self.photo = photo
         _name = name
         _choice = choice
         _emoji = State(initialValue: profile.avatarEmoji != nil)
@@ -388,7 +394,7 @@ private struct MacManagedAvatar: View {
         let avatar = preview
         VStack(spacing: 8) {
             Button { editing.toggle() } label: {
-                MacProfileAvatar(profile: avatar, size: 100)
+                MacProfileAvatar(profile: avatar, size: 100, photo: choice == nil ? photo : nil)
                     .overlay(alignment: .bottom) {
                         if hovering || focused || editing {
                             Text(editing ? "Done" : "Edit")
@@ -469,28 +475,23 @@ private struct MacPlexProfilePicker: View {
     @State private var retry = 0
 
     var body: some View {
-        VStack {
+        VStack(spacing: 12) {
             Text("Plex Home").font(.title2.bold())
             if failed {
                 Text("Couldn’t load profiles.")
                 Button("Retry") { retry += 1 }
             } else if let users {
                 if users.isEmpty { Text("No other profiles.") }
-                List(users) { user in
-                    Button {
+                else {
+                    MacPlexUserChoices(account: account, users: users) { user in
                         do { try select(user) } catch { failed = true }
-                    } label: {
-                        HStack {
-                            Text(verbatim: user.name)
-                            Spacer()
-                            if user.requiresPIN { Image(systemName: "lock.fill").accessibilityLabel("Locked") }
-                        }.contentShape(.rect)
-                    }.buttonStyle(.plain)
+                    }
                 }
             } else { ProgressView() }
             Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
         }
-        .padding(20).frame(width: 360, height: 320)
+        .padding(20).frame(width: 416)
+        .background { MacPageBackground() }
         .task(id: retry) {
             failed = false
             users = nil

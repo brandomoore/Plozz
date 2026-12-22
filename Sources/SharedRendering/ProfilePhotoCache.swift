@@ -15,7 +15,7 @@ public struct ProfilePhotoCache: Sendable {
 
     public struct Snapshot: Sendable {
         public let url: URL
-        fileprivate let thumbnail: Data
+        package let thumbnail: Data
     }
 
     public func prepare(_ photo: ServerProfilePhoto, source: ProfilePhotoSource) async throws -> Snapshot {

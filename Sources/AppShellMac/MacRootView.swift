@@ -487,7 +487,7 @@ final class MacLibrary {
         }
     }
 
-    private static func session(for account: Account, store: AccountStore) throws -> UserSession {
+    static func session(for account: Account, store: AccountStore) throws -> UserSession {
         guard let token = store.token(for: account.id),
               store.loadAccounts().contains(where: { $0.connectionScopeKey == account.connectionScopeKey }) else {
             throw AppError.unauthorized
@@ -843,6 +843,7 @@ public final class MacSession {
         viewer == nil && selectableProfiles.contains { $0.id == profileID && $0.lock != nil }
     }
     var selectableProfiles: [Profile] { roster.filter(Self.supports) }
+    let portraits = MacProfilePortraits()
     var switchingProfile: Bool { unlockRequest != nil || plexHome.pending != nil }
     var activeProfile: Profile? { roster.first { $0.id == profileID } }
     var canManageProfiles: Bool {
@@ -2697,6 +2698,8 @@ extension View {
 }
 
 public struct MacRootView: View {
+    public static let defaultWindowSize = CGSize(width: 1240, height: 800)
+
     @State private var session: MacSession
     @State private var musicDock = MacMusicDockGeometry()
 
@@ -2838,6 +2841,9 @@ public struct MacRootView: View {
     public var body: some View {
         content.task(id: session.player == nil) {
             if session.player == nil { session.restore() }
+        }
+        .task(id: MacProfilePortraits.Scope(session)) {
+            await session.portraits.load(session)
         }
         .onOpenURL { session.receiveURL($0) }
         .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
@@ -3049,8 +3055,12 @@ struct MacProfilePIN: View {
     var body: some View {
         VStack(spacing: 16) {
             if let request {
-                if request.parental { Text(KidsProfileCopy.parentalPIN).font(.title2) }
-                Text(request.profile.name).font(.title2)
+                MacProfileAvatar(profile: request.profile, size: 88, photo: session.portraits[request.profile])
+                VStack(spacing: 4) {
+                    Text(verbatim: request.profile.name).font(.title2.bold()).lineLimit(2)
+                    if request.parental { Text(KidsProfileCopy.parentalPIN).foregroundStyle(.secondary) }
+                }
+                .multilineTextAlignment(.center)
             }
             else if parental { Text(KidsProfileCopy.parentalPIN).font(.title2) }
             else if removing { Text(ProfileLockCopy.delete).font(.title2) }

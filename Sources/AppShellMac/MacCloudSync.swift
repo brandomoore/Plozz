@@ -247,6 +247,7 @@ final class MacCloudSync {
 
     private func accountsChanged() {
         guard let profiles, let session else { return }
+        session.portraits.invalidate()
         do {
             try profiles.refreshPersistedHousehold()
             try session.reconcileCloudHousehold(profiles, changedSettings: [])
