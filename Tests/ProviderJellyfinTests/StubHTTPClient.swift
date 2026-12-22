@@ -28,6 +28,7 @@ final class StubHTTPClient: HTTPClient, @unchecked Sendable {
     private(set) var sentHeaders: [[String: String]] = []
     private(set) var sentBaseURLs: [URL] = []
     private(set) var sentRedirectPolicies: [Endpoint.RedirectPolicy] = []
+    private(set) var playbackTimeoutPaths: [String] = []
 
     func stub(pathSuffix: String, json: String, status: Int = 200) {
         stub(pathSuffix: pathSuffix, requiring: [], json: json, status: status)
@@ -86,6 +87,7 @@ final class StubHTTPClient: HTTPClient, @unchecked Sendable {
     func send(_ endpoint: Endpoint, baseURL: URL) async throws -> (Data, HTTPURLResponse) {
         lock.lock()
         sentPaths.append(endpoint.path)
+        if endpoint.usesPlaybackTimeout { playbackTimeoutPaths.append(endpoint.path) }
         sentMethods.append(endpoint.method)
         if let body = endpoint.body { sentBodies[endpoint.path] = body }
         sentQueryItems.append(endpoint.queryItems)

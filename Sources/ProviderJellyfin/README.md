@@ -515,6 +515,14 @@ Known version facts remain available for the same viewer, item and catalog
 revision. The hero uses the selected file's facts, not another file's HDR or
 audio. Explicit Version and Play fetch one authoritative inventory after a
 projected title read, rather than asking both endpoints to resolve files.
+For up to 30 seconds, a second explicit request on the same Jellyfin provider
+can reuse a validated multi-file list once after a fresh title read confirms
+the same item type and nonempty catalog revision. Missing or changed revisions
+require discovery again. Negotiation consumes the handoff and always requests
+a fresh playback decision. When that decision supplies the selected file's
+tracks, the projected chapters, trickplay and title metadata avoid a second
+all-fields lookup. Sparse decisions retain the full-detail track fallback.
+No playback session or stream URL is taken from the inventory response.
 Mobile download selection requests file details only for the chosen titles.
 Local trailers and special features use projected counts to skip empty legacy
 routes; an omitted count is not evidence that the list is empty.
@@ -550,6 +558,8 @@ do not share results. Queued work retains its caller's task-local diagnostics an
 authorization context. Cancelling a queued caller removes its work. Cancelling a
 started inventory reader does not free admission before the transport finishes;
 started negotiation responses still reach playback-session cleanup.
+Jellyfin VOD inventory and negotiation use a separate connection pool with
+60-second request and resource limits. Browsing keeps its short deadlines.
 An ambiguous timeout, connection failure, invalid response (including HTTP 5xx),
 or decoding failure stops queued requests and rejects new ones for at least
 30 seconds; longer numeric Retry-After values are safely bounded and honored.

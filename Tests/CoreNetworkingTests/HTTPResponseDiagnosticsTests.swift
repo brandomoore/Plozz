@@ -154,6 +154,23 @@ final class HTTPResponseDiagnosticsTests: XCTestCase {
         XCTAssertTrue(recovered.transport.isEmpty)
     }
 
+    func testPlaybackResolutionExtendsBothDeadlinesWithoutReplacingCustomSessions() {
+        let browse = Endpoint(path: "/items")
+        var playback = browse
+        playback.usesPlaybackTimeout = true
+        for session in [URLSession.plozzDefault, .plozzInteractive] {
+            let client = URLSessionHTTPClient(session: session)
+            XCTAssertTrue(client.session(for: browse) === session)
+            let resolution = client.session(for: playback)
+            XCTAssertFalse(resolution === session)
+            XCTAssertEqual(resolution.configuration.timeoutIntervalForRequest, 60)
+            XCTAssertEqual(resolution.configuration.timeoutIntervalForResource, 60)
+        }
+        let custom = URLSession(configuration: .ephemeral)
+        defer { custom.invalidateAndCancel() }
+        XCTAssertTrue(URLSessionHTTPClient(session: custom).session(for: playback) === custom)
+    }
+
     func testURLSessionTransportFailureReachesTheLibraryCapture() async throws {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [TransportFailureURLProtocol.self]

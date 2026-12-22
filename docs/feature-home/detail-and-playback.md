@@ -345,7 +345,9 @@ records on both platforms; error dialogs, playback routing and timeouts are unch
   later sparse metadata cannot erase authoritative file choices. Same-account
   alternate files use the same sequential discovery as the Play gate.
   Failure keeps browsing available but never authorizes playback: Play runs its
-  own strict gate. Providers with complete detail inventories incur no extra fetch.
+  own strict gate. Jellyfin can hand a recently validated multi-file inventory
+  to Play once after confirming the viewer's catalog revision; it always
+  negotiates the selected source afresh. Providers with complete detail inventories incur no extra fetch.
   Series heroes enrich the playable episode's ordinary metadata. Explicit
   mobile source/version actions use that episode even while
   the hero shows the series' artwork and description, matching tvOS. Choosing a

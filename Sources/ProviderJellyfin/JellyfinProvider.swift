@@ -2,24 +2,55 @@ import Foundation
 import CoreModels
 import CoreNetworking
 
-/// Per authenticated provider, never consulted by inventory or playback. Cache
-/// only facts learned on demand; opening a series need not resolve its episodes.
+/// Per authenticated provider. Long-lived presentation facts are never playback evidence.
 private actor JellyfinFilePresentations {
     final class Facts: Sendable {
+        let defaultSourceID: String
         let versions: [MediaVersion]
         let mediaInfo: MediaSourceMetadata?
-        init(_ versions: [MediaVersion], _ mediaInfo: MediaSourceMetadata?) {
+        init(defaultSourceID: String, versions: [MediaVersion], mediaInfo: MediaSourceMetadata?) {
+            self.defaultSourceID = defaultSourceID
             self.versions = versions
             self.mediaInfo = mediaInfo
         }
+
+        func covers(_ source: MediaSourceInfo) -> Bool {
+            guard let id = source.Id, source.MediaStreams?.isEmpty == false else { return false }
+            return id == defaultSourceID || versions.contains { $0.playbackMediaSourceID == id }
+        }
     }
 
+    struct Handoff: Sendable {
+        let detail: BaseItemDto
+        let facts: Facts
+        let expires: ContinuousClock.Instant
+        let canReuseInventory: Bool
+    }
+
+    private var pending: [String: Handoff] = [:]
     private let cache = NSCache<NSString, Facts>()
     init() { cache.countLimit = 64 }
+
+    func take(_ id: String) -> Handoff? {
+        guard let value = pending.removeValue(forKey: id), value.expires > .now else { return nil }
+        return value
+    }
+
+    func stage(_ detail: BaseItemDto, facts: Facts, previous: Handoff? = nil) {
+        pending = pending.filter { $0.value.expires > .now }
+        if pending.count >= 16, let oldest = pending.min(by: { $0.value.expires < $1.value.expires }) {
+            pending.removeValue(forKey: oldest.key)
+        }
+        pending[detail.Id] = Handoff(
+            detail: detail, facts: facts,
+            expires: previous?.expires ?? .now.advanced(by: .seconds(30)), canReuseInventory: previous == nil
+        )
+    }
+
     func facts(for revision: String) -> Facts? { cache.object(forKey: revision as NSString) }
     func remove(_ revision: String) { cache.removeObject(forKey: revision as NSString) }
-    func remember(_ revision: String, versions: [MediaVersion], mediaInfo: MediaSourceMetadata?) {
-        cache.setObject(Facts(versions, mediaInfo), forKey: revision as NSString)
+    func remember(_ revision: String, facts: Facts) {
+        cache.setObject(facts, forKey: revision as NSString)
     }
 }
 
@@ -871,11 +902,24 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
         // The inventory below supplies file facts. Asking for an all-fields
         // Jellyfin DTO here would resolve the same STRM a second time.
         let dto = try await HTTPResponseDiagnostics.$route.withValue(.itemDetail) {
-            try await client.presentationItem(userID: session.userID, id: id)
+            try await client.presentationItem(userID: session.userID, id: id, forPlayback: true)
         }
         guard dto.Id == id else { throw AppError.invalidResponse }
         var item = map(item: dto)
         if item.kind == .movie || item.kind == .episode {
+            // Version -> Play may repeat the same discovery. Recheck the viewer's
+            // catalog record and allow one handoff, never a sliding cache hit.
+            if kind == .jellyfin, let previous = await filePresentations.take(id),
+               previous.canReuseInventory, !previous.facts.versions.isEmpty,
+               let revision = filePresentationRevision(dto), revision == filePresentationRevision(previous.detail),
+               dto.Type == previous.detail.Type {
+                try Task.checkCancellation()
+                item.versions = previous.facts.versions
+                item.mediaInfo = previous.facts.mediaInfo
+                item.filePresentationEvidence = .resolved(revision)
+                await filePresentations.stage(dto, facts: previous.facts, previous: previous)
+                return projectingWatchHistory(item)
+            }
             let inventory = try await client.playbackSourceInventory(userID: session.userID, itemID: id)
             try Task.checkCancellation()
             try validateStreamingDecision(inventory, route: .playbackInventory)
@@ -906,16 +950,20 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
                 throw StreamingQualityError.noStreams
             }
             item.versions = Self.versions(from: sources)
-            if kind == .jellyfin, let first = sources.first {
+            if kind == .jellyfin, let first = sources.first, let defaultSourceID = first.Id {
                 item.mediaInfo = Self.sourceMetadata(
                     container: first.Container, streams: first.MediaStreams ?? [],
                     sourceRevision: Self.sourceRevision(itemID: id, source: first),
                     fileSizeBytes: Self.fileSizeBytes(for: first), fileName: first.Path.flatMap(Self.fileName(fromPath:)),
                     declaredAudioLanguages: Self.declaredAudioLanguages(for: first)
                 )
+                let facts = JellyfinFilePresentations.Facts(
+                    defaultSourceID: defaultSourceID, versions: item.versions, mediaInfo: item.mediaInfo
+                )
+                await filePresentations.stage(dto, facts: facts)
                 if let revision = filePresentationRevision(dto) {
                     item.filePresentationEvidence = .resolved(revision)
-                    await filePresentations.remember(revision, versions: item.versions, mediaInfo: item.mediaInfo)
+                    await filePresentations.remember(revision, facts: facts)
                 }
             }
             await probeDescriptors.remember(itemID: id, sources: sources)
@@ -1750,12 +1798,13 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
         try streaming?.quality.validate()
         try Task.checkCancellation()
         if streaming?.isCinemaPreview == true, !Self.validCinemaID(itemID) { throw AppError.invalidResponse }
-        // Jellyfin needs two independent round-trips here — the item detail and
-        // the playback decision (media sources). They don't depend on each other,
-        // so issue them concurrently to halve the time-to-first-frame latency
-        // versus awaiting them serially. (Plex resolves both in one `metadata`
-        // call, so its provider has nothing to parallelize — see PlexProvider.)
-        async let detailTask = client.item(userID: session.userID, id: itemID)
+        let handoff = kind == .jellyfin && streaming?.isCinemaPreview != true
+            ? await filePresentations.take(itemID) : nil
+        async let detailTask: BaseItemDto = if let handoff {
+            handoff.detail
+        } else {
+            try await client.item(userID: session.userID, id: itemID, forPlayback: true)
+        }
         let info = try await client.playbackInfo(
             userID: session.userID,
             itemID: itemID,
@@ -1768,10 +1817,18 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
         var pendingSessionID = info.PlaySessionId
         do {
             try Task.checkCancellation()
-            let detail = try await detailTask
+            var detail = try await detailTask
+            var facts = handoff?.facts
+            if let handoff, info.streamingError == nil,
+               let selected = Self.selectSource(mediaSourceID, for: itemID, in: info.MediaSources),
+               !handoff.facts.covers(selected) {
+                // Sparse or changed decisions still need the legacy track fallback.
+                detail = try await client.item(userID: session.userID, id: itemID, forPlayback: true)
+                facts = nil
+            }
             let request = try await makePlaybackRequest(
                 for: itemID, mediaSourceID: mediaSourceID, forceTranscode: forceTranscode,
-                streaming: streaming, detail: detail, info: info,
+                streaming: streaming, detail: detail, facts: facts, info: info,
                 pendingSessionID: &pendingSessionID
             )
             try Task.checkCancellation()
@@ -1785,7 +1842,7 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
     private func makePlaybackRequest(
         for itemID: String, mediaSourceID: String?, forceTranscode: Bool,
         streaming: StreamingPlaybackOptions?, detail: BaseItemDto,
-        info initialInfo: PlaybackInfoResponse, pendingSessionID: inout String?
+        facts: JellyfinFilePresentations.Facts?, info initialInfo: PlaybackInfoResponse, pendingSessionID: inout String?
     ) async throws -> PlaybackRequest {
         try Task.checkCancellation()
         var info = initialInfo
@@ -1981,6 +2038,10 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
         let confirmsAtmos = cachedProbe.completed
             && cachedProbe.facts?.audioIsAtmos == true
         var mappedItem = map(item: detail)
+        if let facts {
+            mappedItem.versions = facts.versions
+            mappedItem.mediaInfo = facts.mediaInfo
+        }
         // A title's runtime may describe another cut, so it cannot validate this file.
         mappedItem.runtime = JellyfinTicks.seconds(fromTicks: originalSource.RunTimeTicks)
             .flatMap { $0 > 0 ? $0 : nil }
