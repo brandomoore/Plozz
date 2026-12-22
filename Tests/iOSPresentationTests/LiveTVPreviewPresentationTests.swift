@@ -36,14 +36,13 @@ final class LiveTVPreviewPresentationTests: XCTestCase {
             reflection.layoutIfNeeded()
             let source = reflection.source
             let bottom = try XCTUnwrap(source.superview?.superview?.superview?.layer as? CAReplicatorLayer)
-            XCTAssertEqual(bottom.instanceCount, 2)
-            let transform = bottom.instanceTransform
-            func reflectedY(_ y: CGFloat) -> CGFloat {
-                (y - 235) * transform.m22 + 235 + transform.m42
-            }
-            XCTAssertEqual(reflectedY(reflection.picture.maxY), 470, accuracy: 0.01)
-            let reflectedEnd = reflectedY(reflection.picture.minY)
-            XCTAssertLessThanOrEqual(reflectedEnd, 940.01)
+            XCTAssertEqual(bottom.instanceCount, 1)
+            XCTAssertTrue(reflection.subviews.compactMap { $0 as? UIVisualEffectView }.allSatisfy(\.isHidden))
+            XCTAssertEqual(reflection.mirror.affineTransform().d, -1)
+            XCTAssertEqual(reflection.mirror.frame.minY, 470, accuracy: 0.01)
+            XCTAssertEqual(reflection.mirror.frame.width, width, accuracy: 0.01)
+            let reflectedEnd = reflection.mirror.frame.maxY
+            XCTAssertGreaterThan(reflectedEnd, reflection.bounds.maxY)
             XCTAssertEqual((source.superview?.layer as? CAReplicatorLayer)?.instanceCount, 1)
             let visibility = try XCTUnwrap(reflection.layer.mask?.mask?.mask)
             let fade = try XCTUnwrap(visibility.sublayers?.first?.mask as? CAGradientLayer)
@@ -76,28 +75,31 @@ final class LiveTVPreviewPresentationTests: XCTestCase {
         view.tabletop = true
         view.layoutIfNeeded()
         let fade = try XCTUnwrap(view.layer.mask?.mask?.mask?.sublayers?.first?.mask as? CAGradientLayer)
-        let blur = try XCTUnwrap(view.subviews.first { $0 is UIVisualEffectView })
-        let mirror = try XCTUnwrap(view.source.superview?.superview?.superview?.layer as? CAReplicatorLayer)
+        let mirror = view.mirror
         let fullDepth = fade.frame.height
-        let initialBlur = blur.transform.a
-        let distant = try XCTUnwrap(view.subviews.compactMap { $0 as? UIVisualEffectView }.last)
-        let ramp = try XCTUnwrap(distant.layer.mask as? CAGradientLayer)
+        let ramp = try XCTUnwrap(mirror.sublayers?.first?.mask as? CAGradientLayer)
         let alphas = try XCTUnwrap(ramp.colors as? [CGColor]).map(\.alpha)
         XCTAssertEqual(alphas.first, 0)
         XCTAssertEqual(alphas.last, 1)
         XCTAssertEqual(alphas, alphas.sorted())
-        XCTAssertGreaterThan(distant.transform.a, initialBlur)
+        XCTAssertGreaterThan(ramp.startPoint.y, ramp.endPoint.y)
         let picture = view.source.convert(view.source.bounds, to: view)
+        let uprightHeight = mirror.frame.height
+        view.hingeAngle = 128 * .pi / 180
+        view.layoutIfNeeded()
+        XCTAssertGreaterThan(mirror.frame.height, fullDepth * 0.9)
+        XCTAssertLessThan(mirror.frame.height, uprightHeight)
+        let partiallyOpenHeight = mirror.frame.height
         view.hingeAngle = .pi * 5 / 6
         view.layoutIfNeeded()
         XCTAssertLessThan(fade.frame.height, fullDepth)
         XCTAssertEqual(fade.frame.minY, 470)
         XCTAssertGreaterThan(fade.opacity, 0)
         XCTAssertLessThan(fade.opacity, 1)
-        XCTAssertGreaterThan(blur.transform.a, initialBlur)
-        XCTAssertEqual(distant.frame.minY, picture.maxY, accuracy: 0.01)
-        XCTAssertEqual(distant.frame.height, fade.frame.height * 0.8, accuracy: 0.01)
-        XCTAssertEqual(-mirror.instanceTransform.m22 * view.picture.height, fade.frame.height * 0.8, accuracy: 0.01)
+        XCTAssertGreaterThan(try XCTUnwrap((ramp.colors as? [CGColor])?.first).alpha, 0)
+        XCTAssertEqual(mirror.frame.minY, picture.maxY, accuracy: 0.01)
+        XCTAssertLessThan(mirror.frame.height, partiallyOpenHeight)
+        XCTAssertGreaterThan(mirror.frame.height, fade.frame.height * 0.8)
         XCTAssertEqual(view.source.convert(view.source.bounds, to: view), picture)
         view.hingeAngle = .pi
         view.layoutIfNeeded()
@@ -108,7 +110,27 @@ final class LiveTVPreviewPresentationTests: XCTestCase {
         XCTAssertEqual(fade.opacity, 1)
         view.tabletop = false
         view.layoutIfNeeded()
-        XCTAssertNil(distant.superview)
+        XCTAssertNil(mirror.superlayer)
+    }
+
+    func testTabletopBlurPreservesColorAndDiffusesEdges() async throws {
+        let bounds = CGRect(x: 0, y: 0, width: 128, height: 80)
+        let red = CIImage(color: .red).cropped(to: CGRect(x: 0, y: 0, width: 64, height: 80))
+        let image = red.composited(over: CIImage(color: .blue).cropped(to: bounds))
+        let result = await VideoPreviewColorWorker().mirror(in: image)
+        let frame = try XCTUnwrap(result)
+        let context = CIContext()
+        func pixel(_ image: CGImage, _ x: CGFloat) -> [UInt8] {
+            var rgba = [UInt8](repeating: 0, count: 4)
+            context.render(CIImage(cgImage: image), toBitmap: &rgba, rowBytes: 4,
+                           bounds: CGRect(x: x, y: 40, width: 1, height: 1),
+                           format: .RGBA8, colorSpace: CGColorSpace(name: CGColorSpace.sRGB))
+            return rgba
+        }
+        XCTAssertEqual(pixel(frame.near, 0), [255, 0, 0, 255])
+        XCTAssertEqual(pixel(frame.far, 127), [0, 0, 255, 255])
+        XCTAssertGreaterThan(pixel(frame.near, 62)[2], 0)
+        XCTAssertGreaterThan(pixel(frame.far, 56)[2], pixel(frame.near, 56)[2])
     }
 
     func testNativeToolbarSearchEditsAndClearsTheQueryWithoutTokens() async throws {
@@ -892,6 +914,16 @@ final class LiveTVPreviewPresentationTests: XCTestCase {
                 video.updateReflection(height: 0)
                 XCTAssertNil(gradient.colors)
                 XCTAssertNil(gradient.animationKeys(), "Leaving the inline presentation cancels its fade.")
+                video.updateReflection(height: 214, tabletop: true)
+                let compositor = try XCTUnwrap(video.subviews.first as? VideoPresentationView.VideoPreviewReflectionView)
+                let mirrorDeadline = ContinuousClock.now + .seconds(4)
+                while compositor.mirror.contents == nil, ContinuousClock.now < mirrorDeadline {
+                    try await Task.sleep(for: .milliseconds(20))
+                }
+                XCTAssertNotNil(compositor.mirror.contents, filename)
+                video.updateReflection(height: 0)
+                XCTAssertNil(compositor.mirror.contents)
+                if let item { XCTAssertEqual(item.outputs.count, originalOutputs) }
                 video.updateReflection(height: 180, lightAppearance: true)
                 NotificationCenter.default.post(name: UIApplication.willResignActiveNotification, object: nil)
                 XCTAssertFalse(video.isPreviewColorSampling)

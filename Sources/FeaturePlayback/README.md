@@ -449,9 +449,11 @@ own button, including its glass background. Brightness and volume flank the play
 at full row height when level gestures are enabled. Each tile shows a faint
 level that brightens on touch. Drag vertically to adjust without resizing
 the tile. Opening a menu blocks input without removing the level tiles.
-The lower pane mirrors the fitted picture without its black bars. The blurred
+The lower pane mirrors a small copy of the current decoder frame without
+adding a material tint or boosting saturation. The blurred
 reflection keeps colors distinct near the fold, diffuses farther down the
-pane and fades to black before the tabs.
+pane and fades to black before the tabs. The image extends past the fade
+so the whole frame isn't compressed into the visible glow.
 As the hinge opens toward flat, the reflection contracts toward the fold,
 softens and dims. Only the display division controls the player layout.
 Reduce Transparency leaves the lower background black. Flat

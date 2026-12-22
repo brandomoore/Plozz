@@ -210,6 +210,7 @@ final class VideoPresentationView: UIView {
     #if os(iOS)
     private let reflection = VideoPreviewReflectionView()
     private var colorSampler: VideoPreviewColorSampler?
+    private var mirrorSampler: VideoPreviewColorSampler?
     private var activationObservers: [NSObjectProtocol] = []
     private var permitsColorSampling = true
     private var reflectionIsActive = true
@@ -248,7 +249,12 @@ final class VideoPresentationView: UIView {
             NotificationCenter.default.addObserver(
                 forName: UIAccessibility.reduceTransparencyStatusDidChangeNotification, object: nil, queue: .main
             ) { [weak self] _ in
-                MainActor.assumeIsolated { self?.refreshAmbientMode() }
+                MainActor.assumeIsolated {
+                    self?.refreshAmbientMode()
+                    #if os(iOS)
+                    self?.updateColorSampling()
+                    #endif
+                }
             }
         ]
         #if os(iOS)
@@ -260,6 +266,7 @@ final class VideoPresentationView: UIView {
                 MainActor.assumeIsolated {
                     self?.permitsColorSampling = false
                     self?.colorSampler?.stop()
+                    self?.mirrorSampler?.stop()
                     self?.reflection.updateColors([], animated: false)
                     self?.reflection.updateDarkReflection(isActive: false, animated: false)
                 }
@@ -533,9 +540,16 @@ final class VideoPresentationView: UIView {
             isActive: visible && reflectionIsActive && !reflection.lightAppearance,
             animated: visible && !reflection.lightAppearance
         )
-        let enabled = permitsColorSampling && reflection.lightAppearance && reflection.insets != .zero
-            && window?.windowScene?.activationState == .foregroundActive
-            && !UIAccessibility.isReduceTransparencyEnabled
+        if visible && reflection.tabletop && reflectionIsActive, let engine {
+            if mirrorSampler == nil {
+                mirrorSampler = VideoPreviewColorSampler(mirror: { [weak reflection] in reflection?.updateMirror($0) })
+            }
+            mirrorSampler?.update(engine: engine, enabled: true)
+        } else {
+            mirrorSampler?.stop()
+            mirrorSampler = nil
+        }
+        let enabled = visible && reflection.lightAppearance
         guard let engine, enabled, reflectionIsActive else {
             colorSampler?.stop()
             if !enabled { reflection.updateColors([], animated: false) }
@@ -587,7 +601,16 @@ final class VideoPresentationView: UIView {
         updateAmbientLighting()
         #if os(iOS)
         reflection.videoSize = bounds.size
-        reflection.picture = (videoRect ?? bounds).intersection(bounds)
+        let fullPicture = videoRect ?? bounds
+        reflection.picture = fullPicture.intersection(bounds)
+        if reflection.tabletop, !fullPicture.isEmpty, !reflection.picture.isEmpty {
+            let visible = reflection.picture
+            reflection.mirrorCrop = CGRect(
+                x: (visible.minX - fullPicture.minX) / fullPicture.width,
+                y: (visible.minY - fullPicture.minY) / fullPicture.height,
+                width: visible.width / fullPicture.width, height: visible.height / fullPicture.height
+            )
+        }
         reflection.frame = CGRect(
             x: bounds.minX - reflection.insets.left, y: bounds.minY - reflection.insets.top,
             width: bounds.width + reflection.insets.left + reflection.insets.right,
@@ -628,12 +651,12 @@ final class VideoPresentationView: UIView {
     }
 
     #if os(iOS)
-    /// Replicates the existing compositor surface, not a second player or decoded frame.
+    /// Inline previews replicate the compositor surface. Tabletop uses a small, untinted mirror.
     final class VideoPreviewReflectionView: UIView {
         var tabletop = false {
             didSet {
                 guard oldValue != tabletop else { return }
-                if !tabletop { distantBlur.removeFromSuperview() }
+                if !tabletop { mirror.removeFromSuperlayer() }
                 #if canImport(SwiftUI, _version: 8.0.85)
                 if #available(iOS 27.1, *) {
                     if tabletop {
@@ -685,13 +708,25 @@ final class VideoPresentationView: UIView {
         private let pictureCrop = CAShapeLayer()
         private let blur = UIVisualEffectView(effect: UIBlurEffect(style: .systemUltraThinMaterialDark))
         private let blurMask = CAShapeLayer()
-        private lazy var distantBlur: UIVisualEffectView = {
-            let view = UIVisualEffectView(effect: UIBlurEffect(style: .systemUltraThinMaterialDark))
+        let mirror = CALayer()
+        var mirrorCrop = CGRect(x: 0, y: 0, width: 1, height: 1) {
+            didSet { if oldValue != mirrorCrop { setNeedsLayout() } }
+        }
+        private let distantBlur = CALayer()
+        private lazy var mirrorEdges: CAGradientLayer = {
+            let edges = CAGradientLayer()
+            edges.startPoint = CGPoint(x: 0, y: 0.5)
+            edges.endPoint = CGPoint(x: 1, y: 0.5)
+            edges.locations = [0, 0.1, 0.9, 1]
+            edges.colors = [UIColor.clear, .white, .white, .clear].map(\.cgColor)
+            return edges
+        }()
+        private lazy var blurRamp: CAGradientLayer = {
             let ramp = CAGradientLayer()
             ramp.locations = [0, 0.18, 0.45, 0.8, 1]
-            ramp.colors = [CGFloat(0), 0, 0.28, 1, 1].map { UIColor.white.withAlphaComponent($0).cgColor }
-            view.layer.mask = ramp
-            return view
+            ramp.startPoint = CGPoint(x: 0.5, y: 1)
+            ramp.endPoint = CGPoint(x: 0.5, y: 0)
+            return ramp
         }()
         private let fade = CAGradientLayer()
         private let horizontalFade = CAGradientLayer()
@@ -727,6 +762,9 @@ final class VideoPresentationView: UIView {
             blurMask.fillRule = .evenOdd
             blur.layer.mask = blurMask
             addSubview(blur)
+            mirror.setAffineTransform(CGAffineTransform(scaleX: 1, y: -1))
+            mirror.addSublayer(distantBlur)
+            distantBlur.mask = blurRamp
             fade.startPoint = CGPoint(x: 0.5, y: 0)
             fade.endPoint = CGPoint(x: 0.5, y: 1)
             horizontalFade.startPoint = CGPoint(x: 0, y: 0.5)
@@ -750,6 +788,14 @@ final class VideoPresentationView: UIView {
 
         func updateColors(_ samples: [SIMD4<Float>], animated: Bool = true) {
             glow.updateVideoColors(samples, animated: animated)
+        }
+
+        func updateMirror(_ frame: VideoPreviewColorWorker.Mirror?) {
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            mirror.contents = frame?.near
+            distantBlur.contents = frame?.far
+            CATransaction.commit()
         }
 
         override func layoutSubviews() {
@@ -782,20 +828,15 @@ final class VideoPresentationView: UIView {
                              extent: right, pictureLength: visiblePicture.width, enabled: reflects && !lightAppearance)
             configureReplica(leftReplicas, horizontal: true, edge: visiblePicture.minX,
                              extent: left, pictureLength: visiblePicture.width, enabled: reflects && !lightAppearance)
-            // Compress the mirror and its feather together as the two panes approach flat.
-            let openness = min(1, max(0, (hingeAngle ?? .pi / 2) / (.pi / 2) - 1))
-            let depth = 1 - openness * 0.65
-            let mirrorHeight = tabletop ? bottom * 0.8 * depth : bottom
-            configureReplica(replicas, horizontal: false, edge: sample.maxY,
-                             extent: mirrorHeight, pictureLength: sample.height,
-                             enabled: reflects && !lightAppearance,
-                             offset: visiblePicture.maxY - sample.maxY, fitExtent: tabletop)
+            configureReplica(replicas, horizontal: false, edge: visiblePicture.maxY,
+                             extent: bottom, pictureLength: visiblePicture.height,
+                             enabled: reflects && !lightAppearance && !tabletop)
             configureReplica(topReplicas, horizontal: false, edge: visiblePicture.minY,
                              extent: top, pictureLength: visiblePicture.height, enabled: reflects && !lightAppearance)
-            blur.isHidden = !reflects || lightAppearance
+            blur.isHidden = !reflects || lightAppearance || tabletop
             glow.frame = bounds
             glow.isHidden = !reflects || !lightAppearance
-            let blurScale: CGFloat = tabletop ? 0.72 + openness * 0.55 : 4
+            let blurScale: CGFloat = 4
             blur.bounds = CGRect(x: 0, y: 0, width: bounds.width / blurScale, height: bounds.height / blurScale)
             blur.center = CGPoint(x: bounds.midX, y: bounds.midY)
             blur.transform = CGAffineTransform(scaleX: blurScale, y: blurScale)
@@ -815,9 +856,14 @@ final class VideoPresentationView: UIView {
             pictureVisibility.path = UIBezierPath(roundedRect: translatedPicture, cornerRadius: radius).cgPath
             // Feather only the reflection. The separate picture mask stays fully opaque.
             if tabletop {
+                // Project the upright pane's height onto a fixed viewing direction. Let the
+                // image extend beyond the feather rather than squeezing it into the glow.
+                let angle = min(CGFloat.pi, max(.pi / 2, hingeAngle ?? .pi / 2))
+                let projection = angle == .pi ? 0 : sin(angle)
+                let depth = 0.35 + 0.65 * projection
                 tabletopFade.frame = CGRect(x: 0, y: videoSize.height, width: bounds.width, height: bottom * depth)
-                tabletopFade.opacity = Float(1 - openness * openness)
-                layoutDistantBlur(height: mirrorHeight)
+                tabletopFade.opacity = Float(projection)
+                layoutMirror(height: bottom * (0.28 + 0.87 * projection), openness: 1 - projection, sample: sample)
             }
             surroundingVisibility.mask = tabletop ? tabletopFade : nil
             configureFade(fade, before: top, pictureLength: visiblePicture.height, after: tabletop ? 0 : bottom)
@@ -826,29 +872,35 @@ final class VideoPresentationView: UIView {
         }
 
         // Keep nearby colors distinct, then blend in a wider blur across the fading mirror.
-        private func layoutDistantBlur(height: CGFloat) {
-            guard !blur.isHidden, height > 0 else {
-                distantBlur.removeFromSuperview()
-                return
+        private func layoutMirror(height: CGFloat, openness: CGFloat, sample: CGRect) {
+            if mirror.superlayer == nil { layer.addSublayer(mirror) }
+            mirror.frame = CGRect(x: sample.minX, y: videoSize.height, width: sample.width, height: height)
+            mirror.contentsRect = mirrorCrop
+            if sample.width < videoSize.width {
+                mirrorEdges.frame = mirror.bounds
+                mirror.mask = mirrorEdges
+            } else {
+                mirror.mask = nil
             }
-            if distantBlur.superview == nil { addSubview(distantBlur) }
-            let scale: CGFloat = 1.8
-            distantBlur.bounds = CGRect(x: 0, y: 0, width: bounds.width / scale, height: height / scale)
-            distantBlur.center = CGPoint(x: bounds.midX, y: videoSize.height + height / 2)
-            distantBlur.transform = CGAffineTransform(scaleX: scale, y: scale)
-            distantBlur.layer.mask?.frame = distantBlur.bounds
+            distantBlur.contentsRect = mirrorCrop
+            distantBlur.frame = mirror.bounds
+            let reach = tabletopFade.frame.height * 0.8
+            blurRamp.frame = CGRect(x: 0, y: height - reach, width: sample.width, height: reach)
+            let softness = openness * 0.5
+            blurRamp.colors = [softness, softness, 0.28 + softness, 1, 1]
+                .map { UIColor.white.withAlphaComponent($0).cgColor }
         }
 
         private func configureReplica(
             _ view: VideoPreviewReplicaView, horizontal: Bool, edge: CGFloat,
-            extent: CGFloat, pictureLength: CGFloat, enabled: Bool, offset: CGFloat = 0, fitExtent: Bool = false
+            extent: CGFloat, pictureLength: CGFloat, enabled: Bool
         ) {
             view.replicaLayer.instanceCount = enabled && extent > 0 ? 2 : 1
             view.replicaLayer.instanceAlphaOffset = 0
             // Stretch only the reflected tile when a narrow picture has wider gutters.
-            let scale = max(fitExtent ? 0 : 1, extent / max(1, pictureLength))
+            let scale = max(1, extent / max(1, pictureLength))
             let anchor = (horizontal ? videoSize.width : videoSize.height) / 2
-            let translation = (1 + scale) * (edge - anchor) + offset
+            let translation = (1 + scale) * (edge - anchor)
             view.replicaLayer.instanceTransform = CATransform3DConcat(
                 CATransform3DMakeScale(horizontal ? -scale : 1, horizontal ? 1 : -scale, 1),
                 CATransform3DMakeTranslation(horizontal ? translation : 0, horizontal ? 0 : translation, 0)
