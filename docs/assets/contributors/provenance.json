@@ -1,5 +1,5 @@
 {
-  "purpose": "Source portraits for the README contributor links. The profiles/ tiles use a 3% white tint and 15% white border over the page, with a one-pixel wordmark-color ring at 25% strength. The -light variants use black for the tint and border and invert the rings and text, preserving portrait colors.",
+  "purpose": "Source portraits for the README contributor links. The profiles/ tiles use a 5% white tint and 15% white border over the page, with a one-pixel wordmark-color ring at 25% strength. The -light variants use black for the tint and border and invert the rings and text, preserving portrait colors.",
   "treatment": "Centered circular crops with transparent, antialiased edges; no other artwork changes.",
   "rights": "Profile images belong to their respective owners. Plozz's license does not relicense these images.",
   "retrievedOn": "2026-11-16",

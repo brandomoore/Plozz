@@ -1,6 +1,6 @@
 {
   "purpose": "README integration badges, rendered at 4x for legibility on high-density screens. Display height: 40 pixels.",
-  "treatment": "Brand glyphs from the listed sources on a neutral labeled badge with 3% white or black fill and a 15% border. Simple Icons glyphs receive display colors; bundled marks and the WeTrakr image retain their shapes, with monochrome marks darkened in light mode. Protocol badges use generic storage/TV symbols, not invented brand logos.",
+  "treatment": "Brand glyphs from the listed sources on a neutral labeled badge with 5% white or black fill and a 15% border. Simple Icons glyphs receive display colors; bundled marks and the WeTrakr image retain their shapes, with monochrome marks darkened in light mode. Protocol badges use generic storage/TV symbols, not invented brand logos.",
   "licenses": {
     "simpleIcons": {
       "license": "CC0-1.0",
@@ -25,9 +25,9 @@
         "icon": "jellyfin"
       },
       "sourceSha256": "9def169e230abe0689dd16cc46fc5d5ae3280edce9ef21f2e741b355b8ff4756",
-      "sha256": "cb1527dc527715b6bcfe136077425b54d5736450bd9a439fd2c376bb7f61df7a",
+      "sha256": "802f51606b4db9ff75a3f566169b8e6c627b568302eac99fdc1f953ac7e37270",
       "lightFile": "jellyfin-light.png",
-      "lightSha256": "a8164396848ced5d80b06259816d1048bc73860ebaa94913043b6c6e62228027",
+      "lightSha256": "15b304c64f9466de984678d4c34c7e823e48ca6e33f54bc47db9521c0bc659f1",
       "dimensions": [
         528,
         160
@@ -43,9 +43,9 @@
         "icon": "plex"
       },
       "sourceSha256": "4f39cbfb17402af07b64e772e7268b49e31679b6f308d61e534659ca7f6a110e",
-      "sha256": "37db82890afb581a694c5478df0af8dc9d4d3828453b8971d4a9be9c31ef87a7",
+      "sha256": "6a19b020a2fd4bbe05042cd4fec0f67544a2b58c8b0f973d26b3e3d5ef9b393c",
       "lightFile": "plex-light.png",
-      "lightSha256": "e97207f2d59937ac7d5efb39e2b69334eb9d136ff01fab2182383e587855a599",
+      "lightSha256": "dc19073807b5d618340ecc9cd57977bae59b6783996094c5733557ece9c568dd",
       "dimensions": [
         432,
         160
@@ -61,9 +61,9 @@
         "icon": "emby"
       },
       "sourceSha256": "6e7f649b64415ddba88230e37548e4b8aea1738604ebdc49dcd025976f179287",
-      "sha256": "51b71e648c5d9f8b97b21a9e6f7f8696213fd1c4b5f7ff22d740a3eea8c1017d",
+      "sha256": "f2859493d5ccedf6325da11873e51df8d4848a7dd818aa8641402e35ed52f295",
       "lightFile": "emby-light.png",
-      "lightSha256": "3db03ff9cf1f8dda13eda2230c61f1150f36a98a62e45ff61cbff881b5663e70",
+      "lightSha256": "96e46b580b7cdff1b4998e4943bfdcc96d9f8f5f109bb09a1674cc6265e0eb1c",
       "dimensions": [
         432,
         160
@@ -77,9 +77,9 @@
         "repositoryPath": "Sources/CoreUI/Resources/ProviderAssets.xcassets/SiloLogo.imageset/silo-logo.svg"
       },
       "sourceSha256": "80359d6a46ba0b4f30d4d8e411e9f38d99a20053fbefcc89c066de9e0a4417ba",
-      "sha256": "4cdd69915f1c00c51c705b05b67f5258b3f4b72a22e53558d06943405e793644",
+      "sha256": "529d65beeeb303a6775fdabd01021249e67ff1656bb982ca6019875bc4147b17",
       "lightFile": "silo-light.png",
-      "lightSha256": "8aea992572329b1e7d908c3bb6fb4227a673d29a8f864869e87a830a9f7f0055",
+      "lightSha256": "78a3d9b608a959d80f25711480923dcfdf4fcf4d2f61d2be3894f797f1676aec",
       "dimensions": [
         432,
         160
@@ -95,9 +95,9 @@
         "icon": "hard-drives"
       },
       "sourceSha256": "d542a74d91e7e04531282c36ba2ffa8994e3a207cf9e6d8445950662b9db32bc",
-      "sha256": "d5937e4799d801635234de6e8e2c90d017c5695054237262359f43dc08c213ae",
+      "sha256": "451d4460125d2422d8245f643892ea8e425fa0d04c487b541201a15cb415f5d7",
       "lightFile": "smb-light.png",
-      "lightSha256": "4745d04f89cbaccae7f44f87e05f416cebe784eafbd29895e36f0a0af51c482e",
+      "lightSha256": "469a45f386ed68eb30a2fd81506c1b54e2958201ce35c27a1c28389601a61b2f",
       "dimensions": [
         432,
         160
@@ -113,9 +113,9 @@
         "icon": "hard-drives"
       },
       "sourceSha256": "d542a74d91e7e04531282c36ba2ffa8994e3a207cf9e6d8445950662b9db32bc",
-      "sha256": "ec9a1e5447b80fea9de6eef3b871fb5d2878b0705e89a39e070bf9249de7eb84",
+      "sha256": "9b2e6d60ac7d79a47c96e255955a3be497e4d6c68addd3562eea515a3319e103",
       "lightFile": "webdav-light.png",
-      "lightSha256": "fb85243544dba5cf5693064ed500498b80970b40a0c6f3edda08f7d94e9078f9",
+      "lightSha256": "244df4c0bf55394c0b6850393add76a69d9b0615ee642d3b229ac9f6433bd497",
       "dimensions": [
         464,
         160
@@ -131,9 +131,9 @@
         "icon": "hard-drives"
       },
       "sourceSha256": "d542a74d91e7e04531282c36ba2ffa8994e3a207cf9e6d8445950662b9db32bc",
-      "sha256": "751ffeebec5b558a8ef6655848afc88c2dd8ef3bb19f1903c081edc734915572",
+      "sha256": "7d7e9ad493c5764a746d94b1e77b95abafc9ca57e5ab70dc8a01ab11cf5804e1",
       "lightFile": "nfs-light.png",
-      "lightSha256": "aa73c382106cd89fcf018aaf4d489f97080302e9e082853a75c78023ec6d11e4",
+      "lightSha256": "cc804f8dd846eb200449dce2d279b36d79add2ffcb611097fab1a4c8b73ab786",
       "dimensions": [
         432,
         160
@@ -149,9 +149,9 @@
         "icon": "hard-drives"
       },
       "sourceSha256": "d542a74d91e7e04531282c36ba2ffa8994e3a207cf9e6d8445950662b9db32bc",
-      "sha256": "d9faff0c18d6b3ace8e529f34224d6c4823470366344426bb30139e324987030",
+      "sha256": "19f845b7d1a931a734b9f497d4e73e5e35f52f3463847ec3a8fd58754bf0a1fa",
       "lightFile": "sftp-light.png",
-      "lightSha256": "4df9735bdc83d2f64c1d6cb291ca62bf86de1e81662c36ead0c99f1e9506a36f",
+      "lightSha256": "90da20663e55df5869bbe7c3057b06390c153894f96aae777d4d1f45dea4024b",
       "dimensions": [
         432,
         160
@@ -167,9 +167,9 @@
         "icon": "hard-drives"
       },
       "sourceSha256": "d542a74d91e7e04531282c36ba2ffa8994e3a207cf9e6d8445950662b9db32bc",
-      "sha256": "91eac09ddb8fdb52e2205d3a4e440a7df889537a3cc40bf3cdf1608b12e1a08d",
+      "sha256": "4845b51a7cd2ad8162bddf2ab6ed6181c9f97e731bdc101d5d7f4d10c1ebd8e0",
       "lightFile": "ftp-light.png",
-      "lightSha256": "1fc75526e6e091d2f84bb7de604014871ff6854c16a76fe15ebf0c71b5ad2160",
+      "lightSha256": "c1354c89bbf53249518e1e4b83374368327da5331ebae38da0c4a7d720633250",
       "dimensions": [
         432,
         160
@@ -185,9 +185,9 @@
         "icon": "television"
       },
       "sourceSha256": "2717f979fc73f892a26dd57d82b3e128e73f8b068bedb376c8370270dced204a",
-      "sha256": "64c9a8c0647130362709c8b63a936082311b927f75f9dac352549b4073dcbe80",
+      "sha256": "8fc439a3d1fde80ebd06fe00fe670a3bcce887dbddbd61869b969a34e5d88076",
       "lightFile": "m3u-light.png",
-      "lightSha256": "5a15347bab0ffbed11aa436130144ec0fd15b491504a0517435f7b486d23b4c5",
+      "lightSha256": "ec5ffa828877fed72e0b7548d1345be2f0a6be63b01df4bdf52a0845e98fe3cf",
       "dimensions": [
         432,
         160
@@ -203,9 +203,9 @@
         "icon": "television"
       },
       "sourceSha256": "2717f979fc73f892a26dd57d82b3e128e73f8b068bedb376c8370270dced204a",
-      "sha256": "5e7b05e1ed76d53fc12dc20bc1c6af7b2062d767cbdf8e66168624e6daf9ddcd",
+      "sha256": "e34e2aa288efa4b822397caa671a4ed011d20c5b52df6825e5c82ab56b3f7713",
       "lightFile": "xtream-light.png",
-      "lightSha256": "26fbc7e203a6e12afb629427073b8f1795cf2e04a5ef9bc620c2f621f23c80e9",
+      "lightSha256": "b984467a91075e8beeecf3b43b12e3f37c91dbc924603bd394542660e62e2b3c",
       "dimensions": [
         464,
         160
@@ -221,9 +221,9 @@
         "icon": "television"
       },
       "sourceSha256": "2717f979fc73f892a26dd57d82b3e128e73f8b068bedb376c8370270dced204a",
-      "sha256": "93fc26b48ae4b76d40ee6fecb3d301062502d758df7422bb13cf4f4b841387f6",
+      "sha256": "89f0a08b8e56070ce824a19f2c166976e9ca50016f935e382e63e96c9078812b",
       "lightFile": "xmltv-light.png",
-      "lightSha256": "91815b47428f9275436f0a9fbe091448f693a25c87024ad0fd8bc4c405f58fa3",
+      "lightSha256": "ce288749b87563bae1d685680bf137f2cd62148bb8ab400559935d6202f06b6d",
       "dimensions": [
         432,
         160
@@ -239,9 +239,9 @@
         "icon": "trakt"
       },
       "sourceSha256": "842cbda16994a6535525d253fdd65504d0ee5426de15a6bf4bc693efc40b58e9",
-      "sha256": "f36a0440398380f0504fc005f8198ce41e2525b6abe41bc5350a49bfe2517fea",
+      "sha256": "548ed34dfa68b4a9e2e32bdbabeaef597778411ef9a0b664a267b3c132bf15dc",
       "lightFile": "trakt-light.png",
-      "lightSha256": "05078fd9f48937e2d60aa73a3f9cd705ffbbf412214a4b0bac7fafac00ac1ce6",
+      "lightSha256": "deb3cabf4a65714e7041bacb901ab8057d233bb736363a07e9cea0f5234e7d87",
       "dimensions": [
         432,
         160
@@ -257,9 +257,9 @@
         "icon": "simkl"
       },
       "sourceSha256": "f4ae0d967c101b12269362a80bda4658697370d99ce932f61fdbcce1ff900cce",
-      "sha256": "d6dc8eba28ef494dac8a1ac559d8fd49189378c733ff5e616a2f03eff2af8b13",
+      "sha256": "ef12a1d5470c657a2c5fe41891734294fa3fe3ca44c8278fb009f072cf9f2e95",
       "lightFile": "simkl-light.png",
-      "lightSha256": "f238900544fdde4e0f3685a108c21724cd605359fa3b8301215432982422c7ce",
+      "lightSha256": "6bddcd8e662c302da5a42f84a48e33d931305b40851867baed58adfe4d52fb77",
       "dimensions": [
         432,
         160
@@ -273,9 +273,9 @@
         "url": "https://wetrakr.com/assets/images/we_small.png"
       },
       "sourceSha256": "a6ea9e0482ee3f17f6a7dfdc36b4786e0a0c27ac14e8411c03e9b96d4e5fbb65",
-      "sha256": "fd3958ff07e2cb0264580c482d3aa2f75c2fce0a86cc7f5bdf69b4fcf6d9a81c",
+      "sha256": "321dab4b594ae457f73cae2f7be64d87ae2f09f1215b60110537e425700de738",
       "lightFile": "wetrakr-light.png",
-      "lightSha256": "eb2453b7687f663e2430d028c8b189c8b44c67ddda2f909fc15e030ad879a2bb",
+      "lightSha256": "b94330a8d93b470ed737c26a9ecee61f40d95ad0681412cc5137140cf4c821cc",
       "dimensions": [
         496,
         160
@@ -291,9 +291,9 @@
         "icon": "anilist"
       },
       "sourceSha256": "e28c95295d321173aa43705de6d8b37cc1c70070113528032acf8d8bffb42b89",
-      "sha256": "565fa47b45fc07755070194f26e55981ed82660cc7ed09bc3a0f94c0d33d4add",
+      "sha256": "b6b136fd8805575d6a63b5026a838bf9320d8e77834e6fcbcdeb9722e42ccec4",
       "lightFile": "anilist-light.png",
-      "lightSha256": "c08b5f96ac75bdfa17b218ca360e1ae852e5c515d7021327e1c79d786bd128ee",
+      "lightSha256": "3d18adbbbf54257e683ce499d3a8bacff264c84e7078b46217d82d87ffa7cb7f",
       "dimensions": [
         496,
         160
@@ -309,9 +309,9 @@
         "icon": "myanimelist"
       },
       "sourceSha256": "a4bf0d79644e52fc1974c80e052022fdba6d6640b536b0ab6a3e864c03157e25",
-      "sha256": "9a905a89c27550364e7d7d44e396df44a473784bd355dab1c0a19ebb97523794",
+      "sha256": "48a3ea6d67aa16db240313cb367fd9a33584afbca22161f2788a9ce5e630e738",
       "lightFile": "myanimelist-light.png",
-      "lightSha256": "e67c4334582bd6b176eb22c5e9f1ea75d64d36782462f7cbfed13cefa2fc573d",
+      "lightSha256": "3932b8e5b858cffefff4e2b8e0905e653121ce30ae5058c5f718717ef96fd6a4",
       "dimensions": [
         624,
         160
@@ -327,9 +327,9 @@
         "icon": "lastdotfm"
       },
       "sourceSha256": "48dc20e0f8cfbc8156ad552a6bfac0060e06b283c64b53a15b96901344ee1bc3",
-      "sha256": "736dfbb1695fc250372c5ef07e5a399778bbadf738575ad22f005ca001d5dfe5",
+      "sha256": "8624d80cf4678f816cffdde982ac91b8d1ea7cfa9580cb5e94d791533c9b1f39",
       "lightFile": "lastfm-light.png",
-      "lightSha256": "b7c3e989a043cdc04ea68926583fe1627b7e4732cd541f586304565ea8c3e8ee",
+      "lightSha256": "97fa787631c6c2099db9b4eabe49e219349bb593a7f0ec2ea51f19a7fbb612ef",
       "dimensions": [
         496,
         160
@@ -345,9 +345,9 @@
         "icon": "icloud"
       },
       "sourceSha256": "facba1b7db50b6ed9797b70901d69a849ebf5d22d2a39ba1a6f045a9c97aa6ca",
-      "sha256": "22a26fd8b978a3faaafdc4d49ee438d744a3ffde668790da7d948c9276033e79",
+      "sha256": "f66dd0797b08c31cba8942bbace51a974010de77a7b26e197760d231a4c8dbd9",
       "lightFile": "icloud-light.png",
-      "lightSha256": "8349c08c9ddbee78bc3a6b053ceb2226929af1af1fa3d7620e15b06c43f06184",
+      "lightSha256": "0206dbfc941399788792eb75f0be03f077d737982a0a6af1b5ff905643e2e81c",
       "dimensions": [
         464,
         160
@@ -361,9 +361,9 @@
         "repositoryPath": "App/Resources/Assets.xcassets/SeerrIcon.imageset/seerr-monochrome.svg"
       },
       "sourceSha256": "9338bba01337265859f935385125020c404f8931ffe0950b7f02b1cb674a6b29",
-      "sha256": "915652bc9690b0f0201d60909df1db9c3227e7bc5c9d146920c84af5f1eebb19",
+      "sha256": "64e011616817981f17f33341d113ea6a4282550b8db023c68651509875d55dd8",
       "lightFile": "seerr-light.png",
-      "lightSha256": "5abed96f0f68fe417fb8f8fb274eb5b62e30aff9f1c48dfbf16700677857bcb7",
+      "lightSha256": "321e0004760f2585cc813d6d8e9f1f52793ed8f6b9cc88ac40f957967bb62a40",
       "dimensions": [
         432,
         160
@@ -379,9 +379,9 @@
         "icon": "sentry"
       },
       "sourceSha256": "8f3e5da9ebf32bdbf777fd97ed02a0ff7a646033f18401e0c64459b7590a5300",
-      "sha256": "58643624e183be06163ee06e0b0b2d2ffb384af38d12ff1ad875a1917184e505",
+      "sha256": "38029e2a5e98f316dce92c52b9f1efba408901636044dcdabb096a76429de3ed",
       "lightFile": "sentry-light.png",
-      "lightSha256": "f7529b97a9219f3b468e677758df020977f2be18c9dac75aef3e91cdba5265d7",
+      "lightSha256": "38ed25c03bb99d93fcf831f24f30ef0b001bb394b1ce10d814bf6c09cff6e962",
       "dimensions": [
         464,
         160
