@@ -174,6 +174,14 @@ public final class ProfileStore: ProfilePersisting, @unchecked Sendable {
         self.secureStore = secureStore
     }
 
+    #if os(tvOS)
+    @MainActor
+    fileprivate func prepareInterface(for profiles: [Profile], root: String?) throws -> TVProfileInterfaceStore? {
+        guard let secureStore, lock.withLock({ didMigrateShared }) else { return nil }
+        return try TVProfileInterfaceStore(defaults: defaults, household: secureStore, profiles: profiles, root: root)
+    }
+    #endif
+
     // MARK: Profiles
 
     /// Read-only installation evidence, before bootstrap creates a default.
@@ -372,6 +380,9 @@ public final class ProfileStore: ProfilePersisting, @unchecked Sendable {
 
     public func resetForDebugging() {
         lock.lock(); defer { lock.unlock() }
+        #if os(tvOS)
+        removeShared(forKey: TVProfileInterfaceStore.storageKey)
+        #endif
         for key in sharedMigrationMembershipKeys(for: loadProfilesLocked()).union([profilesKey, sourceMigrationKey]) {
             removeShared(forKey: key)
             defaults.removeObject(forKey: key)
@@ -389,6 +400,9 @@ public final class ProfileStore: ProfilePersisting, @unchecked Sendable {
 
     public func resetForSyncErasure() throws {
         lock.lock(); defer { lock.unlock() }
+        #if os(tvOS)
+        try secureStore?.removeValue(for: TVProfileInterfaceStore.storageKey)
+        #endif
         let keys = sharedMigrationMembershipKeys(for: loadProfilesLocked())
             .union([profilesKey, sourceMigrationKey, legacyAskOnStartupKey, legacyProfilesEnabledKey, firstRunSetupKey, parentalPINKey])
         for key in keys.sorted() {
@@ -622,7 +636,16 @@ public final class ProfileStore: ProfilePersisting, @unchecked Sendable {
 @MainActor
 @Observable
 public final class ProfilesModel {
-    public private(set) var profiles: [Profile]
+    #if os(tvOS)
+    @ObservationIgnored private var interfaceStore: TVProfileInterfaceStore?
+    #endif
+    public private(set) var profiles: [Profile] {
+        didSet {
+            #if os(tvOS)
+            interfaceStore?.updateProfiles(profiles, root: rootNamespaceOwnerID)
+            #endif
+        }
+    }
     /// A last-known profile held during split cloud delivery must not recreate
     /// its deleted cloud record while the remaining roster is still arriving.
     public var profilesForSync: [Profile] { profiles.filter { $0.pendingSyncedDeletion != true } }
@@ -728,6 +751,9 @@ public final class ProfilesModel {
         // Without one, a failed legacy read cannot be treated as an absent PIN.
         let pin = anchor.effectiveParentalPINRevision == nil ? try store.readParentalPIN() : store.parentalPIN()
         self.init(store: store, migrated: roster, legacyPIN: pin)
+        #if os(tvOS)
+        interfaceStore = try store.prepareInterface(for: roster, root: rootNamespaceOwnerID)
+        #endif
     }
 
     private init(store: ProfilePersisting, migrated: [Profile], legacyPIN: ParentalPIN?) {
@@ -1269,6 +1295,9 @@ public final class ProfilesModel {
     }
 
     private func reloadPristineDefault() {
+        #if os(tvOS)
+        interfaceStore?.reset()
+        #endif
         sourceMigration = nil
         unconfirmedEdits = [:]
         unconfirmedClears = []
