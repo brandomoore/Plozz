@@ -3042,14 +3042,16 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
             let video = streams.first { $0.`Type` == "Video" }
             let audio = streams.first { $0.`Type` == "Audio" && $0.IsDefault == true }
                 ?? streams.first { $0.`Type` == "Audio" }
+            let fileName = source.Path.flatMap(Self.fileName(fromPath:))
+            let sizeBytes = Self.fileSizeBytes(for: source)
             return MediaVersion(
                 id: source.Id ?? "\(index)",
                 name: source.Name,
-                fileName: source.Path.flatMap(Self.fileName(fromPath:)),
+                fileName: fileName,
                 width: video?.Width,
                 height: video?.Height,
                 bitrate: source.Bitrate ?? video?.BitRate,
-                sizeBytes: Self.fileSizeBytes(for: source),
+                sizeBytes: sizeBytes,
                 duration: source.RunTimeTicks.map { TimeInterval($0) / 10_000_000 },
                 isDefault: index == 0,
                 videoCodec: video?.Codec,
@@ -3062,8 +3064,8 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
                 sourceMetadata: Self.sourceMetadata(
                     container: source.Container,
                     streams: streams,
-                    fileSizeBytes: Self.fileSizeBytes(for: source),
-                    fileName: source.Path.flatMap(Self.fileName(fromPath:)),
+                    fileSizeBytes: sizeBytes,
+                    fileName: fileName,
                     declaredAudioLanguages: Self.declaredAudioLanguages(for: source)
                 )
             )
