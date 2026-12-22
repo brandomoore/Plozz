@@ -247,6 +247,7 @@ private final class PlayerPresentationBackState {
 }
 
 private struct PlayerPresentationBackProvider: MediaProvider, CapabilityReporting {
+    private let preparationGate = FixtureLoadGate(notificationKey: "PLOZZ_PLAYER_PREPARATION_NOTIFICATION")
     let holdDetails: Bool
     let offerVersions: Bool
     var offersNextEpisode = false
@@ -291,6 +292,8 @@ private struct PlayerPresentationBackProvider: MediaProvider, CapabilityReportin
     }
 
     func item(id: String) async throws -> MediaItem {
+        await preparationGate.wait()
+        try Task.checkCancellation()
         if holdDetails { try await Task.sleep(for: .seconds(60)) }
         if let nextEpisode, id == nextEpisode.id { return nextEpisode }
         return movie
@@ -369,9 +372,12 @@ private final class PlayerPresentationBackEngine: VideoEngine {
     var preventsDisplaySleep: Bool { false }
     var hasPresentedVideoFrame: Bool { status == .ready }
     private let output = UIView()
+    private let frameGate = FixtureLoadGate(notificationKey: "PLOZZ_PLAYER_FRAME_NOTIFICATION")
 
     func load(request: PlaybackRequest, startPosition: TimeInterval) async {
         loadCount += 1
+        await frameGate.wait()
+        guard !Task.isCancelled else { return }
         if ProcessInfo.processInfo.arguments.contains("--player-spatial-boost") {
             spatialBoostPrompt = SpatialBoostPrompt(trackID: 1, level: .half)
         }

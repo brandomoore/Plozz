@@ -70,7 +70,9 @@ Home mapping cannot opt into unavailable catalog titles.
   `EnginePlozzigen` (and any future engine packages). Builds the
   `EngineFactory` closure injected into `FeaturePlayback`, keeping the
   heavy on-device decode binaries out of every other module's dependency graph.
-- `PlayerPresentation` handles Back only while preparing the initial playback
+- `PlayerPresentation` keeps one `PlayerLoadingOverlay` mounted from version
+  resolution through first frame, outside the replaceable player views.
+  It handles Back only while preparing the initial playback
   version. Once it creates the player model, it removes that handler so the
   player's menus, controls, and video surface own their normal Back sequence.
 - `PlaybackPresentationHost` serializes shell playback requests. A warm deep

@@ -124,6 +124,27 @@ final class PlayerPresentationBackRemoteTests: XCTestCase {
         assertDismissed(app)
     }
 
+    func testLoadingIndicatorKeepsItsFrameAcrossPlayerCreation() {
+        let preparation = "plozz.prepare.\(UUID().uuidString)"
+        let frame = "plozz.frame.\(UUID().uuidString)"
+        let app = launch(environment: [
+            "PLOZZ_PLAYER_PREPARATION_NOTIFICATION": preparation,
+            "PLOZZ_PLAYER_FRAME_NOTIFICATION": frame
+        ])
+        defer { app.terminate() }
+        let indicators = app.activityIndicators.matching(identifier: "player-loading")
+        waitUntil("One spinner before player creation") { indicators.count == 1 }
+        expect(app, "player-back-make-count", "0")
+        let initial = indicators.firstMatch.frame
+        XCTAssertEqual(notify_post(preparation), UInt32(NOTIFY_STATUS_OK))
+        expect(app, "player-back-load-count", "1")
+        XCTAssertEqual(indicators.count, 1)
+        XCTAssertEqual(indicators.firstMatch.frame, initial)
+        XCTAssertEqual(notify_post(frame), UInt32(NOTIFY_STATUS_OK))
+        waitForLoadedSurface(app)
+        waitUntil("First frame removes the spinner") { indicators.count == 0 }
+    }
+
     func testMenuCancelsPreModelDetailResolution() {
         let app = launch(extra: ["--player-back-hold-details"])
         defer { app.terminate() }
