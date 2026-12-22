@@ -15,8 +15,8 @@
 </p>
 
 <p align="center">
-  <strong>Mac beta</strong> &nbsp;·&nbsp; <a href="https://testflight.apple.com/join/EKfReNMu">TestFlight</a> &nbsp;·&nbsp; <a href="https://github.com/brandomoore/Plozz/releases/download/release/080.1/Plozz-AppleSilicon.dmg">Apple silicon DMG</a> &nbsp;·&nbsp; <a href="https://github.com/brandomoore/Plozz/releases/download/release/080.1/Plozz-Intel.dmg">Intel DMG</a><br />
-  <sub>macOS 15 or later &nbsp;·&nbsp; <a href="https://github.com/brandomoore/Plozz/releases/tag/release/080.1">Checksums and release notes</a> &nbsp;·&nbsp; <a href="#get-started">Installation</a></sub>
+  <strong>Mac beta</strong> &nbsp;·&nbsp; <a href="https://testflight.apple.com/join/EKfReNMu">TestFlight</a> &nbsp;·&nbsp; <a href="https://github.com/brandomoore/Plozz/releases/download/release/080.2/Plozz-AppleSilicon.dmg">Apple silicon DMG</a> &nbsp;·&nbsp; <a href="https://github.com/brandomoore/Plozz/releases/download/release/080.2/Plozz-Intel.dmg">Intel DMG</a><br />
+  <sub>macOS 15 or later &nbsp;·&nbsp; <a href="https://github.com/brandomoore/Plozz/releases/tag/release/080.2">Checksums and release notes</a> &nbsp;·&nbsp; <a href="#get-started">Installation</a></sub>
 </p>
 
 <p align="center">
@@ -37,9 +37,9 @@
 
 **Apple TV, iPhone and iPad** (OS 18 or later) · [App Store](https://apps.apple.com/app/plozz-player/id6782668147) or [TestFlight](https://testflight.apple.com/join/EKfReNMu)
 
-**Mac** (macOS 15 or later) · Open the Apple menu and choose **About This Mac**. If you see **Chip**, choose [TestFlight](https://testflight.apple.com/join/EKfReNMu) or the [Apple silicon DMG](https://github.com/brandomoore/Plozz/releases/download/release/080.1/Plozz-AppleSilicon.dmg). If you see an Intel **Processor**, use the [Intel DMG](https://github.com/brandomoore/Plozz/releases/download/release/080.1/Plozz-Intel.dmg). Open the DMG and drag Plozz into Applications.
+**Mac** (macOS 15 or later) · Open the Apple menu and choose **About This Mac**. If you see **Chip**, choose [TestFlight](https://testflight.apple.com/join/EKfReNMu) or the [Apple silicon DMG](https://github.com/brandomoore/Plozz/releases/download/release/080.2/Plozz-AppleSilicon.dmg). If you see an Intel **Processor**, use the [Intel DMG](https://github.com/brandomoore/Plozz/releases/download/release/080.2/Plozz-Intel.dmg). Open the DMG and drag Plozz into Applications.
 
-Both DMGs are signed and notarized. Sign in separately on this Mac. Profiles stay local; iCloud sync, push notifications and some third-party integrations are unavailable.
+Both DMGs are signed and notarized. Turn on **iCloud Sync** to restore profiles, settings, Watchlist and supported sign-ins from your other Plozz devices. You may need to reconnect unsynced accounts. Some third-party integrations are unavailable in direct downloads.
 
 **Mac updates:** TestFlight updates copies installed through Apple. Direct downloads check automatically. Enable automatic installation in **Settings → General → Software Updates**, or choose **Plozz → Check for Updates…**. Intel build 80 needs one manual upgrade to get the updater. Switching between Apple and direct downloads does not move local downloads.
 

@@ -6,22 +6,26 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
         <sparkle:bundleIdentifier>com.thatcube.Plozz.Direct</sparkle:bundleIdentifier>
         <item>
             <title>2026.12.20</title>
-            <pubDate>Mon, 21 Dec 2026 20:53:07 -0500</pubDate>
-            <sparkle:version>80.1</sparkle:version>
+            <pubDate>Mon, 21 Dec 2026 23:39:19 -0500</pubDate>
+            <sparkle:version>80.2</sparkle:version>
             <sparkle:shortVersionString>2026.12.20</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
-            <description sparkle:format="plain-text"><![CDATA[Plozz 2026.12.21 (80.1)
+            <description sparkle:format="plain-text"><![CDATA[Plozz 2026.12.21 (80.2)
 
 New
-• Direct downloads are now available for Apple silicon and Intel Macs running macOS 15 or later.
-• Plozz checks for updates automatically. To install updates when you quit, turn on automatic installation in Settings → General → Software Updates.
-• If you use Intel build 80, install this update manually once.
-• Direct downloads use a separate sign-in and local profiles. iCloud sync, push notifications and some third-party integrations are unavailable.
+• Turn on iCloud Sync to bring over profiles, settings, Watchlist and supported sign-ins from your other Plozz devices.
+
+Updated
+• The Mac app is now named Plozz.
+• Each copy of Plozz keeps its sign-ins separate. You may need to reconnect accounts that weren’t synced to iCloud.
+
+Fixed
+• Repeated Keychain password prompts and a misleading provider error at startup.
 ]]></description>
-            <enclosure url="https://github.com/brandomoore/Plozz/releases/download/release/080.1/Plozz-Intel.dmg" length="96613913" type="application/octet-stream" sparkle:edSignature="p7K/qTRVDZtogxPTe07inlo8LdWZU3Lsa/hrYH7Rb/4i/5ZDtWtkttMWqKkThL0sategOASJxObH9O4k27b2Bg=="></enclosure>
+            <enclosure url="https://github.com/brandomoore/Plozz/releases/download/release/080.2/Plozz-Intel.dmg" length="96626533" type="application/octet-stream" sparkle:edSignature="hKKowhMFgJU6d/ZVRmMBbJsDf1E26yXFrJH3GDMAMbETLRBnddMZmrIEU0FcP4gS3jXoZoT978ehy24CbK2+DA=="></enclosure>
         </item>
     </channel>
 </rss><!-- sparkle-signatures:
-edSignature: MaWbrbnYwOH00XL9Ay3UDcDozqvhjXVR6tQ7CY3ehvLdeB0xv7Zw/j71iw1NA3iBhxWheBe7J4On9324R+4XAw==
-length: 1719
+edSignature: E/DXY5kXFz4JeX2uVcW458rnY/98PuBGRonFo6N9+UA69JpaL8oQliUJZV1YbrKvLO54+333Z0p2ghpj//+qDA==
+length: 1629
 -->
