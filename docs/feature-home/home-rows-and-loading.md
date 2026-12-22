@@ -343,8 +343,9 @@ release when it is still present, without retaining the old feed.
 The date has two lines: an abbreviated weekday for the viewer’s current calendar
 week, or an abbreviated month otherwise, above the day number. The lines align
 at their visible trailing edges, including for narrow digits. The number always
-shares its baseline with the release cue. The footer places that baseline and
-both side edges at the Continue Watching content inset. These are part of the card,
+shares its baseline with the release cue. The footer uses the same inset for that
+baseline and both sides: 24 pt on Apple TV at standard density and text size,
+and the Continue Watching inset (normally 12 pt) on iPhone and iPad. These are part of the card,
 not optional captions. Editing a row can restore Posters or Landscape independently,
 or select Featured; saved overrides are not migrated. Poster and Landscape keep
 their usual caption policy. Showcase still reports the focused release to the hero.
