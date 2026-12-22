@@ -31,6 +31,7 @@ private struct TabletopLevels: ViewModifier {
     @Environment(\.layoutDirection) private var direction
     @Environment(\.scenePhase) private var phase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.playerUsesNativeGlass) private var nativeGlass
     @State private var anchor = UIView()
     @State private var brightness: Double?
     @State private var volume: Double?
@@ -105,7 +106,7 @@ private struct TabletopLevels: ViewModifier {
             .animation(reduceMotion ? nil : .easeInOut(duration: active ? 0.16 : 0.3), value: active)
             .frame(width: proxy.size.width, height: height)
             .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .playerPanelBackground(cornerRadius: 14)
+            .tabletopInteractiveSurface(nativeGlass: nativeGlass)
             .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
             .gesture(
                 DragGesture(minimumDistance: 0)

@@ -475,6 +475,37 @@ final class PlayerMoreMenuPresentationTests: XCTestCase {
         }
     }
 
+    func testTabletopMenuOpensFromTheVisibleTileAndRestoresAfterDismissal() async throws {
+        let state = FixtureState(controls: controls())
+        state.layout = .separate
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .first { $0.activationState == .foregroundActive })
+        let previous = scene.windows.first(where: \.isKeyWindow)
+        let window = UIWindow(windowScene: scene)
+        let host = UIHostingController(rootView: Fixture(state: state).environment(\.playerTabletopControls, true))
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        defer {
+            state.presentation.reset()
+            window.isHidden = true
+            window.rootViewController = nil
+            previous?.makeKeyAndVisible()
+        }
+        try await waitUntil { self.buttons(in: host.view).count == 3 }
+        let tiles = buttons(in: host.view)
+        for tile in tiles {
+            XCTAssertNotNil(tile.configuration?.image)
+            XCTAssertTrue(tile.showsMenuAsPrimaryAction)
+            XCTAssertTrue(tile.presentationInteraction === tile.contextMenuInteraction)
+        }
+        let more = try XCTUnwrap(tiles.first { $0.accessibilityIdentifier == "player-settings" })
+        more.performPrimaryAction()
+        try await waitUntil { more.presentedMenu != nil && state.presentation.isPresented }
+        more.contextMenuInteraction?.dismissMenu()
+        try await waitUntil { more.presentedMenu == nil && !state.presentation.isBusy }
+        XCTAssertTrue(more.isEnabled && !more.isHidden && more.alpha > 0)
+    }
+
     func testNativeButtonTeardownReleasesOnlyItsOwnOverlappingPresentation() async throws {
         let state = FixtureState(controls: controls())
         state.layout = .separate
