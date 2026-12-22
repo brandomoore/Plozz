@@ -144,6 +144,9 @@ public protocol VideoEngine: AnyObject {
 
     /// iOS opt-in for audio to continue without PiP or an external display.
     func setBackgroundAudioEnabled(_ enabled: Bool)
+    #if os(iOS)
+    func setExternalDisplayActive(_ active: Bool)
+    #endif
     var needsBackgroundReload: Bool { get }
     /// An established session's tracks and capabilities are temporarily unavailable.
     var isSessionReloading: Bool { get }
@@ -490,6 +493,11 @@ public extension VideoEngine {
     var previewFrameGeneration: UInt64? { nil }
     #endif
     func setBackgroundAudioEnabled(_ enabled: Bool) {}
+    #if os(iOS)
+    func setExternalDisplayActive(_ active: Bool) {
+        nowPlayingPlayer?.preventsDisplaySleepDuringVideoPlayback = !active
+    }
+    #endif
 
     /// Default: the engine's playback resources survive background suspension.
     func reloadAfterForeground() async throws {}

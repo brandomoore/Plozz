@@ -512,6 +512,16 @@ including Live TV, but not paused video, radio, disc menus, multiview or an
 iPad app running on a Mac. Turning it off leaves manual PiP, AirPlay and
 background audio independent.
 
+On iPhone and iPad, a non-interactive external display scene hosts the fullscreen
+video and subtitles at the display's preferred mode. Transport controls stay
+on the device. Guide previews, multiview, interactive menus, PiP and AirPlay
+do not use this output. The player releases its display wake lease and requests
+continued background playback while connected. iOS and the adapter determine
+whether the external display remains active during device lock. If iOS
+backgrounds the entire app, Aether's software renderer switches to audio only
+outside PiP. Disconnecting restores local playback and the user's background
+audio policy.
+
 Only AVKit initiates automatic PiP. An eligible player stays playing through
 inactivity (including Control Center); VOD checkpoints without capturing a
 tvOS clock-reset snapshot. `AutomaticPictureInPictureHandoff` allows up to

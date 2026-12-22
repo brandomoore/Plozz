@@ -469,6 +469,14 @@ public struct LiveChannelPlayerView: View {
                         ))
                     }
                 }
+                #if os(iOS)
+                .externalVideoDisplay(
+                    eligible: isExpanded && isActive && permitsExternalPresentation && !isCornerPreview
+                        && sourceMatches && model.hasPresentedFrame && !model.continuesExternally
+                        && model.interruption == nil && networkBlock == nil && model.networkBlock == nil,
+                    changed: model.setExternalDisplayActive
+                )
+                #endif
                 .videoCardFocusSurface { focused in
                     #if os(tvOS)
                     VideoAudioGlow(state: audioGlow, isActive: showsAudioGlow,
@@ -594,8 +602,9 @@ public struct LiveChannelPlayerView: View {
                         showsControls: controlsVisible && isExpanded && !touchScrubbing,
                         intendsPlayback: model.intendsPlayback,
                         isAudioOnly: model.isPlayingAudioOnly,
-                        automaticPictureInPictureEnabled: playbackSettingsModel?.settings.automaticPictureInPicture
-                            ?? displayTransitionSettings().automaticPictureInPicture,
+                        automaticPictureInPictureEnabled: !model.externalDisplayActive
+                            && (playbackSettingsModel?.settings.automaticPictureInPicture
+                                ?? displayTransitionSettings().automaticPictureInPicture),
                         automaticPiP: model.automaticPiP,
                         hasSelectedSubtitle: model.selectedSubtitleID != nil,
                         continuationChanged: { [weak model] in model?.setExternalContinuation($0) },
@@ -2153,6 +2162,7 @@ final class LiveChannelPlayerModel {
 
     private(set) var networkBlock: LiveTVNetworkBlock?
     private(set) var continuesExternally = false
+    private(set) var externalDisplayActive = false
     private var isVisible = true
     private var sceneIsActive = true
     let automaticPiP = AutomaticPictureInPictureHandoff()
@@ -2834,11 +2844,25 @@ final class LiveChannelPlayerModel {
         await commitSeek(generation: attemptGeneration)
     }
 
+    #if os(iOS)
+    func setExternalDisplayActive(_ active: Bool) {
+        guard active != externalDisplayActive else { return }
+        externalDisplayActive = active
+        automaticPiP.cancel()
+        engine.setExternalDisplayActive(active)
+        if active {
+            idleSleepGuard.allowSleep()
+        } else if !sceneIsActive && !stopped && !continuesExternally {
+            handleScenePhase(.background, allowAutomaticStart: false)
+        }
+    }
+    #endif
+
     func handleScenePhase(_ scenePhase: ScenePhase, allowAutomaticStart: Bool = true) {
         sceneIsActive = scenePhase == .active
         refreshExternalContinuation()
         guard !stopped else { return }
-        if continuesExternally {
+        if continuesExternally || (externalDisplayActive && permitsExternalPresentation && networkBlock == nil) {
             isSuspended = false
             idleSleepGuard.allowSleep()
             return
@@ -3166,7 +3190,8 @@ final class LiveChannelPlayerModel {
                 enforceStartupTimeout()
             }
         }
-        idleSleepGuard.keepAwake(phase == .playing && isVisible && sceneIsActive && !continuesExternally)
+        idleSleepGuard.keepAwake(phase == .playing && isVisible && sceneIsActive
+            && !continuesExternally && !externalDisplayActive)
         reportSessionActivity(position: snapshot.position)
         if phase == .playing, snapshot.firstFrameReady || audioReady,
            activeSeekID == nil, pendingSeekTarget == nil {

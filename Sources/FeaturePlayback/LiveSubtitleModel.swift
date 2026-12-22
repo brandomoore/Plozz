@@ -249,7 +249,7 @@ struct LiveSubtitleOverlay: View {
             videoRect: model.videoRect,
             activePictureRect: model.activePictureRect,
             sourceVideoAspectRatio: model.sourceVideoAspectRatio,
-            controlsFrames: controls.subtitleLayout.frames
+            controlsFrames: controls.externalDisplayActive ? [] : controls.subtitleLayout.frames
         )
         #if os(tvOS)
         overlay.retainsDialogueView = model.rendersPrimary && !model.primaryInVideoFrame
@@ -262,7 +262,8 @@ struct LiveSubtitleOverlay: View {
                         style: style, videoRect: model.videoRect, activePictureRect: model.activePictureRect,
                         sourceAspectRatio: model.sourceVideoAspectRatio.map { CGFloat($0) },
                         controls: SubtitleOverlayGeometry.localControls(
-                            controls.subtitleLayout.frames, style: style, origin: geo.frame(in: .global).origin
+                            controls.externalDisplayActive ? [] : controls.subtitleLayout.frames,
+                            style: style, origin: geo.frame(in: .global).origin
                         )
                     ))
                 }

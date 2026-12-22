@@ -124,6 +124,20 @@ final class PlayerAudioMenuPresentationTests: XCTestCase {
         XCTAssertEqual(state.presentations, [true, false, true, false])
     }
 
+    func testExternalLiveDisplaySurvivesBackgroundUntilUnplugged() async {
+        let engine = AudioMenuLiveEngine()
+        let model = LiveChannelPlayerModel(engine: engine, streamURL: URL(string: "https://fixture.invalid/live.m3u8")!)
+        defer { model.stop() }
+        await model.start()
+        model.setExternalDisplayActive(true)
+        model.handleScenePhase(.inactive)
+        model.handleScenePhase(.background)
+        XCTAssertFalse(engine.isPaused)
+        XCTAssertEqual(engine.stopCount, 0)
+        model.setExternalDisplayActive(false)
+        XCTAssertEqual(engine.stopCount, 1)
+    }
+
     func testLiveVideoWaitsForAutomaticPiPButStopsWhenTheWindowCloses() async {
         let engine = AudioMenuLiveEngine()
         let model = LiveChannelPlayerModel(engine: engine, streamURL: URL(string: "https://fixture.invalid/live.m3u8")!)

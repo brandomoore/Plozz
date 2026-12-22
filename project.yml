@@ -582,6 +582,9 @@ targets:
           UISceneConfigurations:
             UIWindowSceneSessionRoleApplication:
               - UISceneConfigurationName: Default Configuration
+            UIWindowSceneSessionRoleExternalDisplayNonInteractive:
+              - UISceneConfigurationName: Plozz Video
+                UISceneDelegateClassName: PlozzExternalDisplaySceneDelegate
             CPTemplateApplicationSceneSessionRoleApplication:
               - UISceneClassName: CPTemplateApplicationScene
                 UISceneConfigurationName: Plozz CarPlay
@@ -910,6 +913,7 @@ targets:
       - path: Tests/CoreUITests/PlozzStartupLogoTests.swift
       - path: Tests/EnginePlozzigenTests/SpatialAudioLayoutPreferenceTests.swift
       - path: Tests/FeaturePlaybackTests/NativePlaybackLifecycleTests.swift
+      - path: Tests/FeaturePlaybackTests/LiveChannelExternalPlaybackPolicyTests.swift
       - path: Tests/FeaturePlaybackTests/PlayerVideoZoomTests.swift
       - path: Tests/FeaturePlaybackTests/PlayerViewModelEOFTests.swift
       - path: Tests/FeaturePlaybackTests/VideoNowPlayingCoordinatorTests.swift

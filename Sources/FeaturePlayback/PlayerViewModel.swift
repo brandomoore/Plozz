@@ -160,6 +160,9 @@ public final class PlayerViewModel {
     /// including startup and buffering when the engine is not advancing frames.
     /// Visibility and scene activity are separate gates owned by the view.
     var wantsForegroundDisplayAwake: Bool {
+        #if os(iOS)
+        if controls.externalDisplayActive { return false }
+        #endif
         guard intendsPlayback, !didStop, !didReachNaturalEnd else { return false }
         switch phase {
         case .loading, .ready: return true
@@ -2489,6 +2492,9 @@ public final class PlayerViewModel {
         }
         #endif
         engine.setBackgroundAudioEnabled(playbackSettings.backgroundAudio)
+        #if os(iOS)
+        if controls.externalDisplayActive { engine.setExternalDisplayActive(true) }
+        #endif
         let titles = Self.titleLines(for: request.item)
         if let systemVideoAdmission, !systemVideoAdmission(request.item) {
             phase = .failed(.accessRestricted)
@@ -2866,8 +2872,21 @@ public final class PlayerViewModel {
     }
 
     #if os(iOS)
+    private(set) var systemPresentationActive = false
+
+    func setExternalDisplayActive(_ active: Bool) {
+        guard controls.externalDisplayActive != active else { return }
+        controls.externalDisplayActive = active
+        if didStop && active { return }
+        automaticPiP.cancel()
+        engine.setExternalDisplayActive(active)
+        guard !didStop else { return }
+        if !active && isInBackground { suspendForBackground() }
+        nowPlaying?.refresh()
+    }
+
     private func prepareAutomaticPictureInPicture() -> Bool {
-        phase == .ready && intendsPlayback && !isDiscMenuPlayback && !didStop
+        !controls.externalDisplayActive && phase == .ready && intendsPlayback && !isDiscMenuPlayback && !didStop
             && automaticPiP.prepare(for: engineToken)
     }
     #endif
@@ -2892,7 +2911,7 @@ public final class PlayerViewModel {
         // PiP window the instant it became useful and stopped an AirPlay stream
         // the moment the phone was put down. The checkpoint above still runs, so
         // resume position stays correct either way.
-        if (playbackSettings.backgroundAudio && phase == .ready)
+        if ((playbackSettings.backgroundAudio || controls.externalDisplayActive) && phase == .ready)
             || pictureInPictureEngine?.continuesPlaybackInBackground == true {
             HandoffDiagnostics.emit(
                 "session SUSPEND_CONTINUING vm=\(instanceID) pausedIntent=\(!intendsPlayback)"
@@ -2945,6 +2964,7 @@ public final class PlayerViewModel {
     }
 
     public func externalPlaybackChanged(continuing: Bool, whileAppInBackground: Bool) {
+        systemPresentationActive = continuing
         automaticPiP.cancel()
         // Restoration also ends the window, but must not pause the returning player.
         guard !continuing, whileAppInBackground, isInBackground, !didStop else { return }
@@ -4164,7 +4184,7 @@ extension PlayerViewModel: VideoNowPlayingHost {
     var nowPlayingForwardInterval: TimeInterval { playbackSettings.skipForwardInterval.seconds }
     var nowPlayingCanPlay: Bool {
         #if os(iOS)
-        return !isInBackground || playbackSettings.backgroundAudio
+        return !isInBackground || playbackSettings.backgroundAudio || controls.externalDisplayActive
             || pictureInPictureEngine?.continuesPlaybackInBackground == true
         #else
         return !isInBackground

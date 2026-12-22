@@ -402,6 +402,13 @@ public struct PlayerView: View {
 
         case .ready:
             readyPlayerContainer
+                #if os(iOS)
+                .externalVideoDisplay(
+                    eligible: !showsSharedControls && !viewModel.isDiscMenuPlayback
+                        && !viewModel.systemPresentationActive,
+                    changed: viewModel.setExternalDisplayActive
+                )
+                #endif
 
         case .failed where viewModel.isCinemaPreview:
             Color.black.ignoresSafeArea()
