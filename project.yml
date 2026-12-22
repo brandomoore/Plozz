@@ -82,6 +82,8 @@ targets:
     deploymentTarget: "15.0"
     sources:
       - path: App/PlozzMac
+        excludes:
+          - Info.plist
       - path: App/Shared/PlozzVideoIntents.swift
       - path: App/Shared/MediaVoiceIntents.swift
       - path: App/Shared/AudioSchemas.swift
@@ -139,8 +141,7 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: "$(PLOZZ_MAC_APP_ID)"
-        PLOZZ_MAC_APP_ENTITLEMENTS: App/PlozzMac/PlozzMac.entitlements
-        CODE_SIGN_ENTITLEMENTS: "$(PLOZZ_MAC_APP_ENTITLEMENTS)"
+        CODE_SIGN_ENTITLEMENTS: App/PlozzMac/PlozzMac.entitlements
         PRODUCT_NAME: PlozzMac
         GENERATE_INFOPLIST_FILE: YES
         TARGETED_DEVICE_FAMILY: ""
@@ -164,7 +165,6 @@ targets:
     deploymentTarget: "15.0"
     sources:
       - path: Tests/MacPresentationTests
-      - path: Tests/MacPresentationSupport
       - path: Sources/SharedRendering/ReleaseDayMark.swift
       - path: Widgets
         excludes:

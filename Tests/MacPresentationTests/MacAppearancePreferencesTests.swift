@@ -326,9 +326,10 @@ final class MacAppearancePreferencesTests: XCTestCase {
     }
 
     private func pixel(_ view: some View, x: Int, y: Int) throws -> NSColor {
-        let image = try fixtureBitmap(view)
-        let scale = CGFloat(image.pixelsWide) / image.size.width
-        return try XCTUnwrap(image.colorAt(x: Int(CGFloat(x) * scale), y: Int(CGFloat(y) * scale))?.usingColorSpace(.sRGB))
+        let renderer = ImageRenderer(content: view)
+        renderer.scale = 1
+        let image = NSBitmapImageRep(cgImage: try XCTUnwrap(renderer.cgImage))
+        return try XCTUnwrap(image.colorAt(x: x, y: y)?.usingColorSpace(.sRGB))
     }
 }
 

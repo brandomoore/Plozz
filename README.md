@@ -41,6 +41,8 @@
 
 The Intel beta is signed and notarized. Sign in separately on this Mac. Profiles stay local; iCloud sync, push notifications and some third-party integrations are unavailable. [Build 80 release notes](https://github.com/brandomoore/Plozz/releases/tag/release/080)
 
+**Mac updates:** Use the App Store or TestFlight for copies installed through Apple. For [direct downloads](https://github.com/brandomoore/Plozz/releases), choose the DMG for your chip when available. Builds with Sparkle check automatically. Enable automatic installation in **Settings → General → Software Updates**, or choose **Plozz → Check for Updates…**. Intel build 80 needs one manual upgrade to get the updater. Switching between Apple and direct downloads requires separate sign-in and does not move local downloads.
+
 Connect a media server, network share or IPTV source. **Plozz supplies no movies, music, channels or subscriptions.** Your server’s access rules and any subscriptions it requires still apply.
 
 Availability varies by device and release. Mobile music and Navidrome/Subsonic onboarding are in development and TestFlight builds, not yet in the App Store version.

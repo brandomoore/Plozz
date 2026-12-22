@@ -22,27 +22,47 @@ class MacPackageTests(unittest.TestCase):
                       "com.apple.security.application-groups": ["ABCDE12345." + identifier]}
             claims = {app: {**shared, "com.apple.security.network.client": True,
                             "com.apple.security.network.server": True,
+                            "com.apple.security.temporary-exception.mach-lookup.global-name":
+                                [identifier + "-spks", identifier + "-spki"],
                             "com.apple.security.files.user-selected.read-only": True}, widget: shared}
+            framework = app / "Contents/Frameworks/Sparkle.framework"
+            framework.mkdir(parents=True)
+            (framework / "Sparkle").touch()
+            key = "A" * 43 + "="
+            update = {"SUFeedURL": "https://raw.githubusercontent.com/brandomoore/Plozz/main/docs/mac-updates/arm64.xml",
+                      "SUPublicEDKey": key, "SUEnableInstallerLauncherService": True,
+                      "SUEnableAutomaticChecks": True, "SUAutomaticallyUpdate": False,
+                      "SUVerifyUpdateBeforeExtraction": True, "SURequireSignedFeed": True}
             for bundle, suffix in [(app, ""), (widget, ".Widgets")]:
-                (bundle / "Contents").mkdir(parents=True)
+                (bundle / "Contents").mkdir(parents=True, exist_ok=True)
                 (bundle / "Contents/Info.plist").write_bytes(plistlib.dumps(
-                    {"CFBundleIdentifier": identifier + suffix, "LSMinimumSystemVersion": "15.0"}))
+                    {"CFBundleIdentifier": identifier + suffix, "LSMinimumSystemVersion": "15.0",
+                     **(update if bundle == app else {})}))
             with patch.object(PACKAGE, "entitlements", side_effect=claims.__getitem__):
-                PACKAGE.validate_direct(app, "", "")
+                PACKAGE.validate_direct(app, "", "", "arm64", key)
+                with self.assertRaisesRegex(ValueError, "Sparkle"):
+                    PACKAGE.validate_direct(app, "", "", "x86_64", key)
+                with self.assertRaisesRegex(ValueError, "Sparkle"):
+                    PACKAGE.validate_direct(app, "", "", "arm64", "B" * 43 + "=")
                 with self.assertRaisesRegex(ValueError, "release identity"):
-                    PACKAGE.validate_direct(app, "release/080", "80")
-                for bundle, key, value in [
+                    PACKAGE.validate_direct(app, "release/080", "80", "arm64", key)
+                for bundle, field, value in [
                     (widget, "com.apple.security.application-groups", ["ABCDE12345.com.thatcube.Plozz"]),
                     (app, "com.apple.security.app-sandbox", False),
                     (app, "com.apple.developer.icloud-services", ["CloudKit"]),
                     (widget, "com.apple.security.get-task-allow", True),
                 ]:
-                    with self.subTest(key=key), patch.dict(claims[bundle], {key: value}), self.assertRaises(ValueError):
-                        PACKAGE.validate_direct(app, "", "")
+                    with self.subTest(key=field), patch.dict(claims[bundle], {field: value}), self.assertRaises(ValueError):
+                        PACKAGE.validate_direct(app, "", "", "arm64", key)
                 path = app / "Contents/Info.plist"
-                path.write_bytes(plistlib.dumps({**plistlib.loads(path.read_bytes()), "TMDBBearerToken": "fixture"}))
+                original = plistlib.loads(path.read_bytes())
+                for field in ("SUEnableAutomaticChecks", "SUAutomaticallyUpdate"):
+                    path.write_bytes(plistlib.dumps({**original, field: not original[field]}))
+                    with self.assertRaisesRegex(ValueError, "Sparkle"):
+                        PACKAGE.validate_direct(app, "", "", "arm64", key)
+                path.write_bytes(plistlib.dumps({**original, "TMDBBearerToken": "fixture"}))
                 with self.assertRaisesRegex(ValueError, "local service configuration"):
-                    PACKAGE.validate_direct(app, "", "")
+                    PACKAGE.validate_direct(app, "", "", "arm64", key)
 
     def test_export_requires_the_selected_release_and_matching_sandboxed_widget(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -69,6 +89,11 @@ class MacPackageTests(unittest.TestCase):
                       widget: shared}
             with patch.object(PACKAGE, "entitlements", side_effect=claims.__getitem__):
                 PACKAGE.validate_payload(app, *identity)
+                path = app / "Contents/Info.plist"
+                path.write_bytes(plistlib.dumps(dict(host, SUFeedURL="https://example.invalid/feed.xml")))
+                with self.assertRaisesRegex(ValueError, "Sparkle"):
+                    PACKAGE.validate_payload(app, *identity)
+                path.write_bytes(plistlib.dumps(host))
                 with self.assertRaisesRegex(ValueError, "PlozzReleaseID"):
                     PACKAGE.validate_payload(app, *identity[:-1], "release/081")
                 for bundle, key, value in [

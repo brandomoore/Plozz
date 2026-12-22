@@ -9,6 +9,59 @@ import XCTest
 
 @MainActor
 final class MacSettingsPolishTests: XCTestCase {
+    @MainActor @Observable final class Updates: MacSoftwareUpdating {
+        var canCheck = true
+        var automatic = true
+        var installs = false
+        var lastChecked: Date?
+        func check() {
+            canCheck = false
+            lastChecked = .now
+        }
+        func setAutomatic(_ enabled: Bool) { automatic = enabled }
+        func setInstalls(_ enabled: Bool) { installs = enabled }
+    }
+
+    func testDirectUpdatesKeepInstallChoiceAndAllowManualChecks() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let session = MacSession(defaults: defaults, initialVolume: 0)
+        session.restore { AccountStore(secureStore: InMemorySecureStore()) }
+        XCTAssertFalse(MacPlaybackSettings(session: session).sidebarGroups.flatMap(\.pages).contains(.general))
+        XCTAssertNil(MacSettingsCatalog(session: session).pages["mac-update-install"])
+        XCTAssertEqual(MacSettingsCatalog(session: session, hasUpdates: true).pages["mac-update-install"], .general)
+        let updates = Updates()
+        let viewer = try XCTUnwrap(session.viewer)
+        for theme in [AppTheme.light, .dark] {
+            viewer.appearance.theme = theme
+            let host = NSHostingView(rootView: MacPlaybackSettings(session: session, page: .general, updates: updates)
+                .defaultAppStorage(defaults).environment(\.locale, Locale(identifier: "en_US"))
+                .environment(\.appearsActive, true).transaction { $0.disablesAnimations = true })
+            host.sizingOptions = []
+            let window = offscreenWindow(size: .init(width: 760, height: 500))
+            window.appearance = NSAppearance(named: theme == .dark ? .darkAqua : .aqua)
+            window.contentView = host
+            window.orderBack(nil)
+            defer { window.close() }
+            let install = try await renderedPoint("Automatically download", in: host, capture: "Updates-\(theme.rawValue)")
+            if theme == .dark { continue }
+            try click(window, at: install)
+            XCTAssertTrue(updates.installs)
+            let checks = try await renderedPoint("Automatically check", in: host)
+            try click(window, at: checks)
+            XCTAssertFalse(updates.automatic)
+            let manual = try await renderedPoint("Check for Updates", in: host, capture: "Updates-manual")
+            try click(window, at: install)
+            XCTAssertTrue(updates.installs, "Disabling checks must not overwrite the installation preference")
+            try click(window, at: manual)
+            XCTAssertNotNil(updates.lastChecked)
+            try click(window, at: checks)
+            XCTAssertTrue(updates.automatic)
+            updates.canCheck = true
+        }
+    }
+
     func testCardLabelsOpensFromTitleWhitespaceAndChevron() async throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

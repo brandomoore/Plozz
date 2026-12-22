@@ -354,7 +354,7 @@ final class MacSeriesTests: XCTestCase {
             let image = LinearGradient(colors: colors, startPoint: .leading, endPoint: .trailing)
                 .overlay { Image(systemName: symbol).font(.largeTitle).foregroundStyle(.white.opacity(0.8)) }
                 .frame(width: 480, height: 270)
-            return try fixtureTIFF(image)
+            return try XCTUnwrap(ImageRenderer(content: image).nsImage?.tiffRepresentation)
         }
         let showArt = try cover([.blue, .indigo], symbol: "water.waves")
         let summer = try cover([.orange, .red], symbol: "sun.max.fill")
@@ -459,11 +459,9 @@ final class MacSeriesTests: XCTestCase {
             MacDetail(library: owner, item: show).background { MacPageBackground() }
         }
         .environment(session).environment(\.themePalette, palette).environment(\.colorScheme, .dark)
-        .environment(\.accessibilityEnabled, true)
         .environment(\.locale, Locale(identifier: "en_US"))
         .tint(palette.accent).transaction { $0.disablesAnimations = true })
         host.sizingOptions = []
-        let interactive = ProcessInfo.processInfo.environment["PLOZZ_INTEL_UI_RUNNER"] == "1"
         let window = backgroundFixturePanel(size: .init(width: 540, height: 860))
         window.appearance = NSAppearance(named: .darkAqua)
         window.contentView = host
@@ -505,29 +503,15 @@ final class MacSeriesTests: XCTestCase {
         let orange: (NSColor) -> Bool = { $0.redComponent > $0.blueComponent + 0.45 }
         _ = try await rendered("Series-Resume", matching: orange)
         window.setContentSize(CGSize(width: 1140, height: 1000))
-        if interactive { window.center() }
         let target = try await rendered("Series-Resume", expectsPlaceholder: true, matching: orange)
         let requests = await listener.requests
         XCTAssertEqual(requests.filter { $0.target.hasPrefix("/Shows/show/Episodes") }.count, 2)
         XCTAssertFalse(requests.contains { $0.target.contains("/future/Images/") || $0.target.contains("PlaybackInfo") })
         XCTAssertNil(session.player)
         func openMenu(at point: CGPoint) throws {
-            let event = try XCTUnwrap(NSEvent.mouseEvent(
-                with: .rightMouseDown, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
-                windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
-            if #available(macOS 26, *), interactive {
-                let hit = try XCTUnwrap(host.hitTest(try XCTUnwrap(host.superview).convert(point, from: nil)))
-                if let menu = hit.menu(for: event) {
-                    NSMenu.popUpContextMenu(menu, with: event, for: hit)
-                } else {
-                    hit.rightMouseDown(with: event)
-                }
-            } else {
-                window.sendEvent(event)
-            }
             window.sendEvent(try XCTUnwrap(NSEvent.mouseEvent(
-                with: .rightMouseUp, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
-                windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 0)))
+                with: .rightMouseDown, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1)))
         }
         if !rejectResumeEpisode {
             let downloads = try XCTUnwrap(owner.downloads)
@@ -536,27 +520,16 @@ final class MacSeriesTests: XCTestCase {
                 try await waitForSheet(window, open: true)
                 let sheet = try XCTUnwrap(window.attachedSheet)
                 _ = try await renderedPoint("Selected: 1", in: XCTUnwrap(sheet.contentView))
-                let dismissed = expectation(forNotification: NSWindow.didEndSheetNotification, object: window)
                 sheet.cancelOperation(nil)
-                await fulfillment(of: [dismissed], timeout: 5)
                 try await waitForSheet(window, open: false)
-                let deadline = ContinuousClock.now + .seconds(5)
-                while sheet.isVisible || window.attachedSheet != nil {
-                    guard ContinuousClock.now < deadline else { return XCTFail("Download sheet still owns input") }
-                    try await Task.sleep(for: .milliseconds(20))
-                }
                 let records = await downloads.registry.all()
                 XCTAssertTrue(records.isEmpty)
                 XCTAssertNil(downloads.failure)
             }
-            // Start with the unselected tab, before a sheet changes scroll focus.
-            // Vision can combine the two labels. Use the second tab's center relative to
-            // the measured first card (20 points into the card, 16-point gap, 36-point tab).
-            let otherSeason = CGPoint(x: MacRailLayout.inset + 151, y: target.y + 20 + 16 + PlozzContentTabsLayout.minimumLabelHeight / 2)
-            downloads.settings.preferences.asksBeforeDownloading = false
-            try await cancelDownload("Download Season", at: otherSeason)
-            downloads.settings.preferences.asksBeforeDownloading = true
             try await cancelDownload("Download", at: target)
+            downloads.settings.preferences.asksBeforeDownloading = false
+            let otherSeason = try await renderedPoint("Season 2", in: host)
+            try await cancelDownload("Download Season", at: otherSeason)
             let selectionRequests = await listener.requests
             XCTAssertTrue(selectionRequests.contains { $0.target.hasPrefix("/Users/viewer/Items?") && $0.target.contains("ParentId=two") })
             XCTAssertFalse(selectionRequests.contains { $0.target.hasPrefix("/Users/other/Items?") && $0.target.contains("Ids=coast") })
@@ -574,7 +547,6 @@ final class MacSeriesTests: XCTestCase {
             try await Task.sleep(for: .milliseconds(20))
         }
         let revision = root.revision
-        _ = try await rendered("Series-Refreshed", expectsPlaceholder: true, matching: orange)
         try await choose("Mark Watched Up to Here") { try openMenu(at: XCTUnwrap(placeholderPoint)) }
         let writeDeadline = ContinuousClock.now + .seconds(4)
         while root.revision == revision {

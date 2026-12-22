@@ -1,9 +1,9 @@
 # Native Mac app
 
-`PlozzMac` is the native target for macOS 15 and later. The Preview and Store lanes
-target Apple silicon. The [separate Intel DMG](../../docs/release-versioning.md#intel-mac-direct-download)
-uses the same client with a separate sandbox, local setup and no iCloud sync.
-Generate the project with
+`PlozzMac` targets macOS 15 and later. Store, TestFlight and Preview builds
+use Apple silicon. [Direct DMGs](../../docs/release-versioning.md#direct-mac-downloads)
+support Apple silicon and Intel with their own sandbox and Sparkle updates.
+Generate the standard project with
 `tools/generate-project.sh`, select **PlozzMac** and run on **My Mac**. It has
 its own sandbox. Sign in locally, pair another device, or opt into iCloud Sync.
 For a standalone **Plozz Mac Preview**, use `tools/build-mac-preview.sh`.
@@ -14,6 +14,12 @@ can load a later build's playback engine instead of the bundled copy.
 Normal Release builds use `com.thatcube.Plozz` for the existing App Store Connect record.
 Use the [Mac-only TestFlight path](../../docs/release-versioning.md#native-mac-testflight)
 for the native app. The standard iOS/tvOS lanes do not distribute this target.
+
+Direct builds check for updates without a startup prompt. **Settings > General >
+Software Updates** shows the last check and lets you turn on automatic downloads
+and installation when Plozz quits. Turning off checks disables installation
+without forgetting your choice. **Plozz > Check for Updates…** remains available.
+Sparkle stores these preferences for the installation, not the viewer.
 
 `AppShellMac` owns the sidebar, navigation paths, media presentation and native
 menus. It uses the shared sign-in models, account store, provider APIs and
@@ -937,36 +943,6 @@ It opens Quality on Details, plays a muted local fixture
 at a custom limit, then checks that a fresh request uses the profile limit.
 `MacSetupPresentationTests` changes quality while paused and checks that
 canceling an invalid bitrate or applying a valid one preserves the saved defaults.
-
-### Intel functional checks
-
-The [Intel workflow](../../.github/workflows/mac-intel.yml) runs the same
-[selected Mac tests](../../tools/tests/mac_intel_functional.py) on native Intel
-macOS 15 and 26 VMs using `test-without-building`. The machines share a single
-x86_64 app-hosted test build, not a translated ARM app. This covers local
-setup, profile isolation, browsing, settings, playback, audio and subtitle
-selection, music, guide, resume and offline workflows. Tests use synthetic
-accounts, local files and loopback servers; no real credentials are required.
-The result check verifies the source revision, architecture and each named
-case, rejecting missing, duplicated, failed or skipped tests. The test archive
-is retained for one day for reruns; per-OS result summaries last seven days.
-
-The separate Release smoke check exercises the actual disk image. Neither
-job verifies a physical Intel GPU, HDR output, audible quality, live services
-or the public download's Gatekeeper experience. On macOS 15, the Intel
-runner's virtual GPU can expose a Metal device without Mac2 support. Use
-the non-mesh background path there; keep testing the actual mounted UI.
-
-On the Tahoe Intel VM a blank AppKit window can fill the screen without
-WindowServer completing the Space transition. A separate control window
-checks this before XCTest. Only when it reproduces that exact stall does CI
-warn and test the F shortcut, entry notification and full-screen geometry
-last in isolated hosts, without claiming a completed Space round trip.
-The runner merges their results before verifying the same case list.
-Sequoia and ordinary Mac runs still require both completion notifications. The virtual runner
-drives the native slider cell directly; desktop runs retain mouse dispatch.
-
-### Playback tests
 
 `MacPlaybackTests` mounts the player in an AppKit window and sends key events,
 waiting for actual fullscreen notifications. Its five-cycle workload uses the

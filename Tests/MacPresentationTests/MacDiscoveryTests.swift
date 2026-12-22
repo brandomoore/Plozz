@@ -639,6 +639,16 @@ final class MacDiscoveryTests: XCTestCase {
         return try XCTUnwrap(ImageRenderer(content: artwork).nsImage?.tiffRepresentation)
     }
 
+    private func controlFrame(_ id: String, in node: Any, depth: Int = 0) -> CGRect? {
+        guard depth < 24 else { return nil }
+        let element = node as AnyObject
+        if element.accessibilityIdentifier?() == id { return element.accessibilityFrame?() }
+        for child in element.accessibilityChildren?() ?? [] {
+            if let frame = controlFrame(id, in: child, depth: depth + 1) { return frame }
+        }
+        return nil
+    }
+
     private func clickRequestControl(_ id: String, in sheet: NSWindow) async throws {
         let content = try XCTUnwrap(sheet.contentView)
         try await wait("Missing \(id)") { self.controlFrame(id, in: content)?.isEmpty == false }

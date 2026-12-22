@@ -16,7 +16,7 @@ def entitlements(bundle):
     ))
 
 
-def validate_direct(app, release_id, build):
+def validate_direct(app, release_id, build, arch, public_key):
     identifier = "com.thatcube.Plozz.Direct"
     widgets = list((app / "Contents/PlugIns").glob("*.appex"))
     if len(widgets) != 1 or widgets[0].name != "PlozzMacWidgets.appex":
@@ -24,6 +24,17 @@ def validate_direct(app, release_id, build):
     if bool(release_id) != bool(build):
         raise ValueError("Supply both release ID and build for distribution.")
     host = entitlements(app)
+    info = plistlib.loads((app / "Contents/Info.plist").read_bytes())
+    mach = "com.apple.security.temporary-exception.mach-lookup.global-name"
+    feed = f"https://raw.githubusercontent.com/brandomoore/Plozz/main/docs/mac-updates/{arch}.xml"
+    if (info.get("SUFeedURL") != feed or info.get("SUPublicEDKey") != public_key
+            or info.get("SUEnableAutomaticChecks") is not True or info.get("SUAutomaticallyUpdate") is not False
+            or not re.fullmatch(r"[A-Za-z0-9+/]{43}=", public_key)
+            or not all(info.get(key) is True for key in
+                       ("SUEnableInstallerLauncherService", "SURequireSignedFeed", "SUVerifyUpdateBeforeExtraction"))
+            or host.get(mach) != [identifier + "-spks", identifier + "-spki"]
+            or not (app / "Contents/Frameworks/Sparkle.framework/Sparkle").is_file()):
+        raise ValueError("Invalid direct Sparkle configuration.")
     groups = host.get("com.apple.security.application-groups", [])
     if len(groups) != 1 or not re.fullmatch(r"[A-Z0-9]{10}\." + re.escape(identifier), groups[0]):
         raise ValueError("Expected the isolated direct-download widget group.")
@@ -32,6 +43,8 @@ def validate_direct(app, release_id, build):
             raise ValueError(f"Missing sandbox capability: {key}")
     for bundle, claims in [(app, host), (widgets[0], entitlements(widgets[0]))]:
         info = plistlib.loads((bundle / "Contents/Info.plist").read_bytes())
+        if bundle != app and (mach in claims or "SUFeedURL" in info):
+            raise ValueError("The widget must not contain an updater.")
         expected = identifier if bundle == app else identifier + ".Widgets"
         if (info.get("CFBundleIdentifier") != expected or info.get("LSMinimumSystemVersion") != "15.0"
                 or claims.get("com.apple.security.app-sandbox") is not True
@@ -76,6 +89,10 @@ def validate_payload(app, identifier, version, build, release_version, release_i
         raise ValueError("Mac distribution requires production push and iCloud entitlements.")
     for bundle, claims in [(app, host), (widgets[0], entitlements(widgets[0]))]:
         info = plistlib.loads((bundle / "Contents/Info.plist").read_bytes())
+        if ("SUFeedURL" in info or "SUPublicEDKey" in info
+                or (bundle / "Contents/Frameworks/Sparkle.framework").exists()
+                or "com.apple.security.temporary-exception.mach-lookup.global-name" in claims):
+            raise ValueError("Store packages must not include Sparkle.")
         expected = dict(identity, CFBundleIdentifier=identifier if bundle == app else identifier + ".Widgets")
         if bundle == app:
             expected.update(PlozzReleaseChannel="testflight", PlozzReleaseVersion=release_version, PlozzReleaseID=release_id)
@@ -94,8 +111,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     if sys.argv[1:2] == ["--direct"]:
         parser.add_argument("--direct", nargs=3, required=True, metavar=("APP", "RELEASE_ID", "BUILD"))
-        app, release_id, build = parser.parse_args().direct
-        validate_direct(Path(app), release_id, build)
+        parser.add_argument("--arch", choices=("arm64", "x86_64"), required=True)
+        parser.add_argument("--public-key", required=True)
+        args = parser.parse_args()
+        app, release_id, build = args.direct
+        validate_direct(Path(app), release_id, build, args.arch, args.public_key)
         return
     parser.add_argument("package", type=Path)
     for key in ("identifier", "version", "build", "release_version", "release_id"):

@@ -118,42 +118,56 @@ PLOZZ_RELEASE_ID=release/045 fastlane beta --env fastlane
 PLOZZ_RELEASE_ID=release/045 fastlane release --env fastlane
 ```
 
-### Intel Mac direct download
+### Direct Mac downloads
 
-`tools/build-mac-intel.sh` cross-compiles the native client, widget and
-playback engine for x86_64 on macOS 15+. It prints the path to an ad-hoc
-`Plozz-Intel-testing.dmg` and creates its SHA-256 file. This is a local/CI
-test image, **not a public download**. Do not bypass Gatekeeper to install it.
+Use `tools/build-mac-direct.sh arm64` or `tools/build-mac-direct.sh x86_64`
+for a local test. Each builds a sandboxed app and widget, creates a DMG and
+verifies the DMG and appcast signatures using a disposable test key. These
+ad-hoc builds and `example.invalid` feeds are **not for publication**.
+The script restores the normal Xcode project after building. Only the
+direct project links [Sparkle](https://sparkle-project.org/); the Mac App
+Store and TestFlight use Apple's updater. Keep the pinned archive checksum
+and Sparkle license in sync when upgrading.
 
-The direct build uses `com.thatcube.Plozz.Direct` and its own widget group.
-It requires fresh sign-in, keeps profiles local, and omits iCloud sync, push
-and machine-local service keys. Integrations requiring those keys are
-unavailable. Preview and Store identities and entitlements are unchanged.
+The direct app uses `com.thatcube.Plozz.Direct` and a separate widget group.
+It keeps the original Intel sandbox, not the Store sandbox. It has no iCloud
+sync, push entitlement or private service configuration. Intel build 80
+predates the updater and needs one manual replacement. Do not replace its
+assets or publish an Apple silicon build with its Intel-only notes.
 
-[Intel Mac compatibility](../.github/workflows/mac-intel.yml) builds with
-Xcode 27 on Apple silicon. On Intel macOS 15 and 26 runners it checks the
-actual DMG for launch and silent VP9 software decoding. A separate
-`--build-tests` job cross-compiles the Debug app and its existing Mac XCTest
-bundle once for both runners. These test products never go in the DMG.
-See [Mac functional coverage](../Sources/AppShellMac/README.md#intel-functional-checks).
+For a separately approved direct release:
 
-For a separately authorized direct release, start with a clean, committed
-candidate, approved Mac notes and matching `PLOZZ_RELEASE_ID` and
-`PLOZZ_BUILD_NUMBER`. The Intel build overlays the matching approved
-`App/Resources/Intel/ReleaseNotes.json` entry without changing the TestFlight
-catalog. Use an existing Developer ID Application identity and either an
-existing `PLOZZ_NOTARY_PROFILE` or the `ASC_KEY_PATH`, `ASC_KEY_ID` and
-`ASC_ISSUER_ID` environment variables for an existing team key.
-Run `tools/build-mac-intel.sh --distribution`. It signs with hardened runtime,
-notarizes and staples the DMG, checks Gatekeeper and writes the final checksum.
-It does not upload to GitHub or edit the website.
-
-After validation and release approval, attach **only** `Plozz-Intel.dmg` and
-`Plozz-Intel.dmg.sha256` to the matching GitHub Release. Link plozz.app to
-that release's actual asset URL, not `/releases/latest` (a newer TV/mobile
-release may have no Mac assets). Include the macOS minimum, limitations,
-checksum and exact corresponding source. Keep the [license and source
-obligations](../NOTICE.md) with the release.
+1. Use a clean, committed release candidate. Add the approved Mac-only
+   direct notes in `App/Resources/Direct/ReleaseNotes.json` with the same
+   release ID, version, marketing version and build as the main catalog.
+   Increment `CFBundleVersion` even if the date hasn't changed. Submit the
+   Apple Mac build first. Fetch its `release/<build>` tag and build both
+   DMGs from that exact commit. A tag alone does not prove availability:
+   confirm external TestFlight availability for a beta or Mac App Store
+   availability for a stable release before publishing the matching feeds.
+   Never distribute an in-app updater in the Apple build.
+2. On the authorized signing Mac, use the verified Sparkle tools from a
+   local build (`.build/mac-direct/sparkle-*/bin`). On first setup only,
+   run `generate_keys --account com.thatcube.Plozz.Direct`, back up the
+   signing key securely and pin its **public** value in the release
+   environment as `PLOZZ_SPARKLE_PUBLIC_KEY`. The build only reads the
+   existing Keychain identity. Never regenerate it for an update.
+3. Set `PLOZZ_RELEASE_ID`, `PLOZZ_BUILD_NUMBER` and `PLOZZ_NOTARY_PROFILE`
+   (or the existing team API key environment). With Developer ID Application
+   signing available, run `tools/build-mac-direct.sh arm64 --distribution`
+   and `tools/build-mac-direct.sh x86_64 --distribution` serially.
+   Each verifies the sandbox and architecture, notarizes and staples the
+   image, then signs the final image and feed. Keep the two output paths.
+4. Verify launch and updating from the previous direct release on both
+   architectures. Attach `Plozz-AppleSilicon.dmg`, `Plozz-Intel.dmg` and
+   their `.sha256` files to the matching GitHub release with the corresponding
+   source. Check the public downloads against those hashes **before** copying
+   `arm64.xml` and `x86_64.xml` unchanged into `docs/mac-updates/` on `main`.
+   Update the README links to the verified release assets. Never use
+   `/releases/latest`: other platforms may ship independently.
+5. Verify each public feed against its signed original and check for updates
+   from an installed copy in Applications. The build does not publish feeds
+   or release assets. Keep the last working feed if a release fails.
 
 ### Native Mac TestFlight
 
@@ -165,8 +179,8 @@ The public external group must already exist. No App Store submission is involve
 
 Use a separate catalog entry with `["macOS"]` on every item. The Mac beta and
 paired beta reject each other's entries. Review the Mac rendering for the exact
-candidate before archiving. This path targets Apple silicon only.
-Intel builds use the independent direct-download workflow above.
+candidate before archiving. The pinned engine uses `Float16` on Mac, so this
+path targets Apple silicon only. It does not distribute an Intel build.
 
 ```sh
 python3 tools/release-notes.py render --release-id "$PLOZZ_RELEASE_ID" --platform macOS

@@ -2,6 +2,21 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "id": "release/080.1",
+      "version": "2026.12.21",
+      "marketingVersion": "2026.12.20",
+      "build": "80.1",
+      "releasedAt": "2026-12-21",
+      "sections": [
+        {
+          "category": "Updated",
+          "items": [
+            {"text": "Clearer playback menu labels and simpler visual effects on Macs with limited graphics support.", "platforms": ["macOS"]}
+          ]
+        }
+      ]
+    },
+    {
       "id": "release/080",
       "version": "2026.12.20",
       "marketingVersion": "2026.12.20",

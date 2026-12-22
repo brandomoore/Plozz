@@ -99,6 +99,14 @@ def bundled_binaries(app, info):
             resources = framework / "Resources" if mac else framework
             framework_info = plistlib.loads((resources / "Info.plist").read_bytes())
             binary = bundle_executable(framework, framework_info)
+            if (mac and container == app and framework.name == "Sparkle.framework"
+                    and info["CFBundleIdentifier"] == "com.thatcube.Plozz.Direct"):
+                version = framework / "Versions/B"
+                binaries.append((bundle_executable(version, {"CFBundleExecutable": "Autoupdate"}), container))
+                for helper in ("Updater.app", "XPCServices/Installer.xpc", "XPCServices/Downloader.xpc"):
+                    root = version / helper / "Contents"
+                    helper_info = plistlib.loads((root / "Info.plist").read_bytes())
+                    binaries.append((bundle_executable(root / "MacOS", helper_info), root))
             if framework.name.startswith("PlozzBDJ"):
                 if framework_info.get("CFBundlePackageType") != "FMWK" or binary.name != framework.stem:
                     raise ValueError(f"Invalid disc framework metadata: {framework.name}")
