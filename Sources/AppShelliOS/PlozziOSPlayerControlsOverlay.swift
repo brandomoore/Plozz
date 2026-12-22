@@ -793,18 +793,36 @@ private struct PlozziOSExternalPlaybackPlaceholder: View {
     }
 }
 
-private struct PlozziOSAirPlayRouteButton: UIViewRepresentable {
+struct PlozziOSAirPlayRouteButton: View {
+    @Environment(\.playerTabletopControls) private var tabletop
+
+    var body: some View {
+        PlayerRoutePicker()
+            .overlay {
+                if tabletop {
+                    Image(systemName: "airplayvideo")
+                        .font(.title3)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+            }
+            .playerUtilityTile()
+            .accessibilityLabel(Text(verbatim: "AirPlay"))
+    }
+}
+
+private struct PlayerRoutePicker: UIViewRepresentable {
     func makeUIView(context: Context) -> AVRoutePickerView {
         let view = AVRoutePickerView()
         // Surfaces Apple TV class receivers ahead of audio-only routes.
         view.prioritizesVideoDevices = true
-        view.tintColor = context.environment.playerControlTint
-        view.activeTintColor = view.tintColor
+        updateUIView(view, context: context)
         return view
     }
 
     func updateUIView(_ uiView: AVRoutePickerView, context: Context) {
-        uiView.tintColor = context.environment.playerControlTint
+        // Keep the full native hit target without scaling its glyph to the tile.
+        uiView.tintColor = context.environment.playerTabletopControls ? .clear : context.environment.playerControlTint
         uiView.activeTintColor = uiView.tintColor
     }
 }
@@ -850,8 +868,6 @@ private struct PlozziOSPlayerTopBar: View {
 
             PlayerGlassControlGroup {
                 PlozziOSAirPlayRouteButton()
-                    .playerUtilityTile()
-                    .accessibilityLabel(Text(verbatim: "AirPlay"))
 
                 if pictureInPictureAvailable {
                     Button(action: onTogglePictureInPicture) {
@@ -1009,6 +1025,7 @@ struct PlozziOSPlayerTransport<PlaybackControls: View>: View {
 
             if tiled {
                 playbackControls
+                    .tabletopLevels(enabled: showsLevels)
                     .reportSubtitleControlsFrame(in: viewModel.controls.subtitleLayout, region: .centerTransport)
                     .padding(.top, 8)
             }
@@ -1052,7 +1069,6 @@ struct PlozziOSPlayerTransport<PlaybackControls: View>: View {
                 }
             )
             .playerTouchChromeHidden(timelineOnly)
-            .environment(\.tabletopLevelsEnabled, showsLevels)
 
             // Deliberately no .font / .foregroundStyle / .buttonStyle here. Those
             // travel through the environment into a Menu's POPUP content, not just

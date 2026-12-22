@@ -28,9 +28,7 @@ struct PlozziOSLivePresentationControls: View {
                         pictureInPicture.isActive ? "Active" : "Inactive")
                 }
                 if nativePlayerAvailable {
-                    LiveAirPlayRoutePicker()
-                        .playerUtilityTile()
-                        .accessibilityLabel(Text(verbatim: "AirPlay"))
+                    PlozziOSAirPlayRouteButton()
                         .accessibilityValue(pictureInPicture.isAirPlayActive ? "Connected" : "Not connected")
                         .accessibilityIdentifier("live-channel-airplay")
                 }
@@ -94,18 +92,4 @@ struct PlozziOSLivePresentationControls: View {
     }
 }
 
-private struct LiveAirPlayRoutePicker: UIViewRepresentable {
-    func makeUIView(context: Context) -> AVRoutePickerView {
-        let picker = AVRoutePickerView()
-        picker.prioritizesVideoDevices = true
-        picker.tintColor = context.environment.playerControlTint
-        picker.activeTintColor = picker.tintColor
-        return picker
-    }
-
-    func updateUIView(_ uiView: AVRoutePickerView, context: Context) {
-        uiView.tintColor = context.environment.playerControlTint
-        uiView.activeTintColor = uiView.tintColor
-    }
-}
 #endif

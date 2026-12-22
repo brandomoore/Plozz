@@ -444,8 +444,8 @@ page's native bars are unchanged.
 On iOS 27.1 and later, an active horizontal display division puts fullscreen
 video and subtitles above the fold and the existing touch controls below it.
 Both panes accept playback gestures. The title, timeline and actions have their
-own rounded glass tiles. With level gestures enabled, tap the bottom-left
-brightness or bottom-right volume tile to reveal its fill, or drag vertically
+own rounded glass tiles. Brightness and volume flank the playback buttons
+at full row height. With level gestures enabled, tap either tile to reveal its fill, or drag vertically
 to adjust directly. The tiles keep their size. The lower pane mirrors the fitted picture
 without its black bars through a blurred, fading replica of the
 same surface. Reduce Transparency leaves the lower background black. Flat

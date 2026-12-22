@@ -19,9 +19,6 @@ import CoreUI
 /// taps drive everything.
 @available(tvOS, unavailable, message: "tvOS drives this from PlayerControls, which owns the focus choreography")
 public struct PlayerTouchCardStrip: View {
-    #if os(iOS)
-    @Environment(\.tabletopLevelsEnabled) private var showsLevels
-    #endif
     @Environment(\.playerTabletopControls) private var tabletop
     private let model: PlayerControlsModel
     private let player: PlayerViewModel?
@@ -85,7 +82,6 @@ public struct PlayerTouchCardStrip: View {
         VStack(alignment: .leading, spacing: PlayerTouchLayout.cardSpacing) {
             tabRow
                 #if os(iOS)
-                .tabletopLevels(enabled: showsLevels)
                 .playerCameraSafeRow()
                 #endif
             if let openPanel {

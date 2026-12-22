@@ -1503,6 +1503,7 @@ extension LiveChannelOverlay {
                         .playerTouchChromeHidden(touchChromeHidden)
                     if tabletop && !cardOpen && openMenu == nil && !touchChromeHidden {
                         centerTransport
+                            .tabletopLevels(enabled: tabletopLevelsEnabled)
                             .padding(.horizontal, Self.horizontalMargin)
                             .reportSubtitleControlsFrame(in: tracks.subtitles.controlsLayout, region: .centerTransport)
                             .padding(.top, 8)
@@ -1732,7 +1733,6 @@ extension LiveChannelOverlay {
             }
             .playerCameraSafeRow()
             .playerTouchChromeHidden(touchChromeHidden)
-            .tabletopLevels(enabled: tabletopLevelsEnabled && !cardOpen && !touchChromeHidden)
             if cardOpen {
                 card
                     .reportSubtitleControlsFrame(in: tracks.subtitles.controlsLayout, region: .card)

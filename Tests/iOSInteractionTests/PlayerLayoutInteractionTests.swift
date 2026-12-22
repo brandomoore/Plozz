@@ -14,6 +14,8 @@ final class PlayerLayoutInteractionTests: XCTestCase {
         XCTAssertTrue(brightness.waitForExistence(timeout: 10))
         XCTAssertLessThan(brightness.frame.maxX, volume.frame.minX)
         let originalFrame = brightness.frame
+        XCTAssertEqual(originalFrame.height, 160, accuracy: 1)
+        XCTAssertEqual(volume.frame.height, originalFrame.height, accuracy: 1)
         func point(_ y: CGFloat) -> XCUICoordinate {
             brightness.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: y))
         }

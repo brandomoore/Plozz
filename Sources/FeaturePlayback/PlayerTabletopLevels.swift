@@ -120,7 +120,7 @@ private struct TabletopLevels: ViewModifier {
                 control?.endVolume()
             }
         }
-        .frame(width: 80, height: 54)
+        .frame(width: 80)
     }
 
     private func accessibleValue(for kind: PlayerTouchLevel) -> Text {
