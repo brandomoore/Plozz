@@ -430,6 +430,33 @@ final class MacCustomRowContentTests: XCTestCase {
         return session
     }
 
+    func testAllLibrariesMergesCopiesButKeepsSourceControlsIndependent() async throws {
+        let films = Films()
+        await films.recover()
+        let session = try await mixedSession(films)
+        let root = try XCTUnwrap(session.library)
+        defer { root.deactivate() }
+        let peer = try XCTUnwrap(root.additional.first)
+        for owner in [root, peer] {
+            owner.libraries = [.init(id: "films", title: "Movies", kind: .movie)]
+        }
+        let entries = MacNavigationPlan(library: root).libraries
+        XCTAssertEqual(entries.count, 2)
+        let grid = root.allLibrariesGrid(title: "All Libraries", entries: entries, session: session)
+        await grid.load()
+        if grid.hasMore { await grid.load() }
+        XCTAssertNil(grid.error)
+        XCTAssertEqual(grid.items.count, 64)
+        let shared = try XCTUnwrap(grid.items.first { $0.id == "0" })
+        XCTAssertEqual(shared.homeVisibilityLibraryKeys, Set(entries.map(\.key)))
+        let choice = try XCTUnwrap(peer.sourceChoices.first)
+        XCTAssertFalse(root.home.setIncluded(false, library: choice, choices: root.sourceChoices))
+        XCTAssertTrue(root.home.setIncluded(false, library: choice, choices: peer.sourceChoices))
+        XCTAssertFalse(grid.scopeIsCurrent)
+        XCTAssertTrue(grid.items.isEmpty)
+        XCTAssertEqual(root.navigationLibraries.map(\.accountID), [root.account.id])
+    }
+
     func testPartialWatchlistRetryKeepsAllPriorPagesAndReadsOnlyTheFailedOwner() async throws {
         for order in [["east", "west"], ["west", "east"]] {
             try await recoverWatchlist(order: order)

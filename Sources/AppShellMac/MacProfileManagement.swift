@@ -451,10 +451,10 @@ private struct MacProfileLibraries: View {
         let sources = session.accounts.filter { selected.contains($0.id) && edit.canEditLibraries(of: $0) }
         ForEach(sources) { account in
             if let owner = session.library?.source(account.id), !owner.libraries.isEmpty {
-                let libraries = owner.accountLibraries
+                let libraries = owner.sourceChoices
                 Section {
                     ForEach(libraries) { entry in
-                        Toggle(isOn: Binding(get: { changes[entry.key] ?? access.isEnabled(entry.key) },
+                        Toggle(isOn: Binding(get: { changes[entry.key] ?? access.isVisibleOnHome(entry) },
                                              set: { changes[entry.key] = $0 })) {
                             entry.library.displayName
                         }

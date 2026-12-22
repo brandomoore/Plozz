@@ -423,7 +423,9 @@ setup remains blocked. Downloads remain unavailable to Kids and restricted Plex
 Home viewers. Other Plex Home viewers need a fresh verified server grant on
 activation, including after relaunch. A saved file cannot bypass a PIN or
 authorize opening an arbitrary local file.
-Server libraries are grouped by account, not merged into one paged catalog.
+**All Libraries** uses the same combined catalog as iPad and Apple TV. Matching
+titles share one card with their available sources. Individual library
+shortcuts stay separate, even when two servers both call a library Movies.
 Provider and format support must be checked independently.
 
 Incoming `plozz://` title links use the shared exact-copy and catalog resolver.
@@ -556,7 +558,10 @@ independent. Display Size changes card widths, spacing and grid columns for
 this profile on this Mac. Grids fit whole cards. Horizontal rows show a
 quarter of the next card when more titles are available.
 Settings > Libraries edits Browse and supported Playlist labels.
-Settings > Sources lists connected accounts and their included libraries.
+Use **Connect a server** in the profile menu to add a source. In **Manage
+Profiles > Servers**, choose which accounts a profile can use. **Settings >
+Sources** controls included libraries independently for each account. Hiding
+a sidebar shortcut does not disable its library.
 **Rename source** changes the name for the current profile, even before
 libraries load. It doesn't rename the server, change access or override a
 custom sidebar shortcut. Profiles and iCloud Sync have separate pages.

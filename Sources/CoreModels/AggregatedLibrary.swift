@@ -44,6 +44,19 @@ public struct AggregatedLibrary: Codable, Hashable, Identifiable, Sendable {
 
     public var id: String { key }
 
+    public init(library: MediaLibrary, account: Account, sourceName: String? = nil) {
+        self.init(accountID: account.id, accountName: account.userName, serverName: sourceName ?? account.server.name,
+                  providerKind: account.server.provider,
+                  transportKind: MediaShareTransportKind(mediaShareScheme: account.server.baseURL.scheme),
+                  library: library.taggingSource(account.id))
+    }
+
+    public static func sourceChoices(for account: Account, in libraries: [Self]) -> [Self] {
+        let available = libraries.filter { $0.accountID == account.id && !$0.isRetiredCollectionShortcut }
+        return account.server.baseURL.scheme?.lowercased() == "smb"
+            ? smbPickerChoices(available, rootName: account.server.name) : available
+    }
+
     /// For one SMB root, prefer indexed views to the redundant file-browser
     /// shortcut. A files-only root remains selectable, including before indexing.
     public static func smbPickerChoices(_ libraries: [Self], rootName: String) -> [Self] {

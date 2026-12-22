@@ -395,10 +395,11 @@ struct MacLibraryChoices: View {
             } else if !library.additional.isEmpty && !owner.accountLibraries.isEmpty {
                 Text(verbatim: owner.sourceLabel).font(.headline)
             }
-            ForEach(owner.accountLibraries) { entry in
+            ForEach(owner.sourceChoices) { entry in
                 let section = entry.library
-                Toggle(isOn: Binding(get: { library.home.isEnabled(entry.key) }, set: {
-                    library.home.setEnabled($0, for: entry.key)
+                Toggle(isOn: Binding(get: { library.home.isVisibleOnHome(entry) }, set: {
+                    guard library.source(owner.account.id) === owner,
+                          library.home.setIncluded($0, library: entry, choices: owner.sourceChoices) else { return }
                     library.recent = []
                     library.revision = UUID()
                 })) {

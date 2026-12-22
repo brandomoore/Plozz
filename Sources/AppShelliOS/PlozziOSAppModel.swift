@@ -293,11 +293,10 @@ final class PlozziOSAppModel {
                 ?? (record.snapshot.kind == .movie ? "offline.movies" : "offline.series")
             return accountID + "|" + libraryID
         }) : nil
-        return NavigationRailPlan.browsableLibraries(settings.navigation.contentLibraries).filter {
-            accountIDs.contains($0.accountID)
-                && settings.homeVisibility.isEnabled($0.key)
-                && !$0.isRetiredCollectionShortcut
-                && (downloadedLibraries?.contains($0.accountID + "|" + $0.library.id) ?? true)
+        let included = NavigationRailPlan.includedLibraries(settings.navigation.contentLibraries, accountIDs: accountIDs,
+                                                            visibility: settings.homeVisibility.visibility)
+        return NavigationRailPlan.browsableLibraries(included).filter {
+            downloadedLibraries?.contains($0.accountID + "|" + $0.library.id) ?? true
         }
     }
 

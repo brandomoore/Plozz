@@ -5,12 +5,12 @@ import SwiftUI
 
 extension MacLibrary {
     var navigationLibraries: [AggregatedLibrary] {
-        ([self] + additional).filter(\.active).flatMap { owner in
-            owner.accountLibraries.filter {
-                home.isEnabled($0.key) && !$0.isRetiredCollectionShortcut
-                    && (!$0.library.isMusic || owner.provider is any MusicProvider)
-            }
+        let owners = ([self] + additional).filter(\.active)
+        let entries = owners.flatMap { owner in
+            owner.accountLibraries.filter { !$0.library.isMusic || owner.provider is any MusicProvider }
         }
+        return NavigationRailPlan.includedLibraries(entries, accountIDs: Set(owners.map(\.account.id)),
+                                                    visibility: home.visibility)
     }
 }
 

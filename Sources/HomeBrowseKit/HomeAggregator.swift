@@ -1256,14 +1256,7 @@ public struct HomeAggregator: Sendable {
     }
 
     private static func aggregated(_ library: MediaLibrary, from resolved: ResolvedAccount) -> AggregatedLibrary {
-        AggregatedLibrary(
-            accountID: resolved.account.id,
-            accountName: resolved.account.userName,
-            serverName: resolved.account.server.name,
-            providerKind: resolved.account.server.provider,
-            transportKind: MediaShareTransportKind(mediaShareScheme: resolved.account.server.baseURL.scheme),
-            library: library.taggingSource(resolved.account.id)
-        )
+        AggregatedLibrary(library: library, account: resolved.account)
     }
 
     /// Names every next-up suggestion the policy retired, so a title vanishing from

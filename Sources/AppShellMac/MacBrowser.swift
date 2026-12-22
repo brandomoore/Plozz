@@ -492,30 +492,33 @@ private struct MacAllLibraries: View {
         }
         .task(id: heading) {
             if let model, model.scopeIsCurrent, model.title == heading { return }
-            let accounts = library.customRowAccounts
-            let ids = Set(entries.map(\.accountID))
-            let sources = entries.compactMap { entry -> HomeContentSource? in
-                guard let account = accounts.first(where: { $0.account.id == entry.accountID }) else { return nil }
-                return HomeContentSource(feed: .library(entry.library.kind), accountID: entry.accountID,
-                                         serverUserID: account.plexHomeUserID ?? account.provider.session.userID,
-                                         libraryID: entry.library.id, title: entry.library.title)
-            }
-            let current: @MainActor @Sendable () -> Bool = { [weak library, weak session, entries] in
-                guard let library, let session, session.library === library, !session.switchingProfile,
-                      session.profileID == library.profileID, ids.allSatisfy({ library.source($0)?.authorized == true })
-                else { return false }
-                return NavigationRailPlan.browsableLibraries(library.navigationLibraries) == entries
-            }
-            let loader = HomeContentPageLoader.Session(accounts: accounts, visibility: library.home.visibility,
-                                                       homeSnapshot: { _ in throw AppError.notFound })
-            let pager = HomeContentPager(sources: sources, serverInfo: accounts.sourceServerInfo()) { source, start, limit in
-                guard await current() else { throw CancellationError() }
-                return try await loader.load(source, start: start, limit: limit)
-            }
-            let grid = HomeRowBrowseModel(title: heading, contentPager: pager, isCurrent: current)
-            for id in ids { library.source(id)?.rowBrowsers.add(grid) }
-            model = grid
+            model = library.allLibrariesGrid(title: heading, entries: entries, session: session)
         }
+    }
+}
+
+extension MacLibrary {
+    func allLibrariesGrid(title: String, entries: [AggregatedLibrary], session: MacSession) -> HomeRowBrowseModel {
+        let ids = Set(entries.map(\.accountID))
+        let isCurrent: @MainActor @Sendable () -> Bool = { [weak self, weak session] in
+            guard let self, let session, session.library === self, !session.switchingProfile,
+                  session.profileID == profileID, ids.allSatisfy({ self.source($0)?.authorized == true })
+            else { return false }
+            return NavigationRailPlan.browsableLibraries(navigationLibraries) == entries
+        }
+        let provider = resolveAllLibrariesBrowse(
+            libraries: entries, in: customRowAccounts, identitySources: homeIdentitySources,
+            identityRevision: trackers?.identityIndex.identityRevisionProvider ?? { @Sendable in 0 }
+        )
+        let grid = HomeRowBrowseModel(title: title, loaders: [{ start, limit in
+            guard await isCurrent() else { throw CancellationError() }
+            guard let provider else { throw AppError.notFound }
+            let page = try await provider.items(in: AllLibrariesBrowse.containerID, kind: .unknown,
+                                                page: .init(startIndex: start, limit: limit))
+            return try HomeRowPage(page)
+        }], isCurrent: isCurrent)
+        for id in ids { source(id)?.rowBrowsers.add(grid) }
+        return grid
     }
 }
 
