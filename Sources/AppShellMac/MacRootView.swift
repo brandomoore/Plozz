@@ -1563,7 +1563,7 @@ public final class MacSession {
             let selected = sourceIDs ?? Set(accounts.prefix(1).map(\.id))
             let ids = accounts.map(\.id).filter(selected.contains)
             guard ids.count == selected.count else { throw AppError.accessRestricted }
-            let profile = model.add(name: name, activeAccountIDs: ids, isKidsProfile: kids ? true : nil)
+            let profile = model.add(name: name, activeAccountIDs: ids, avatarPhotoDeclined: false, isKidsProfile: kids ? true : nil)
             try model.confirmPersistedProfile(profile)
             checkpoints.recordReached(.details, for: profile.id)
             try activate(profile.id)
@@ -2812,6 +2812,7 @@ public struct MacRootView: View {
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             // Refresh changes made outside this process once, not while rendering each card.
             _ = session.store?.loadAccounts()
+            session.portraits.requestRefresh()
             session.trackers?.foreground(!session.switchingProfile)
             Task { await session.cloud.foreground() }
         }

@@ -3638,11 +3638,6 @@ struct MacDetailActions: View {
             let action: MediaItemAction = saved ? .removeFromWatchlist : .addToWatchlist
             icon(action.title, symbol: saved ? "bookmark.fill" : "bookmark") { update(item, true) }
         }
-        if let downloads = library.downloads, canPlay, downloads.canSave,
-           downloads.eligible(item, version: downloadVersion) || item.kind == .series || item.kind == .season {
-            MacDownloadAction(downloads: downloads, item: item, version: downloadVersion)
-                .id(downloadVersion?.id ?? item.stablePresentationID)
-        }
         if library.provider is any MediaFileBrowsing, item.kind != .folder,
            let container = item.fileBrowserContainerID, !container.isEmpty {
             NavigationLink(value: MacTitleRoute(item: MediaItem(
@@ -3833,6 +3828,16 @@ private struct MacDetailExtras: View {
     }
 }
 
+struct MacDetailToolbarSpacer: ToolbarContent {
+    var body: some ToolbarContent {
+        if #available(macOS 26, *) {
+            ToolbarSpacer(.flexible, placement: .primaryAction)
+        } else {
+            ToolbarItem(placement: .primaryAction) { Spacer() }
+        }
+    }
+}
+
 struct MacDetail: View {
     static let pageInset = MacRailLayout.inset
     let library: MacLibrary
@@ -3874,7 +3879,12 @@ struct MacDetail: View {
                                       set: { quality = $0 })
         let policy = library.viewer.heroBackground.settings.trailerSources
         let visibleExtras = extras.filter { $0.kind != .trailer || policy.allows($0.playbackItem) }
-        let actions = resolved.map { media in
+        let subject = resolved.map { media in
+            // Sparse detail replies can inherit visibility only from the same library copy.
+            let sameCopy = media.id == item.id && media.sourceAccountID == library.account.id && item.sourceAccountID == library.account.id
+            return media.taggingLibrary(media.libraryID ?? (sameCopy ? item.libraryID : nil))
+        }
+        let actions = subject.map { media in
             MacDetailActions(
                 library: library, item: media,
                 downloadVersion: downloadVersion,
@@ -3888,10 +3898,8 @@ struct MacDetail: View {
                 MacHero(item: heroItem, detail: true, detailWidth: width, version: selectedVersion, quality: quality, detailActions: actions,
                         ambientEnabled: resolved != nil)
                     .contextMenu {
-                        if let resolved {
-                            let origin = item.id == resolved.id && item.sourceAccountID == library.account.id ? item.libraryID : nil
-                            let subject = resolved.taggingLibrary(resolved.libraryID ?? origin)
-                            let current = { @MainActor [session, library] in session.library?.source(resolved.sourceAccountID) === library }
+                        if let subject {
+                            let current = { @MainActor [session, library] in session.library?.source(subject.sourceAccountID) === library }
                             MacDownloadMenuAction(item: subject, version: downloadVersion, request: $download, isCurrent: current)
                             MacProviderActions(item: subject, isCurrent: current)
                         }
@@ -3915,14 +3923,13 @@ struct MacDetail: View {
                         }
                     }
                 if versionError { Text("Couldn't load versions").padding(.horizontal, Self.pageInset) }
-                if let resolved {
+                if let resolved = subject {
                     MacDetailChildren(library: library, subject: resolved, items: children)
                     if !session.spoilers.shouldHideText(for: resolved) {
                         MacDetailCredits(owner: library, credits: resolved.detailCredits)
                         if !visibleExtras.isEmpty { MacDetailExtras(extras: visibleExtras) }
                         if library.hero.allowsDiscovery, session.viewer?.related.enabled == true, resolved.kind == .movie || resolved.kind == .series {
-                            let origin = item.id == resolved.id && item.sourceAccountID == library.account.id ? item.libraryID : nil
-                            MacRelatedTitles(owner: library, item: resolved.taggingLibrary(resolved.libraryID ?? origin))
+                            MacRelatedTitles(owner: library, item: resolved)
                                 .id(resolved.stablePresentationID)
                         }
                         if [.movie, .series, .episode, .video].contains(resolved.kind) {
@@ -3934,6 +3941,20 @@ struct MacDetail: View {
                 if let failure { Text(failure).padding(.horizontal, Self.pageInset) }
                 else if resolved == nil { ProgressView().frame(maxWidth: .infinity) }
             }.padding(.bottom, 28)
+        }
+        .toolbar {
+            if let subject, subject.kind != .series, let root = session.library,
+               let target = MacProviderActionTarget(item: subject, root: root, session: session,
+                                                    isCurrent: { root.source(subject.sourceAccountID) === library }),
+               let downloads = target.downloads, downloads.canSave,
+               subject.kind == .season || downloads.eligible(subject, version: downloadVersion) {
+                MacDetailToolbarSpacer()
+                ToolbarItem(placement: .primaryAction) {
+                    MacDownloadAction(downloads: downloads, item: subject, version: downloadVersion, inToolbar: true)
+                        .id(downloadVersion?.id ?? subject.stablePresentationID)
+                        .disabled(updating)
+                }
+            }
         }
         .task(id: session.library?.revision) {
             failure = nil

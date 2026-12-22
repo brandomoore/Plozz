@@ -17,6 +17,60 @@ public struct ProfilePhotoSource: Codable, Hashable, Sendable {
         guard let url, let scheme = URLComponents(string: url)?.scheme else { return false }
         return scheme.lowercased() == cachedPhotoScheme
     }
+
+    package func relinks(_ foreign: Self, account: Account, localAccountIDs: Set<String>) -> Bool {
+        guard !localAccountIDs.contains(foreign.accountID), homeUserID == foreign.homeUserID else { return false }
+        return foreign.accountID == account.mediaLinkSourceID || (account.server.provider == .plex && homeUserID != nil)
+    }
+
+    package static func suggested(for profile: Profile, account: Account, membership: [String]?) -> Self? {
+        guard profile.awaitsServerPhoto, account.server.provider.suppliesProfilePhoto else { return nil }
+        if account.server.provider == .plex {
+            if let binding = profile.homeUserBinding(forPlexAccount: account.id) {
+                return .init(accountID: account.id, homeUserID: binding.homeUserID)
+            }
+            if let imported = profile.plexHomeImportIdentity, imported.ownerUserID == account.userID {
+                return .init(accountID: account.id, homeUserID: imported.homeUserID)
+            }
+        }
+        guard profile.plexHomeUserID == nil, profile.plexHomeUserBindings?.isEmpty != false,
+              profile.plexHomeImportIdentity == nil else { return nil }
+        if let linked = profile.linkedAccountID {
+            guard linked == account.id || linked == account.mediaLinkSourceID else { return nil }
+        } else {
+            guard profile.avatarPhotoDeclined == false, membership == [account.id],
+                  account.server.provider != .plex else { return nil }
+        }
+        return .init(accountID: account.id)
+    }
+}
+
+/// Older profiles stored a server image URL instead of a photo subscription.
+/// Only an unambiguous match may identify the account that supplies the bytes.
+package struct ProfilePhotoAliases {
+    private var identities: [String: Set<ProfilePhotoSource>] = [:]
+
+    package init(accounts: [Account], profiles: [Profile]) {
+        for account in accounts {
+            add(account.avatarURL, for: .init(accountID: account.id))
+            for profile in profiles {
+                if let binding = profile.homeUserBinding(forPlexAccount: account.id) {
+                    add(binding.avatarURL.flatMap(URL.init(string:)), for: .init(accountID: account.id, homeUserID: binding.homeUserID))
+                }
+            }
+        }
+    }
+
+    package mutating func add(_ url: URL?, for source: ProfilePhotoSource) {
+        guard let url else { return }
+        identities[SyncURLSanitizer.sanitize(url).absoluteString, default: []].insert(source)
+    }
+
+    package func source(for legacyURL: String?) -> ProfilePhotoSource? {
+        guard let key = SyncURLSanitizer.sanitize(string: legacyURL),
+              let matches = identities[key], matches.count == 1 else { return nil }
+        return matches.first
+    }
 }
 
 /// Translates photo sources between this device's account IDs and the

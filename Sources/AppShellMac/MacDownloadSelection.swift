@@ -187,6 +187,7 @@ struct MacDownloadAction: View {
     let version: MediaVersion?
     var seriesModel: MacSeriesEpisodes?
     var alternatives: [MediaItem]?
+    var inToolbar = false
     @State private var request: MacDownloadRequest?
     @State private var showingSeries = false
     @Environment(MacSession.self) private var session
@@ -197,14 +198,10 @@ struct MacDownloadAction: View {
 
     var body: some View {
         let existing = downloads.detailRecord(for: item, version: version)
-        Group {
+        let action = Group {
             if item.kind == .series {
-                let button = Button("Downloads", systemImage: "arrow.down.circle") { showingSeries = true }
-                if seriesModel != nil {
-                    button.buttonStyle(MacSeasonActionStyle()).accessibilityIdentifier("detail-season-download")
-                } else {
-                    button.modifier(MacHeroButton(.icon))
-                }
+                Button("Downloads", systemImage: "arrow.down.circle") { showingSeries = true }
+                    .accessibilityIdentifier("detail-season-download")
             } else if let existing {
                 Menu {
                     switch existing.status {
@@ -227,10 +224,16 @@ struct MacDownloadAction: View {
                     }
                 } label: {
                     Label("Download Options", systemImage: existing.status == .completed ? "checkmark.circle.fill" : "arrow.down.circle")
-                }.menuIndicator(.hidden).modifier(MacHeroButton(.menu))
+                }.menuIndicator(.hidden)
             } else {
                 Button("Download", systemImage: "arrow.down.circle", action: prepare)
-                    .modifier(MacHeroButton(.icon))
+            }
+        }
+        Group {
+            if inToolbar {
+                action
+            } else {
+                action.modifier(MacHeroButton(existing == nil ? .icon : .menu))
             }
         }
         .labelStyle(.iconOnly)

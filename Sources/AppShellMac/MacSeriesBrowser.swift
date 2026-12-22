@@ -248,24 +248,6 @@ struct MacSeriesBrowser<Route: Hashable>: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .macDownloadPresentation($seasonDownload)
                     }
-                    HStack(spacing: 0) {
-                        if subject.kind == .series, !subject.isPersonalVideo, let revision = request.revision,
-                           let children = model.requestChildren(for: revision), let discovery = library.viewer.discovery,
-                           let scope = discovery.audience, scope.accounts.contains(library.account.id),
-                           discovery.seer.isConfigured, discovery.seer.hasRequestIdentity(for: subject),
-                           library.discoveryScope.allows(accountID: library.account.id, libraryID: subject.libraryID) {
-                            MacRequestAction(discovery: discovery, item: subject, children: children, episodes: model).id(scope)
-                        }
-                        if let downloads = library.downloads, downloads.canSave, subject.kind == .series,
-                           let revision = request.revision, model.requestChildren(for: revision)?.isEmpty == false {
-                            MacDownloadAction(downloads: downloads, item: subject, version: nil, seriesModel: model)
-                                .id(subject.stablePresentationID)
-                        }
-                    }
-                    .background { MacSeasonCapsule() }
-                    .fixedSize()
-                    // The compact season label sets the heading baseline, not the taller action bezel.
-                    .frame(height: DesktopMediaRailLayout.headingHeight)
                 }
                 .padding(.horizontal, MacDetail.pageInset)
                 switch model.episodes {
@@ -306,6 +288,26 @@ struct MacSeriesBrowser<Route: Hashable>: View {
                     .id(model.selectedID)
                 }
             }
+            .toolbar {
+                if subject.kind == .series, subject.sourceAccountID == library.account.id,
+                   let revision = request.revision, library.authorized,
+                   library.discoveryScope.allows(accountID: library.account.id, libraryID: subject.libraryID) {
+                    MacDetailToolbarSpacer()
+                    ToolbarItemGroup(placement: .primaryAction) {
+                        if !subject.isPersonalVideo, let children = model.requestChildren(for: revision),
+                           let discovery = library.viewer.discovery, let scope = discovery.audience,
+                           scope.accounts.contains(library.account.id), discovery.seer.isConfigured,
+                           discovery.seer.hasRequestIdentity(for: subject) {
+                            MacRequestAction(discovery: discovery, item: subject, children: children, episodes: model)
+                                .id(scope)
+                        }
+                        if let downloads = library.downloads, downloads.canSave {
+                            MacDownloadAction(downloads: downloads, item: subject, version: nil, seriesModel: model, inToolbar: true)
+                                .id(subject.stablePresentationID)
+                        }
+                    }
+                }
+            }
             .task(id: request) { await model.load(subject, library: library, session: session) }
         }
     }
@@ -321,17 +323,6 @@ private struct MacSeasonCapsule: View {
         } else {
             Capsule().fill(palette.fill)
         }
-    }
-}
-
-struct MacSeasonActionStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .labelStyle(.iconOnly)
-            .font(.title2.weight(.medium))
-            .frame(width: MacHeroButtonMetrics.height, height: MacHeroButtonMetrics.height)
-            .contentShape(.rect)
-            .opacity(configuration.isPressed ? 0.7 : 1)
     }
 }
 

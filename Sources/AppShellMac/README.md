@@ -87,7 +87,8 @@ and inset preview use the same `CardGeometry` as mobile Settings. Artwork
 clips, player rollovers and selection borders use the same continuous shape.
 Profile pictures can use categorized symbols, emoji, colors or photos from
 eligible connected accounts. Account photos are stored as local thumbnails.
-The profile chooser resolves synced pictures without switching viewers. A
+The profile chooser restores local thumbnails and refreshes server photos
+at launch and on foreground return without switching viewers. A
 Plex Home member uses their own portrait, not the server owner's. Profile
 photos carry through to the PIN prompt; a missing picture never blocks selection.
 Mac profile, parental and Plex Home PINs use four masked slots in one secure
@@ -627,7 +628,7 @@ announces the same status. Rendering a row doesn't make per-title permission
 requests; Seerr checks permissions again before submission.
 
 With Seerr connected, open **My Requests** or an individual result to check
-status or request a title. Beside the season picker, **Season Requests**
+status or request a title. In the top-right toolbar, **Season Requests**
 opens a list of missing, requested and available seasons. Open a library
 season to check for missing episodes. **Downloads** opens a separate list
 of seasons you can save on this Mac. Choose **Download All** for the show,

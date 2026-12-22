@@ -318,10 +318,13 @@ final class MacSetupPresentationTests: XCTestCase {
         }
         addTeardownBlock { await server.stop() }
         let store = AccountStore(secureStore: InMemorySecureStore())
-        let source = MediaServer(id: suite, name: "Cinema", baseURL: try await server.start(), provider: .jellyfin)
+        let source = MediaServer(id: suite, name: "Cinema", baseURL: try await server.start(), provider: .emby)
         let account = try store.registerAuthenticatedSession(.init(server: source, userID: "viewer", userName: "Morgan",
                                                                    deviceID: "test", accessToken: "fixture")).account
-        locked.setAvatarPhoto(nil, source: .init(accountID: account.id))
+        let identity = ProfilePhotoSource(accountID: account.id)
+        let missing = try await ProfilePhotoCache.shared.prepare(.bytes(bytes), source: identity)
+        locked.setAvatarPhoto(missing.url.absoluteString, source: identity)
+        XCTAssertNil(MacProfileAvatar.cachedImage(locked))
         let household = [Profile(id: ProfileStore.defaultProfileID, name: "Alex", avatarSymbol: "film.fill", colorIndex: 5),
                          locked, Profile(name: "Sam", avatarEmoji: "🍿", avatarEmojiColorIndex: 13)]
         profiles.saveProfiles(household)

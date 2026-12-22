@@ -64,14 +64,8 @@ struct MacAvatarPhoto: Identifiable {
         try checkAccess()
         let source = ProfilePhotoSource(accountID: account.id)
         let cache = ProfilePhotoCache.shared
-        // A cache slot holds one revision. Don't invalidate a saved avatar by
-        // refreshing the same slot just because someone browsed this tab.
-        let saved = session.roster.filter { $0.avatarPhotoSource == source }
-            .compactMap { $0.avatarImageURL.flatMap(URL.init(string:)) }
-        for url in saved + [account.displayPhotoURL].compactMap({ $0 }) {
-            if ProfilePhotoSource.isCachedPhotoURL(url.absoluteString), (try? cache.read(url, for: source)) != nil {
-                return Self(account: account, url: url)
-            }
+        if let latest = try? cache.latest(for: source), NSImage(data: latest.thumbnail) != nil {
+            return Self(account: account, url: latest.url)
         }
         let photo: ServerProfilePhoto
         if let provider = owner.provider as? any ServerProfilePhotoProviding {
@@ -82,9 +76,7 @@ struct MacAvatarPhoto: Identifiable {
             photo = .publicURL(url)
         } else { return nil }
         if case .publicURL(let url) = photo, !usable(url) { return nil }
-        let snapshot = try await cache.prepare(photo, source: source)
-        try checkAccess()
-        try cache.save(snapshot)
+        guard let snapshot = try await cache.refresh(photo, source: source, check: checkAccess) else { return nil }
         return Self(account: account, url: snapshot.url)
     }
 }
@@ -114,94 +106,122 @@ final class MacProfilePortraits {
 
     func invalidate() {
         images.removeAll()
-        revision &+= 1
+        requestRefresh()
     }
 
-    static func source(for profile: Profile, members: [Account]) -> ProfilePhotoSource? {
+    func requestRefresh() { revision &+= 1 }
+
+    static func source(for profile: Profile, members: [Account], membership: [String]? = nil,
+                       aliases: ProfilePhotoAliases? = nil, localAccountIDs: Set<String>? = nil) -> ProfilePhotoSource? {
         guard profile.avatarPhotoDeclined != true else { return nil }
-        if let source = profile.avatarPhotoSource {
-            guard let account = members.first(where: { $0.id == source.accountID || $0.mediaLinkSourceID == source.accountID })
-            else { return nil }
-            return .init(accountID: account.id, homeUserID: source.homeUserID)
-        }
-        guard profile.awaitsServerPhoto else { return nil }
-        for account in members where account.server.provider == .plex {
-            if let binding = profile.homeUserBinding(forPlexAccount: account.id) {
-                return .init(accountID: account.id, homeUserID: binding.homeUserID)
+        let ids = membership ?? members.map(\.id)
+        if let source = profile.avatarPhotoSource ?? aliases?.source(for: profile.avatarImageURL) {
+            if members.contains(where: { $0.id == source.accountID }) { return source }
+            let local = localAccountIDs ?? Set(ids)
+            let matches = members.compactMap { account -> ProfilePhotoSource? in
+                let candidate = ProfilePhotoSource(accountID: account.id, homeUserID: source.homeUserID)
+                return candidate.relinks(source, account: account, localAccountIDs: local) ? candidate : nil
             }
-            if let imported = profile.plexHomeImportIdentity, imported.ownerUserID == account.userID {
-                return .init(accountID: account.id, homeUserID: imported.homeUserID)
-            }
+            return matches.count == 1 ? matches.first : nil
         }
-        guard profile.plexHomeUserID == nil, profile.plexHomeUserBindings?.isEmpty != false,
-              profile.plexHomeImportIdentity == nil else { return nil }
-        if let id = profile.linkedAccountID, let account = members.first(where: { $0.id == id || $0.mediaLinkSourceID == id }) {
-            return .init(accountID: account.id)
-        }
-        guard profile.avatarPhotoDeclined == false, members.count == 1, let account = members.first,
-              account.server.provider != .plex else { return nil }
-        return .init(accountID: account.id)
+        return members.lazy.compactMap { ProfilePhotoSource.suggested(for: profile, account: $0, membership: ids) }.first
+    }
+
+    private struct Request {
+        let profile: Profile
+        let membership: [String]
+        let source: ProfilePhotoSource
+        let account: Account?
     }
 
     func load(_ session: MacSession) async {
         let scope = Scope(session)
-        images = images.filter { scope.profiles.contains($0.key) }
-        guard let store = session.store, !scope.offline, !OfflineMode.shared.isEnabled else { return }
-        let missing = scope.profiles.filter {
-            images[$0] == nil && ($0.avatarPhotoSource != nil || $0.awaitsServerPhoto || $0.avatarImageURL != nil)
-                && MacProfileAvatar.cachedImage($0) == nil
+        guard let store = session.store else { images.removeAll(); return }
+        let removed = RemovedAccountsStore(defaults: session.cloud.defaults).removedIDs
+        let accounts = store.loadAccounts().filter { !removed.contains($0.id) }
+        let localIDs = Set(accounts.map(\.id))
+        let aliases = ProfilePhotoAliases(accounts: accounts, profiles: scope.profiles)
+        var requests: [Request] = []
+        var cached: [Profile: NSImage] = [:]
+        for profile in scope.profiles where profile.avatarPhotoDeclined != true {
+            do {
+                let ids = try session.profiles.readActiveAccountIDs(forProfile: profile.id) ?? []
+                let members = accounts.filter { ids.contains($0.id) && $0.server.provider.suppliesProfilePhoto }
+                let source = Self.source(for: profile, members: members, membership: ids,
+                                         aliases: aliases, localAccountIDs: localIDs)
+                let account = members.first { $0.id == source?.accountID }
+                guard source != nil || (profile.avatarPhotoSource == nil && aliases.source(for: profile.avatarImageURL) == nil
+                    && MacProfileAvatar.publicURL(profile) != nil) else { continue }
+                let key = source ?? .init(accountID: profile.id)
+                requests.append(Request(profile: profile, membership: ids, source: key, account: account))
+                if account == nil {
+                    cached[profile] = images[profile]
+                } else if let snapshot = try ProfilePhotoCache.shared.latest(for: key) {
+                    cached[profile] = NSImage(data: snapshot.thumbnail)
+                }
+            } catch { PlozzLog.auth.info("Couldn’t restore a local profile thumbnail.") }
         }
-        guard !missing.isEmpty else { return }
-        let accounts = store.loadAccounts()
+        images = cached
+        guard !scope.offline, !OfflineMode.shared.isEnabled else { return }
+        let groups = Dictionary(grouping: requests, by: { $0.account?.id ?? "legacy:\($0.profile.id)" })
         await withTaskGroup(of: Void.self) { group in
-            for (index, profile) in missing.enumerated() {
+            for (index, batch) in groups.values.enumerated() {
                 if index >= 4 { await group.next() }
                 guard !Task.isCancelled else { return }
                 group.addTask { @MainActor in
-                    await self.load(profile, accounts: accounts, store: store, session: session, scope: scope)
+                    await self.load(batch, aliases: aliases, store: store, session: session, scope: scope)
                 }
             }
         }
     }
 
-    private func load(_ profile: Profile, accounts: [Account], store: AccountStore, session: MacSession, scope: Scope) async {
-        guard !Task.isCancelled, Scope(session) == scope else { return }
-        do {
-            let ids = try session.profiles.readActiveAccountIDs(forProfile: profile.id) ?? []
-            let members = accounts.filter { ids.contains($0.id) }
-            let source = Self.source(for: profile, members: members)
-            let account = members.first { $0.id == source?.accountID }
-            let photo: ServerProfilePhoto?
-            if let account, let source, account.server.provider != .plex {
-                photo = try await Self.photo(account, source: source, store: store)
-            } else if let url = MacProfileAvatar.publicURL(profile) {
-                photo = .publicURL(url)
-            } else if let account, let source {
-                let url: URL?
-                if let id = source.homeUserID {
-                    let binding = profile.homeUserBinding(forPlexAccount: account.id)
-                    let fallback = binding?.homeUserID == id ? binding?.avatarURL.flatMap(URL.init(string:)) : nil
-                    url = account.homePhotoURL(userID: id, fallback: fallback)
-                } else {
-                    url = account.displayPhotoURL
-                }
-                photo = url.map(ServerProfilePhoto.publicURL)
-            } else { return }
-            guard let photo else { return }
-            if case .publicURL(let url) = photo, !MacAvatarPhoto.usable(url) { return }
-            let snapshot = try await ProfilePhotoCache.shared.prepare(photo, source: source ?? .init(accountID: profile.id))
+    private func load(_ batch: [Request], aliases: ProfilePhotoAliases, store: AccountStore,
+                      session: MacSession, scope: Scope) async {
+        guard let first = batch.first else { return }
+        @MainActor func check() throws {
             try Task.checkCancellation()
-            guard Scope(session) == scope, !OfflineMode.shared.isEnabled,
-                  try session.profiles.readProfiles().contains(profile),
-                  (try session.profiles.readActiveAccountIDs(forProfile: profile.id) ?? []) == ids,
-                  account.map({ store.loadAccounts().contains($0) }) ?? true else { return }
-            images[profile] = NSImage(data: snapshot.thumbnail)
+            guard Scope(session) == scope, !OfflineMode.shared.isEnabled else { throw CancellationError() }
+            if let account = first.account {
+                guard !RemovedAccountsStore(defaults: session.cloud.defaults).isRemoved(account.id),
+                      store.loadAccounts().contains(account) else { throw CancellationError() }
+            }
+            let roster = try session.profiles.readProfiles()
+            for request in batch {
+                guard roster.contains(request.profile),
+                      (try session.profiles.readActiveAccountIDs(forProfile: request.profile.id) ?? []) == request.membership
+                else { throw CancellationError() }
+            }
+        }
+        @MainActor func receive(_ photo: ServerProfilePhoto?, source: ProfilePhotoSource) async throws {
+            if case .publicURL(let url) = photo, SyncURLSanitizer.sanitize(url) != url { throw AppError.invalidResponse }
+            let snapshot = try await ProfilePhotoCache.shared.refresh(photo, source: source, check: check)
+            try check()
+            let image = snapshot.flatMap { NSImage(data: $0.thumbnail) }
+            for request in batch where request.source == source { images[request.profile] = image }
+        }
+        do {
+            try check()
+            if let account = first.account {
+                if account.server.provider == .plex {
+                    guard let token = store.plexAccountToken(for: account.id) else { throw AppError.unauthorized }
+                    try await PlexProfilePhotos.refresh(account: account, token: token, client: session.plexHome.client(account.deviceID),
+                                                        profiles: scope.profiles, aliases: aliases,
+                                                        requested: Set(batch.map(\.source)), check: check) { photo, source, _ in
+                        try await receive(photo, source: source)
+                    }
+                } else if let source = batch.first(where: { $0.source.homeUserID == nil })?.source {
+                    try await receive(Self.photo(account, store: store), source: source)
+                }
+            } else if let url = MacProfileAvatar.publicURL(first.profile) {
+                let snapshot = try await ProfilePhotoCache.shared.prepare(.publicURL(url), source: first.source)
+                try check()
+                images[first.profile] = NSImage(data: snapshot.thumbnail)
+            }
         } catch is CancellationError { return }
         catch { PlozzLog.auth.info("Profile photo unavailable; keeping the local avatar.") }
     }
 
-    private static func photo(_ account: Account, source: ProfilePhotoSource, store: AccountStore) async throws -> ServerProfilePhoto? {
-        guard account.server.provider.suppliesProfilePhoto, source.homeUserID == nil else { return nil }
+    private static func photo(_ account: Account, store: AccountStore) async throws -> ServerProfilePhoto? {
         let session = try MacLibrary.session(for: account, store: store)
         let context = ProviderResolutionContext(session: session, accountID: account.id, credentialRevision: account.credentialRevision)
         let provider: any ServerProfilePhotoProviding
@@ -209,7 +229,7 @@ final class MacProfilePortraits {
         case .jellyfin, .emby: provider = JellyfinProvider(session: session, accountID: account.id, credentialRevision: account.credentialRevision)
         case .silo: provider = try SiloProvider(context: context, credentials: store)
         case .subsonic: provider = try SubsonicProvider(context: context)
-        default: return nil
+        case .plex, .mediaShare, .iptv: throw AppError.invalidResponse
         }
         return try await provider.currentProfilePhoto()
     }
