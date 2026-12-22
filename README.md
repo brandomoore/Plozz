@@ -1,7 +1,7 @@
 <p align="center">
   <a href="https://plozz.app"><picture>
     <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/readme/hero-still.webp" />
-    <img src="docs/assets/readme/hero.webp" width="100%" alt="Plozz — A free, open-source media player for Apple TV, Mac, iPhone and iPad. Movie details and Home in Plozz for Mac." />
+    <img src="docs/assets/readme/hero.webp" width="100%" alt="Plozz — A free, open-source media player for Apple TV, Mac, iPhone and iPad. A 20-film library on Mac alongside Home and Movies on iPhone." />
   </picture></a>
 </p>
 
@@ -316,7 +316,8 @@ by any of the services below.
 - **Screenshot artwork** — [creators, licenses and adaptations](https://plozz.app/media-credits/);
   [image provenance](docs/screenshots.md). Demonstration media is not bundled
   with Plozz and is not covered by the app's license.
-  The Mac and Apple TV captures use resized film frames and high-contrast white title lettering:
+  The [Mac and iPhone demo library](docs/assets/readme/poster-credits.json) uses resized posters.
+  The iPhone and Apple TV captures also use film frames and high-contrast white title lettering:
   [Sol Levante](https://opencontent.netflix.com/) by Netflix / Production I.G. and
   [Sprite Fright](https://studio.blender.org/films/sprite-fright/) by Blender Studio
   ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)), and

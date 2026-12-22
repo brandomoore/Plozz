@@ -1,8 +1,9 @@
 # Screenshots and media credits
 
-The README hero animates two Plozz for Mac captures: a scroll over
-[Sprite Fright details](assets/readme/mac-detail.webp) and a crossfade to
-Big Buck Bunny on Home. The motion is composed from stills, not a screen recording.
+The README hero pairs the Mac Movies grid with iPhone Home and Movies.
+The phone crossfades between native captures, not a screen recording.
+The [demo library credits](assets/readme/poster-credits.json) list the original
+posters, creators and licenses. The app resizes the posters for the grid.
 The gradient wordmark and Apple icon ([Simple Icons](https://simpleicons.org/))
 match plozz.app. The two download links are separate from the animation.
 Both the hero and the Apple TV playback GIF have still alternatives
