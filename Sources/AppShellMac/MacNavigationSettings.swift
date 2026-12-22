@@ -2,6 +2,7 @@
 import CoreModels
 import SharedRendering
 import SwiftUI
+import UniformTypeIdentifiers
 
 extension MacLibrary {
     var navigationLibraries: [AggregatedLibrary] {
@@ -73,9 +74,10 @@ struct MacNavigationPlan {
                     ? Text(verbatim: owner.sourceLabel) : nil)
             })
         }
+        let showLibrarySource = Set(entries.map(\.accountID)).count > 1
         func row(_ entry: AggregatedLibrary, title: Text? = nil) -> Row {
             Row(id: .library(entry.accountID, entry.library.id), title: title,
-                source: owners.count > 1 ? "\(entry.serverName) · \(entry.accountName)" : nil)
+                source: showLibrarySource ? "\(entry.serverName) · \(entry.accountName)" : nil)
         }
         add(Key.musicKey, Text("Music"), "music.note", music.map {
             row($0, title: $0.library.displayName)
@@ -141,6 +143,23 @@ struct MacNavigationPlan {
         guard next != sections, !next.enabled.isEmpty else { return }
         navigation.applyLibrarySections(next, available: available, automaticallyHiddenKeys: automaticallyHidden)
     }
+
+    func move(_ drag: MacNavigationDrag, to target: String, editor: UUID) -> Bool {
+        guard drag.editor == editor, drag.key != target,
+              let from = sections.enabled.firstIndex(of: drag.key),
+              let to = sections.enabled.firstIndex(of: target) else { return false }
+        move(from: IndexSet(integer: from), to: from < to ? to + 1 : to)
+        return true
+    }
+}
+
+struct MacNavigationDrag: Codable, Transferable {
+    let editor: UUID
+    let key: String
+
+    static var transferRepresentation: some TransferRepresentation {
+        CodableRepresentation(for: Self.self, contentType: .json).visibility(.ownProcess)
+    }
 }
 
 struct MacNavigationSettings: View {
@@ -173,6 +192,7 @@ private struct MacNavigationEditor: View {
     let session: MacSession
     let library: MacLibrary
     let plan: MacNavigationPlan
+    @State private var editorID = UUID()
     @State private var renaming: MacNavigationPlan.Shortcut?
     @State private var name = ""
     @State private var resetting = false
@@ -182,10 +202,11 @@ private struct MacNavigationEditor: View {
             MacSettingsSection(title: "Show in Sidebar", systemImage: "sidebar.left") {
                 ForEach(plan.visible) { item in
                     row(item, enabled: true)
-                }
-                .onMove { offsets, destination in
-                    guard isCurrent, MacNavigationPlan(library: library).sections == plan.sections else { return }
-                    plan.move(from: offsets, to: destination)
+                        .dropDestination(for: MacNavigationDrag.self) { items, _ in
+                            guard isCurrent, items.count == 1, let drag = items.first,
+                                  MacNavigationPlan(library: library).sections == plan.sections else { return false }
+                            return plan.move(drag, to: item.id, editor: editorID)
+                        }
                 }
             }
             .macSetting("navigation-order")
@@ -234,7 +255,20 @@ private struct MacNavigationEditor: View {
             guard isCurrent else { return }
             MacNavigationPlan(library: library).apply(action, to: key)
         }
+        @ViewBuilder func reorderActions() -> some View {
+            if enabled && !first { Button("Move Up") { move(.moveUp) } }
+            if enabled && !last { Button("Move Down") { move(.moveDown) } }
+        }
         return HStack(spacing: 10) {
+            if enabled && plan.sections.enabled.count > 1 {
+                Image(systemName: "line.3.horizontal")
+                    .foregroundStyle(.secondary)
+                    .frame(width: 24, height: 24)
+                    .contentShape(.rect)
+                    .draggable(MacNavigationDrag(editor: editorID, key: key))
+                    .help("Drag to reorder")
+                    .accessibilityHidden(true)
+            }
             Toggle(isOn: Binding(get: { enabled }, set: { move($0 ? .show : .hide) })) {
                 Label {
                     VStack(alignment: .leading, spacing: 2) {
@@ -248,18 +282,15 @@ private struct MacNavigationEditor: View {
             }
             .disabled(enabled && plan.sections.enabled.count == 1)
             .accessibilityIdentifier("navigation-visible-\(key)")
+            .accessibilityActions { reorderActions() }
             Button("Rename", systemImage: "pencil") {
                 name = plan.navigation.libraryLayout.customName(for: key, homeVisibility: library.home.visibility) ?? ""
                 renaming = item
             }
             .labelStyle(.iconOnly).help("Rename").accessibilityHint(item.title)
-            if enabled {
-                Button("Move Up", systemImage: "chevron.up") { move(.moveUp) }
-                    .labelStyle(.iconOnly).help("Move Up").accessibilityHint(item.title).disabled(first)
-                Button("Move Down", systemImage: "chevron.down") { move(.moveDown) }
-                    .labelStyle(.iconOnly).help("Move Down").accessibilityHint(item.title).disabled(last)
-            }
         }
+        .contentShape(.rect)
+        .contextMenu { reorderActions() }
     }
 }
 #endif

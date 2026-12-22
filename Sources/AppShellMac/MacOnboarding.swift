@@ -13,10 +13,27 @@ extension View {
         modifier(MacAppearance(model: model))
     }
 
+    /// Apply inside each split column, never above NavigationSplitView: an
+    /// explicit scheme there pins its AppKit hosts to their initial appearance.
+    func macContentScheme() -> some View {
+        modifier(MacContentScheme())
+    }
+
     func macSheetSurface(settings: Bool = false) -> some View {
         background { MacPageBackground(settings: settings) }
             .clipShape(.rect(cornerRadius: 20, style: .continuous))
             .presentationBackground(.clear)
+    }
+}
+
+private struct MacContentScheme: ViewModifier {
+    @Environment(\.themePalette) private var palette
+
+    func body(content: Content) -> some View {
+        let resolved: ColorScheme = palette.isLight ? .light : .dark
+        content.transformEnvironment(\.colorScheme) { scheme in
+            if scheme != resolved { scheme = resolved }
+        }
     }
 }
 
@@ -33,8 +50,6 @@ private struct MacAppearance: ViewModifier {
             .tint(palette.accent)
             .environment(\.themePalette, palette)
             .environment(\.gradientBackgroundsEnabled, model?.gradientEnabled ?? ThemeSettingsStore.defaultGradientEnabled)
-            // Let AppKit propagate the window appearance into both split-view columns.
-            // A local colorScheme override can leave native controls in the launch theme.
             .syncsWindowInterfaceStyle(theme.preferredColorScheme)
     }
 }
@@ -80,6 +95,7 @@ private struct MacSetupPage<Content: View>: View {
         .background { MacPageBackground() }
         .controlSize(.large)
         .tint(palette.accent)
+        .macContentScheme()
     }
 }
 

@@ -776,9 +776,11 @@ public struct HomeAggregator: Sendable {
                             let history = accounts.indices.map { index in
                                 let id = accounts[index].account.id
                                 let feed = perAccount[index]
+                                // A faster peer's response says nothing about this server's
+                                // membership. Only a completed read can confirm an empty feed.
                                 if accounts[index].provider.trackerWatchHistory?.enabled != true,
-                                   let failure = feed.failures[.continueWatching], !failure.deniesLibraryAccess,
-                                   feed.failures[.libraries]?.deniesLibraryAccess != true {
+                                   !feed.failures.values.contains(where: \.deniesLibraryAccess),
+                                   !feed.completed.contains(.continueWatching) || feed.failures[.continueWatching] != nil {
                                     return plan.previousHistory[id] ?? []
                                 }
                                 return groups[index]

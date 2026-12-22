@@ -3040,6 +3040,21 @@ struct MacVersionChoice: View {
     }
 }
 
+private struct MacPINInsertionPoint: NSViewRepresentable {
+    let color: Color
+
+    func makeNSView(context: Context) -> NSTextInsertionIndicator {
+        let indicator = NSTextInsertionIndicator()
+        indicator.automaticModeOptions = []
+        indicator.displayMode = .automatic
+        return indicator
+    }
+
+    func updateNSView(_ indicator: NSTextInsertionIndicator, context: Context) {
+        indicator.color = NSColor(color)
+    }
+}
+
 struct MacPINField: View {
     let label: LocalizedStringResource
     @Binding var pin: String
@@ -3066,6 +3081,9 @@ struct MacPINField: View {
                 .tint(segmented ? Color.clear : palette.accent)
                 .focusEffectDisabled(segmented)
                 .focused($focused)
+                // Keep the native editor hit-testable while suppressing AppKit's
+                // fallback insertion color, which can ignore a clear tint.
+                .opacity(segmented ? 0.02 : 1)
                 .onChange(of: pin) { previous, value in
                     guard !variableLength else { return }
                     if value.count > ProfileLock.pinLength || !value.allSatisfy({ $0.isASCII && $0.isNumber }) {
@@ -3090,6 +3108,11 @@ struct MacPINField: View {
                                     }
                                     .overlay {
                                         if index < pin.count { Circle().fill(palette.primaryText).frame(width: 10, height: 10) }
+                                        if active {
+                                            MacPINInsertionPoint(color: palette.primaryText)
+                                                .frame(width: 2, height: 22)
+                                                .offset(x: index < pin.count ? 10 : 0)
+                                        }
                                     }
                                     .frame(width: 38, height: 44)
                             }
@@ -3383,6 +3406,7 @@ public struct MacPlaybackSettings: View {
         .macMediaPreferences(session.viewer)
         .scrollContentBackground(.hidden)
         .background { MacPageBackground(settings: true) }
+        .macContentScheme()
         .macAppearance(session.appearance)
         .macAppearancePreferences(session.viewer)
         .macAppLanguage(session.viewer?.appLanguage)
@@ -3873,9 +3897,9 @@ private struct MacControlsDelay: View {
             }
             Group {
                 if mode == .whilePlayingOrPaused {
-                    Text("Applies when playback starts, resumes or pauses. Controls you reopen stay visible for \(manualDelay).")
+                    Text("Applies when you pause or resume. Controls you open stay visible for \(manualDelay).")
                 } else {
-                    Text("Applies when playback starts or resumes. Controls you reopen stay visible for \(manualDelay).")
+                    Text("Applies when you resume playback. Controls you open stay visible for \(manualDelay).")
                 }
             }
             .font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)

@@ -256,6 +256,59 @@ final class MacSetupPresentationTests: XCTestCase {
         }
     }
 
+    func testBlackAndLightStayInSyncAcrossProfileAndSettingsChanges() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let session = MacSession(defaults: defaults, initialVolume: 0)
+        session.restore { AccountStore(secureStore: InMemorySecureStore()) }
+        let original = try XCTUnwrap(session.viewer)
+        original.appearance.theme = .pureBlack
+        session.addProfile(named: "Guest")
+        let guest = try XCTUnwrap(session.viewer)
+        XCTAssertNotEqual(guest.profileID, original.profileID)
+        guest.appearance.theme = .light
+
+        // Keep both hosts alive, with opposite inherited schemes, so a stale scene
+        // value cannot accidentally agree with the palette on both transitions.
+        let main = offscreenWindow(size: .init(width: 900, height: 620))
+        let settings = offscreenWindow(size: .init(width: 800, height: 650))
+        defer { settings.close(); main.close() }
+        let root = NSHostingView(rootView: MacRootView(session: session)
+            .defaultAppStorage(defaults).environment(\.colorScheme, .light))
+        let controls = NSHostingView(rootView: MacPlaybackSettings(session: session)
+            .defaultAppStorage(defaults).environment(\.locale, Locale(identifier: "en_US"))
+            .environment(\.colorScheme, .dark).environment(\._accessibilityReduceMotion, true))
+        root.sizingOptions = []
+        controls.sizingOptions = []
+        main.contentView = root
+        settings.contentView = controls
+        main.orderBack(nil)
+        settings.orderBack(nil)
+
+        func check(_ theme: AppTheme, route: String) async throws {
+            let appearance: NSAppearance.Name = theme == .light ? .aqua : .darkAqua
+            try await waitFor("Window appearance did not follow \(route) to \(theme)") {
+                session.appearance?.theme == theme && main.appearance?.name == appearance
+                    && settings.appearance?.name == appearance
+            }
+            _ = try await renderedPoint("Gradient Backgrounds", in: controls, capture: "\(route)-\(theme.rawValue)")
+            try captureControl(renderedShelf(root), name: "Main-\(route)-\(theme.rawValue)")
+        }
+
+        try await waitFor("Initial Light appearance did not reach both windows") {
+            main.appearance?.name == .aqua && settings.appearance?.name == .aqua
+        }
+        session.select(profile: original.profileID)
+        try await check(.pureBlack, route: "Profile")
+        session.select(profile: guest.profileID)
+        try await check(.light, route: "Profile")
+        try click(settings, at: await renderedPoint("Black", in: controls))
+        try await check(.pureBlack, route: "Settings")
+        try click(settings, at: await renderedPoint("Light", in: controls))
+        try await check(.light, route: "Settings")
+    }
+
     func testCompactBackgroundUsesTheSameMeshScaleAsHome() throws {
         func renderBackground(_ size: CGSize) throws -> NSBitmapImageRep {
             let host = NSHostingView(rootView: MacPageBackground()
@@ -387,21 +440,46 @@ final class MacSetupPresentationTests: XCTestCase {
         await Task.yield()
         try await waitFor("Clicking a PIN slot should focus the editor") { window.firstResponder is NSTextView }
         let editor = try XCTUnwrap(window.firstResponder as? NSTextView)
+        func slotCaret(in view: NSView) -> NSTextInsertionIndicator? {
+            guard view !== editor else { return nil }
+            if let caret = view as? NSTextInsertionIndicator { return caret }
+            for child in view.subviews {
+                if let caret = slotCaret(in: child) { return caret }
+            }
+            return nil
+        }
+        func captureCaret(_ name: String, expectedX: CGFloat) async throws {
+            try await waitFor("PIN caret did not follow the focused slot: \(name)") {
+                host.layoutSubtreeIfNeeded()
+                guard let caret = slotCaret(in: host) else { return false }
+                return abs(caret.convert(caret.bounds, to: host).midX - expectedX) < 1
+            }
+            let caret = try XCTUnwrap(slotCaret(in: host))
+            // Capture the visible phase without racing the system blink interval.
+            caret.displayMode = .visible
+            defer { caret.displayMode = .automatic }
+            try attach(renderedShelf(host), name: name)
+        }
+        try await captureCaret("PIN-empty", expectedX: 161)
         let initialWidth = editor.bounds.width
         editor.insertText("012345", replacementRange: editor.selectedRange())
         try await waitFor("A longer Silo PIN should expand the row") {
             entry.value == "012345" && editor.bounds.width > initialWidth
         }
-        try attach(renderedShelf(host), name: "PIN-six")
+        try await captureCaret("PIN-six", expectedX: 355)
         editor.deleteBackward(nil)
         try await waitFor("Delete should remove one digit") { entry.value == "01234" }
         editor.insertText("6789", replacementRange: editor.selectedRange())
         try await waitFor("Long server PIN was truncated") { entry.value == "012346789" }
         XCTAssertTrue(window.firstResponder === editor)
+        try await waitFor("Standard secure entry should use only its own caret") { slotCaret(in: host) == nil }
         editor.selectAll(nil)
         editor.insertText("02", replacementRange: editor.selectedRange())
         try await waitFor("Replacement must return to four slots") { entry.value == "02" && editor.bounds.width == initialWidth }
-        try attach(renderedShelf(host), name: "PIN-partial")
+        try await captureCaret("PIN-partial", expectedX: 253)
+        editor.deleteBackward(nil)
+        try await waitFor("Delete did not move the PIN back one slot") { entry.value == "0" }
+        try await captureCaret("PIN-after-delete", expectedX: 207)
     }
 
     func testFixedPINRejectsInvalidPasteWithoutTruncatingToAnAcceptedCode() async throws {

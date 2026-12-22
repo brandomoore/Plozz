@@ -1,11 +1,21 @@
 import AppKit
 import CoreModels
+import SharedRendering
 import SwiftUI
 import XCTest
 @testable import AppShellMac
 
 @MainActor
 final class MacAppearanceControlsTests: XCTestCase {
+    private struct SchemeProbe: View {
+        @Environment(\.colorScheme) private var scheme
+        let report: (ColorScheme) -> Void
+
+        var body: some View {
+            Color.clear.onChange(of: scheme, initial: true) { report(scheme) }
+        }
+    }
+
     func testCompactAppearancePreviewsFollowControlsInLightAndDark() async throws {
         for scheme in [ColorScheme.light, .dark] {
             try await exerciseControls(scheme: scheme, compact: true)
@@ -32,6 +42,7 @@ final class MacAppearanceControlsTests: XCTestCase {
         let width: CGFloat = compact ? 494 : 600
         let height: CGFloat = compact ? 310 : 380
         var controlsHeight: CGFloat = 0
+        var controlScheme: ColorScheme?
         let host = NSHostingView(rootView: VStack(spacing: 16) {
             VStack(spacing: 12) {
                 MacThemeControls(model: model, compact: compact)
@@ -43,6 +54,8 @@ final class MacAppearanceControlsTests: XCTestCase {
         }
         .frame(width: width, height: height, alignment: .top)
         .background { MacPageBackground() }
+        .background { SchemeProbe { controlScheme = $0 } }
+        .macContentScheme()
         .macAppearance(model)
         .defaultAppStorage(defaults)
         .environment(\.locale, Locale(identifier: "en_US"))
@@ -68,7 +81,7 @@ final class MacAppearanceControlsTests: XCTestCase {
             shot.name = "Appearance-Failed-\(Int(width))"
             shot.lifetime = .keepAlways
             add(shot)
-            XCTFail("\(message); theme=\(model.theme), gradient=\(model.gradientEnabled), height=\(controlsHeight), blue=\(try blue())")
+            XCTFail("\(message); theme=\(model.theme), scheme=\(String(describing: controlScheme)), gradient=\(model.gradientEnabled), height=\(controlsHeight), blue=\(try blue())")
             throw AppError.invalidResponse
         }
 
@@ -101,7 +114,7 @@ final class MacAppearanceControlsTests: XCTestCase {
         for (index, choice) in AppTheme.pickerOrder.enumerated() {
             try press(x: width * (CGFloat(index) + 0.5) / 4, top: 36)
             try await wait("Missing live background for \(choice)") {
-                guard model.theme == choice else { return false }
+                guard model.theme == choice, controlScheme == (choice.preferredColorScheme ?? scheme) else { return false }
                 let value = try blue()
                 switch choice {
                 case .pureBlack: return value < 0.08

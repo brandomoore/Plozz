@@ -117,6 +117,7 @@ public final class SeerAccountConnectionStore: SeerAccountConnectionStoring, @un
     private struct Ledger: Codable {
         var profiles: [String: SeerProfileConnections] = [:]
         var migrated = false
+        var cloudBindings: [String: Data]?
     }
 
     public init(secureStore: SecureStoring) { self.secureStore = secureStore }
@@ -168,22 +169,55 @@ public final class SeerAccountConnectionStore: SeerAccountConnectionStoring, @un
         var changed: Set<String> = []
         for (profileID, state) in values where allowedProfiles.contains(profileID) {
             guard ledger.profiles[profileID]?.configured != true else { continue }
-            guard !state.connections.isEmpty,
-                  Set(state.connections.map(\.id)).count == state.connections.count,
-                  state.connections.allSatisfy({ connection in
-                      guard SeerServerIdentity(baseURL: connection.baseURL) != nil,
-                            case let .apiKey(key, userID, _) = connection.credential else { return false }
-                      return !key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && userID.map { $0 > 0 } != false
-                  }) else { throw AppError.invalidResponse }
-            var imported = state
-            imported.setupServer = nil
-            imported.repairSelection()
-            imported.configured = true
-            ledger.profiles[profileID] = imported
+            ledger.profiles[profileID] = try validatedAPIKeys(state)
             changed.insert(profileID)
         }
         if !changed.isEmpty { try write(ledger) }
         return changed
+    }
+
+    private func validatedAPIKeys(_ state: SeerProfileConnections) throws -> SeerProfileConnections {
+        guard !state.connections.isEmpty,
+              Set(state.connections.map(\.id)).count == state.connections.count,
+              state.connections.allSatisfy({ connection in
+                  guard SeerServerIdentity(baseURL: connection.baseURL) != nil,
+                        case let .apiKey(key, userID, _) = connection.credential else { return false }
+                  return !key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && userID.map { $0 > 0 } != false
+              }) else { throw AppError.invalidResponse }
+        var imported = state
+        imported.setupServer = nil
+        imported.repairSelection()
+        imported.configured = true
+        return imported
+    }
+
+    package func cloudBindings() throws -> [String: Data] {
+        lock.lock(); defer { lock.unlock() }
+        return try read().cloudBindings ?? [:]
+    }
+
+    package func eraseAll() throws {
+        lock.lock(); defer { lock.unlock() }
+        try secureStore.removeValue(for: key)
+    }
+
+    /// Save provenance and credentials atomically. A failed Keychain write must
+    /// never leave another iCloud account free to claim an imported credential.
+    package func applyCloudBindings(_ bindings: [String: Data],
+                                    replacements: [String: SeerProfileConnections] = [:]) throws {
+        lock.lock(); defer { lock.unlock() }
+        var ledger = try read()
+        for (id, state) in replacements {
+            if state.connections.isEmpty {
+                var disconnected = SeerProfileConnections()
+                disconnected.configured = true
+                ledger.profiles[id] = disconnected
+            } else {
+                ledger.profiles[id] = try validatedAPIKeys(state)
+            }
+        }
+        ledger.cloudBindings = bindings
+        try write(ledger)
     }
 
     public func importLegacyIfAbsent(_ connection: SeerConnection, profiles: [Profile]) throws {

@@ -215,7 +215,7 @@ public struct PlozziOSRootView: View {
                 && appModel.initialSetupRestoration.phase == .hidden
                 && !appModel.isSettingsPresented && !releaseNotes.hasPendingStartupNotes
                 && appModel.pendingSyncSetupOffer == nil,
-            sourceNames: { $0.accounts.map { "\($0.server.name) — \($0.userName)" }.joined(separator: "\n") }
+            sourceNames: { $0.sourceNames }
         ) { request, allow in
             if appModel.providerCredentialSync.resolvePublicationPermission(request, allow: allow) {
                 appModel.scheduleCloudPublish()

@@ -92,7 +92,8 @@ at launch and on foreground return without switching viewers. A
 Plex Home member uses their own portrait, not the server owner's. Profile
 photos carry through to the PIN prompt; a missing picture never blocks selection.
 Mac profile, parental and Plex Home PINs use four masked slots in one secure
-field. Silo doesn't report a PIN length, so its field expands as you type and
+field. The insertion point blinks inside the active slot. Silo doesn't
+report a PIN length, so its field expands as you type and
 switches to standard secure entry beyond eight characters.
 Nested sign-in screens use the top-left Back button. From a PIN prompt it
 returns to the server profile picker; from the picker it returns to server
@@ -184,6 +185,8 @@ Wide detail heroes place cast and director credits beside the actions, with
 studio and source information for anime. Narrow windows keep the actions and
 let badges wrap rather than shrinking them.
 
+Press Escape to go back in the current stack. An open prompt or editor
+handles Escape first. Media details animate both on entry and on return.
 Sidebar and Settings selections crossfade the content pane. Each sidebar
 destination keeps its own navigation history. You can leave an album or a
 See All grid and return to it without pressing Back first. Reduce Motion
@@ -368,6 +371,11 @@ sign-ins need permission to upload. Local files, downloads, device preferences,
 and generated SSH private keys stay on the Mac. Plex Home grants are resolved
 locally. Turning sync off does not erase the household.
 
+To restore Seerr, enable iCloud Sync on both devices and approve the
+Seerr sign-in on the source device. Both devices need a build that supports
+Seerr sync. API keys follow the matching non-Kids profile. Browser sessions
+stay on the device where you signed in.
+
 In **Device Setup**, choose **Import Setup** or **Send Setup** and scan the
 displayed QR code on the other device. Nearby devices and manual codes also
 work. On Mac, **Open Setup Invitation** accepts a pasted Plozz link or a saved
@@ -388,7 +396,10 @@ hosted tests never construct a CloudKit container.
 per profile. **Metadata Providers** controls household provider order, the
 optional Keychain-backed TMDB key and cache budgets. Library artwork remains
 the fallback when an online lookup fails. **App Navigation** changes sidebar
-visibility and order without granting library access.
+visibility and order without granting library access. Drag a shortcut by
+its handle to reorder it, or choose **Move Up** or **Move Down** from its
+context menu. Library rows show the server and user only when more than
+one account contributes libraries.
 
 Libraries open in Browse unless a saved tab order selects another mode.
 Recommended uses the same library-scoped history, recommendations and recent
@@ -473,6 +484,8 @@ history in memory; an empty response or lost access cannot.
 At launch the Mac can restore library tiles and Recently Added from a
 credential-free snapshot for the same profile, authorized accounts and
 library selection. Continue Watching always starts from live history.
+During refresh, each server's existing titles stay visible until that
+server responds, unless access is revoked.
 Use the heading chevron on longer rows to browse, sort or filter the row.
 Settings > Edit Home controls featured titles separately from the rows below.
 Choose specific libraries for Random, or select one or more collections.
@@ -580,6 +593,9 @@ libraries. The selected title stays in place while it remains in the lineup.
 Home resolves the preferred backdrop or its fallback before sliding and keeps
 the same image when the slide lands.
 Use **Toggle Sidebar** or Control-Command-S to hide or show the sidebar.
+When hidden, move the pointer to the left edge of the window to reveal
+the sidebar over the current page. Move away to dismiss it without
+resizing the page.
 In fullscreen, move the pointer to the top edge to reveal the toolbar.
 Below the sidebar divider, the gear opens Settings (Command-comma) and
 the profile picture opens profile and server actions.
@@ -744,9 +760,9 @@ playlist item** is independent of both episode autoplay and tab visibility.
 Cancelling a version choice when switching titles keeps the current video,
 playlist position and open drawer intact.
 
-Auto-hide delay applies on playback start and resume, and on pause if
-enabled. With zero delay and auto-hide enabled, video starts without
-laying out the transport. Reopening or using the controls gives at least
+With auto-hide enabled, video starts with the controls hidden. Move the
+pointer to show them. The delay applies on resume and, if enabled, on
+pause. Reopening or using the controls gives at least
 four seconds after the last interaction. An open drawer or menu keeps
 the controls visible.
 

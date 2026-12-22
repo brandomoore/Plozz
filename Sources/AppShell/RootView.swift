@@ -717,7 +717,7 @@ public struct RootView: View {
             canPresent: startupPresentationReady && rootPresentation.active == nil
                 && presentationRequests.isEmpty && appState.isActiveProfileAuthorized
                 && !settingsCoverPresented && !appState.profileFlow.managementRequiresParentalPIN,
-            sourceNames: { $0.accounts.map { "\($0.server.name) — \($0.userName)" }.joined(separator: "\n") }
+            sourceNames: { $0.sourceNames }
         ) { request, allow in
             if appState.providerCredentialSync.resolvePublicationPermission(request, allow: allow) {
                 appState.scheduleCloudPublish()

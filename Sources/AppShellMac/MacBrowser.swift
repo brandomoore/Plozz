@@ -65,7 +65,7 @@ struct MacBrowser: View {
     @State private var selection: Destination = .home
     @State private var temporary: Destination?
     @State private var stackID = UUID()
-    @State private var columns = NavigationSplitViewVisibility.automatic
+    @State private var sidebar: MacSidebarPresentation
     @State private var detailWidth: CGFloat?
     @State private var musicInset: CGFloat = 0
     @State private var paths: [Destination: NavigationPath] = [:]
@@ -83,7 +83,13 @@ struct MacBrowser: View {
     @State private var signingOut = false
     @State private var removingEverywhere = false
 
+    init(library: MacLibrary, sidebar: MacSidebarPresentation? = nil) {
+        self.library = library
+        _sidebar = State(initialValue: sidebar ?? MacSidebarPresentation())
+    }
+
     var body: some View {
+        @Bindable var sidebar = sidebar
         let plan = MacNavigationPlan(library: library, including: temporary)
         let current = plan.resolvedSelection(selection)
         let activation = stackID
@@ -95,41 +101,9 @@ struct MacBrowser: View {
                 selection = next
             }
         }).macPageSelection(reduceMotion: reduceMotion)
-        NavigationSplitView(columnVisibility: $columns) {
-            List(selection: page) {
-                ForEach(plan.visible) { item in
-                    if item.rows.count > 1 || item.id == NavigationLibraryLayout.musicKey {
-                        Section {
-                            ForEach(item.rows) { row in
-                                MacSidebarLabel(item: item, row: row).tag(row.id)
-                            }
-                        } header: { item.title.font(.subheadline.weight(.semibold)).foregroundStyle(.secondary) }
-                    } else if let row = item.rows.first {
-                        MacSidebarLabel(item: item, row: row).tag(row.id)
-                    }
-                }
-            }
+        let navigation = sidebarRows(plan: plan, page: page)
             .foregroundStyle(palette.primaryText)
             .tint(palette.accent)
-            .toolbar(removing: .sidebarToggle)
-            .task(id: library.liveTVRevision) { await library.discoverLiveTV() }
-            .onReceive(NotificationCenter.default.publisher(for: .plozzLiveTVPortableStateDidApply)
-                .receive(on: DispatchQueue.main)) { notification in
-                guard session.library === library, notification.object as? String == library.profileID else { return }
-                library.liveCatalog.model.reloadPreferences()
-                session.recheckLiveTVAccess()
-            }
-            .onReceive(NotificationCenter.default.publisher(for: .plozzLiveTVPortableStateDidChange)
-                .receive(on: DispatchQueue.main)) { notification in
-                guard session.library === library, notification.object as? String == library.profileID else { return }
-                session.recheckLiveTVAccess()
-            }
-            .onReceive(NotificationCenter.default.publisher(for: .plozzLiveTVPreferencesDidChange)
-                .receive(on: DispatchQueue.main)) { notification in
-                guard session.library === library,
-                      library.liveCatalog.acceptsPreferencesChange(notification) else { return }
-                library.liveCatalog.model.reloadPreferences()
-            }
             .macBrowseSidebar {
                 let profile = session.roster.first { $0.id == session.profileID }
                 let profileMenu = Menu {
@@ -206,38 +180,6 @@ struct MacBrowser: View {
                         else { Image(systemName: "person.crop.circle") }
                     }
                 }
-                .sheet(item: $pinAction) { action in
-                    MacProfilePIN(request: nil, editing: action != .create, removing: action == .remove)
-                        .environment(session)
-                }
-                .sheet(item: $editingProfile) { profile in
-                    MacProfileEditor(profile: profile) { editingProfile = nil }
-                        .environment(session).padding(24).frame(width: 648)
-                }
-                .sheet(isPresented: $managingProfiles, onDismiss: {
-                    guard let (user, source) = plexSelection, session.library === library else { return }
-                    plexSelection = nil
-                    do { try session.addPlexProfile(user, from: source) }
-                    catch { session.failure = "Couldn’t add this profile." }
-                }) {
-                    MacProfileManagement(session: session) { plexSelection = ($0, $1) }
-                }
-                .sheet(isPresented: $addingProfile) { MacNewProfile(session: session) }
-                .confirmationDialog("Sign out of this account for all profiles?", isPresented: $signingOut, titleVisibility: .visible) {
-                    if session.cloud.enabled && session.canManageSync {
-                        Button("This Device Only", role: .destructive) { session.disconnect() }
-                        Button("All Devices", role: .destructive) { removingEverywhere = true }
-                    } else {
-                        Button("Sign Out", role: .destructive) { session.disconnect() }
-                    }
-                }
-                .confirmationDialog("Remove this account from all devices?", isPresented: $removingEverywhere,
-                                    titleVisibility: .visible) {
-                    Button("Remove from All Devices", role: .destructive) {
-                        guard session.library === library else { return }
-                        session.disconnect(everywhere: true)
-                    }
-                }
                 .menuStyle(.borderlessButton)
                 .menuIndicator(.hidden)
                 .help("Profile and server")
@@ -259,7 +201,11 @@ struct MacBrowser: View {
                 .padding(.trailing, 10)
                 .padding(.vertical, 6)
             }
-            .navigationSplitViewColumnWidth(min: 160, ideal: 205, max: 300)
+            .macContentScheme()
+        let browser = NavigationSplitView(columnVisibility: $sidebar.columns) {
+            navigation
+                .toolbar(removing: .sidebarToggle)
+                .navigationSplitViewColumnWidth(min: 160, ideal: 205, max: 300)
         } detail: {
             let path = Binding(get: { paths[current] ?? NavigationPath() }, set: { path in
                 // An outgoing stack can still publish an empty path after a rapid return to the same tab.
@@ -328,7 +274,7 @@ struct MacBrowser: View {
                             MacSourceDetail(root: library, owner: owner, item: item, opensSeries: route.opensSeries)
                                 .environment(\.macBrowserPath, path)
                                 .environment(\.macPlaylistOrigin, route.playlistOrigin)
-                                .modifier(MacDetailEntrance())
+                                .modifier(MacDetailEntrance(animatesBack: true))
                         }
                     } else {
                         ContentUnavailableView("Server unavailable", systemImage: "externaldrive.badge.xmark")
@@ -340,7 +286,7 @@ struct MacBrowser: View {
                 .navigationDestination(for: MacDiscoverRoute.self) { route in
                     let page = MacDiscoverDestination(library: library, route: route)
                     Group {
-                        if case .title = route.content { page.modifier(MacDetailEntrance()) }
+                        if case .title = route.content { page.modifier(MacDetailEntrance(animatesBack: true)) }
                         else { page }
                     }
                     .environment(\.macBrowserPath, path)
@@ -356,6 +302,7 @@ struct MacBrowser: View {
                 }
             }
             .environment(\.macBrowserPath, path)
+            .macContentScheme()
             .safeAreaPadding(.bottom, musicInset)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { detailWidth = $0 }
             .id(current)
@@ -365,7 +312,7 @@ struct MacBrowser: View {
             .toolbar {
                 ToolbarItem(placement: .navigation) {
                     Button("Toggle Sidebar", systemImage: "sidebar.left") {
-                        columns = columns == .detailOnly ? .automatic : .detailOnly
+                        withAnimation(reduceMotion ? nil : .snappy(duration: 0.22)) { sidebar.toggle() }
                     }
                     .help("Toggle Sidebar")
                     .keyboardShortcut("s", modifiers: [.control, .command])
@@ -378,6 +325,70 @@ struct MacBrowser: View {
             MacMusicDock()
                 .frame(width: detailWidth)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { musicInset = $0 }
+        }
+        .modifier(MacSidebarPeek(presentation: sidebar, sidebar: navigation))
+
+        // The native column and temporary overlay share a single presentation and discovery lifetime.
+        let presented = browser.sheet(item: $pinAction) { action in
+            MacProfilePIN(request: nil, editing: action != .create, removing: action == .remove)
+                .environment(session)
+        }
+        .sheet(item: $editingProfile) { profile in
+            MacProfileEditor(profile: profile) { editingProfile = nil }
+                .environment(session).padding(24).frame(width: 648)
+        }
+        .sheet(isPresented: $managingProfiles, onDismiss: {
+            guard let (user, source) = plexSelection, session.library === library else { return }
+            plexSelection = nil
+            do { try session.addPlexProfile(user, from: source) }
+            catch { session.failure = "Couldn’t add this profile." }
+        }) {
+            MacProfileManagement(session: session) { plexSelection = ($0, $1) }
+        }
+        .sheet(isPresented: $addingProfile) { MacNewProfile(session: session) }
+        .confirmationDialog("Sign out of this account for all profiles?", isPresented: $signingOut, titleVisibility: .visible) {
+            if session.cloud.enabled && session.canManageSync {
+                Button("This Device Only", role: .destructive) { session.disconnect() }
+                Button("All Devices", role: .destructive) { removingEverywhere = true }
+            } else {
+                Button("Sign Out", role: .destructive) { session.disconnect() }
+            }
+        }
+        .confirmationDialog("Remove this account from all devices?", isPresented: $removingEverywhere,
+                            titleVisibility: .visible) {
+            Button("Remove from All Devices", role: .destructive) {
+                guard session.library === library else { return }
+                session.disconnect(everywhere: true)
+            }
+        }
+        .task(id: library.liveTVRevision) { await library.discoverLiveTV() }
+        .onReceive(NotificationCenter.default.publisher(for: .plozzLiveTVPortableStateDidApply)
+            .receive(on: DispatchQueue.main)) { notification in
+            guard session.library === library, notification.object as? String == library.profileID else { return }
+            library.liveCatalog.model.reloadPreferences()
+            session.recheckLiveTVAccess()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .plozzLiveTVPortableStateDidChange)
+            .receive(on: DispatchQueue.main)) { notification in
+            guard session.library === library, notification.object as? String == library.profileID else { return }
+            session.recheckLiveTVAccess()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .plozzLiveTVPreferencesDidChange)
+            .receive(on: DispatchQueue.main)) { notification in
+            guard session.library === library,
+                  library.liveCatalog.acceptsPreferencesChange(notification) else { return }
+            library.liveCatalog.model.reloadPreferences()
+        }
+        presented.background {
+            MacBrowseEscape(session: session, dismissPeek: {
+                guard sidebar.isPeeking else { return false }
+                sidebar.dismissPeek()
+                return true
+            }, pop: {
+                guard activation == stackID, selection == current, paths[current]?.isEmpty == false else { return false }
+                paths[current]?.removeLast()
+                return true
+            })
         }
         .task(id: session.mediaLinks.widgetRequest(in: session)) {
             guard let tap = session.mediaLinks.widgetRequest(in: session) else { return }
@@ -448,6 +459,22 @@ struct MacBrowser: View {
         }
         .onChange(of: [library.home.visibility.intent.separatesNextUp, library.home.visibility.intent.mergesNextUpRows,
                        library.home.visibility.hideWatchedRecentlyAdded]) { _, _ in library.revision = UUID() }
+    }
+
+    private func sidebarRows(plan: MacNavigationPlan, page: Binding<Destination?>) -> some View {
+        List(selection: page) {
+            ForEach(plan.visible) { item in
+                if item.rows.count > 1 || item.id == NavigationLibraryLayout.musicKey {
+                    Section {
+                        ForEach(item.rows) { row in
+                            MacSidebarLabel(item: item, row: row).tag(row.id)
+                        }
+                    } header: { item.title.font(.subheadline.weight(.semibold)).foregroundStyle(.secondary) }
+                } else if let row = item.rows.first {
+                    MacSidebarLabel(item: item, row: row).tag(row.id)
+                }
+            }
+        }
     }
 }
 
@@ -2836,14 +2863,14 @@ private struct MacFeaturedCaption<Caption: View>: View {
 
 extension View {
     func macWatchStatus(_ item: MediaItem, spoilers: SpoilerSettings, visible: Bool = true,
-                        seerConnected: Bool = false) -> some View {
+                        seerConnected: Bool = false, cornerRadius: CGFloat = CardGeometry.radius) -> some View {
         overlay(alignment: .topTrailing) {
             if visible {
                 MacCardWatchMark(item, spoilers: spoilers, seerConnected: seerConnected)
                     .allowsHitTesting(false).accessibilityHidden(true)
             }
         }
-        .clipShape(CardGeometry.card)
+        .clipShape(.rect(cornerRadius: cornerRadius, style: .continuous))
     }
 }
 
@@ -2896,6 +2923,7 @@ struct MacCardFace: View {
     var showsStatus = true
     var seerConnected = false
     var featuredSubtitle: LocalizedStringResource?
+    var cornerRadius = CardGeometry.radius
     @Environment(MacSession.self) private var session
     @Environment(\.plozzShowsProgressBars) private var progressBars
     @Environment(\.plozzShowsContentRatings) private var showsContentRatings
@@ -2929,7 +2957,8 @@ struct MacCardFace: View {
                 MacPreferredArtwork(item: item, area: area, placements: style == .poster ? [.poster] : [.landscapeCard, .detailBackdrop],
                                     local: artwork.candidates) { candidates in
                     MacPosterArtwork(candidates: candidates, blurred: artwork.blurred, symbol: .init(for: item),
-                                     title: needsTitle ? Text(verbatim: spoilers.title(for: item)) : nil)
+                                     title: needsTitle ? Text(verbatim: spoilers.title(for: item)) : nil,
+                                     cornerRadius: cornerRadius)
                 }
             }
         Group {
@@ -2939,7 +2968,8 @@ struct MacCardFace: View {
                 decorated(face, spoilers: spoilers)
             }
         }
-        .macWatchStatus(item, spoilers: spoilers, visible: showsStatus, seerConnected: seerConnected)
+        .macWatchStatus(item, spoilers: spoilers, visible: showsStatus, seerConnected: seerConnected,
+                        cornerRadius: cornerRadius)
     }
 
     private func decorated(_ face: some View, spoilers: SpoilerSettings) -> some View {
@@ -3380,8 +3410,10 @@ struct MacSearchLanding: View {
             library.openSearchItem(item, path: path)
         } label: {
             HStack(spacing: 14) {
-                MacCardFace(item: item, style: .poster, titleLogo: .off, area: .search, showsStatus: false)
-                    .frame(width: 44).frame(width: 54, alignment: .leading)
+                let width: CGFloat = 44
+                MacCardFace(item: item, style: .poster, titleLogo: .off, area: .search, showsStatus: false,
+                            cornerRadius: CardGeometry.compactSearchRadius(width: width))
+                    .frame(width: width).frame(width: 54, alignment: .leading)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(verbatim: session.spoilers.title(for: item)).font(.headline).lineLimit(2)
                     if let label = item.seasonEpisodeLabel ?? item.productionYear.map(String.init) {
@@ -3513,26 +3545,70 @@ private struct MacWatchlist: View {
 /// macOS doesn't offer the mobile artwork zoom. Animate the destination
 /// outside the source picker and any asynchronously replaced detail content.
 struct MacDetailEntrance: ViewModifier {
+    private static let duration = 0.22
     private let covered: Bool
+    private let animatesBack: Bool
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.macBrowserPath) private var path
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var entered: Bool
+    @State private var exiting = false
 
-    init(initiallyVisible: Bool = false, covered: Bool = false) {
+    init(initiallyVisible: Bool = false, covered: Bool = false, animatesBack: Bool = false) {
         self.covered = covered
+        self.animatesBack = animatesBack
         _entered = State(initialValue: initiallyVisible)
     }
 
     func body(content: Content) -> some View {
         let settled = reduceMotion || entered
-        content
+        let page = content
             .scaleEffect(settled ? 1 : 0.97, anchor: .top)
             .opacity(settled ? 1 : 0.65)
             // NavigationStack keeps the previous page mounted on macOS.
             .onChange(of: covered, initial: true) { _, covered in
                 if covered { entered = false; return }
                 guard !entered else { return }
-                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.22)) { entered = true }
+                withAnimation(reduceMotion ? nil : .easeOut(duration: Self.duration)) { entered = true }
             }
+        if animatesBack && !reduceMotion {
+            // Native Back removes the destination before onDisappear can animate it.
+            page
+                .allowsHitTesting(!exiting)
+                .navigationBarBackButtonHidden()
+                .toolbar {
+                    ToolbarItem(placement: .navigation) {
+                        Button("Back", systemImage: "chevron.backward", action: back)
+                            .labelStyle(.iconOnly).help("Back")
+                            .keyboardShortcut("[")
+                            .accessibilityIdentifier("mac-detail-back")
+                            .background { MacDetailBackAction(back: back) }
+                    }
+                }
+                .onDisappear {
+                    if exiting { entered = true; exiting = false }
+                }
+        } else {
+            page
+        }
+    }
+
+    private func back() {
+        guard !exiting else { return }
+        exiting = true
+        let original = path?.wrappedValue
+        withAnimation(.easeIn(duration: Self.duration)) {
+            entered = false
+        } completion: {
+            guard exiting else { return }
+            // A new deep link may already have pushed another destination.
+            guard path?.wrappedValue == original else {
+                entered = true
+                exiting = false
+                return
+            }
+            dismiss()
+        }
     }
 }
 

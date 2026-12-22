@@ -61,6 +61,59 @@ final class MacNavigationSettingsTests: XCTestCase {
         XCTAssertEqual(plan().shortcuts[films.key]?.title, Text(verbatim: "Cinema"))
     }
 
+    func testSidebarDragMovesBothDirectionsAndRejectsHiddenOrForeignShortcuts() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let root = try makeLibrary(defaults: defaults)
+        defer { root.deactivate() }
+        func plan() -> MacNavigationPlan { MacNavigationPlan(library: root) }
+        let editor = UUID()
+        let home = MacNavigationDrag(editor: editor, key: Key.homeKey)
+        let hidden = plan().sections.disabled
+        XCTAssertTrue(plan().move(home, to: Key.watchlistKey, editor: editor))
+        XCTAssertEqual(plan().destinations, [.search, .watchlist, .home])
+        XCTAssertTrue(plan().move(home, to: Key.searchKey, editor: editor))
+        XCTAssertEqual(plan().destinations, [.home, .search, .watchlist])
+        XCTAssertEqual(plan().sections.disabled, hidden)
+
+        XCTAssertFalse(plan().move(home, to: Key.searchKey, editor: UUID()))
+        XCTAssertFalse(plan().move(home, to: Key.homeKey, editor: editor))
+        XCTAssertFalse(plan().move(home, to: Key.allLibrariesKey, editor: editor))
+        plan().apply(.hide, to: Key.homeKey)
+        XCTAssertFalse(plan().move(home, to: Key.searchKey, editor: editor))
+        XCTAssertEqual(plan().destinations, [.search, .watchlist])
+    }
+
+    func testMountedNavigationSettingsFollowsSidebarDrop() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let session = MacSession(defaults: defaults, initialVolume: 0)
+        session.restore { AccountStore(secureStore: InMemorySecureStore()) }
+        session.choosingServer = true
+        let server = MediaServer(id: "s", name: "Cinema", baseURL: try XCTUnwrap(URL(string: "https://example.invalid")),
+                                 provider: .jellyfin)
+        try session.connect(.init(server: server, userID: "viewer", userName: "Viewer", deviceID: "test", accessToken: "fixture"))
+        let library = try XCTUnwrap(session.library)
+        defer { library.deactivate() }
+        library.libraries = [.init(id: "films", title: "Films", kind: .movie), .init(id: "tv", title: "TV", kind: .series)]
+        let host = NSHostingView(rootView: MacPlaybackSettings(session: session, page: .navigation)
+            .defaultAppStorage(defaults).environment(\.locale, Locale(identifier: "en_US"))
+            .environment(\.appearsActive, true).transaction { $0.disablesAnimations = true })
+        host.sizingOptions = []
+        let window = offscreenWindow(size: .init(width: 760, height: 580))
+        window.contentView = host
+        window.orderBack(nil)
+        defer { window.close() }
+        let before = try await renderedPoint("Watchlist", in: host, capture: "SidebarOrder-Before")
+        let editor = UUID()
+        let drag = MacNavigationDrag(editor: editor, key: Key.watchlistKey)
+        XCTAssertTrue(MacNavigationPlan(library: library).move(drag, to: Key.homeKey, editor: editor))
+        let after = try await renderedPoint("Watchlist", in: host, capture: "SidebarOrder-After")
+        XCTAssertGreaterThan(after.y, before.y)
+    }
+
     func testUnavailableOnlySelectionUsesTemporaryFallbackAndNeverHidesLastDestination() throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -114,6 +167,139 @@ final class MacNavigationSettingsTests: XCTestCase {
         XCTAssertEqual(settings.sidebarGroups.flatMap(\.pages), [.playback, .appearance])
         XCTAssertFalse(MacNavigationSettings.canEdit(session))
         XCTAssertNil(MacSettingsCatalog(session: session).pages["navigation-order"])
+    }
+
+    func testOnlyCollapsedSidebarPeeksUntilExitDismissalOrPinning() {
+        let sidebar = MacSidebarPresentation()
+        let edge = HoverPhase.active(.init(x: 3, y: 160))
+        let inside = HoverPhase.active(.init(x: 150, y: 180))
+        sidebar.hover(edge)
+        XCTAssertFalse(sidebar.isPeeking)
+        sidebar.hover(.ended)
+        sidebar.toggle()
+        sidebar.hover(inside)
+        XCTAssertFalse(sidebar.isPeeking)
+        sidebar.hover(edge)
+        sidebar.dismissPeek()
+        sidebar.hover(.active(.init(x: 4, y: 200)))
+        XCTAssertFalse(sidebar.isPeeking)
+        sidebar.hover(inside)
+        sidebar.hover(edge)
+        sidebar.hover(inside)
+        XCTAssertTrue(sidebar.isPeeking)
+        XCTAssertEqual(sidebar.columns, .detailOnly)
+        sidebar.hover(.ended)
+        XCTAssertFalse(sidebar.isPeeking)
+        sidebar.hover(edge)
+        sidebar.toggle()
+        XCTAssertFalse(sidebar.isPeeking)
+        XCTAssertEqual(sidebar.columns, .all)
+    }
+
+    func testFloatingSidebarMotionKeepsDetailAtFullWidth() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let root = try makeLibrary(defaults: defaults)
+        defer { root.deactivate() }
+        root.loaded = true
+        root.hero.settings.isEnabled = false
+        for library in root.accountLibraries {
+            MacNavigationPlan(library: root).apply(.show, to: library.key)
+        }
+        root.continuing = ["Coastlines", "The Crossing", "Last Light", "Deep Blue"].map {
+            MediaItem(id: $0, title: $0, kind: .movie, runtime: 7200, resumePosition: 2400, sourceAccountID: root.account.id)
+        }
+        let choices = MacHome.choices(for: root)
+        let enabled: [HomeRowID] = [.global(.continueWatching), .libraries]
+        root.home.applyRows(.init(enabled: enabled, disabled: choices.map(\.id).filter { !enabled.contains($0) }),
+                            choices: choices)
+        root.viewer.appearance.theme = .dark
+        let session = MacSession(defaults: defaults, initialVolume: 0)
+        let sidebar = MacSidebarPresentation()
+        let host = NSHostingView(rootView: MacBrowser(library: root, sidebar: sidebar)
+            .environment(session).defaultAppStorage(defaults).macAppearance(root.viewer.appearance)
+            .environment(\.macTransparencyPreference, .off)
+            .environment(\._accessibilityReduceMotion, false))
+        let window = offscreenWindow(size: .init(width: 1040, height: 680))
+        host.sizingOptions = []
+        window.contentView = host
+        window.orderBack(nil)
+        defer { window.close() }
+
+        func find<T: NSView>(_ type: T.Type, in view: NSView, excluding excluded: NSView? = nil) -> T? {
+            if view === excluded { return nil }
+            if let match = view as? T { return match }
+            for child in view.subviews {
+                if let match = find(type, in: child, excluding: excluded) { return match }
+            }
+            return nil
+        }
+        func waitForLayout(_ ready: () -> Bool) async throws {
+            let deadline = ContinuousClock.now + .seconds(4)
+            repeat {
+                await Task.yield()
+                host.layoutSubtreeIfNeeded()
+                if ready() { return }
+            } while ContinuousClock.now < deadline
+            throw AppError.notFound
+        }
+        try await waitForLayout { find(NSTableView.self, in: host)?.selectedRow == 0 }
+        let split = try XCTUnwrap(find(NSSplitView.self, in: host))
+        // macOS extends the detail container under the pinned column. Measure the
+        // rendered second title instead: it stays clear of the overlay in both states.
+        let pinned = try await renderedPoint("The Crossing", in: host, capture: "Sidebar-Pinned")
+        var frames: [NSBitmapImageRep] = []
+        func sample() async throws {
+            let start = ContinuousClock.now
+            repeat {
+                frames.append(try renderedShelf(host))
+                try await Task.sleep(for: .milliseconds(24))
+            } while ContinuousClock.now - start < .milliseconds(360)
+        }
+        withAnimation(.snappy(duration: 0.22)) { sidebar.toggle() }
+        try await sample()
+        let full = try await renderedPoint("The Crossing", in: host)
+        XCTAssertLessThan(full.x, pinned.x - 50)
+        let firstFullFrame = frames.count
+        frames.append(try renderedShelf(host))
+        sidebar.hover(.active(.init(x: 3, y: 200)))
+        try await sample()
+        sidebar.hover(.active(.init(x: 120, y: 200)))
+        XCTAssertTrue(sidebar.isPeeking)
+        let floating = try XCTUnwrap(find(NSTableView.self, in: host, excluding: split))
+        XCTAssertEqual(floating.selectedRow, 0)
+        XCTAssertEqual(floating.numberOfRows, 5)
+        let peek = try await renderedPoint("The Crossing", in: host, capture: "Sidebar-Floating")
+        XCTAssertEqual(peek.x, full.x, accuracy: 2)
+        XCTAssertEqual(peek.y, full.y, accuracy: 2)
+        sidebar.hover(.active(.init(x: 440, y: 200)))
+        try await sample()
+        XCTAssertFalse(sidebar.isPeeking)
+        try await waitForLayout { find(NSTableView.self, in: host, excluding: split) == nil }
+        frames.append(try renderedShelf(host))
+        let center = host.convert(full, from: nil)
+        func titlePixels(_ image: NSBitmapImageRep) throws -> IndexSet {
+            let scale = CGFloat(image.pixelsWide) / host.bounds.width
+            let x = Int(center.x * scale)
+            let y = Int((host.isFlipped ? center.y : host.bounds.height - center.y) * scale)
+            var pixels = IndexSet()
+            for row in stride(from: y - 18, through: y + 18, by: 3) {
+                for column in stride(from: x - 80, through: x + 80, by: 3) {
+                    let pixel = try XCTUnwrap(image.colorAt(x: column, y: row)?.usingColorSpace(.sRGB))
+                    if pixel.redComponent > 0.7 { pixels.insert(row * image.pixelsWide + column) }
+                }
+            }
+            return pixels
+        }
+        let baseline = try titlePixels(frames[firstFullFrame])
+        XCTAssertFalse(baseline.isEmpty)
+        for (index, bitmap) in frames.enumerated() {
+            try captureControl(bitmap, name: String(format: "Sidebar-Motion-%03d", index))
+            if index >= firstFullFrame {
+                XCTAssertTrue(try titlePixels(bitmap) == baseline, "Detail moved during frame \(index)")
+            }
+        }
     }
 
     func testMountedSidebarKeepsSelectionThroughReorderAndRecoversWhenHidden() async throws {

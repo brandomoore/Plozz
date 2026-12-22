@@ -380,8 +380,10 @@ struct MacSettingsNavigation<Destination: View>: View {
         .onChange(of: canSearch) { if !canSearch { clearSearch() } }
         .onChange(of: pages) { pruneHistory() }
         .onChange(of: trackers) { pruneHistory() }
-        .onKeyPress(.escape) {
-            guard searching else { return .ignored }
+        .onKeyPress(.escape, phases: .down) { press in
+            guard searching || !path.isEmpty,
+                  press.modifiers.intersection([.command, .control, .option, .shift]).isEmpty,
+                  let window = NSApp.keyWindow, MacBrowseEscape.acceptsEscape(in: window) else { return .ignored }
             goBack()
             return .handled
         }

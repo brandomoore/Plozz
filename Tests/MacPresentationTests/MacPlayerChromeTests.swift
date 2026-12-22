@@ -1,4 +1,5 @@
 import AppKit
+import AVFoundation
 @testable import AppShellMac
 import Combine
 import CoreModels
@@ -267,10 +268,10 @@ final class MacPlayerChromeTests: XCTestCase {
         player.volume = 0
         player.deviceDefaults = defaults
         defer { player.stop() }
-        let start = ContinuousClock.now
+        player.update(.loading)
+        player.update(.seeking)
         player.update(.playing)
-        try await waitFor("Startup ignored the device delay") { !player.controls }
-        XCTAssertLessThan(start.duration(to: .now), .seconds(1))
+        XCTAssertFalse(player.controls, "Restoring the starting position must not reveal the transport")
 
         player.reveal()
         XCTAssertTrue(player.controls)
@@ -301,6 +302,11 @@ final class MacPlayerChromeTests: XCTestCase {
         var hidden: [Bool] = []
         let monitor = PlayerWindow.KeyMonitor(player: player, close: {}, setCursorHidden: { hidden.append($0) })
         window.contentView = monitor
+        let entry = try XCTUnwrap(NSEvent.enterExitEvent(with: .mouseEntered, location: .init(x: 110, y: 100),
+            modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+            context: nil, eventNumber: 1, trackingNumber: 1, userData: nil))
+        monitor.mouseEntered(with: entry)
+        XCTAssertFalse(player.showsVideoControls, "A stationary pointer must not reveal the controls")
         XCTAssertTrue(monitor.trackingAreas.contains { $0.options.contains([.mouseMoved, .activeInKeyWindow, .inVisibleRect]) })
         XCTAssertNil(monitor.hitTest(.zero))
         monitor.updateCursor(controlsVisible: false, overVideo: false)
@@ -312,6 +318,7 @@ final class MacPlayerChromeTests: XCTestCase {
             modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
             context: nil, eventNumber: 1, clickCount: 0, pressure: 0))
         monitor.mouseMoved(with: move)
+        XCTAssertTrue(player.showsVideoControls)
         monitor.updateCursor(controlsVisible: false, overVideo: true)
         XCTAssertEqual(hidden, [true, false], "A stale redraw hid the moving pointer")
         func fade() {
@@ -330,11 +337,10 @@ final class MacPlayerChromeTests: XCTestCase {
         XCTAssertEqual(hidden.last, false)
     }
 
-    func testZeroDelaySkipsStartupTransportButRevealsItOnTheFirstSeek() async throws {
+    func testDefaultDelaySkipsStartupTransportButRevealsItOnTheFirstSeek() async throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
-        defaults.set(0.0, forKey: PlaybackControlsDelay.storageKey)
         let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "glow-hd", withExtension: "mp4"))
         let player = try MacPlayer(url: url, title: "Orbit")
         player.volume = 0
@@ -346,7 +352,7 @@ final class MacPlayerChromeTests: XCTestCase {
         defer { player.stop(); window.close() }
         try await waitFor("Video never advanced") {
             host.layoutSubtreeIfNeeded()
-            XCTAssertNil(self.timeline(in: host), "Zero delay must not flash the transport while loading")
+            XCTAssertNil(self.timeline(in: host), "Fresh video must not flash the transport while loading")
             return player.state == .playing && player.engine.currentTime > 0
         }
         let operation = try XCTUnwrap(player.seek(11))
@@ -360,6 +366,61 @@ final class MacPlayerChromeTests: XCTestCase {
                 && abs(player.engine.currentTime - 11) < 0.5 && !player.engine.isSeeking
         }
         XCTAssertEqual(player.engine.volume, 0)
+    }
+
+    private struct StartupFrame: View {
+        let image: CGImage
+        let player: MacPlayer
+
+        var body: some View {
+            Image(decorative: image, scale: 1)
+                .resizable()
+                .overlay { MacVideoChrome(player: player, visible: player.showsVideoControls, close: {}) }
+                .environment(\.colorScheme, .dark)
+                .transaction { $0.disablesAnimations = true }
+                .onReceive(player.engine.$state) { player.update($0) }
+        }
+    }
+
+    func testStartupChromeRevealsOnPointerMovement() async throws {
+        let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "glow-hd", withExtension: "mp4"))
+        let player = try MacPlayer(url: url, title: "Beyond the Horizon")
+        player.volume = 0
+        defer { player.stop() }
+        // AppKit bitmap capture omits hardware video layers. Use a decoded fixture frame behind the real chrome.
+        let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
+        let (image, _) = try await generator.image(at: CMTime(seconds: 1, preferredTimescale: 600))
+        let host = NSHostingView(rootView: StartupFrame(image: image, player: player))
+        let window = offscreenWindow(size: .init(width: 960, height: 540))
+        window.contentView = host
+        window.orderBack(nil)
+        defer { window.close() }
+        player.startPlayback()
+        try await waitFor("Video never advanced") {
+            player.state == .playing && player.engine.currentTime > 0
+        }
+        _ = try capture(host, name: "Player-Startup")
+        XCTAssertNil(timeline(in: host))
+        let monitor = PlayerWindow.KeyMonitor(player: player, close: {})
+        let movement = try XCTUnwrap(NSEvent.mouseEvent(with: .mouseMoved, location: .init(x: 480, y: 270),
+            modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+            context: nil, eventNumber: 1, clickCount: 0, pressure: 0))
+        monitor.mouseMoved(with: movement)
+        try await waitFor("Pointer movement didn't mount the transport") {
+            host.layoutSubtreeIfNeeded()
+            return self.timeline(in: host) != nil
+        }
+        _ = try capture(host, name: "Player-PointerMovement")
+    }
+
+    func testStartupFailureExposesCloseControl() async throws {
+        let player = try MacPlayer(url: URL(fileURLWithPath: "/missing-\(UUID()).mp4"), title: "Missing")
+        player.volume = 0
+        defer { player.stop() }
+        XCTAssertFalse(player.showsVideoControls)
+        player.startPlayback()
+        try await waitFor("Missing video didn't fail") { player.failed }
+        XCTAssertTrue(player.showsVideoControls)
     }
 
     func testZeroDelayRespectsAlwaysVisibleControlsAndPausedPlayback() throws {
