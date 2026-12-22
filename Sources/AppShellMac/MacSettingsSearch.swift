@@ -87,6 +87,11 @@ struct MacSettingsCatalog {
             }
             if viewer.downloadSettings.policy.maximumBytesPerSecond != nil { add(.downloads, ["downloads-custom-speed"]) }
         }
+        if canManage, session.store != nil {
+            add(.libraries, ["sources-add-source"])
+            nativeEntries.append(.init("sources-add-source", page: .accountLibraries, title: SettingsCopy.addSource,
+                                       keywords: "connect server account"))
+        }
         if canManage && !profile.isKids {
             add(.support, MacSupportSettings.searchEntries.map(\.id))
             add(.support, ["release-notes-startup"])

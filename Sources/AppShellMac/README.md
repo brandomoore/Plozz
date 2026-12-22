@@ -558,10 +558,10 @@ independent. Display Size changes card widths, spacing and grid columns for
 this profile on this Mac. Grids fit whole cards. Horizontal rows show a
 quarter of the next card when more titles are available.
 Settings > Libraries edits Browse and supported Playlist labels.
-Use **Connect a server** in the profile menu to add a source. In **Manage
-Profiles > Servers**, choose which accounts a profile can use. **Settings >
-Sources** controls included libraries independently for each account. Hiding
-a sidebar shortcut does not disable its library.
+In **Settings > Sources**, choose **Add Source** to connect a server or
+**Manage Profiles** to change which accounts a profile can use. Expand a
+source to rename it or choose its included libraries. Hiding a sidebar
+shortcut does not disable its library.
 **Rename source** changes the name for the current profile, even before
 libraries load. It doesn't rename the server, change access or override a
 custom sidebar shortcut. Profiles and iCloud Sync have separate pages.

@@ -875,10 +875,18 @@ public final class MacSession {
     var failure: LocalizedStringResource?
     var importing = false
     @ObservationIgnored private var shareSetupMembership: Result<[String]?, Error>?
-    var choosingServer = false {
+    enum ServerSheet { case browser, settings }
+    var serverSheet: ServerSheet? {
         didSet {
-            guard choosingServer != oldValue else { return }
+            guard serverSheet != oldValue else { return }
             shareSetupMembership = choosingServer ? Result { try profiles.readActiveAccountIDs(forProfile: profileID) } : nil
+        }
+    }
+    var choosingServer: Bool {
+        get { serverSheet != nil }
+        set {
+            if !newValue { serverSheet = nil }
+            else if serverSheet == nil { serverSheet = .browser }
         }
     }
     var initialProvider: ProviderKind?
@@ -2889,24 +2897,7 @@ public struct MacRootView: View {
             case .failure: session.failure = "Couldn’t open this file."
             }
         }
-        .sheet(isPresented: $session.choosingServer, onDismiss: {
-            session.initialProvider = nil
-            session.cloud.suggestedServer = nil
-            session.cloud.refreshPending()
-        }) {
-            if let store = session.store, let owner = session.viewer {
-                MacSignIn(deviceID: store.deviceID(), connect: { user in
-                    guard session.viewer === owner else { throw AppError.accessRestricted }
-                    try session.connect(user)
-                }, connectMany: { users in
-                    guard session.viewer === owner else { throw AppError.accessRestricted }
-                    try session.connectServers(users)
-                }, initialProvider: session.initialProvider, suggestedServer: session.cloud.suggestedServer) { prepare in
-                    guard session.viewer === owner else { throw AppError.accessRestricted }
-                    try session.connectShare(prepare)
-                }
-            }
-        }
+        .macServerSheet(session, in: .browser)
         .alert(Text(verbatim: "Plozz"), isPresented: Binding(get: { session.failure != nil }, set: { if !$0 { session.failure = nil } })) {
             Button("OK") { session.failure = nil }
         } message: {
@@ -3341,7 +3332,8 @@ public struct MacPlaybackSettings: View {
         case .navigation: !session.switchingProfile && (MacNavigationSettings.canEdit(session) || session.viewer?.discovery?.authorized == true)
         case .support: session.canManageProfiles && session.activeProfile?.isKids == false
         case .downloads: session.library?.downloadSources.isEmpty == false && !session.switchingProfile
-        case .editHome, .libraries: session.library != nil && session.canManageProfiles
+        case .editHome: session.library != nil && session.canManageProfiles
+        case .libraries: session.store != nil && session.canManageProfiles
         case .trailersAndMusic, .libraryPresentation: session.library != nil && !session.switchingProfile
         case .musicPlayer: session.musicPlayer != nil && session.library?.hasMusicLibrary == true && !session.switchingProfile
         case .liveTV: session.canManageProfiles && (session.library?.liveTVChoices.isEmpty == false ||
@@ -3376,6 +3368,7 @@ public struct MacPlaybackSettings: View {
             settings(page, target: target, tracker: tracker)
         }
         .id(session.viewer.map(ObjectIdentifier.init))
+        .macServerSheet(session, in: .settings)
         .formStyle(.grouped)
         .frame(minWidth: 760, idealWidth: 800, minHeight: session.viewer == nil ? 320 : 480,
                idealHeight: session.viewer == nil ? 360 : 620)
@@ -3424,8 +3417,10 @@ public struct MacPlaybackSettings: View {
             if let library = session.library {
                 MacHomeSettings(library: library, ratingsExpanded: target?.id.hasPrefix("hero-rating-source") == true)
             }
-        case .libraries, .liveTV:
-            if let library = session.library { MacLibrarySettings(session: session, library: library, live: page == .liveTV) }
+        case .libraries:
+            MacSourcesSettings(session: session, searchTarget: target?.id)
+        case .liveTV:
+            if let library = session.library { MacLiveTVSettings(session: session, library: library) }
         case .trailersAndMusic:
             if let viewer = session.viewer {
                 MacAmbientSettings(session: session, background: viewer.heroBackground, theme: viewer.themeMusic)
@@ -3624,41 +3619,13 @@ private struct MacScreenPreferences: View {
     }
 }
 
-struct MacLibrarySettings: View {
+private struct MacLiveTVSettings: View {
     let session: MacSession
     let library: MacLibrary
-    let live: Bool
-    @State private var rename: Rename?
-    @State private var failed = false
-
-    private struct Rename: Identifiable {
-        let household: MacHousehold
-        let account: Account
-        let name: String
-        var id: String { account.id }
-    }
 
     var body: some View {
         Form {
-            if !live, session.library === library, session.canManageProfiles {
-                MacSettingsSection(title: "Included libraries", systemImage: "rectangle.stack") {
-                    let canRename = !session.busy && session.player == nil && !session.choosingServer &&
-                        !session.importing && !session.cloud.status.isRecovering
-                    MacLibraryChoices(library: library, canRename: canRename) { owner in
-                        do {
-                            guard session.library === library, library.source(owner.account.id) === owner else {
-                                throw AppError.accessRestricted
-                            }
-                            rename = Rename(household: try MacHousehold(session: session), account: owner.account,
-                                            name: owner.sourceName)
-                            failed = false
-                        } catch { failed = true }
-                    }
-                    if failed { Text("Couldn’t update this source. Reopen Sources and try again.") }
-                }
-                .macSetting("profile-library-inclusion")
-            }
-            if live {
+            if session.library === library, session.canManageProfiles {
                 MacSettingsSection(title: "Live TV", systemImage: "antenna.radiowaves.left.and.right") {
                     ForEach(library.liveTVChoices, id: \.account.id) { owner in
                         Toggle(isOn: Binding(get: { !owner.liveTVHidden }, set: { enabled in
@@ -3687,15 +3654,10 @@ struct MacLibrarySettings: View {
                 }
             }
         }
-        .sheet(item: $rename) { edit in
-            MacSourceNameEditor(name: edit.name) { name in
-                try edit.household.renameSource(edit.account, to: name, in: session)
-            }
-        }
     }
 }
 
-private struct MacSourceNameEditor: View {
+struct MacSourceNameEditor: View {
     @State var name: String
     let save: (String) throws -> Void
     @Environment(\.dismiss) private var dismiss
