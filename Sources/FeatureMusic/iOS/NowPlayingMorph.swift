@@ -763,6 +763,7 @@ struct NowPlayingMorphContainer: View {
     /// The regular-width player, with or without a panel beside it.
     private func playerColumn(_ m: Morph) -> some View {
         let portrait = m.height > m.width
+        let lift: CGFloat = portrait ? 0 : 8
         return PlayerColumnLayout {
             artSlot(m, flexible: true)
                 .contentShape(Rectangle())
@@ -779,9 +780,9 @@ struct NowPlayingMorphContainer: View {
             }
         }
         .padding(.horizontal, Self.heroSideInset)
-        // Balance the visible artwork and transport, not the invisible lower
-        // half of the play target and the space above the AirPlay glyph.
-        .padding(.top, PlayerControlMetrics.playHit / 2)
+        // Redistribute the inset so lifting the group never changes the cover size.
+        .padding(.top, PlayerControlMetrics.playHit / 2 - lift)
+        .padding(.bottom, lift)
     }
 
     /// The player laid sideways: the record on the left at the full height of the

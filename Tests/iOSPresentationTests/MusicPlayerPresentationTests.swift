@@ -597,8 +597,10 @@ final class MusicPlayerPresentationTests: XCTestCase {
             XCTAssertEqual(route.midX, 54, accuracy: 2)
             XCTAssertGreaterThan(route.midY, size.height - 100)
             let grabberY = (grabber.lowerBound + grabber.upperBound) / 2
-            XCTAssertEqual(artwork.lowerBound - grabberY, route.midY - transport.upperBound, accuracy: 6,
-                           "Balance the visible group between the grabber and AirPlay")
+            let groupCenter = (artwork.lowerBound + transport.upperBound) / 2
+            let availableCenter = (grabberY + route.midY) / 2
+            XCTAssertEqual(availableCenter - groupCenter, size.height > size.width ? 0 : 8, accuracy: 3,
+                           "Keep the group centered in portrait and slightly higher in landscape")
             if size.height > size.width {
                 XCTAssertLessThan(transport.lowerBound - titleBottom, 190,
                                   "Portrait transport must stay near metadata, not split the remaining height")
