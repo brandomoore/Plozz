@@ -1,7 +1,7 @@
 # Screenshots and media credits
 
-The README hero pairs the Mac Movies grid with iPhone Home and Movies.
-The phone crossfades between native captures, not a screen recording.
+The README hero shows a cropped Mac Movies grid with a soft fade at the bottom.
+Only the wordmark animates.
 The [demo library credits](assets/readme/poster-credits.json) list the original
 posters, creators and licenses. The app resizes the posters for the grid.
 The gradient wordmark and Apple icon ([Simple Icons](https://simpleicons.org/))
