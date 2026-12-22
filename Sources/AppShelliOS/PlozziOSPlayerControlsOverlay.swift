@@ -245,7 +245,8 @@ struct PlozziOSPlayerControlsOverlay: View {
                         onInteraction: noteInteraction,
                         availableSize: availableSize,
                         tiled: tiled, onClose: onClose,
-                        showsLevels: tiled && viewModel.volumeBrightnessGesturesEnabled && keyboardShortcutsEnabled
+                        showsLevels: viewModel.volumeBrightnessGesturesEnabled && !isPlayingElsewhere,
+                        allowsTransportInput: keyboardShortcutsEnabled
                     )
                     .disabled(viewModel.cinemaSession?.isInteracting == true)
                 }
@@ -940,6 +941,7 @@ struct PlozziOSPlayerTransport<PlaybackControls: View>: View {
     var tiled = false
     var onClose: (() -> Void)?
     var showsLevels = false
+    var allowsTransportInput = true
     @Environment(\.playerTabletopControls) private var tabletop
 
     var body: some View {
@@ -1026,6 +1028,7 @@ struct PlozziOSPlayerTransport<PlaybackControls: View>: View {
             if tiled {
                 playbackControls
                     .tabletopLevels(enabled: showsLevels)
+                    .allowsHitTesting(allowsTransportInput)
                     .reportSubtitleControlsFrame(in: viewModel.controls.subtitleLayout, region: .centerTransport)
                     .padding(.top, 8)
             }

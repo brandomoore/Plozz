@@ -1504,6 +1504,7 @@ extension LiveChannelOverlay {
                     if tabletop && !cardOpen && openMenu == nil && !touchChromeHidden {
                         centerTransport
                             .tabletopLevels(enabled: tabletopLevelsEnabled)
+                            .allowsHitTesting(!mobileOptionsBusy)
                             .padding(.horizontal, Self.horizontalMargin)
                             .reportSubtitleControlsFrame(in: tracks.subtitles.controlsLayout, region: .centerTransport)
                             .padding(.top, 8)

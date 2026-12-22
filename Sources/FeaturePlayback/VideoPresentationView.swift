@@ -669,8 +669,9 @@ final class VideoPresentationView: UIView {
         private let surroundingVisibility = CALayer()
         private lazy var tabletopFade: CAGradientLayer = {
             let fade = CAGradientLayer()
-            fade.locations = [0, 0.14, 0.48, 0.82, 1]
-            fade.colors = [CGFloat(0), 0.62, 0.55, 0.24, 0].map { UIColor.white.withAlphaComponent($0).cgColor }
+            fade.locations = [0, 0.06, 0.17, 0.28, 0.38, 0.52, 0.65, 0.74, 0.8, 1]
+            fade.colors = [CGFloat(0), 0.05, 0.42, 0.62, 0.58, 0.35, 0.12, 0.025, 0, 0]
+                .map { UIColor.white.withAlphaComponent($0).cgColor }
             return fade
         }()
         private let pictureVisibility = CAShapeLayer()
@@ -750,8 +751,10 @@ final class VideoPresentationView: UIView {
                              extent: right, pictureLength: visiblePicture.width, enabled: reflects && !lightAppearance)
             configureReplica(leftReplicas, horizontal: true, edge: visiblePicture.minX,
                              extent: left, pictureLength: visiblePicture.width, enabled: reflects && !lightAppearance)
+            // Don't stretch widescreen color all the way through the dark end of the pane.
             configureReplica(replicas, horizontal: false, edge: sample.maxY,
-                             extent: bottom, pictureLength: sample.height, enabled: reflects && !lightAppearance,
+                             extent: tabletop ? bottom * 0.8 : bottom, pictureLength: sample.height,
+                             enabled: reflects && !lightAppearance,
                              offset: visiblePicture.maxY - sample.maxY)
             configureReplica(topReplicas, horizontal: false, edge: visiblePicture.minY,
                              extent: top, pictureLength: visiblePicture.height, enabled: reflects && !lightAppearance)

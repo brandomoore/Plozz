@@ -24,7 +24,7 @@ final class LiveTVPreviewPresentationTests: XCTestCase {
         XCTAssertEqual(PlayerTabletop(size: size, division: fold.offsetBy(dx: 0, dy: 500)), PlayerTabletop())
     }
 
-    func testTabletopReflectionFillsLowerPaneWithoutLetterboxing() throws {
+    func testTabletopReflectionCoversTheGlowWithoutLetterboxingAndFadesBeforeTabs() throws {
         let reflection = VideoPresentationView.VideoPreviewReflectionView(frame: CGRect(x: 0, y: 0, width: 660, height: 940))
         reflection.videoSize = CGSize(width: 660, height: 470)
         reflection.insets.bottom = 470
@@ -42,7 +42,8 @@ final class LiveTVPreviewPresentationTests: XCTestCase {
                 (y - 235) * transform.m22 + 235 + transform.m42
             }
             XCTAssertEqual(reflectedY(reflection.picture.maxY), 470, accuracy: 0.01)
-            XCTAssertEqual(reflectedY(reflection.picture.minY), 940, accuracy: 0.01)
+            let reflectedEnd = reflectedY(reflection.picture.minY)
+            XCTAssertLessThanOrEqual(reflectedEnd, 940.01)
             XCTAssertEqual((source.superview?.layer as? CAReplicatorLayer)?.instanceCount, 1)
             let visibility = try XCTUnwrap(reflection.layer.mask?.mask?.mask)
             let fade = try XCTUnwrap(visibility.sublayers?.first?.mask as? CAGradientLayer)
@@ -53,6 +54,12 @@ final class LiveTVPreviewPresentationTests: XCTestCase {
             let peak = try XCTUnwrap(colors.map(\.alpha).max())
             XCTAssertGreaterThan(peak, 0)
             XCTAssertLessThan(peak, 0.65)
+            let stops = zip(try XCTUnwrap(fade.locations), colors).map { ($0.doubleValue, $1.alpha) }
+            let peakDepth = try XCTUnwrap(stops.first { $0.1 == peak }).0
+            XCTAssertTrue((0.2...0.4).contains(peakDepth))
+            let darkDepth = try XCTUnwrap(stops.first { $0.0 > peakDepth && $0.1 == 0 }).0
+            XCTAssertLessThanOrEqual(darkDepth, 0.8)
+            XCTAssertGreaterThanOrEqual(reflectedEnd + 0.01, fade.frame.minY + darkDepth * fade.frame.height)
         }
         reflection.tabletop = false
         reflection.insets = .zero

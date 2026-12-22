@@ -448,9 +448,10 @@ own rounded glass tiles. In tabletop mode each native menu opens from its
 own button, including its glass background. Brightness and volume flank the playback buttons
 at full row height when level gestures are enabled. Each tile shows a faint
 level that brightens on touch. Drag vertically to adjust without resizing
-the tile. The lower pane mirrors the fitted picture
-without its black bars through a blurred, fading replica of the
-same surface. Reduce Transparency leaves the lower background black. Flat
+the tile. Opening a menu blocks input without removing the level tiles.
+The lower pane mirrors the fitted picture without its black bars. The blurred
+reflection peaks behind the transport and fades to black before the tabs.
+Reduce Transparency leaves the lower background black. Flat
 and book layouts, inline previews and external displays keep their usual layout.
 
 The engine, video surface, and its native parent remain mounted across expansion, return,

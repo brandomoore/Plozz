@@ -3,6 +3,26 @@ import XCTest
 
 @MainActor
 final class PlayerLayoutInteractionTests: XCTestCase {
+    func testTabletopMoreMenuKeepsThePlaybackRowInPlace() throws {
+        let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.PresentationHost")
+        defer { app.terminate() }
+        app.launchArguments = [
+            "--player-layout-fixture", "--populated-player", "--tabletop-menu",
+            "--capture-player-landscape", "-AppleLanguages", "(en)"
+        ]
+        app.launch()
+        let brightness = app.descendants(matching: .any)["tabletop-brightness"].firstMatch
+        XCTAssertTrue(app.buttons["Close player"].waitForExistence(timeout: 10))
+        XCTAssertTrue(brightness.waitForExistence(timeout: 5))
+        let volume = app.descendants(matching: .any)["tabletop-volume"].firstMatch
+        let row = [brightness, app.buttons["Jump back"], app.buttons["Jump forward"], volume]
+        let frames = row.map(\.frame)
+        XCTAssertTrue(frames.allSatisfy { !$0.isEmpty })
+        app.buttons["player-settings"].tap()
+        XCTAssertTrue(app.buttons["Zoom"].waitForExistence(timeout: 5))
+        XCTAssertEqual(row.map(\.frame), frames)
+    }
+
     func testTabletopBrightnessSupportsContinuousAndTwoTouchAdjustment() throws {
         continueAfterFailure = false
         let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.PresentationHost")

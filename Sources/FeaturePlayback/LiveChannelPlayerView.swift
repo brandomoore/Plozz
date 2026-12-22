@@ -579,7 +579,7 @@ public struct LiveChannelPlayerView: View {
                             #if os(iOS)
                             .tabletopControls(playerLayout)
                             .environment(\.tabletopRoutesWidth, tabletopRoutesWidth)
-                            .environment(\.tabletopLevelsEnabled, playerLayout.isActive && canAdjustLevels(model))
+                            .environment(\.tabletopLevelsEnabled, playerLayout.isActive && levelsAvailable(model))
                             #endif
                             .opacity(displayTransition.hidesControls ? 0 : 1)
                             .onAppear(perform: focusPlaybackControlIfNeeded)
@@ -1538,11 +1538,11 @@ public struct LiveChannelPlayerView: View {
     }
 
     #if os(iOS)
-    private func canAdjustLevels(_ model: LiveChannelPlayerModel) -> Bool {
+    private func levelsAvailable(_ model: LiveChannelPlayerModel) -> Bool {
         touchLevelsEnabled() && isExpanded && !isMultiview
             && isActive && isAuthorized && sourceMatchesCurrentModel
             && model.networkBlock == nil && model.hasPresentedFrame && !model.continuesExternally
-            && !tracksArePresented && !guidePresented && !diagnosticsEnabled && !touchScrubbing
+            && !guidePresented && !diagnosticsEnabled && !touchScrubbing
     }
 
     private func mobileGestureSurface(model: LiveChannelPlayerModel) -> some View {
@@ -1553,7 +1553,7 @@ public struct LiveChannelPlayerView: View {
                     && model.networkBlock == nil && model.hasPresentedFrame && !model.continuesExternally
                     && !tracksArePresented && !guidePresented && !diagnosticsEnabled && !touchScrubbing
                     && scenePhase == .active,
-                levelsEnabled: canAdjustLevels(model),
+                levelsEnabled: levelsAvailable(model) && !tracksArePresented,
                 isActive: isActive && isAuthorized && isExpanded && !isMultiview
                     && !model.continuesExternally && scenePhase == .active,
                 canSeek: model.transportSeekRange != nil,

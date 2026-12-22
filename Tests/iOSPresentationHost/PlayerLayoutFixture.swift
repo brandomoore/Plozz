@@ -130,6 +130,10 @@ struct PlayerLayoutFixture: View {
     }
 
     var body: some View {
+        // Exercise the lower pane on ordinary landscape simulators without requiring a physical fold.
+        let layout = ProcessInfo.processInfo.arguments.contains("--tabletop-menu")
+            ? PlayerTabletop(size: CGSize(width: 669, height: 490), division: CGRect(x: 0, y: 1, width: 669, height: 14))
+            : tabletop
         ZStack {
             (chapterScrollFixture ? Color(red: 0.25, green: 0.45, blue: 0.65)
                 : ProcessInfo.processInfo.arguments.contains("--white-video") ? Color.white : .black)
@@ -158,7 +162,7 @@ struct PlayerLayoutFixture: View {
                     PlozziOSPlayerControlsOverlay(
                         viewModel: model, keyboardActions: PlozziOSPlayerKeyboardActions(),
                         hasVersions: Self.populated, versionsPresented: showsVersions,
-                        onShowVersions: { showsVersions = true }, onClose: {}, tabletop: tabletop
+                        onShowVersions: { showsVersions = true }, onClose: {}, tabletop: layout
                     )
                     .plozzSheet(isPresented: $showsVersions) {
                         PlozziOSPlayerVersionSheet(item: Self.sample, mediaSourceID: version) { version = $0 }
