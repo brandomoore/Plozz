@@ -93,8 +93,9 @@ photos carry through to the PIN prompt; a missing picture never blocks selection
 Mac profile, parental and Plex Home PINs use four masked slots in one secure
 field. Silo doesn't report a PIN length, so its field expands as you type and
 switches to standard secure entry beyond eight characters.
-On a PIN prompt, Back returns to the server profile picker and Close cancels
-a standalone unlock. Escape does the same as the top-left button. Return
+Nested sign-in screens use the top-left Back button. From a PIN prompt it
+returns to the server profile picker; from the picker it returns to server
+selection. Close cancels a standalone unlock. Escape follows the same path. Return
 submits the PIN. Creating or changing a PIN keeps an explicit Cancel button.
 
 On Continue Watching cards, **Details** opens the episode's series, just like

@@ -383,7 +383,6 @@ struct MacProviderSheet<Content: View, Actions: View>: View {
     var groupedForm = false
     var provider: ProviderKind?
     var onCancel: (() -> Void)?
-    var profileBack: (() -> Void)?
     @ViewBuilder let content: Content
     @ViewBuilder let actions: Actions
     @Environment(\.dismiss) private var dismiss
@@ -391,8 +390,8 @@ struct MacProviderSheet<Content: View, Actions: View>: View {
     @Environment(\.themePalette) private var palette
 
     var body: some View {
-        let cancel = Button(back == nil ? "Cancel" : "Back", role: .cancel) {
-            if let onCancel { onCancel() } else if let back { back() } else { dismiss() }
+        let cancel = Button("Cancel", role: .cancel) {
+            if let onCancel { onCancel() } else { dismiss() }
         }
         .buttonStyle(.bordered)
         .keyboardShortcut(.cancelAction)
@@ -404,7 +403,7 @@ struct MacProviderSheet<Content: View, Actions: View>: View {
                 title.font(.title.bold()).multilineTextAlignment(.center)
                     .lineLimit(2).help(title).accessibilityAddTraits(.isHeader)
             }
-            .padding(.horizontal, profileBack == nil ? 0 : 36)
+            .padding(.horizontal, back == nil ? 0 : MacPageLayout.headerHeight)
             if groupedForm {
                 Form { content }
                     .formStyle(.grouped)
@@ -420,17 +419,15 @@ struct MacProviderSheet<Content: View, Actions: View>: View {
                 .textFieldStyle(.roundedBorder)
                 .frame(height: height)
             }
-            if profileBack != nil {
-                actions
-            } else {
+            if back == nil || Actions.self != EmptyView.self {
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 12) {
-                        cancel
+                        if back == nil { cancel }
                         actions
                     }
                     .fixedSize(horizontal: true, vertical: false)
                     VStack {
-                        cancel
+                        if back == nil { cancel }
                         actions
                     }
                 }
@@ -443,7 +440,10 @@ struct MacProviderSheet<Content: View, Actions: View>: View {
         .padding(24)
         .frame(width: width)
         .overlay(alignment: .topLeading) {
-            if let profileBack { MacProfileNavigationButton(back: true, action: profileBack) }
+            if let back {
+                MacProfileNavigationButton(back: true, action: onCancel ?? back)
+                    .accessibilityIdentifier("provider-cancel")
+            }
         }
         .macSheetSurface()
     }
@@ -748,10 +748,7 @@ struct MacSiloForm: View {
                 }
             } actions: {}
         case .pin(let profile):
-            MacProviderSheet(title: Text(verbatim: profile.name), height: 194, provider: .silo, profileBack: {
-                pin = ""
-                model.chooseAnotherProfile()
-            }) {
+            MacProviderSheet(title: Text(verbatim: profile.name), height: 194, provider: .silo) {
                 MacServerPortrait(name: profile.name, url: model.portraitURL(for: profile),
                                   source: .init(accountID: profile.id), size: 64)
                 MacPINField("PIN", pin: $pin, variableLength: true).disabled(model.checkingPIN)
@@ -764,6 +761,10 @@ struct MacSiloForm: View {
                 .macProviderPrimary()
                 .disabled(model.checkingPIN || pin.isEmpty)
             }
+            .environment(\.macSignInBack, {
+                pin = ""
+                model.chooseAnotherProfile()
+            })
         case .error(let message):
             MacProviderSheet(title: title, provider: .silo) { MacSetupIssue(message: Text(message)) } actions: {
                 Button("Try Again", action: model.retry).macProviderPrimary()

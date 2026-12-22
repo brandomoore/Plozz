@@ -479,6 +479,8 @@ private struct MacPlexProfilePicker: View {
     var body: some View {
         VStack(spacing: 12) {
             Text("Plex Home").font(.title2.bold())
+                .padding(.horizontal, MacPageLayout.headerHeight)
+                .frame(minHeight: MacPageLayout.headerHeight)
             if failed {
                 Text("Couldn’t load profiles.")
                 Button("Retry") { retry += 1 }.macPageControl()
@@ -490,10 +492,11 @@ private struct MacPlexProfilePicker: View {
                     }
                 }
             } else { ProgressView() }
-            Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
-                .macPageControl()
         }
         .padding(20).frame(width: 416)
+        .overlay(alignment: .topLeading) {
+            MacProfileNavigationButton(back: true) { dismiss() }
+        }
         .macSheetSurface()
         .task(id: retry) {
             failed = false

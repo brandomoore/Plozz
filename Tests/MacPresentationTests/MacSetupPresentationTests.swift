@@ -491,7 +491,7 @@ final class MacSetupPresentationTests: XCTestCase {
         model.start()
         try await waitFor("Missing Emby approval") { if case .waiting = model.phase { true } else { false } }
         try await render("EmbyCode-dark-760", size: CGSize(width: 760, height: 480), scheme: .dark,
-                         qr: EmbyConnectService.approvalURL) {
+                         qr: EmbyConnectService.approvalURL, hasHeaderBack: true) {
             MacEmbyConnect(model: model).environment(\.macSignInBack, model.cancel)
         }
         try await waitFor("Missing approved servers") { if case .servers = model.phase { true } else { false } }
@@ -560,7 +560,7 @@ final class MacSetupPresentationTests: XCTestCase {
         let before = await listener.requests
         XCTAssertEqual(before.map(\.target), ["/api/v2/system/info", "/api/v2/auth/device/capability"])
         try click(window, at: row)
-        _ = try await renderedPoint("Link your Silo account", in: host)
+        let heading = try await renderedPoint("Link your Silo account", in: host)
         XCTAssertEqual(model.phase, .idle)
         XCTAssertEqual(model.manualURLText, address.absoluteString)
         let deadline = ContinuousClock.now + .seconds(5)
@@ -578,8 +578,7 @@ final class MacSetupPresentationTests: XCTestCase {
         XCTAssertEqual(poll.headers["x-silo-device-name"], "Plozz for Mac")
         XCTAssertEqual(poll.headers["x-silo-device-platform"], "macOS")
         XCTAssertEqual(poll.headers["x-silo-device-id"], "test")
-        let back = try await renderedPoint("Back", in: host)
-        try click(window, at: back)
+        try click(window, at: .init(x: host.bounds.midX - 552 / 2 + 34, y: heading.y))
         _ = try await renderedPoint("Scan Again", in: host)
         let returned = await listener.requests
         XCTAssertEqual(returned.dropFirst(pairing.count).map(\.target), before.map(\.target))
@@ -686,8 +685,9 @@ final class MacSetupPresentationTests: XCTestCase {
         try await render("SiloPIN-light-760", size: CGSize(width: 760, height: 480), scheme: .light) {
             MacSiloForm(model: model).environment(\.macSignInBack, model.cancel)
         }
+        var returnedToServer = false
         let host = NSHostingView(rootView: MacSiloForm(model: model)
-            .environment(\.macSignInBack, { XCTFail("Back left the sign-in flow") })
+            .environment(\.macSignInBack, { returnedToServer = true })
             .environment(\.locale, Locale(identifier: "en_US")))
         let window = offscreenWindow(size: host.fittingSize)
         window.contentView = host
@@ -700,6 +700,10 @@ final class MacSetupPresentationTests: XCTestCase {
             if case .profiles = model.phase { true } else { false }
         }
         XCTAssertNil(model.pinError)
+        XCTAssertFalse(returnedToServer)
+        let chooser = try await renderedPoint("Choose a profile", in: host)
+        try click(window, at: .init(x: 34, y: chooser.y))
+        XCTAssertTrue(returnedToServer)
         model.select(profile)
         model.submitPIN("0246", for: profile)
         try await waitFor("Correct PIN failed") { !completed.isEmpty }
@@ -3220,13 +3224,15 @@ final class MacSetupPresentationTests: XCTestCase {
                 try await render("Plex-\(label)", size: size, scheme: scheme, qr: link) {
                     MacAccountPairing(code: "ABCD", url: link, expiresAt: Date().addingTimeInterval(180), method: .plex)
                 }
-                try await render("EmbyPairing-\(label)", size: size, scheme: scheme, qr: EmbyConnectService.approvalURL) {
+                try await render("EmbyPairing-\(label)", size: size, scheme: scheme, qr: EmbyConnectService.approvalURL,
+                                 hasHeaderBack: true) {
                     MacAccountPairing(code: "EXAMPLE", url: EmbyConnectService.approvalURL, expiresAt: nil, method: .emby)
                         .environment(\.macSignInBack, {})
                 }
-                try await render("SiloPairing-\(label)", size: size, scheme: scheme, qr: link) {
+                try await render("SiloPairing-\(label)", size: size, scheme: scheme, qr: link, hasHeaderBack: true) {
                     MacAccountPairing(code: "EXAMPLE", url: link, expiresAt: Date().addingTimeInterval(300),
                                       method: .silo(address: URL(string: "https://example.invalid/activate"), match: "Cinema"))
+                        .environment(\.macSignInBack, {})
                 }
                 try await render("Servers-\(label)", size: size, scheme: scheme) {
                     MacPlexServers(servers: [
@@ -6931,6 +6937,7 @@ final class MacSetupPresentationTests: XCTestCase {
     }
 
     private func render<Content: View>(_ name: String, size: CGSize, scheme: ColorScheme, qr: URL? = nil,
+                                      hasHeaderBack: Bool = false,
                                       scrollToEnd: Bool = false, composited: Bool = false,
                                       inspect: (NSBitmapImageRep) throws -> Void = { _ in },
                                       beforeCapture: () async throws -> Void = {},
@@ -6996,7 +7003,7 @@ final class MacSetupPresentationTests: XCTestCase {
                 try await Task.sleep(for: .milliseconds(40))
                 bitmap = try capture()
             }
-            try assertCenteredActions(bitmap, size: size, name: name)
+            try assertCenteredActions(bitmap, size: size, name: name, hasHeaderBack: hasHeaderBack)
         }
         XCTAssertEqual(host.bounds.size, size, name)
         try attach(bitmap, name: composited && opaque ? "\(name)-opaque" : name)
@@ -7073,9 +7080,8 @@ final class MacSetupPresentationTests: XCTestCase {
         add(attachment)
     }
 
-    private func assertCenteredActions(_ bitmap: NSBitmapImageRep, size: CGSize, name: String) throws {
-        // Compare the button midline to the empty gradient just below it. Both
-        // capsules must contribute pixels, not just the high-contrast primary.
+    private func assertCenteredActions(_ bitmap: NSBitmapImageRep, size: CGSize, name: String, hasHeaderBack: Bool) throws {
+        // Nested pairing has one centered action; standalone pairing also has Cancel.
         let scale = CGFloat(bitmap.pixelsWide) / size.width
         func brightness(_ x: Int, _ y: Int) throws -> CGFloat {
             try XCTUnwrap(bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB)).brightnessComponent
@@ -7092,7 +7098,13 @@ final class MacSetupPresentationTests: XCTestCase {
         }
         let left = try XCTUnwrap(buttons.first)
         let right = try XCTUnwrap(buttons.last)
-        XCTAssertGreaterThan(CGFloat(right - left) / scale, 190, name)
+        let width = CGFloat(right - left) / scale
+        if hasHeaderBack {
+            XCTAssertGreaterThan(width, 100, name)
+            XCTAssertLessThan(width, 220, name)
+        } else {
+            XCTAssertGreaterThan(width, 190, name)
+        }
         XCTAssertEqual(CGFloat(left + right) / 2, CGFloat(center), accuracy: scale * 3, name)
     }
 }
