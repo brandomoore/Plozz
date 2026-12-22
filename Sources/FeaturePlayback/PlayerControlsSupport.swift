@@ -466,13 +466,24 @@ public struct PlayerGlassCircleButtonStyle: ButtonStyle {
     }
 
     public func makeBody(configuration: Configuration) -> some View {
+        #if os(iOS)
+        if tabletop && diameter == 44 {
+            configuration.label
+                .foregroundStyle(foreground)
+                .playerUtilityTile()
+                .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .opacity(!nativeGlass && configuration.isPressed ? 0.65 : 1)
+        } else {
+            circle(configuration)
+        }
+        #else
+        circle(configuration)
+        #endif
+    }
+
+    private func circle(_ configuration: Configuration) -> some View {
         Group {
-            if tabletop && diameter == 44 {
-                configuration.label
-                    .foregroundStyle(foreground)
-                    .frame(width: 64, height: 54)
-                    .playerPanelBackground(cornerRadius: 14)
-            } else if grouped {
+            if grouped {
                 label(configuration)
             } else {
                 #if os(iOS)
