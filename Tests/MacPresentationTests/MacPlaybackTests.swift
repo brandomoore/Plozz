@@ -405,6 +405,45 @@ final class MacPlaybackTests: XCTestCase {
         }
     }
 
+    func testEmbyOriginalTransfersCompleteBodyAndReportFinalProgress() async throws {
+        var body = Data(repeating: 0x67, count: 32 * 1_024 * 1_024 + 137)
+        for index in stride(from: 0, to: body.count, by: 16_381) {
+            body[index] = UInt8(truncatingIfNeeded: index)
+        }
+        let payload = body
+        let server = try LoopbackHTTPServer { _ in
+            .init(headers: ["Content-Type": "video/mp4", "ETag": "\"movie\""], body: payload)
+        }
+        addTeardownBlock { await server.stop() }
+        let address = try await server.start()
+        let root = DownloadTestFactory.tempDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let file = root.appendingPathComponent("movie.mp4")
+        let registry = DownloadedMediaRegistry(store: InMemoryDownloadedMediaStore())
+        let engine = ManagedDownloadEngine(profileID: UUID().uuidString, registry: registry) { _, _, _, _ in
+            .init(url: address, expectedDuration: nil, cleanupURL: nil)
+        }
+        let record = DownloadedMediaRecord(
+            identity: .sameItemID("movie"), sourceKind: .managedHTTP, status: .downloading,
+            managedHTTPSource: .init(provider: .emby, accountID: "test", itemID: "movie"),
+            localFileName: file.lastPathComponent, totalBytes: Int64(payload.count),
+            snapshot: .init(title: "Movie", kind: .movie))
+        let progress = Progress(totalUnitCount: Int64(payload.count))
+        for _ in 0..<3 {
+            let start = ContinuousClock.now
+            let count = try await engine.download(record: record, to: file) { written, total in
+                XCTAssertEqual(total, Int64(payload.count))
+                progress.completedUnitCount = written
+            }
+            let elapsed = start.duration(to: .now)
+            XCTAssertEqual(count, Int64(payload.count))
+            XCTAssertEqual(progress.completedUnitCount, count)
+            XCTAssertEqual(try Data(contentsOf: file), payload)
+            print("Emby loopback \(count) bytes in \(elapsed)")
+            progress.completedUnitCount = 0
+        }
+    }
+
     func testUnverifiedHTTPPartialsRestartAndWrongRangesCannotComplete() async throws {
         let payload = Data("new media bytes".utf8)
         let server = try LoopbackHTTPServer { request in

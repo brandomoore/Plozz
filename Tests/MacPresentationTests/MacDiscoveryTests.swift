@@ -726,9 +726,21 @@ final class MacDiscoveryTests: XCTestCase {
     }
 
     func testShowDownloadsBrowsesSeasonsBeforePreparingSelectedFiles() async throws {
+        try await verifyShowDownloads(provider: .jellyfin)
+    }
+
+    func testEmbyShowDownloadsKeepTheOpeningLibraryWhenAnotherLibraryIsHidden() async throws {
+        try await verifyShowDownloads(provider: .emby)
+    }
+
+    private func verifyShowDownloads(provider: ProviderKind) async throws {
         let http = SeerRecordingHTTPClient()
-        let session = try await fixture(http, seriesArt: coastArtwork())
+        let session = try await fixture(http, seriesArt: coastArtwork(), provider: provider)
         let root = try XCTUnwrap(session.library)
+        if provider == .emby {
+            root.home.setEnabled(false, for: "\(root.account.id):private")
+            http.stub(pathSuffix: "/tv/42", json: #"{"mediaInfo":{"status":5}}"#)
+        }
         try root.enableDownloads(profileID: session.profileID, store: DurableLocalStateStore(secureStore: InMemorySecureStore()))
         let downloads = try XCTUnwrap(root.downloads)
         let window = try seriesWindow(session)
@@ -736,7 +748,9 @@ final class MacDiscoveryTests: XCTestCase {
         let host = try XCTUnwrap(window.contentView)
         _ = try await renderedPoint("Hidden Bay", in: host)
         try await wait("Missing Downloads in toolbar") { toolbarFrame("detail-season-download", in: window) != nil }
-        XCTAssertNil(toolbarFrame("detail-season-requests", in: window), "The source has no request identity")
+        if provider == .jellyfin {
+            XCTAssertNil(toolbarFrame("detail-season-requests", in: window), "The source has no request identity")
+        }
         let button = try XCTUnwrap(toolbarFrame("detail-season-download", in: window))
         try queueClick(window, at: window.convertPoint(fromScreen: .init(x: button.midX, y: button.midY)))
         try await waitForSheet(window, open: true)

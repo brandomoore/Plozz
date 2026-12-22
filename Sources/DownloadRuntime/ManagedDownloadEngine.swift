@@ -1138,7 +1138,7 @@ private final class BackgroundDownloadCoordinator:
             completionHandler(request)
             return
         }
-        completionHandler(SiloDownloadRedirectDelegate.sameOrigin(task.originalRequest?.url, request.url) ? request : nil)
+        completionHandler(ManagedDownloadStream.sameOrigin(task.originalRequest?.url, request.url) ? request : nil)
     }
 
     func activate() {
@@ -1491,12 +1491,15 @@ private actor ForegroundManagedDownloadCoordinator {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.httpShouldSetCookies = false
         configuration.urlCache = nil
-        let client = OfflineNetworkSession.make(configuration: configuration)
-        defer { client.invalidateAndCancel() }
-        let (stream, response) = try await client.bytes(
-            for: request, delegate: SiloDownloadRedirectDelegate(origin: url))
+        let delegate = ManagedDownloadStream(origin: url)
+        let client = OfflineNetworkSession.make(configuration: configuration, delegate: delegate)
+        defer { delegate.stop(client) }
+        let task = client.dataTask(with: request)
+        var stream = delegate.stream.makeAsyncIterator()
+        task.resume()
+        let first = try await stream.next()
         try Task.checkCancellation()
-        guard let response = response as? HTTPURLResponse else {
+        guard case .response(let header) = first, let response = header as? HTTPURLResponse else {
             throw BackgroundDownloadError.missingTemporaryFile
         }
         guard response.statusCode == 200 || response.statusCode == 206 else {
@@ -1551,30 +1554,24 @@ private actor ForegroundManagedDownloadCoordinator {
 
         var written = offset
         var lastUpdate: ContinuousClock.Instant?
-        var buffer = Data()
-        buffer.reserveCapacity(64 * 1_024)
-        for try await byte in stream {
+        while let event = try await stream.next() {
             try Task.checkCancellation()
-            buffer.append(byte)
-            if buffer.count >= 64 * 1_024 {
-                try await limiter.waitToTransfer(byteCount: buffer.count)
+            guard case .body(let data) = event else { throw MediaDownloadError.cannotOpenSource }
+            var remaining = data
+            while !remaining.isEmpty {
+                let chunk = remaining.prefix(64 * 1_024)
+                try await limiter.waitToTransfer(byteCount: chunk.count)
                 try Task.checkCancellation()
-                try handle.write(contentsOf: buffer)
-                written += Int64(buffer.count)
-                buffer.removeAll(keepingCapacity: true)
+                try handle.write(contentsOf: chunk)
+                written += Int64(chunk.count)
+                remaining = remaining.dropFirst(chunk.count)
                 let now = ContinuousClock.now
                 if lastUpdate.map({ $0.duration(to: now) >= .milliseconds(200) }) ?? true {
                     lastUpdate = now
                     await onProgress(written, expectedTotal ?? 0)
                 }
             }
-        }
-        if !buffer.isEmpty {
-            try Task.checkCancellation()
-            try await limiter.waitToTransfer(byteCount: buffer.count)
-            try Task.checkCancellation()
-            try handle.write(contentsOf: buffer)
-            written += Int64(buffer.count)
+            delegate.consumed(data.count, task: task, session: client)
         }
         try Task.checkCancellation()
         try handle.synchronize()
