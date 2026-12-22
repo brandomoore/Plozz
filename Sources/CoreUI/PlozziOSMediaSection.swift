@@ -10,16 +10,25 @@ public enum PlozziOSPageHeaderLayout {
 }
 
 public extension ToolbarContent {
-    @ToolbarContentBuilder
     func plozziOSPageActions() -> some ToolbarContent {
+        PlozziOSPageActions(content: self)
+    }
+}
+
+// Keep SwiftUI's availability-dependent builder type inside CoreUI. Exposing it
+// to other modules leaves an unresolved opaque type descriptor in iOS archives.
+private struct PlozziOSPageActions<Content: ToolbarContent>: ToolbarContent {
+    let content: Content
+
+    var body: some ToolbarContent {
         #if canImport(SwiftUI, _version: 8.0.85)
         if #available(iOS 27.1, *) {
-            axisBehavior(.verticalPreferred)
+            content.axisBehavior(.verticalPreferred)
         } else {
-            self
+            content
         }
         #else
-        self
+        content
         #endif
     }
 }
