@@ -518,7 +518,7 @@ struct MacMiniPlayer: View {
 
     private var options: some View {
         @Bindable var session = session
-        return Menu("Playback options", systemImage: "ellipsis") {
+        return Menu {
             if let player {
                 Button("Now Playing", systemImage: "arrow.up.left.and.arrow.down.right") {
                     if session.player === player { session.showNowPlaying() }
@@ -545,7 +545,11 @@ struct MacMiniPlayer: View {
                     if session.player == nil && session.preparingMusic { session.cancelPreparation() }
                 }
             }
+        } label: {
+            Label("Playback options", systemImage: "ellipsis").labelStyle(.iconOnly)
         }
+        // Sequoia also applies the dock's icon-only style to the menu items.
+        .labelStyle(.titleAndIcon)
         .menuStyle(.button).menuIndicator(.hidden).help("Playback options")
     }
 

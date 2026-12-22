@@ -103,7 +103,7 @@ public struct LiquidArtworkBackground: View {
     @ViewBuilder
     private var gradientLayer: some View {
         let colors = resolvedColors
-        if #available(tvOS 18.0, *) {
+        if #available(tvOS 18.0, *), ThemeMesh.supportsMesh {
             MeshLiquidLayer(colors: colors, animate: animate && !reduceMotion)
         } else {
             BlobLiquidLayer(colors: colors, animate: animate && !reduceMotion)

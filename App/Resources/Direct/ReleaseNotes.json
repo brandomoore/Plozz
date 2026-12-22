@@ -2,6 +2,24 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "id": "release/080.1",
+      "version": "2026.12.21",
+      "marketingVersion": "2026.12.20",
+      "build": "80.1",
+      "releasedAt": "2026-12-21",
+      "sections": [
+        {
+          "category": "New",
+          "items": [
+            {"text": "Direct downloads are now available for Apple silicon and Intel Macs running macOS 15 or later.", "platforms": ["macOS"]},
+            {"text": "Plozz checks for updates automatically. To install updates when you quit, turn on automatic installation in Settings → General → Software Updates.", "platforms": ["macOS"]},
+            {"text": "If you use Intel build 80, install this update manually once.", "platforms": ["macOS"]},
+            {"text": "Direct downloads use a separate sign-in and local profiles. iCloud sync, push notifications and some third-party integrations are unavailable.", "platforms": ["macOS"]}
+          ]
+        }
+      ]
+    },
+    {
       "id": "release/080",
       "version": "2026.12.20",
       "marketingVersion": "2026.12.20",

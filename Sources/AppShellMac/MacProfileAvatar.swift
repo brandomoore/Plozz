@@ -114,6 +114,7 @@ struct MacProfileAvatar: View {
 
     // AppKit menu items accept a single image, not a composed SwiftUI label.
     static func menuImage(for profile: Profile) -> Image {
+        guard ThemeMesh.supportsMesh else { return Image(systemName: profile.avatarSymbol) }
         let renderer = ImageRenderer(content: Self(profile: profile, size: 20))
         renderer.scale = 2
         if let image = renderer.nsImage { return Image(nsImage: image).renderingMode(.original) }
