@@ -2966,6 +2966,11 @@ and Toggle remain available when playback is allowed. A zero playback rate
 during buffering or seeking is not a viewer pause. Repeated Pause commands
 never toggle the video back to playing.
 
+If tvOS delivers neither Play nor a UIKit press, the focused video player can
+resume a viewer pause from the Siri Remote's GameController button X. The
+player ignores this fallback during scrubbing and in panels, and counts
+overlapping deliveries from all three routes as one press.
+
 `ScrubGestureInterpreter` routes upward and downward swipes through the same
 actions as the corresponding directional presses: Up reaches the track controls
 (or a pending Skip/Up Next affordance), and Down opens Info. Scrubbing locks after

@@ -214,6 +214,11 @@ final class VideoNowPlayingCoordinator {
 
     private func handle(_ command: NowPlayingCommand) {
         guard publisher.isActive, let host else { return }
+        #if os(tvOS)
+        if command == .play || command == .pause || command == .togglePlayPause {
+            HandoffDiagnostics.emit("remote PLAY_PAUSE origin=system command=\(command) paused=\(host.nowPlayingPaused)")
+        }
+        #endif
         switch command {
         case .play:
             if host.nowPlayingCanPlay { host.nowPlayingSetPaused(false) }

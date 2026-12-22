@@ -440,7 +440,14 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
         startRefreshLoop()
         startSubtitleClock()
 #if os(tvOS)
-        remoteTouchInput.start()
+        remoteTouchInput.start { [weak self] in
+            guard let self, viewIfLoaded?.window?.windowScene?.activationState == .foregroundActive,
+                  let focused = UIFocusSystem(for: view)?.focusedItem else { return }
+            let ownsFocus = view.contains(focused)
+            HandoffDiagnostics.emit("remote PLAY_PAUSE origin=controller focused=\(ownsFocus) paused=\(model.intendsPause)")
+            guard ownsFocus else { return }
+            handleRemoteButton()
+        }
         if controlBarHost != nil, model.controlsVisible, model.controlBar.cinemaFocus == nil {
             scheduleAutoHide(after: initialControlsTrigger)
         }
@@ -1531,6 +1538,15 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
             revealAfterPlayPause()
         }
     }
+
+    #if os(tvOS)
+    func handleRemoteButton() {
+        guard model.intendsPause, !model.isScrubbing, !model.isPanelOpen,
+              model.remotePlayPause.admit(.remoteButton) else { return }
+        actions.togglePlayPause()
+        revealAfterPlayPause()
+    }
+    #endif
 
     @objc func handlePlayPause() {
         if remoteScanActive {

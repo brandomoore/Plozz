@@ -7,9 +7,7 @@ import UIKit
 
 @testable import FeaturePlayback
 
-/// tvOS delivers the Siri Remote's Play/Pause as a Now Playing command while video
-/// plays and as a press while paused. Both are the viewer's input, and one press
-/// must never be acted on twice.
+/// A Siri Remote press must act once, regardless of delivery route.
 @MainActor
 final class RemotePlayPauseInputTests: XCTestCase {
 
@@ -68,6 +66,33 @@ final class RemotePlayPauseInputTests: XCTestCase {
 
     #if canImport(UIKit)
     #if os(tvOS)
+    func testRemoteButtonResumesWithoutAUIKitPressAndDropsBothEchoes() {
+        let (controller, model, toggles) = makeInput()
+        defer { controller.viewDidDisappear(false) }
+        model.intendsPause = true
+        model.isPaused = true
+        controller.handleRemoteButton()
+        XCTAssertFalse(model.isPaused)
+        XCTAssertTrue(model.controlsVisible)
+        XCTAssertFalse(model.remotePlayPause.admit(.systemCommand))
+        controller.handlePlayPause()
+        XCTAssertEqual(toggles.count, 1)
+    }
+
+    func testRemoteButtonDoesNotUndoSystemPauseOrResumeDuringScrubbing() {
+        let (controller, model, toggles) = makeInput()
+        defer { controller.viewDidDisappear(false) }
+        model.isPaused = true
+        controller.handleRemoteButton()
+        model.intendsPause = true
+        model.isScrubbing = true
+        controller.handleRemoteButton()
+        model.isScrubbing = false
+        XCTAssertTrue(model.remotePlayPause.admit(.systemCommand))
+        controller.handleRemoteButton()
+        XCTAssertEqual(toggles.count, 0)
+    }
+
     func testPlaybackFocusSurfaceIsNotAnAncestorOfControlArtwork() throws {
         let (controller, _, _) = makeInput()
         defer { controller.viewDidDisappear(false) }
