@@ -124,6 +124,27 @@ final class PlayerPresentationBackRemoteTests: XCTestCase {
         assertDismissed(app)
     }
 
+    func testLoadingIndicatorKeepsItsFrameAcrossPlayerCreation() {
+        let preparation = "plozz.prepare.\(UUID().uuidString)"
+        let frame = "plozz.frame.\(UUID().uuidString)"
+        let app = launch(environment: [
+            "PLOZZ_PLAYER_PREPARATION_NOTIFICATION": preparation,
+            "PLOZZ_PLAYER_FRAME_NOTIFICATION": frame
+        ])
+        defer { app.terminate() }
+        let indicators = app.activityIndicators.matching(identifier: "player-loading")
+        waitUntil("One spinner before player creation") { indicators.count == 1 }
+        expect(app, "player-back-make-count", "0")
+        let initial = indicators.firstMatch.frame
+        XCTAssertEqual(notify_post(preparation), UInt32(NOTIFY_STATUS_OK))
+        expect(app, "player-back-load-count", "1")
+        XCTAssertEqual(indicators.count, 1)
+        XCTAssertEqual(indicators.firstMatch.frame, initial)
+        XCTAssertEqual(notify_post(frame), UInt32(NOTIFY_STATUS_OK))
+        waitForLoadedSurface(app)
+        waitUntil("First frame removes the spinner") { indicators.count == 0 }
+    }
+
     func testMenuCancelsPreModelDetailResolution() {
         let app = launch(extra: ["--player-back-hold-details"])
         defer { app.terminate() }
@@ -137,12 +158,43 @@ final class PlayerPresentationBackRemoteTests: XCTestCase {
         expect(app, "player-back-load-count", "0")
     }
 
+    func testPlayPauseResumesWhileTransportIsVisible() {
+        let app = launch()
+        defer { app.terminate() }
+        waitForLoadedSurface(app)
+        expect(app, "player-back-paused", "false")
+        XCUIRemote.shared.press(.playPause)
+        expect(app, "player-back-paused", "true")
+        expect(app, "player-back-controls", "true")
+        XCUIRemote.shared.press(.playPause)
+        expect(app, "player-back-paused", "false")
+        expect(app, "player-back-load-count", "1")
+    }
+
     func testMenuCancelsActualInitialVersionChoice() {
         let app = launch(extra: ["--player-back-versions"])
         defer { app.terminate() }
-        XCTAssertTrue(app.buttons["version-choice-cancel"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["version-choice-low"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["version-choice-cancel"].exists)
+        waitUntil("The first server file receives focus even when a higher resolution follows") {
+            app.buttons["version-choice-low"].hasFocus
+        }
+        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        screenshot.name = "Server order on Apple TV"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
         expect(app, "player-back-preparing", "true")
         expect(app, "player-back-make-count", "0")
+        for _ in 0..<13 { XCUIRemote.shared.press(.down) }
+        waitUntil("The final version must be reachable") { app.buttons["version-choice-extra-12"].hasFocus }
+        let end = XCTAttachment(screenshot: app.screenshot())
+        end.name = "End of version list"
+        end.lifetime = .keepAlways
+        add(end)
+        XCUIRemote.shared.press(.up)
+        waitUntil("Back must be available from the middle of a long list") {
+            app.buttons["version-choice-extra-11"].hasFocus
+        }
         XCUIRemote.shared.press(.menu)
         assertDismissed(app)
         expect(app, "player-back-cancelled", "true")
@@ -159,7 +211,7 @@ final class PlayerPresentationBackRemoteTests: XCTestCase {
         XCUIRemote.shared.press(.select)
         let high = app.buttons["version-choice-high"]
         let low = app.buttons["version-choice-low"]
-        waitUntil("The preferred version must receive focus without a directional press") { high.exists && high.hasFocus }
+        waitUntil("The first server version must receive focus without a directional press") { high.exists && high.hasFocus }
         XCUIRemote.shared.press(.down)
         waitUntil("Down must stay inside the version choices") { low.exists && low.hasFocus }
         XCUIRemote.shared.press(.select)
@@ -229,8 +281,10 @@ final class PlayerPresentationBackRemoteTests: XCTestCase {
         let next = app.buttons["player-up-next"]
         waitUntil("Up Next must receive native focus") { next.exists && next.hasFocus }
         XCUIRemote.shared.press(.select)
-        let version = app.buttons["version-choice-low"]
-        waitUntil("The remembered second row must own focus before Back") { version.exists && version.hasFocus }
+        let version = app.buttons["version-choice-high"]
+        waitUntil("Focus starts at the top even when the second row is remembered") { version.exists && version.hasFocus }
+        XCUIRemote.shared.press(.down)
+        waitUntil("The remembered version remains reachable") { app.buttons["version-choice-low"].hasFocus }
         XCUIRemote.shared.press(.menu)
         waitUntil("Back must return focus to Up Next without dismissing playback") {
             !version.exists && next.exists && next.hasFocus
@@ -264,7 +318,7 @@ final class PlayerPresentationBackRemoteTests: XCTestCase {
         waitUntil("Reading help must leave the choices usable") { ask.hasFocus }
         XCUIRemote.shared.press(.select)
         let version = app.buttons["version-choice-high"]
-        waitUntil("Choosing Ask must move focus to the preferred file") { version.exists && version.hasFocus }
+        waitUntil("Choosing Ask must move focus to the first file") { version.exists && version.hasFocus }
     }
 
     func testRateLimitedVersionLookupRetriesWithoutClosingPlayer() {

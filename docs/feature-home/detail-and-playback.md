@@ -33,6 +33,10 @@ including after a fresh inventory loads. Same-account editions keep their files
 together, with the opened item's list first. File size and automatic or remembered
 selections do not move a row. Locally grouped share files and synthesized
 single-file editions have no server version list and retain their stable fallback order.
+On Apple TV, the detail and Play pickers open on the first row even when a
+different file is checked. Focus alone never changes the playback preference.
+In the Play list, Back cancels from any row. The bottom edge fades while more
+files remain below, unless Reduce Transparency is enabled.
 
 Platform inputs deliberately differ: TV item detail uses the model's picker
 sources; mobile uses `playbackSources` and enriches episode metadata on the same
@@ -345,7 +349,9 @@ records on both platforms; error dialogs, playback routing and timeouts are unch
   later sparse metadata cannot erase authoritative file choices. Same-account
   alternate files use the same sequential discovery as the Play gate.
   Failure keeps browsing available but never authorizes playback: Play runs its
-  own strict gate. Providers with complete detail inventories incur no extra fetch.
+  own strict gate. Jellyfin can hand a recently validated multi-file inventory
+  to Play once after confirming the viewer's catalog revision; it always
+  negotiates the selected source afresh. Providers with complete detail inventories incur no extra fetch.
   Series heroes enrich the playable episode's ordinary metadata. Explicit
   mobile source/version actions use that episode even while
   the hero shows the series' artwork and description, matching tvOS. Choosing a

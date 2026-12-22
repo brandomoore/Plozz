@@ -6,6 +6,7 @@ import SwiftUI
 import CoreModels
 import FeatureHome
 import FeatureHomeCore
+import FeaturePlayback
 #endif
 
 /// Test-only entry point for production views that have no navigation path yet.
@@ -20,6 +21,8 @@ struct FeatureShot: View {
             ready(DownloadsInteractionFixture(pinnedArtwork: true))
         #endif
         #if os(tvOS)
+        case "view.version-recovery":
+            ready(PlaybackFailureFixture(versions: Self.recoveryVersions()))
         case "view.media-list", "view.media-list-rtl", "view.row-list", "view.watchlist-list":
             ready(MediaListFixture(name: name)
                 .environment(\.layoutDirection, name.hasSuffix("-rtl") ? .rightToLeft : .leftToRight))
@@ -52,6 +55,15 @@ struct FeatureShot: View {
     }
 
     #if os(tvOS)
+    private static func recoveryVersions() -> PlayerVersionMenuModel {
+        let menu = PlayerVersionMenuModel()
+        menu.options = [2160, 1080, 720].map { height in
+            .init(version: MediaVersion(id: "\(height)", fileName: "Episode.S01E01.\(height)p.mkv",
+                                        height: height, videoCodec: "h264"), isSelected: height == 1080)
+        }
+        return menu
+    }
+
     private struct MediaListFixture: View {
         let name: String
         @State private var presentation: LibraryPresentationSettingsModel

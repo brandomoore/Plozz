@@ -39,6 +39,8 @@ public struct Endpoint: Sendable {
     public var maximumResponseBytes: Int?
     /// Manual scheme discovery must distinguish rejected trust from an offline port.
     public var reportsServerTrustFailures: Bool = false
+    /// Server-side source resolution can outlast an interactive metadata request.
+    public var usesPlaybackTimeout = false
 
     public init(
         method: HTTPMethod = .get,

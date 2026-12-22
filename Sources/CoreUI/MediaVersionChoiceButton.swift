@@ -152,6 +152,7 @@ public struct MediaVersionChoiceButton: View {
 
 /// A sheet entry point shared by player and context-menu version actions.
 public struct MediaVersionPicker: View {
+    private let onClose: (() -> Void)?
     private let versions: [MediaVersion]
     private let selectedVersionID: String?
     private let title: LocalizedStringKey
@@ -168,8 +169,10 @@ public struct MediaVersionPicker: View {
         title: LocalizedStringKey = "Version",
         footer: LocalizedStringKey? = nil,
         loadVersions: MediaVersionInventoryLoader? = nil,
+        onClose: (() -> Void)? = nil,
         onSelect: @escaping (String) -> Void
     ) {
+        self.onClose = onClose
         self.versions = versions
         self.selectedVersionID = selectedVersionID
         self.title = title
@@ -189,14 +192,14 @@ public struct MediaVersionPicker: View {
                                 isSelected: version.id == selectedVersionID,
                                 isFocused: focusedID == version.id
                             ) {
-                                dismiss()
+                                close()
                                 onSelect(version.id)
                             }
                             .focused($focusedID, equals: version.id)
                             .accessibilityIdentifier("version-choice-\(version.id)")
                         }
                         #if os(tvOS)
-                        .onAppear { focusedID = selectedVersionID ?? inventory.first?.id }
+                        .onAppear { focusedID = inventory.first?.id }
                         #endif
                     }
                     if let footer {
@@ -214,20 +217,24 @@ public struct MediaVersionPicker: View {
             .toolbar {
                 #if os(iOS)
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Close", systemImage: "xmark") { dismiss() }
+                    Button("Close", systemImage: "xmark") { close() }
                         .labelStyle(.iconOnly)
                         .accessibilityIdentifier("version-picker-close")
                 }
                 #else
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
+                    Button("Done") { close() }
                 }
                 #endif
             }
             #if os(tvOS)
-            .defaultFocus($focusedID, selectedVersionID ?? versions.first?.id)
+            .defaultFocus($focusedID, versions.first?.id)
             #endif
         }
+    }
+
+    private func close() {
+        if let onClose { onClose() } else { dismiss() }
     }
 }
 #endif

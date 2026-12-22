@@ -4,6 +4,11 @@ Aether-primary playback coordination, engine-agnostic playback surface, resume
 reporting back to the server, caption style rules, trickplay scrubbing,
 and the diagnostics overlay.
 
+On Apple TV, if preparation fails because the selected version is unavailable,
+**Choose a version** offers the other files in the current inventory without
+another discovery request. **Retry** still requests the original file. A server
+fallback never silently replaces an explicit selection.
+
 ### Trailers before playback
 
 The initial player presentation resolves the feature's source and version
@@ -2967,6 +2972,18 @@ before captions or accessibility see them. Placeholder mode never loads the
 hidden episode still; blur mode blurs only the artwork, not its numbered badge.
 
 ## Siri Remote input
+
+On Apple TV, paused video stops advertising Pause to Now Playing while Play
+and Toggle remain available when playback is allowed. A zero playback rate
+during buffering or seeking is not a viewer pause. Some TVs still send Pause
+for both button presses. A second remote Pause resumes a viewer-paused video
+only when it is ready in the foreground, outside seeks, scrubbing and panels.
+Explicit Pause shortcuts remain idempotent.
+
+If tvOS delivers neither Play nor a UIKit press, the focused video player can
+resume a viewer pause from the Siri Remote's GameController button X. The
+player ignores this fallback during scrubbing and in panels, and counts
+overlapping deliveries from all three routes as one press.
 
 `ScrubGestureInterpreter` routes upward and downward swipes through the same
 actions as the corresponding directional presses: Up reaches the track controls

@@ -2925,7 +2925,7 @@ public final class PlayerViewModel {
         // routes through `cancelResumeConfirm()` so a recovery loop can't wake the
         // engine back up as the app suspends.
         if intendsPlayback {
-            applyPaused(true, origin: "scene-suspension")
+            applyPaused(true, origin: .sceneSuspension)
         }
     }
 
@@ -3194,19 +3194,31 @@ public final class PlayerViewModel {
     }
 
     public func setPaused(_ paused: Bool) {
-        applyPaused(paused, origin: "transport")
+        applyPaused(paused, origin: .transport)
     }
 
     public func yieldToHomeView() {
         nowPlaying?.deferInitialActivation()
-        applyPaused(true, origin: "homeView")
+        applyPaused(true, origin: .homeView)
     }
 
+    private enum PauseOrigin: String {
+        case transport, homeView, seek
+        case sceneSuspension = "scene-suspension"
+        case systemCommand = "system-command"
+        case systemResign = "system-resign"
+        case systemStop = "system-stop"
+    }
+
+    #if os(tvOS)
+    @ObservationIgnored private var pausedByViewer = false
+    #endif
+
     @discardableResult
-    private func applyPaused(_ paused: Bool, origin: String) -> Bool {
+    private func applyPaused(_ paused: Bool, origin: PauseOrigin) -> Bool {
         guard !didStop, !didReachNaturalEnd else { return false }
         HandoffDiagnostics.emit(
-            "session PLAYBACK_INTENT vm=\(instanceID) origin=\(origin)"
+            "session PLAYBACK_INTENT vm=\(instanceID) origin=\(origin.rawValue)"
                 + " fromPaused=\(!intendsPlayback) paused=\(paused) loading=\(phase == .loading)"
                 + " engineReady=\(engine.status == .ready) enginePaused=\(engine.isPaused)"
         )
@@ -3215,6 +3227,9 @@ public final class PlayerViewModel {
         // that the engine's transient post-seek pause can't corrupt.
         intendsPlayback = !paused
         controls.intendsPause = paused
+        #if os(tvOS)
+        pausedByViewer = paused && (origin == .transport || origin == .systemCommand)
+        #endif
         #if os(iOS)
         if paused { automaticPiP.cancel() }
         #endif
@@ -3694,7 +3709,7 @@ extension PlayerViewModel: SeekScrubCoordinatorHost {
     var seekEngine: any VideoEngine { engine }
     var seekIntendsPlayback: Bool { intendsPlayback }
     var seekDidStop: Bool { didStop }
-    func seekApplyPaused(_ paused: Bool) { applyPaused(paused, origin: "seek") }
+    func seekApplyPaused(_ paused: Bool) { applyPaused(paused, origin: .seek) }
     func seekDidSettle() { startSongWatch() }
 }
 
@@ -4169,6 +4184,9 @@ extension PlayerViewModel: VideoNowPlayingHost {
     var nowPlayingDuration: TimeInterval { engine.duration }
     var nowPlayingSpeed: Double { temporarySpeedBoostRate ?? controls.playbackSpeed }
     var nowPlayingPaused: Bool { !intendsPlayback }
+    #if os(tvOS)
+    var canResumeFromRepeatedPause: Bool { pausedByViewer && !controls.isPanelOpen }
+    #endif
     var nowPlayingAdvancing: Bool { engine.preventsDisplaySleep }
     var nowPlayingReady: Bool {
         phase == .ready && !didStop && !isRecoveringAfterForeground
@@ -4195,7 +4213,7 @@ extension PlayerViewModel: VideoNowPlayingHost {
         // already applied, and let the transport reveal and restart its countdown
         // once the intent is in place (see `RemotePlayPauseInput`).
         guard controls.remotePlayPause.admit(.systemCommand) else { return }
-        if applyPaused(paused, origin: "system-command") {
+        if applyPaused(paused, origin: .systemCommand) {
             controls.remotePlayPause.onSystemCommand?()
         }
         #if os(iOS)
@@ -4212,13 +4230,13 @@ extension PlayerViewModel: VideoNowPlayingHost {
 
     /// Another session took Now Playing. Not viewer input, so it never reveals
     /// the transport or counts as a press's echo.
-    func nowPlayingResigned() { applyPaused(true, origin: "system-resign") }
+    func nowPlayingResigned() { applyPaused(true, origin: .systemResign) }
 
     func nowPlayingSeek(to seconds: TimeInterval) { requestSeek(to: seconds, origin: "now-playing") }
     func nowPlayingPlayEpisode(_ item: MediaItem) { playEpisode(item) }
     func nowPlayingStop() {
         nowPlaying?.end()
-        applyPaused(true, origin: "system-stop")
+        applyPaused(true, origin: .systemStop)
         shouldDismiss = true
     }
 }

@@ -27,6 +27,7 @@ final class PlayerVersionMenuTests: XCTestCase {
         ]
         var selected: [String] = []
         model.onSelect = { selected.append($0) }
+        XCTAssertEqual(model.alternatives, [alternate])
         model.select(current.id)
         XCTAssertTrue(selected.isEmpty)
         model.select(alternate.id)
@@ -34,6 +35,8 @@ final class PlayerVersionMenuTests: XCTestCase {
         XCTAssertEqual(alternate.playbackMediaSourceID, "1")
         model.select("stale-version")
         XCTAssertEqual(selected, [alternate.id])
+        model.options = [.init(version: current, isSelected: true)]
+        XCTAssertTrue(model.alternatives.isEmpty)
     }
 
     func testVersionRowsWrapSharedFactsAndRetainSelectionAction() throws {

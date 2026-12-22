@@ -99,6 +99,7 @@ struct PlayerPresentationBackFixture: View {
             marker("player-back-phase", state.player?.phase == .ready ? "ready" : "pending")
             marker("player-back-make-count", String(state.makeCount))
             marker("player-back-load-count", String(state.engine.loadCount))
+            marker("player-back-paused", String(state.engine.isPaused))
             if let decision = state.engine.spatialDecision {
                 marker("player-spatial-boost-decision", String(decision))
             }
@@ -246,6 +247,7 @@ private final class PlayerPresentationBackState {
 }
 
 private struct PlayerPresentationBackProvider: MediaProvider, CapabilityReporting {
+    private let preparationGate = FixtureLoadGate(notificationKey: "PLOZZ_PLAYER_PREPARATION_NOTIFICATION")
     let holdDetails: Bool
     let offerVersions: Bool
     var offersNextEpisode = false
@@ -264,13 +266,19 @@ private struct PlayerPresentationBackProvider: MediaProvider, CapabilityReportin
 
     var movie: MediaItem {
         MediaItem(
-            id: "player-back-movie", title: "Back regression", kind: offersNextEpisode && !playlistMovies ? .episode : .movie,
+            id: "player-back-movie", title: offerVersions ? "Northern Lights · S1 E1" : "Back regression",
+            kind: offersNextEpisode && !playlistMovies ? .episode : .movie,
             people: marker == nil ? [] : [MediaPerson(id: "actor", name: "Fixture actor", kind: "Actor")],
             runtime: marker == nil ? nil : 420,
             versions: offerVersions ? [
-                MediaVersion(id: "low", height: 720, videoRange: "SDR"),
-                MediaVersion(id: "high", height: 1080, videoRange: "SDR")
-            ] : []
+                MediaVersion(id: "low", fileName: "Northern.Lights.S01E01.720p.WEB-DL.mkv",
+                             height: 720, videoCodec: "h264", videoRange: "SDR", audioCodec: "aac"),
+                MediaVersion(id: "high", fileName: "Northern.Lights.S01E01.1080p.BluRay.mkv",
+                             height: 1080, videoCodec: "h264", videoRange: "SDR", audioCodec: "dts")
+            ] + (1...12).map { index in
+                MediaVersion(id: "extra-\(index)", fileName: "Northern.Lights.S01E01.1080p.WEB.\(index).mkv",
+                             height: 1080, videoCodec: "hevc", audioCodec: "eac3", audioChannels: 6)
+            } : []
         )
     }
 
@@ -284,6 +292,8 @@ private struct PlayerPresentationBackProvider: MediaProvider, CapabilityReportin
     }
 
     func item(id: String) async throws -> MediaItem {
+        await preparationGate.wait()
+        try Task.checkCancellation()
         if holdDetails { try await Task.sleep(for: .seconds(60)) }
         if let nextEpisode, id == nextEpisode.id { return nextEpisode }
         return movie
@@ -362,9 +372,12 @@ private final class PlayerPresentationBackEngine: VideoEngine {
     var preventsDisplaySleep: Bool { false }
     var hasPresentedVideoFrame: Bool { status == .ready }
     private let output = UIView()
+    private let frameGate = FixtureLoadGate(notificationKey: "PLOZZ_PLAYER_FRAME_NOTIFICATION")
 
     func load(request: PlaybackRequest, startPosition: TimeInterval) async {
         loadCount += 1
+        await frameGate.wait()
+        guard !Task.isCancelled else { return }
         if ProcessInfo.processInfo.arguments.contains("--player-spatial-boost") {
             spatialBoostPrompt = SpatialBoostPrompt(trackID: 1, level: .half)
         }

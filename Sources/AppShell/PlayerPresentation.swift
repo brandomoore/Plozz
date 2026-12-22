@@ -105,18 +105,27 @@ struct PlayerPresentation: View {
         ZStack {
             Color.black.ignoresSafeArea()
             if let clip = cinema.player {
-                PlayerView(viewModel: clip, showDiagnostics: showDiagnostics, themePalette: themePalette)
+                PlayerView(viewModel: clip, showDiagnostics: showDiagnostics, themePalette: themePalette,
+                           showsLoadingOverlay: false)
                     .id(ObjectIdentifier(clip))
             } else if let viewModel {
                 PlayerView(
                     viewModel: viewModel,
                     showDiagnostics: showDiagnostics,
-                    themePalette: themePalette
+                    themePalette: themePalette,
+                    showsLoadingOverlay: false
                 )
                 .id(activeRequest.traceID)
-            } else if versionChoice.prompt == nil, !versionChoiceFailed {
-                ProgressView()
-                    .tint(.white)
+            }
+        }
+        .overlay {
+            if versionChoice.prompt == nil, !versionChoiceFailed {
+                let player = cinema.player ?? viewModel
+                PlayerLoadingOverlay(
+                    viewModel: player,
+                    discMenuRequested: activeRequest.item.effectiveDiscPlayback(default: playbackSettings.discPlayback) == .openMenu
+                )
+                .animation(.easeInOut(duration: 0.2), value: player?.showBringUpSpinner ?? true)
             }
         }
         .task(id: preparationAttempt) {

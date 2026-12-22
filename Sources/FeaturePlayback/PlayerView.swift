@@ -423,6 +423,7 @@ public struct PlayerView: View {
                     report: viewModel.playbackFailureReport,
                     showsForcedTranscodingHint: viewModel.showsForcedTranscodingFailureHint,
                     onRetryOriginal: viewModel.canRetryOriginalQuality ? { viewModel.retryOriginalQuality() } : nil,
+                    versions: viewModel.controls.versions,
                     onRetry: { viewModel.retryPlayback() },
                     onDismiss: { dismissPlayer() }
                 )
