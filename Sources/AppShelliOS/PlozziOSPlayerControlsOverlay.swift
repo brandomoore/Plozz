@@ -961,6 +961,7 @@ struct PlozziOSPlayerTransport<PlaybackControls: View>: View {
     var showsLevels = false
     var allowsTransportInput = true
     @Environment(\.playerTabletopControls) private var tabletop
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(alignment: .trailing, spacing: 16) {
@@ -1048,15 +1049,16 @@ struct PlozziOSPlayerTransport<PlaybackControls: View>: View {
             .playerTouchChromeHidden(!showsHeader)
 
             if !tiled || !isCardOpen {
+                let transition = tiled ? PlayerTouchCardStrip.tabletopTransition(reduceMotion: reduceMotion) : .opacity
                 if tiled {
                     playbackControls
                         .tabletopLevels(enabled: showsLevels)
                         .allowsHitTesting(allowsTransportInput)
                         .reportSubtitleControlsFrame(in: viewModel.controls.subtitleLayout, region: .centerTransport)
                         .padding(.top, 8)
-                        .transition(.opacity)
+                        .transition(transition)
                 }
-                timeline.transition(.opacity)
+                timeline.transition(transition)
             }
 
             PlayerTouchCardStrip(

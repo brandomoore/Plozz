@@ -61,7 +61,7 @@ final class PlayerLayoutInteractionTests: XCTestCase {
         XCTAssertTrue(play.waitForNonExistence(timeout: 3))
     }
 
-    func testTabletopCardsKeepHeaderAndTabsInPlace() {
+    func testTabletopTabsRiseAboveCardsAndReturnOnDismissal() {
         continueAfterFailure = false
         let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.PresentationHost")
         defer { app.terminate() }
@@ -78,19 +78,24 @@ final class PlayerLayoutInteractionTests: XCTestCase {
         info.tap()
         XCTAssertTrue(play.waitForNonExistence(timeout: 3))
         XCTAssertFalse(app.descendants(matching: .any)["player-timeline"].firstMatch.exists)
-        XCTAssertEqual(anchors.map(\.frame), frames)
+        let raised = anchors.map(\.frame)
+        XCTAssertEqual(raised.prefix(2), frames.prefix(2))
+        XCTAssertLessThan(info.frame.minY, frames[2].minY)
+        XCTAssertGreaterThan(info.frame.minY, frames[0].maxY)
+        XCTAssertEqual(cast.frame.minY, info.frame.minY, accuracy: 1)
         cast.tap()
         let face = app.buttons["player-cast-face-actor"]
         XCTAssertTrue(face.waitForExistence(timeout: 3))
-        XCTAssertLessThan(face.frame.maxY, cast.frame.minY)
-        XCTAssertEqual(anchors.map(\.frame), frames)
+        XCTAssertGreaterThan(face.frame.minY, cast.frame.maxY)
+        XCTAssertEqual(anchors.map(\.frame), raised)
         cast.tap()
         XCTAssertTrue(play.waitForExistence(timeout: 3))
         XCTAssertEqual(play.frame, original)
         XCTAssertEqual(anchors.map(\.frame), frames)
         info.tap()
+        XCTAssertTrue(info.wait(for: \.frame, toEqual: raised[2], timeout: 3))
         info.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 1))
-            .withOffset(.init(dx: 0, dy: 22)).tap()
+            .withOffset(.init(dx: 0, dy: frames[2].maxY - raised[2].maxY + 22)).tap()
         XCTAssertTrue(play.waitForExistence(timeout: 3))
         XCTAssertEqual(anchors.map(\.frame), frames)
     }

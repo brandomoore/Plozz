@@ -51,11 +51,19 @@ public struct PlayerTouchCardStrip: View {
     /// screen a card may take.
     private let availableSize: CGSize
 
-    /// The curve the card opens and closes on, and therefore the curve the tab
-    /// row travels on.
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private static let tabTravel = 0.24
     private var cardCurve: Animation? {
-        tabletop && reduceMotion ? nil : .easeInOut(duration: 0.24)
+        tabletop && reduceMotion ? nil : .easeInOut(duration: Self.tabTravel)
+    }
+
+    /// Clear the outgoing row before the tabs pass through it; reveal the new row once they land.
+    public static func tabletopTransition(reduceMotion: Bool) -> AnyTransition {
+        guard !reduceMotion else { return .identity }
+        return .asymmetric(
+            insertion: .opacity.animation(.easeOut(duration: 0.14).delay(Self.tabTravel)),
+            removal: .opacity.animation(.easeOut(duration: 0.08))
+        )
     }
 
     private func setPanel(_ panel: PlayerControls.Category?) {
@@ -92,31 +100,22 @@ public struct PlayerTouchCardStrip: View {
 
     public var body: some View {
         VStack(alignment: .leading, spacing: PlayerTouchLayout.cardSpacing) {
-            if tabletop, isCardOpen, let openPanel {
-                card(for: openPanel)
-                    .reportSubtitleControlsFrame(in: model.subtitleLayout, region: .card)
-                    .frame(maxHeight: .infinity)
-                    .transition(.opacity)
-            }
             tabRow
                 #if os(iOS)
                 .playerCameraSafeRow()
                 #endif
-            if !tabletop, let openPanel {
+            if let openPanel, !tabletop || isCardOpen {
                 card(for: openPanel)
                     .reportSubtitleControlsFrame(in: model.subtitleLayout, region: .card)
                     #if os(iOS)
                     .playerCameraSafeRow()
                     #endif
-                    // Grows upward out of the tabs, matching tvOS. The card is
-                    // laid out ABOVE its strip in the enclosing bottom-anchored
-                    // stack, so a bottom anchor is what makes it read as opening
-                    // from the tab rather than dropping onto it.
-                    .transition(
-                        .scale(scale: 0.94, anchor: .bottom).combined(with: .opacity)
-                    )
+                    .frame(maxHeight: tabletop ? .infinity : nil, alignment: .top)
+                    .transition(tabletop ? Self.tabletopTransition(reduceMotion: reduceMotion)
+                                : .scale(scale: 0.94, anchor: .bottom).combined(with: .opacity))
             }
         }
+        .padding(.top, tabletop && isCardOpen ? 8 : 0)
         // NO `.animation(_:value: openPanel)` here, and that is the fix rather
         // than an omission.
         //
