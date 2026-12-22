@@ -12,6 +12,10 @@ final class PlayerLayoutInteractionTests: XCTestCase {
         let brightness = app.descendants(matching: .any)["tabletop-brightness"].firstMatch
         let volume = app.descendants(matching: .any)["tabletop-volume"].firstMatch
         XCTAssertTrue(brightness.waitForExistence(timeout: 10))
+        for tile in [brightness, volume] {
+            XCTAssertTrue(try XCTUnwrap(tile.value as? String).contains("%"))
+            XCTAssertFalse(tile.isSelected)
+        }
         XCTAssertLessThan(brightness.frame.maxX, volume.frame.minX)
         let originalFrame = brightness.frame
         XCTAssertEqual(originalFrame.height, 160, accuracy: 1)
@@ -22,10 +26,9 @@ final class PlayerLayoutInteractionTests: XCTestCase {
         point(0.5).press(forDuration: 0.1, thenDragTo: point(-0.6))
         XCTAssertEqual(brightness.frame, originalFrame)
         XCTAssertEqual(brightness.value as? String, "100%")
-        let closed = NSPredicate { element, _ in
-            ((element as? XCUIElement)?.value as? String ?? "").isEmpty
-        }
-        wait(for: [expectation(for: closed, evaluatedWith: brightness)], timeout: 5)
+        XCTAssertTrue(brightness.isSelected)
+        XCTAssertTrue(brightness.wait(for: \.isSelected, toEqual: false, timeout: 5))
+        XCTAssertEqual(brightness.value as? String, "100%")
         brightness.tap()
         XCTAssertEqual(brightness.frame, originalFrame)
         XCTAssertNotNil(brightness.value as? String)

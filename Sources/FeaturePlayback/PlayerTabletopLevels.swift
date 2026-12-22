@@ -1,4 +1,6 @@
 #if os(iOS)
+import AVFAudio
+import Combine
 import CoreNetworking
 import CoreUI
 import SwiftUI
@@ -28,7 +30,10 @@ private struct TabletopLevels: ViewModifier {
     @Environment(\.playerTouchLevelControl) private var control
     @Environment(\.layoutDirection) private var direction
     @Environment(\.scenePhase) private var phase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var anchor = UIView()
+    @State private var brightness: Double?
+    @State private var volume: Double?
     @State private var selection: PlayerTouchLevel?
     @State private var value: Double?
     @State private var drag: PlayerTouchLevelDrag?
@@ -43,6 +48,18 @@ private struct TabletopLevels: ViewModifier {
         }
         .environment(\.layoutDirection, .leftToRight)
         .background(LevelAnchor(view: anchor))
+        .task(id: phase) {
+            if phase == .active { refreshBrightness() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIWindow.didBecomeKeyNotification)) { _ in
+            refreshBrightness()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIScreen.brightnessDidChangeNotification)) { _ in
+            refreshBrightness()
+        }
+        .onReceive(AVAudioSession.sharedInstance().publisher(for: \.outputVolume).receive(on: RunLoop.main)) {
+            volume = Double($0)
+        }
         .overlay {
             if let selection, value == nil {
                 Text(selection == .brightness ? "Brightness unavailable" : "Volume unavailable")
@@ -70,16 +87,22 @@ private struct TabletopLevels: ViewModifier {
     private func side(_ kind: PlayerTouchLevel) -> some View {
         GeometryReader { proxy in
             let height = proxy.size.height
-            let fill = selection == kind ? (value ?? 0) * height : 0
+            let active = selection == kind && value != nil
+            let fill = (level(for: kind) ?? 0) * height
             let icon = Image(systemName: kind.systemImage(at: 1)).font(.title2)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             ZStack(alignment: .bottom) {
-                PlayerTouchProgressFill(isActive: true).frame(height: fill)
+                PlayerTouchProgressFill(isActive: true)
+                    .frame(height: fill)
+                    .opacity(active ? 1 : 0.16)
                 icon.foregroundStyle(.white)
                 icon.foregroundStyle(.black).mask(alignment: .bottom) {
                     Rectangle().frame(height: fill)
                 }
+                .opacity(active ? 1 : 0)
             }
+            .animation(reduceMotion ? nil : .smooth(duration: 0.12), value: fill)
+            .animation(reduceMotion ? nil : .easeInOut(duration: active ? 0.16 : 0.3), value: active)
             .frame(width: proxy.size.width, height: height)
             .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
             .playerPanelBackground(cornerRadius: 14)
@@ -113,6 +136,7 @@ private struct TabletopLevels: ViewModifier {
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(kind == .brightness ? "Brightness" : "Volume")
             .accessibilityValue(accessibleValue(for: kind))
+            .accessibilityAddTraits(active ? .isSelected : [])
             .accessibilityIdentifier(kind == .brightness ? "tabletop-brightness" : "tabletop-volume")
             .accessibilityAdjustableAction { direction in
                 guard let initial = begin(kind) else { return }
@@ -123,8 +147,17 @@ private struct TabletopLevels: ViewModifier {
         .frame(width: 64)
     }
 
+    private func refreshBrightness() {
+        brightness = anchor.window?.windowScene.map { Double($0.screen.brightness) }
+    }
+
+    private func level(for kind: PlayerTouchLevel) -> Double? {
+        if selection == kind, let value { return value }
+        return kind == .brightness ? brightness : volume
+    }
+
     private func accessibleValue(for kind: PlayerTouchLevel) -> Text {
-        guard selection == kind, let value else { return Text(verbatim: "") }
+        guard let value = level(for: kind) else { return Text(verbatim: "") }
         return Text(value, format: .percent.precision(.fractionLength(0)))
     }
 
@@ -145,6 +178,10 @@ private struct TabletopLevels: ViewModifier {
             guard let control else { throw PlayerTouchLevelControl.Failure.unavailable }
             try control.set(kind, value: newValue, in: anchor)
             value = newValue
+            switch kind {
+            case .brightness: brightness = newValue
+            case .volume: volume = newValue
+            }
             return true
         } catch {
             fail()
