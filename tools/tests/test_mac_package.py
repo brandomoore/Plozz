@@ -31,6 +31,7 @@ class MacPackageTests(unittest.TestCase):
             key = "A" * 43 + "="
             update = {"SUFeedURL": "https://raw.githubusercontent.com/brandomoore/Plozz/main/docs/mac-updates/arm64.xml",
                       "SUPublicEDKey": key, "SUEnableInstallerLauncherService": True,
+                      "SUEnableAutomaticChecks": True, "SUAutomaticallyUpdate": False,
                       "SUVerifyUpdateBeforeExtraction": True, "SURequireSignedFeed": True}
             for bundle, suffix in [(app, ""), (widget, ".Widgets")]:
                 (bundle / "Contents").mkdir(parents=True, exist_ok=True)
@@ -54,7 +55,12 @@ class MacPackageTests(unittest.TestCase):
                     with self.subTest(key=field), patch.dict(claims[bundle], {field: value}), self.assertRaises(ValueError):
                         PACKAGE.validate_direct(app, "", "", "arm64", key)
                 path = app / "Contents/Info.plist"
-                path.write_bytes(plistlib.dumps({**plistlib.loads(path.read_bytes()), "TMDBBearerToken": "fixture"}))
+                original = plistlib.loads(path.read_bytes())
+                for field in ("SUEnableAutomaticChecks", "SUAutomaticallyUpdate"):
+                    path.write_bytes(plistlib.dumps({**original, field: not original[field]}))
+                    with self.assertRaisesRegex(ValueError, "Sparkle"):
+                        PACKAGE.validate_direct(app, "", "", "arm64", key)
+                path.write_bytes(plistlib.dumps({**original, "TMDBBearerToken": "fixture"}))
                 with self.assertRaisesRegex(ValueError, "local service configuration"):
                     PACKAGE.validate_direct(app, "", "", "arm64", key)
 

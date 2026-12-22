@@ -8,6 +8,8 @@ targets:
         SUFeedURL: "https://raw.githubusercontent.com/brandomoore/Plozz/main/docs/mac-updates/$(PLOZZ_UPDATE_ARCH).xml"
         SUPublicEDKey: "$(PLOZZ_SPARKLE_KEY)"
         SUEnableInstallerLauncherService: true
+        SUEnableAutomaticChecks: true
+        SUAutomaticallyUpdate: false
         SURequireSignedFeed: true
         SUVerifyUpdateBeforeExtraction: true
     settings:

@@ -15,6 +15,12 @@ Normal Release builds use `com.thatcube.Plozz` for the existing App Store Connec
 Use the [Mac-only TestFlight path](../../docs/release-versioning.md#native-mac-testflight)
 for the native app. The standard iOS/tvOS lanes do not distribute this target.
 
+Direct builds check for updates without a startup prompt. **Settings > General >
+Software Updates** shows the last check and lets you turn on automatic downloads
+and installation when Plozz quits. Turning off checks disables installation
+without forgetting your choice. **Plozz > Check for Updates…** remains available.
+Sparkle stores these preferences for the installation, not the viewer.
+
 `AppShellMac` owns the sidebar, navigation paths, media presentation and native
 menus. It uses the shared sign-in models, account store, provider APIs and
 authenticated HTTP resolver. `EnginePlozzigenMac` hosts the pinned engine's

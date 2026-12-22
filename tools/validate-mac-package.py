@@ -28,6 +28,7 @@ def validate_direct(app, release_id, build, arch, public_key):
     mach = "com.apple.security.temporary-exception.mach-lookup.global-name"
     feed = f"https://raw.githubusercontent.com/brandomoore/Plozz/main/docs/mac-updates/{arch}.xml"
     if (info.get("SUFeedURL") != feed or info.get("SUPublicEDKey") != public_key
+            or info.get("SUEnableAutomaticChecks") is not True or info.get("SUAutomaticallyUpdate") is not False
             or not re.fullmatch(r"[A-Za-z0-9+/]{43}=", public_key)
             or not all(info.get(key) is True for key in
                        ("SUEnableInstallerLauncherService", "SURequireSignedFeed", "SUVerifyUpdateBeforeExtraction"))

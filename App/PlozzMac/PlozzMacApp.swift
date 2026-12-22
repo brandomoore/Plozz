@@ -1,6 +1,7 @@
 import AppShellMac
 import SwiftUI
 #if PLOZZ_DIRECT
+import Combine
 import Sparkle
 #endif
 
@@ -62,48 +63,53 @@ struct PlozzMacApp: App {
             MacMediaCommands()
             #if PLOZZ_DIRECT
             CommandGroup(after: .appInfo) {
-                MacUpdateCommands(updates: updates)
+                Button(MacSoftwareUpdateSettings.checkTitle) { updates.check() }
+                    .disabled(!updates.canCheck)
             }
             #endif
         }
-        Settings { MacPlaybackSettings(session: session) }
-            .windowStyle(.hiddenTitleBar)
+        Settings {
+            #if PLOZZ_DIRECT
+            MacPlaybackSettings(session: session, updates: updates)
+            #else
+            MacPlaybackSettings(session: session)
+            #endif
+        }
+        .windowStyle(.hiddenTitleBar)
     }
 
     #if PLOZZ_DIRECT
-    @MainActor
-    private final class MacUpdates: ObservableObject {
+    @MainActor @Observable
+    final class MacUpdates: MacSoftwareUpdating {
         let controller: SPUStandardUpdaterController
-        @Published private(set) var canCheck = false
-        @Published private(set) var automatic = false
+        private(set) var canCheck = false
+        private(set) var automatic = false
+        private(set) var installs = false
+        private(set) var lastChecked: Date?
+        @ObservationIgnored private var observations = Set<AnyCancellable>()
 
         init(start: Bool) {
             controller = SPUStandardUpdaterController(
                 startingUpdater: start, updaterDelegate: nil, userDriverDelegate: nil
             )
-            controller.updater.publisher(for: \.canCheckForUpdates).assign(to: &$canCheck)
-            controller.updater.publisher(for: \.automaticallyChecksForUpdates).assign(to: &$automatic)
+            let updater = controller.updater
+            updater.publisher(for: \.canCheckForUpdates).sink { [weak self] ready in
+                self?.canCheck = ready
+                self?.lastChecked = self?.controller.updater.lastUpdateCheckDate
+            }.store(in: &observations)
+            updater.publisher(for: \.automaticallyChecksForUpdates).sink { [weak self] value in
+                self?.automatic = value
+            }.store(in: &observations)
+            updater.publisher(for: \.automaticallyDownloadsUpdates).sink { [weak self] value in
+                self?.installs = value
+            }.store(in: &observations)
         }
-    }
 
-    private struct MacUpdateCommands: View {
-        @ObservedObject var updates: MacUpdates
-        var body: some View {
-            Button(MacUpdateLabels.check) { updates.controller.checkForUpdates(nil) }
-                .disabled(!updates.canCheck)
-            Toggle(MacUpdateLabels.automatic, isOn: Binding(
-                get: { updates.automatic },
-                set: { updates.controller.updater.automaticallyChecksForUpdates = $0 }
-            ))
-        }
+        func check() { controller.checkForUpdates(nil) }
+        func setAutomatic(_ enabled: Bool) { controller.updater.automaticallyChecksForUpdates = enabled }
+        func setInstalls(_ enabled: Bool) { controller.updater.automaticallyDownloadsUpdates = enabled }
     }
     #endif
-
-    // The shared catalog is extracted with the standard (non-DMG) scheme.
-    private enum MacUpdateLabels {
-        static let check = LocalizedStringResource("Check for Updates…")
-        static let automatic = LocalizedStringResource("Automatically Check for Updates")
-    }
 
     // Suppressing the sole Window scene terminates the test runner when a fixture
     // closes. Keep it alive but invisible until a real window test supplies a session.
