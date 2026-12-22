@@ -1085,7 +1085,7 @@ public final class MacSession {
             guard selectableProfiles.contains(where: { $0.id == profileID }) else { return }
             if roster.count > 1, try profiles.readActiveAccountIDs(forProfile: profileID) == nil,
                try requiresExplicitMembership(roster) { return }
-            try activate(profileID)
+            try activate(profileID, restoring: true)
         } catch {
             store = nil
             // Restoration validates local membership before any provider request.
@@ -1122,7 +1122,7 @@ public final class MacSession {
     }
 
     private func activate(_ id: String, preferring accountID: String? = nil, verified: UnlockRequest? = nil,
-                          resolved: MacPlexHome.Switch? = nil) throws {
+                          resolved: MacPlexHome.Switch? = nil, restoring: Bool = false) throws {
         guard let store, player == nil else { throw AppError.accessRestricted }
         var current = try profiles.readProfiles()
         try validateHousehold(current)
@@ -1176,6 +1176,12 @@ public final class MacSession {
         let mapped = members.filter {
             target.homeUserBinding(forPlexAccount: $0.id) != nil || ($0.server.provider == .plex &&
                 (target.pendingIdentityAccountIDs.contains($0.id) || target.plexHomeImportIdentity?.ownerUserID == $0.userID))
+        }
+        // A Plex Home binding can arrive before its server sign-in. Keep the
+        // validated household available to sync without opening an owner session.
+        if restoring, target.playsAsPINProtectedPlexUser, mapped.isEmpty {
+            PlozzLog.auth.info("Mac Plex Home profile awaiting server sign-in; showing profile picker")
+            return
         }
         guard mapped.allSatisfy({ $0.server.provider == .plex }),
               !target.playsAsPINProtectedPlexUser || !mapped.isEmpty,

@@ -38,7 +38,9 @@ Each Mac installation uses its own Keychain namespace. Setup never probes
 unscoped items from older Mac builds, even if they use the same profile ID.
 When an existing iCloud-enabled installation switches namespaces it fetches
 the household and supported sign-ins before publishing, with a fresh local
-sync cursor. Previously unsynced credentials may need to be reconnected or
+sync cursor. If a remembered PIN-protected Plex Home profile is waiting for
+its server sign-in, the profile picker stays available without opening the
+owner's libraries. Previously unsynced credentials may need to be reconnected or
 transferred using **Import Setup**. Production Direct builds use the same
 CloudKit container and opt-in flow as TestFlight, but retain separate local
 storage and Sparkle updates. The original 80 and 80.1 DMGs and unsigned
