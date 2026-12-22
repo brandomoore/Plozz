@@ -229,8 +229,9 @@ private struct TraktSettingsContent: View {
             }
             .settingsActionRow()
         case let .connecting(userCode, verificationURL, expiresAt):
+            let activationURL = TrackerPairingLink.activationURL(verificationURL: verificationURL, code: userCode)
             #if os(macOS)
-            MacTrackerPairing(url: TrackerPairingLink.activationURL(verificationURL: verificationURL, code: userCode),
+            MacTrackerPairing(url: activationURL,
                               action: "Open Trakt", code: userCode, expiresAt: expiresAt,
                               lifetime: service.codeLifetime, cancel: service.cancelConnect)
             #else
@@ -239,7 +240,7 @@ private struct TraktSettingsContent: View {
             Text(userCode)
                 .font(.title2.monospaced().weight(.semibold))
                 .textSelection(.enabled)
-            if let url = URL(string: verificationURL) {
+            if let url = URL(string: activationURL) {
                 Button("Open Trakt") {
                     openURL(url)
                 }
@@ -333,8 +334,9 @@ private struct WetrakrSettingsContent: View {
             Button("Cancel", role: .cancel) { service.cancelConnect() }
                 .settingsActionRow()
         case let .connecting(code, verificationURL, expiresAt):
+            let activationURL = TrackerPairingLink.activationURL(verificationURL: verificationURL, code: code)
             #if os(macOS)
-            MacTrackerPairing(url: TrackerPairingLink.activationURL(verificationURL: verificationURL, code: code),
+            MacTrackerPairing(url: activationURL,
                               action: "Open WeTrakr", code: code, expiresAt: expiresAt,
                               lifetime: service.codeLifetime, cancel: service.cancelConnect)
             #else
@@ -343,7 +345,7 @@ private struct WetrakrSettingsContent: View {
             Text(code)
                 .font(.title2.monospaced().weight(.semibold))
                 .textSelection(.enabled)
-            if let url = URL(string: verificationURL) {
+            if let url = URL(string: activationURL) {
                 Button("Open WeTrakr") { openURL(url) }
                     .settingsActionRow()
             }
@@ -395,8 +397,9 @@ private struct SimklSettingsContent: View {
         case .disconnected:
             connectButton
         case let .connecting(userCode, verificationURL, expiresAt):
+            let activationURL = TrackerPairingLink.activationURL(verificationURL: verificationURL, code: userCode)
             #if os(macOS)
-            MacTrackerPairing(url: TrackerPairingLink.activationURL(verificationURL: verificationURL, code: userCode),
+            MacTrackerPairing(url: activationURL,
                               action: "Open Simkl", code: userCode, expiresAt: expiresAt,
                               lifetime: service.codeLifetime, cancel: service.cancelConnect)
             #else
@@ -405,7 +408,7 @@ private struct SimklSettingsContent: View {
             Text(userCode)
                 .font(.title2.monospaced().weight(.semibold))
                 .textSelection(.enabled)
-            if let url = URL(string: verificationURL) {
+            if let url = URL(string: activationURL) {
                 Button("Open Simkl") {
                     openURL(url)
                 }

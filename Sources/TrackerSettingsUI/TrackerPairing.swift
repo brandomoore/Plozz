@@ -8,12 +8,16 @@ import CoreUI
 package enum TrackerPairingLink {
     package static func activationURL(verificationURL: String, code: String) -> String {
         guard var components = URLComponents(string: verificationURL) else { return verificationURL }
-        if components.host == "simkl.com", components.path.trimmingCharacters(in: CharacterSet(charactersIn: "/")) == "pin" {
+        let host = components.host?.lowercased()
+        if host == "simkl.com", components.path.trimmingCharacters(in: CharacterSet(charactersIn: "/")) == "pin" {
             components.path = "/pin/\(code)"
         } else {
+            // Trakt drops `code` during sign-in. WeTrakr expects that exact spelling.
+            let isTrakt = host == "auth.trakt.tv" || host == "trakt.tv"
+            let parameter = isTrakt ? "user_code" : "code"
             var items = components.queryItems ?? []
-            items.removeAll { $0.name == "code" }
-            items.append(.init(name: "code", value: code))
+            items.removeAll { $0.name == "code" || $0.name == parameter }
+            items.append(.init(name: parameter, value: code))
             components.queryItems = items
         }
         return components.url?.absoluteString ?? verificationURL

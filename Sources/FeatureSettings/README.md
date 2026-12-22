@@ -27,6 +27,13 @@ registers the service handles, supported history readers, playback receivers
 and Watchlist destinations for all three shells. Settings and search use
 `SettingsSearchPage.trackerPages` for availability and order. Keep platform
 browser callbacks separate from service capability and credential policy.
+
+Tracker QR codes and device-flow browser buttons carry the displayed user
+code, never the polling credential. `TrackerPairingLink` uses `user_code` for
+Trakt, `code` for WeTrakr and `/pin/<code>` for Simkl. MDBList supplies its
+own complete `user_code` link. Keep the manual address and code available
+as a fallback. Prefilling a code does not grant approval.
+
 **Trackers → MDBList** appears only for an authorized adult profile with a usable
 device-code registration. Apple TV and Mac show a QR code and manual code. iPhone and
 iPad use the same approval layout as Plex: **Open MDBList** opens the prefilled
