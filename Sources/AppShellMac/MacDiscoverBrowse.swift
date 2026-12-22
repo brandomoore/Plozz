@@ -24,7 +24,6 @@ struct MacDiscoverRoute: Hashable {
     enum Content: Hashable {
         case title(MediaItem)
         case person(MediaPerson, Int?, [MediaItem])
-        case requests
     }
     let scope: MacDiscovery.Audience
     let content: Content
@@ -43,7 +42,6 @@ extension MacLibrary {
 struct MacDiscoverBrowse: View {
     let discovery: MacDiscovery
     let scope: MacDiscovery.Audience
-    @Environment(\.macBrowserPath) private var path
     @Environment(\.locale) private var locale
     @State private var model: DiscoverBrowseModel?
     @State private var loadedLanguage: String?
@@ -84,18 +82,8 @@ struct MacDiscoverBrowse: View {
                 }
             }
             .toolbar {
-                ToolbarItemGroup(placement: .primaryAction) {
+                ToolbarItem(placement: .primaryAction) {
                     if let model { MacDiscoverFilters(model: model) }
-                    Menu("More actions", systemImage: "ellipsis") {
-                        if discovery.seer.isConfigured, let path {
-                            Button("My Requests") {
-                                guard discovery.permits(scope), discovery.seer.isConfigured else { return }
-                                path.wrappedValue.append(MacDiscoverRoute(scope: scope, content: .requests))
-                            }
-                        }
-                        Button("Refresh", systemImage: "arrow.clockwise", action: reload)
-                    }
-                    .menuIndicator(.hidden).labelStyle(.iconOnly)
                 }
             }
             .onAppear {
@@ -302,21 +290,16 @@ struct MacDiscoverDestination: View {
                                 .padding(.vertical, MacPageLayout.verticalInset)
                         }
                     }
-                case .person, .requests:
+                case .person(let person, _, _):
                     ScrollView {
-                        let person: MediaPerson? = if case let .person(value, _, _) = route.content { value } else { nil }
-                        LazyVStack(alignment: .leading, spacing: person == nil ? MacPageLayout.spacing : MacPageLayout.sectionSpacing) {
-                            if let person {
-                                MacPersonHeader(person: person)
-                            } else {
-                                MacPageHeader(Text("My Requests"), count: resolved?.count)
-                            }
+                        LazyVStack(alignment: .leading, spacing: MacPageLayout.sectionSpacing) {
+                            MacPersonHeader(person: person)
                             if let resolved {
                                 if resolved.isEmpty {
                                     Text("No titles to show").padding(.horizontal, MacPageLayout.inset)
                                 } else {
                                     MacGrid(items: resolved, library: library, captionView: .search,
-                                            railTitle: person == nil ? nil : Text("Known for")) { item in
+                                            railTitle: Text("Known for")) { item in
                                         guard let path, discovery.permits(route.scope) else { return }
                                         library.openSearchItem(item, path: path)
                                     }
@@ -328,9 +311,6 @@ struct MacDiscoverDestination: View {
                 }
             }
             .task(id: retry) { await load(discovery) }
-            .onChange(of: discovery.seer.personalRequestsRevision) {
-                if case .requests = route.content { retry = UUID() }
-            }
         } else {
             ContentUnavailableView("Discover unavailable", systemImage: "film")
         }
@@ -344,7 +324,6 @@ struct MacDiscoverDestination: View {
             case .person:
                 MacCardRail(title: Text("Known for"), customTitle: nil,
                             loadingCard: .init(captionView: .search, showsSubtitle: true)) { _ in EmptyView() }
-            case .requests: MacPosterGridLoading(captionView: .search)
             }
         }
     }
@@ -369,9 +348,6 @@ struct MacDiscoverDestination: View {
                     identities.formUnion(keys)
                     return true
                 }
-            case .requests:
-                items = try await discovery.seer.personallyRequestedTitles(identity: discovery.seer.requestIdentity,
-                                                                            language: locale.identifier)
             }
             guard discovery.permits(route.scope) else { return }
             let matches = await discovery.match(items, scope: route.scope)

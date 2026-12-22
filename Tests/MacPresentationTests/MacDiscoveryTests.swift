@@ -661,13 +661,13 @@ final class MacDiscoveryTests: XCTestCase {
         let input = search.convert(search.bounds, to: nil)
         XCTAssertEqual(input.midX, host.bounds.midX, accuracy: 1)
         XCTAssertNotNil(search.currentEditor(), "Selecting Search should start editing")
-        for label in ["Filter", "More actions"] {
-            let view = try XCTUnwrap(window.toolbar?.visibleItems?.first { $0.label == label }?.view)
-            let control = view.convert(view.bounds, to: nil)
-            XCTAssertGreaterThan(control.minX, input.maxX)
-            XCTAssertEqual(control.midY, input.midY, accuracy: 2)
-            XCTAssertEqual(control.height, capsule.bounds.height, accuracy: 1)
-        }
+        let actions = try XCTUnwrap(window.toolbar?.visibleItems).filter { $0.view != nil }
+        XCTAssertEqual(actions.map(\.label), ["Filter"])
+        let filter = try XCTUnwrap(actions.first?.view)
+        let control = filter.convert(filter.bounds, to: nil)
+        XCTAssertGreaterThan(control.minX, input.maxX)
+        XCTAssertEqual(control.midY, input.midY, accuracy: 2)
+        XCTAssertEqual(control.height, capsule.bounds.height, accuracy: 1)
         window.setContentSize(.init(width: 760, height: 650))
         try await wait {
             host.layoutSubtreeIfNeeded()
@@ -687,13 +687,6 @@ final class MacDiscoveryTests: XCTestCase {
         try await wait { abs(search.convert(search.bounds, to: nil).midX - 520) <= 1 }
         XCTAssertTrue(window.makeFirstResponder(table))
         try captureControl(try await compositedFixture(window), name: "Discovery-Toolbar")
-        let more = try XCTUnwrap(window.toolbar?.visibleItems?.first { $0.label == "More actions" }?.view)
-        let actions = more.convert(more.bounds, to: nil)
-        let beforeRefresh = http.sentPaths.filter { $0.contains("/discover/") }.count
-        try await choose("Refresh", inspect: { menu in
-            XCTAssertTrue(menu.item(withTitle: "My Requests")?.isEnabled == true)
-        }) { try click(window, at: .init(x: actions.midX, y: actions.midY)) }
-        try await wait { http.sentPaths.filter { $0.contains("/discover/") }.count > beforeRefresh }
         http.stub(pathSuffix: "/movie/17", json: #"{"mediaInfo":{"status":2}}"#)
         let item = MediaItem(id: "seer:movie:17", title: "Moonbeam", kind: .movie, locallyValidatedPlayableSource: false)
         let detail = NSHostingView(rootView: MacDiscoverDestination(library: root, route: .init(scope: scope, content: .title(item)))

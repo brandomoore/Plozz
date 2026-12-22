@@ -606,9 +606,8 @@ the sidebar over the current page at its last pinned width. Move away to
 dismiss it without resizing the page, or pin it in place. The panel stays
 visible as the page moves aside, unless Reduce Motion skips the transition.
 Search stays centered in the window as the sidebar opens and closes.
-The window buttons show their colors on hover. To the right of Search,
-use Filter to narrow Discover or More actions to refresh the feeds and
-view My Requests when connected to Seerr.
+The window buttons show their colors on hover. Use Filter to the right
+of Search to narrow Discover.
 Drag shortcuts in the sidebar to change their order for the current profile.
 In fullscreen, move the pointer to the top edge to reveal the toolbar.
 Below the sidebar divider, the gear opens Settings (Command-comma) and
@@ -657,7 +656,7 @@ you can request it, and a clock means it's already requested. The card
 announces the same status. Rendering a row doesn't make per-title permission
 requests; Seerr checks permissions again before submission.
 
-With Seerr connected, open **My Requests** or an individual result to check
+With Seerr connected, open an individual result to check
 status or request a title. In the top-right toolbar, **Season Requests**
 opens a list of missing, requested and available seasons. Open a library
 season to check for missing episodes. **Downloads** opens a separate list
