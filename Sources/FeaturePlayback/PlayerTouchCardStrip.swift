@@ -53,7 +53,19 @@ public struct PlayerTouchCardStrip: View {
 
     /// The curve the card opens and closes on, and therefore the curve the tab
     /// row travels on.
-    private static let cardCurve: Animation = .easeInOut(duration: 0.24)
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private var cardCurve: Animation? {
+        tabletop && reduceMotion ? nil : .easeInOut(duration: 0.24)
+    }
+
+    private func setPanel(_ panel: PlayerControls.Category?) {
+        // Update the host in the same transaction so the outgoing rows never
+        // share a layout pass with the incoming card.
+        withAnimation(cardCurve) {
+            openPanel = panel
+            if tabletop { isCardOpen = panel != nil }
+        }
+    }
 
     private var metrics: PlayerCardMetrics {
         let pairWidth = openPanel == .info && model.songRecognition.isAvailable ? stripWidth : nil
@@ -80,11 +92,17 @@ public struct PlayerTouchCardStrip: View {
 
     public var body: some View {
         VStack(alignment: .leading, spacing: PlayerTouchLayout.cardSpacing) {
+            if tabletop, isCardOpen, let openPanel {
+                card(for: openPanel)
+                    .reportSubtitleControlsFrame(in: model.subtitleLayout, region: .card)
+                    .frame(maxHeight: .infinity)
+                    .transition(.opacity)
+            }
             tabRow
                 #if os(iOS)
                 .playerCameraSafeRow()
                 #endif
-            if let openPanel {
+            if !tabletop, let openPanel {
                 card(for: openPanel)
                     .reportSubtitleControlsFrame(in: model.subtitleLayout, region: .card)
                     #if os(iOS)
@@ -123,14 +141,13 @@ public struct PlayerTouchCardStrip: View {
         .task {
             if PlayerScreenshotHook.pendingPanel == .info {
                 PlayerScreenshotHook.pendingPanel = nil
-                openPanel = .info
+                setPanel(.info)
             }
         }
         // Kept in step both ways: this view decides WHICH tab is open, the host
         // only ever needs to know THAT one is, and to be able to close it.
         .onChange(of: openPanel) { _, panel in
-            let open = panel != nil
-            if isCardOpen != open { isCardOpen = open }
+            if !tabletop { isCardOpen = panel != nil }
             // Leaving the Cast tab by ANY route drops the person it was showing.
             //
             // `castDetailPerson` is owned out here so the panel can be rebuilt
@@ -151,12 +168,12 @@ public struct PlayerTouchCardStrip: View {
             // Dismissed from outside — a tap on the video. Same curve as opening,
             // and the same reason for the global transaction.
             if !open, openPanel != nil {
-                withAnimation(Self.cardCurve) { openPanel = nil }
+                setPanel(nil)
             }
         }
         .onChange(of: visibleTabs) { _, tabs in
             if let panel = openPanel, !tabs.contains(panel) {
-                withAnimation(Self.cardCurve) { openPanel = nil }
+                setPanel(nil)
             }
         }
     }
@@ -207,9 +224,7 @@ public struct PlayerTouchCardStrip: View {
         Button {
             // Tapping the open tab closes it, so the same control both opens and
             // dismisses — there is no Menu button to fall back on here.
-            withAnimation(Self.cardCurve) {
-                openPanel = (openPanel == category) ? nil : category
-            }
+            setPanel(openPanel == category ? nil : category)
         } label: {
             title
         }
@@ -233,7 +248,7 @@ public struct PlayerTouchCardStrip: View {
                 if let player {
                     PlayerChapterPanel(model: model, spoilerSettings: player.spoilerSettings, focus: $focus) {
                         player.seekToChapter($0)
-                        withAnimation(Self.cardCurve) { openPanel = nil }
+                        setPanel(nil)
                     }
                 }
             case .cast:
@@ -262,7 +277,7 @@ public struct PlayerTouchCardStrip: View {
                     model: model,
                     actions: touchActions,
                     focus: $focus,
-                    onClose: { openPanel = nil }
+                    onClose: { setPanel(nil) }
                 )
             }
         }

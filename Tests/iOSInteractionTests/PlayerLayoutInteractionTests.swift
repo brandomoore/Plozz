@@ -61,6 +61,40 @@ final class PlayerLayoutInteractionTests: XCTestCase {
         XCTAssertTrue(play.waitForNonExistence(timeout: 3))
     }
 
+    func testTabletopCardsKeepHeaderAndTabsInPlace() {
+        continueAfterFailure = false
+        let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.PresentationHost")
+        defer { app.terminate() }
+        app.launchArguments = ["--player-layout-fixture", "--populated-player", "--tabletop-menu",
+                               "-AppleLanguages", "(en)"]
+        app.launch()
+        let info = app.buttons["Info"]
+        let cast = app.buttons["Cast"]
+        let play = app.buttons["Play"]
+        XCTAssertTrue(play.waitForExistence(timeout: 10))
+        let anchors = [app.buttons["Close player"], playbackOptions(in: app), info, cast]
+        let frames = anchors.map(\.frame)
+        let original = play.frame
+        info.tap()
+        XCTAssertTrue(play.waitForNonExistence(timeout: 3))
+        XCTAssertFalse(app.descendants(matching: .any)["player-timeline"].firstMatch.exists)
+        XCTAssertEqual(anchors.map(\.frame), frames)
+        cast.tap()
+        let face = app.buttons["player-cast-face-actor"]
+        XCTAssertTrue(face.waitForExistence(timeout: 3))
+        XCTAssertLessThan(face.frame.maxY, cast.frame.minY)
+        XCTAssertEqual(anchors.map(\.frame), frames)
+        cast.tap()
+        XCTAssertTrue(play.waitForExistence(timeout: 3))
+        XCTAssertEqual(play.frame, original)
+        XCTAssertEqual(anchors.map(\.frame), frames)
+        info.tap()
+        info.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 1))
+            .withOffset(.init(dx: 0, dy: 22)).tap()
+        XCTAssertTrue(play.waitForExistence(timeout: 3))
+        XCTAssertEqual(anchors.map(\.frame), frames)
+    }
+
     func testTabletopMoreMenuKeepsThePlaybackRowInPlace() throws {
         let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.PresentationHost")
         defer { app.terminate() }
