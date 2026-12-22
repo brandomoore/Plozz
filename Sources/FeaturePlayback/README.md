@@ -4,6 +4,11 @@ Aether-primary playback coordination, engine-agnostic playback surface, resume
 reporting back to the server, caption style rules, trickplay scrubbing,
 and the diagnostics overlay.
 
+On Apple TV, if preparation fails because the selected version is unavailable,
+**Choose a version** offers the other files in the current inventory without
+another discovery request. **Retry** still requests the original file. A server
+fallback never silently replaces an explicit selection.
+
 ### Trailers before playback
 
 The initial player presentation resolves the feature's source and version

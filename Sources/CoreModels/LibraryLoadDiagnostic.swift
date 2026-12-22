@@ -163,7 +163,7 @@ public struct ResponseRequestDiagnostic: Encodable, Equatable, Sendable {
 public struct ResponseValidationDiagnostic: Encodable, Equatable, Sendable {
     public enum Reason: String, Encodable, Sendable {
         case emptySources, missingSourceID, blankSourceID, duplicateSourceID, unavailablePlaceholder
-        case serverRejected, missingMetadata
+        case serverRejected, missingMetadata, requestedSourceMissing
         case conversionNotSupported, noOfferedVideoCodec
         case itemIDMismatch, itemKindMismatch, accountMismatch
     }

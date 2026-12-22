@@ -24,6 +24,11 @@ public final class PlayerVersionMenuModel {
 
     public var isAvailable: Bool { options.count > 1 }
 
+    var alternatives: [MediaVersion] {
+        guard isAvailable, options.contains(where: \.isSelected) else { return [] }
+        return options.filter { !$0.isSelected }.map(\.version)
+    }
+
     public func select(_ id: String) {
         guard let option = options.first(where: { $0.id == id }) else {
             PlozzLog.playback.error("The selected playback version is no longer available.")

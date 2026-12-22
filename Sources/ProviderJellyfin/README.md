@@ -60,7 +60,9 @@ into name sorting. This applies to library, collection, playlist, and Home feeds
   flags, subtitle burn-in, and allowlisted reasons from the response or its
   transcode URL. Addresses, tokens, paths, and unknown reason text are never
   included. These facts explain why conversion was selected; they do not prove
-  why the resulting stream failed.
+  why the resulting stream failed. A failed source match records the source
+  count and distinguishes an empty response, a missing requested ID, and an
+  unavailable placeholder without recording any source identifiers.
 - `JellyfinMusicProvider` — music-library queries (artists, albums, tracks)
   surfaced through the shared provider abstraction.
 

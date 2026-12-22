@@ -1849,6 +1849,17 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
         var streaming = streaming
         try validateStreamingDecision(info, route: .playbackNegotiation)
         guard var source = Self.selectSource(mediaSourceID, for: itemID, in: info.MediaSources) else {
+            let reason: ResponseValidationDiagnostic.Reason
+            if info.MediaSources.isEmpty {
+                reason = .emptySources
+            } else if let mediaSourceID, !info.MediaSources.contains(where: { $0.Id == mediaSourceID }) {
+                reason = .requestedSourceMissing
+            } else {
+                reason = .unavailablePlaceholder
+            }
+            HTTPResponseDiagnostics.recordValidationFailure(
+                reason, route: .playbackNegotiation, sourceCount: info.MediaSources.count
+            )
             PlozzLog.playback.error("The server did not return a playable matching source.")
             if streaming != nil || !info.MediaSources.isEmpty { throw StreamingQualityError.sourceUnavailable }
             throw AppError.notFound
