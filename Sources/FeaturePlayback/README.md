@@ -448,6 +448,8 @@ own rounded glass tiles. In tabletop mode each native menu opens from its
 own button, including its glass background. Brightness and volume flank the playback buttons
 at full row height when level gestures are enabled. Each tile shows a faint
 level that brightens and widens inward on touch. Drag vertically to adjust.
+Keep native glass presses inside each button. Level tiles expand through
+layout alone so they never grow over adjacent buttons.
 Scrubbing expands the timeline into the rows above and below while keeping
 its center steady. Tap the empty strip below the tabs to hide the controls.
 Opening a menu blocks input without removing the level tiles.

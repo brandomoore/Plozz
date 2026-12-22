@@ -110,6 +110,9 @@ final class PlayerLayoutInteractionTests: XCTestCase {
         XCTAssertTrue(brightness.wait(for: \.isSelected, toEqual: false, timeout: 5))
         XCTAssertEqual(brightness.value as? String, "100%")
         brightness.tap()
+        XCTAssertTrue(brightness.wait(for: \.frame, toEqual: CGRect(
+            origin: originalFrame.origin, size: CGSize(width: 96, height: originalFrame.height)
+        ), timeout: 2))
         let expanded = brightness.frame
         XCTAssertGreaterThan(expanded.width, originalFrame.width)
         XCTAssertNotNil(brightness.value as? String)
@@ -126,7 +129,7 @@ final class PlayerLayoutInteractionTests: XCTestCase {
             XCTAssertEqual(volume.frame, volumeFrame)
         }
         XCTAssertEqual(volume.frame.maxX, volumeFrame.maxX, accuracy: 1)
-        XCTAssertEqual(brightness.frame, originalFrame)
+        XCTAssertTrue(brightness.wait(for: \.frame, toEqual: originalFrame, timeout: 2))
     }
 
     func testVolumeBoostStaysOpenAndChecksOnlyAppliedLevels() {

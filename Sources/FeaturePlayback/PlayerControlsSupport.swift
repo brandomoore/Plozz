@@ -472,7 +472,7 @@ public struct PlayerGlassCircleButtonStyle: ButtonStyle {
                 .foregroundStyle(foreground)
                 .playerUtilityTile()
                 .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                .opacity(!nativeGlass && configuration.isPressed ? 0.65 : 1)
+                .scaleEffect(!nativeGlass && configuration.isPressed ? 0.98 : 1)
         } else {
             circle(configuration)
         }

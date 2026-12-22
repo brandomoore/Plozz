@@ -107,7 +107,7 @@ private struct TabletopLevels: ViewModifier {
             .animation(reduceMotion ? nil : .easeInOut(duration: active ? 0.16 : 0.3), value: active)
             .frame(width: proxy.size.width, height: height)
             .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .tabletopInteractiveSurface(nativeGlass: nativeGlass)
+            .tabletopSurface(nativeGlass: nativeGlass, interactive: false)
             .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
             .gesture(
                 DragGesture(minimumDistance: 0)

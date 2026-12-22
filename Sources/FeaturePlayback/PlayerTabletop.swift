@@ -141,9 +141,11 @@ private struct TabletopPlacement: ViewModifier, Animatable {
 }
 
 extension View {
-    @ViewBuilder func tabletopInteractiveSurface(nativeGlass: Bool) -> some View {
+    @ViewBuilder func tabletopSurface(nativeGlass: Bool, interactive: Bool) -> some View {
         if nativeGlass, #available(iOS 26, *) {
-            glassEffect(.clear.interactive(), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+            glassEffect(.clear.interactive(interactive), in: shape)
+                .clipShape(shape)
         } else {
             playerPanelBackground(cornerRadius: 14)
         }
@@ -157,7 +159,7 @@ private struct PlayerUtilityTile: ViewModifier {
     func body(content: Content) -> some View {
         if tabletop {
             content.frame(width: 64, height: 54)
-                .tabletopInteractiveSurface(nativeGlass: nativeGlass)
+                .tabletopSurface(nativeGlass: nativeGlass, interactive: true)
         } else {
             content.frame(width: 44, height: 44)
         }
@@ -178,9 +180,10 @@ public struct PlayerTabletopButtonStyle: ButtonStyle {
             .contentShape(shape)
         if nativeGlass, #available(iOS 26, *) {
             label.glassEffect(.clear.interactive(), in: shape)
+                .clipShape(shape)
         } else {
             label.plozzFrostedBackground(shape).plozzFrostedBorder(shape)
-                .opacity(configuration.isPressed ? 0.65 : 1)
+                .scaleEffect(configuration.isPressed ? 0.98 : 1)
         }
     }
 }
