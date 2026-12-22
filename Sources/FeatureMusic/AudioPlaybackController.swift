@@ -2054,9 +2054,17 @@ public final class AudioPlaybackController {
         #endif
     }
 
+    #if os(tvOS)
+    package func suspendForSpeakerTest() {
+        guard nowPlaying.isActive else { return }
+        disableRemoteCommands()
+        relinquishNowPlaying()
+    }
+    #endif
+
     private func relinquishNowPlaying() {
         // An outgoing URL resolve or route-repair loop must not restart music
-        // after video has claimed the system session. Keep the queue for a later
+        // after another player takes over. Keep the queue for a later
         // explicit resume, but cancel all work capable of restarting transport.
         trackTransitionGeneration &+= 1
         if startTask != nil { startPending = true }

@@ -25,11 +25,40 @@ public struct ProfileAvatarView: View {
         self.rendersAsImage = rendersAsImage
     }
 
+    private var photoURL: URL? {
+        guard let value = profile.avatarImageURL?.trimmingCharacters(in: .whitespaces),
+              !value.isEmpty else { return nil }
+        return URL(string: value)
+    }
+
+    #if os(iOS)
+    /// Native menu buttons need their own image so UIKit can transition it into the menu.
+    public func cachedMenuImage(scale: CGFloat) -> UIImage? {
+        if let photoURL {
+            guard let photo = ArtworkImageCache.shared.cachedImage(for: photoURL, variant: Self.variant(for: size))
+            else { return nil }
+            return menuImage(nativePhotoImage(Image(uiImage: photo)), scale: scale)
+        }
+        return menuImage(nativeFallbackImage, scale: scale)
+    }
+
+    public func loadMenuPhoto(scale: CGFloat) async -> UIImage? {
+        guard let photoURL else { return nil }
+        let photo = await ArtworkImageCache.shared.image(for: photoURL, variant: Self.variant(for: size))
+        guard !Task.isCancelled else { return nil }
+        return menuImage(photo.map { nativePhotoImage(Image(uiImage: $0)) } ?? nativeFallbackImage, scale: scale)
+    }
+
+    private func menuImage(_ image: Image, scale: CGFloat) -> UIImage? {
+        let renderer = ImageRenderer(content: image)
+        renderer.scale = scale
+        return renderer.uiImage?.withRenderingMode(.alwaysOriginal)
+    }
+    #endif
+
     public var body: some View {
         Group {
-            if let urlString = profile.avatarImageURL?.trimmingCharacters(in: .whitespaces),
-               !urlString.isEmpty,
-               let url = URL(string: urlString) {
+            if let url = photoURL {
                 FallbackAsyncImage(
                     references: [.remote(url)],
                     variant: Self.variant(for: size),

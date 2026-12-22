@@ -2,6 +2,23 @@ import CoreModels
 import CoreUI
 import SwiftUI
 
+#if os(tvOS)
+private struct RowListActions {
+    let spoilers: SpoilerSettings
+    let select: (MediaItem) -> Void
+}
+
+private extension EnvironmentValues {
+    @Entry var rowListActions: RowListActions? = nil
+}
+
+public extension HomeRowBrowseView {
+    func tvListBrowsing(spoilers: SpoilerSettings, select: @escaping (MediaItem) -> Void) -> some View {
+        environment(\.rowListActions, RowListActions(spoilers: spoilers, select: select))
+    }
+}
+#endif
+
 /// Both shells supply their normal cards and navigation; membership and controls
 /// are shared so a Home shelf means the same thing on either platform.
 public struct HomeRowBrowseView<Card: View>: View {
@@ -44,6 +61,10 @@ private struct HomeRowBrowseContent<Card: View>: View {
     #if os(tvOS)
     @Namespace private var entryFocusScope
     @State private var hasResolvedEntryFocus = false
+    @Environment(LibraryPresentationSettingsModel.self) private var presentation: LibraryPresentationSettingsModel?
+    @Environment(\.rowListActions) private var actions
+    @FocusState private var focusedID: String?
+    @State private var previewID: String?
     #endif
     private struct LoadKey: Equatable {
         let query: HomeRowBrowseQuery
@@ -59,22 +80,61 @@ private struct HomeRowBrowseContent<Card: View>: View {
         self.card = card
     }
 
-    var body: some View {
+    @ViewBuilder private var browser: some View {
+        #if os(tvOS)
+        if presentation?.settings.usesTVList == true, let actions {
+            let items = model.query == model.appliedQuery ? model.items : []
+            TVMediaList(
+                item: items.first { $0.stablePresentationID == previewID } ?? items.first,
+                spoilers: actions.spoilers, leading: horizontalPadding + navigationInset, trailing: horizontalPadding
+            ) {
+                controls
+            } rows: {
+                ForEach(items, id: \.stablePresentationID) { item in
+                    TVMediaListRow(item: item, spoilers: actions.spoilers) { actions.select(item) }
+                        .focused($focusedID, equals: item.stablePresentationID)
+                        .disabled(!hasResolvedEntryFocus && item.stablePresentationID != items.first?.stablePresentationID)
+                        .onAppear { requestMoreIfNeeded(item) }
+                }
+            } footer: {
+                footer
+            }
+            .onChange(of: focusedID) { _, id in
+                if let id {
+                    hasResolvedEntryFocus = true
+                    previewID = id
+                }
+            }
+        } else {
+            gridBrowser
+        }
+        #else
+        gridBrowser
+        #endif
+    }
+
+    #if os(tvOS)
+    private var controls: some View {
+        HStack {
+            heading.layoutPriority(1)
+            Spacer(minLength: PlozzTheme.Spacing.large)
+            BrowseQueryControls {
+                if let presentation, actions != nil { TVBrowseLayoutButton(presentation: presentation) }
+                filterControl
+                sortControl.fixedSize(horizontal: true, vertical: false)
+            }
+            .disabled(awaitsGridEntry)
+        }
+        .lineLimit(1)
+        .focusSection()
+    }
+    #endif
+
+    private var gridBrowser: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 24) {
                 #if os(tvOS)
-                HStack {
-                    heading
-                        .layoutPriority(1)
-                    Spacer(minLength: PlozzTheme.Spacing.large)
-                    BrowseQueryControls {
-                        filterControl
-                        sortControl.fixedSize(horizontal: true, vertical: false)
-                    }
-                    .disabled(awaitsGridEntry)
-                }
-                .lineLimit(1)
-                .focusSection()
+                controls
                 #endif
                 #if os(iOS)
                 PlozziOSPageHeader(title) {}
@@ -99,6 +159,10 @@ private struct HomeRowBrowseContent<Card: View>: View {
             #endif
         }
         .scrollClipDisabled()
+    }
+
+    var body: some View {
+        browser
         .accessibilityIdentifier("home-row-browser")
         .mediaItemActionContext(.init(isWatchHistoryRow: model.preservesNextUpSuggestions))
         .task(id: LoadKey(query: model.query, snapshot: model.liveSnapshot)) {
@@ -168,6 +232,13 @@ private struct HomeRowBrowseContent<Card: View>: View {
     }
     #endif
 
+    private func requestMoreIfNeeded(_ item: MediaItem) {
+        if finishedOpeningLoad, item.stablePresentationID == model.items.last?.stablePresentationID,
+           model.hasMore, !model.isLoading, model.error == nil {
+            moreRequest += 1
+        }
+    }
+
     @ViewBuilder private var mediaGrid: some View {
         if model.query == model.appliedQuery {
             LazyVGrid(columns: columns, alignment: .leading, spacing: metrics.gridSpacing) {
@@ -180,12 +251,7 @@ private struct HomeRowBrowseContent<Card: View>: View {
                             in: entryFocusScope
                         )
                         #endif
-                        .onAppear {
-                            if finishedOpeningLoad, item.stablePresentationID == model.items.last?.stablePresentationID,
-                               model.hasMore, !model.isLoading, model.error == nil {
-                                moreRequest += 1
-                            }
-                        }
+                        .onAppear { requestMoreIfNeeded(item) }
                 }
             }
             #if os(tvOS)

@@ -18,6 +18,32 @@ final class FLACMusicPlaybackHostedTests: XCTestCase {
     }
 
     #if os(tvOS)
+    func testSpeakerTestReleasesMusicTransportAndPreservesQueueForExplicitResume() async throws {
+        let url = try fixture("music-flac-16-44100")
+        let publisher = SilentPublisher()
+        let controller = AudioPlaybackController(nowPlayingPublisher: publisher)
+        defer { controller.stop() }
+        let tracks = ["one", "two"].map { MusicTrack(id: $0, title: $0) }
+        controller.play(tracks: tracks, startIndex: 0, resolveStreamURL: { _ in .init(url: url) })
+        try await waitUntil("Music must be advancing before the test") {
+            self.hasStarted(publisher, trackID: "music-flac-16-44100")
+        }
+        let player = try XCTUnwrap(publisher.player)
+        let item = try XCTUnwrap(player.currentItem)
+        XCTAssertTrue(player.isMuted)
+        controller.suspendForSpeakerTest()
+        XCTAssertFalse(publisher.isActive)
+        XCTAssertFalse(controller.isPlaying)
+        XCTAssertEqual(player.rate, 0)
+        XCTAssertEqual(controller.queue.map(\.id), ["one", "two"])
+        let pausedAt = player.currentTime().seconds
+        controller.resume()
+        try await waitUntil("Explicit resume must reclaim the same song") {
+            publisher.isActive && player.currentTime().seconds > pausedAt
+        }
+        XCTAssertTrue(player.currentItem === item)
+    }
+
     func testRetainedMusicAndSearchCannotReopenNowPlayingOnAlbumReturn() async throws {
         struct OfflineResolver: AuthenticatedHTTPResourceResolving {
             func resolve(_ locator: AuthenticatedHTTPPlaybackLocator) async throws -> URL { throw AppError.notFound }

@@ -889,10 +889,11 @@ headers when updating the vendored sources, and update sources, public headers,
 binary checksums, and bundled notices together.
 
 Plozz pins the playback-corrected
-[AetherEngine fork](https://github.com/brandomoore/AetherEngine/tree/9da105339a825b5bb3aac72a9addfd1e4cf34f89)
-at commit `9da105339a825b5bb3aac72a9addfd1e4cf34f89`, integrating upstream
+[AetherEngine fork](https://github.com/brandomoore/AetherEngine/tree/bcf635ce6bb60780ec8dfa167c1eff5ffe351d80)
+at commit `bcf635ce6bb60780ec8dfa167c1eff5ffe351d80`, integrating upstream
 **7.84.0** (`da31ca6ab0286ae2363c6a53b728f7379e81bd76`) and the HDMI
-passthrough changes through `8d0c3245ad55eb5d09149d535dd8d7c0db0b496e`.
+passthrough changes through `8d0c3245ad55eb5d09149d535dd8d7c0db0b496e`,
+plus the [TrueHD timing and audio-session fixes](https://github.com/superuser404notfound/AetherEngine/pull/1371).
 Playback diagnostics show `AetherEngine v7.84.0`, read from the linked engine
 rather than a duplicated version constant. The exact fork commit remains in
 attributions because the upstream version does not identify Plozz's patches.
@@ -1615,7 +1616,7 @@ bridging is needed. Volume Boost and song identification do not process HDMI
 bursts. A receiver may take several seconds to lock after opening, seeking or
 resuming. A successful load does not establish what the receiver decoded.
 
-This is not a native compressed HDMI handoff. The [engine](https://github.com/brandomoore/AetherEngine/blob/9da105339a825b5bb3aac72a9addfd1e4cf34f89/Sources/AetherEngine/Audio/RemoteIOBurstOutput.swift)
+This is not a native compressed HDMI handoff. The [engine](https://github.com/brandomoore/AetherEngine/blob/bcf635ce6bb60780ec8dfa167c1eff5ffe351d80/Sources/AetherEngine/Audio/RemoteIOBurstOutput.swift)
 sends IEC 61937 bursts as linear PCM through Remote IO. The sample-buffer
 renderer keeps time without playing the bursts. The default path skips the
 silent media clip and waits 0.5 seconds for stereo or 2 seconds for eight
@@ -1629,7 +1630,11 @@ retries at the playhead. A second failure on the same source falls back to
 decoding. A receiver that silently rejects a signal cannot be detected this way.
 
 [FFmpeg's S/PDIF muxer](https://github.com/FFmpeg/FFmpeg/blob/n9.1/libavformat/spdifenc.c)
-builds MAT frames for TrueHD. DTS-HD uses the stereo 192 kHz transport by
+builds MAT frames for TrueHD. The engine keeps bursts contiguous through
+bitrate changes, uses access-unit timing to distinguish cuts from timestamp
+variation, and waits for a major sync after a seek.
+
+DTS-HD uses the stereo 192 kHz transport by
 default. The engine's optional eight-channel DTS-HD mode is not enabled by
 the ordinary DTS-HD switch. An oversized frame can lose its HD extension
 without forcing subsequent frames to stay on the core. If the route refuses
@@ -1639,6 +1644,8 @@ or spatial playback. The optional object renderers remain disabled.
 
 ### Listening room
 
+Starting a test stops theme audio and pauses music without clearing the queue.
+Music resumes only on request. Opening the test prompt does not interrupt it.
 The five format toggles use original 20-second 5.1 music samples, not library
 media. Each test requests just its own format, starts paused and muted, and
 requires the bitstream renderer before playing. Starting a test never changes

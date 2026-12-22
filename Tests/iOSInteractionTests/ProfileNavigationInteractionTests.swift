@@ -21,6 +21,34 @@ final class ProfileNavigationInteractionTests: XCTestCase {
         super.tearDown()
     }
 
+    func testHomeProfileMenuReopensSettingsAndEdit() {
+        app.launch()
+        let profile = app.buttons["home-profile-menu"]
+        let edit = app.buttons["home-profile-edit"]
+        let settings = app.buttons["home-profile-settings"]
+        let close = app.buttons["Close"]
+        let done = app.buttons["home-edit-done"]
+        func openMenu() {
+            XCTAssertTrue(profile.wait(for: \.isHittable, toEqual: true, timeout: 10))
+            profile.tap()
+            XCTAssertTrue(settings.wait(for: \.isHittable, toEqual: true, timeout: 5))
+            XCTAssertTrue(edit.isHittable)
+        }
+        for attempt in 1...2 {
+            openMenu()
+            if attempt == 1 { capture("home-profile-menu") }
+            settings.tap()
+            XCTAssertTrue(close.wait(for: \.isHittable, toEqual: true, timeout: 5))
+            if attempt == 1 { capture("home-profile-settings") }
+            close.tap()
+            openMenu()
+            edit.tap()
+            XCTAssertTrue(done.wait(for: \.isHittable, toEqual: true, timeout: 5))
+            done.tap()
+        }
+        XCTAssertTrue(profile.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    }
+
     func testVerticalRailKeepsProfileInTheSamePlaceAcrossRootPages() {
         app.launch()
         XCTAssertTrue(app.staticTexts["profile-toolbar-layout"].wait(
