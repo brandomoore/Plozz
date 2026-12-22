@@ -323,6 +323,32 @@ final class MacProfileManagementTests: XCTestCase {
         try await waitForSheet(window, open: false)
     }
 
+    func testSidebarLabelsOnlyDisambiguateAccountsWithIncludedLibraries() throws {
+        let (session, store, profiles) = try household()
+        let first = try account("North", provider: .jellyfin, in: store)
+        let second = try account("South", provider: .plex, in: store)
+        let profile = Profile(id: ProfileStore.defaultProfileID, name: "Viewer")
+        profiles.saveProfiles([profile])
+        profiles.setActiveAccountIDs([first.id, second.id], forProfile: profile.id)
+        session.restore { store }
+        defer { session.library?.deactivate() }
+        let root = try XCTUnwrap(session.library)
+        let north = try XCTUnwrap(root.source(first.id))
+        let south = try XCTUnwrap(root.source(second.id))
+        north.libraries = [.init(id: "films", title: "Movies", kind: .movie), .init(id: "tv", title: "TV", kind: .series)]
+        south.libraries = []
+        func source(_ account: Account) throws -> String? {
+            let plan = MacNavigationPlan(library: root)
+            return try XCTUnwrap(plan.shortcuts["\(account.id):films"]?.rows.first).source
+        }
+        XCTAssertNil(try source(first))
+        south.libraries = [.init(id: "films", title: "Movies", kind: .movie)]
+        XCTAssertEqual(try source(first), "North · Owner")
+        XCTAssertEqual(try source(second), "South · Owner")
+        root.home.setEnabled(false, for: "\(second.id):films")
+        XCTAssertNil(try source(first))
+    }
+
     func testRenameSourceUpdatesOnlyTheSelectedAccountAndSurvivesRelaunch() async throws {
         let (session, store, profiles) = try household()
         let server = MediaServer(id: "cinema", name: "Cinema", baseURL: try XCTUnwrap(URL(string: "https://example.invalid")),

@@ -38,7 +38,9 @@ Each Mac installation uses its own Keychain namespace. Setup never probes
 unscoped items from older Mac builds, even if they use the same profile ID.
 When an existing iCloud-enabled installation switches namespaces it fetches
 the household and supported sign-ins before publishing, with a fresh local
-sync cursor. Previously unsynced credentials may need to be reconnected or
+sync cursor. If a remembered PIN-protected Plex Home profile is waiting for
+its server sign-in, the profile picker stays available without opening the
+owner's libraries. Previously unsynced credentials may need to be reconnected or
 transferred using **Import Setup**. Production Direct builds use the same
 CloudKit container and opt-in flow as TestFlight, but retain separate local
 storage and Sparkle updates. The original 80 and 80.1 DMGs and unsigned
@@ -92,7 +94,8 @@ at launch and on foreground return without switching viewers. A
 Plex Home member uses their own portrait, not the server owner's. Profile
 photos carry through to the PIN prompt; a missing picture never blocks selection.
 Mac profile, parental and Plex Home PINs use four masked slots in one secure
-field. Silo doesn't report a PIN length, so its field expands as you type and
+field. The insertion point blinks inside the active slot. Silo doesn't
+report a PIN length, so its field expands as you type and
 switches to standard secure entry beyond eight characters.
 Nested sign-in screens use the top-left Back button. From a PIN prompt it
 returns to the server profile picker; from the picker it returns to server
@@ -124,6 +127,10 @@ uses port 8090; enter a custom port or reverse proxy path manually.
 Jellyfin offers Quick Connect or a password. Quick Connect, Plex and Silo
 show the time left in a ring beside the sign-in code. Emby Connect opens the PIN
 page in a browser or by QR; enter the code there, then choose a linked server.
+
+Home uses the shared Home row loading state. Pending rails reserve the same
+card widths and artwork shapes as loaded rails. Refreshes keep existing cards
+visible, and confirmed empty rows do not leave placeholders behind.
 
 Home and Details use the same Play or Resume button, with native Liquid
 Glass on macOS 26 and later. For a catalog-only Watchlist slide, Mac checks
@@ -184,6 +191,8 @@ Wide detail heroes place cast and director credits beside the actions, with
 studio and source information for anime. Narrow windows keep the actions and
 let badges wrap rather than shrinking them.
 
+Press Escape to go back in the current stack. An open prompt or editor
+handles Escape first. Media details animate both on entry and on return.
 Sidebar and Settings selections crossfade the content pane. Each sidebar
 destination keeps its own navigation history. You can leave an album or a
 See All grid and return to it without pressing Back first. Reduce Motion
@@ -368,6 +377,11 @@ sign-ins need permission to upload. Local files, downloads, device preferences,
 and generated SSH private keys stay on the Mac. Plex Home grants are resolved
 locally. Turning sync off does not erase the household.
 
+To restore Seerr, enable iCloud Sync on both devices and approve the
+Seerr sign-in on the source device. Both devices need a build that supports
+Seerr sync. API keys follow the matching non-Kids profile. Browser sessions
+stay on the device where you signed in.
+
 In **Device Setup**, choose **Import Setup** or **Send Setup** and scan the
 displayed QR code on the other device. Nearby devices and manual codes also
 work. On Mac, **Open Setup Invitation** accepts a pasted Plozz link or a saved
@@ -388,7 +402,10 @@ hosted tests never construct a CloudKit container.
 per profile. **Metadata Providers** controls household provider order, the
 optional Keychain-backed TMDB key and cache budgets. Library artwork remains
 the fallback when an online lookup fails. **App Navigation** changes sidebar
-visibility and order without granting library access.
+visibility and order without granting library access. Drag a shortcut by
+its handle to reorder it, or choose **Move Up** or **Move Down** from its
+context menu. Library rows show the server and user only when more than
+one account contributes libraries.
 
 Libraries open in Browse unless a saved tab order selects another mode.
 Recommended uses the same library-scoped history, recommendations and recent
@@ -475,6 +492,8 @@ history in memory; an empty response or lost access cannot.
 At launch the Mac can restore library tiles and Recently Added from a
 credential-free snapshot for the same profile, authorized accounts and
 library selection. Continue Watching always starts from live history.
+During refresh, each server's existing titles stay visible until that
+server responds, unless access is revoked.
 Use the heading chevron on longer rows to browse, sort or filter the row.
 Settings > Edit Home controls featured titles separately from the rows below.
 Choose specific libraries for Random, or select one or more collections.
@@ -585,7 +604,17 @@ Continue Watching, Recently Added, Watchlist and random picks from enabled
 libraries. The selected title stays in place while it remains in the lineup.
 Home resolves the preferred backdrop or its fallback before sliding and keeps
 the same image when the slide lands.
-Use **Toggle Sidebar** or Control-Command-S to hide or show the sidebar.
+Close, minimize and fullscreen stay in the top-left corner and show their
+colors on hover. Use **Toggle Sidebar** beside them or Control-Command-S
+to hide or pin the sidebar.
+When hidden, move the pointer to the left edge of the window to reveal
+the sidebar over the current page at its last pinned width. Move away to
+dismiss it without resizing the page, or pin it in place. The panel stays
+visible as the page moves aside, unless Reduce Motion skips the transition.
+Search stays centered in the window as the sidebar opens and closes.
+The window buttons show their colors on hover. Use Filter to the right
+of Search to narrow Discover.
+Drag shortcuts in the sidebar to change their order for the current profile.
 In fullscreen, move the pointer to the top edge to reveal the toolbar.
 Below the sidebar divider, the gear opens Settings (Command-comma) and
 the profile picture opens profile and server actions.
@@ -633,7 +662,7 @@ you can request it, and a clock means it's already requested. The card
 announces the same status. Rendering a row doesn't make per-title permission
 requests; Seerr checks permissions again before submission.
 
-With Seerr connected, open **My Requests** or an individual result to check
+With Seerr connected, open an individual result to check
 status or request a title. In the top-right toolbar, **Season Requests**
 opens a list of missing, requested and available seasons. Open a library
 season to check for missing episodes. **Downloads** opens a separate list
@@ -750,9 +779,9 @@ playlist item** is independent of both episode autoplay and tab visibility.
 Cancelling a version choice when switching titles keeps the current video,
 playlist position and open drawer intact.
 
-Auto-hide delay applies on playback start and resume, and on pause if
-enabled. With zero delay and auto-hide enabled, video starts without
-laying out the transport. Reopening or using the controls gives at least
+With auto-hide enabled, video starts with the controls hidden. Move the
+pointer to show them. The delay applies on resume and, if enabled, on
+pause. Reopening or using the controls gives at least
 four seconds after the last interaction. An open drawer or menu keeps
 the controls visible.
 

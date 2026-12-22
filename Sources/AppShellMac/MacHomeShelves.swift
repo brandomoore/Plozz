@@ -247,16 +247,22 @@ extension MacLibrary {
         }
     }
 
-    func homePresentations(saved: [MediaItem], issues: [HomeSectionIssue]? = nil) -> [HomePresentationRow] {
+    func homePresentations(saved: [MediaItem], issues: [HomeSectionIssue]? = nil,
+                           loadingRows: Set<HomeRowKind> = []) -> [HomePresentationRow] {
         let visibility = home.visibility
         let libraries = homeLibraries
         var content = HomeContent(continueWatching: continuing, latest: recent, watchlist: saved, libraries: libraries,
                                   mergeLibraries: visibility.mergeLibrariesOnHome, librarySections: shelves.groups(for: libraries),
                                   serverRows: shelves.serverRows)
         content.sectionIssues = issues ?? homeIssues
+        // HomeRow replaces pending items. Keep cached and progressively published cards instead.
+        var pending = loadingRows
+        if !continuing.isEmpty { pending.remove(.continueWatching) }
+        if !recent.isEmpty { pending.remove(.recentlyAdded) }
+        if !saved.isEmpty { pending.remove(.watchlist) }
         let rows = HomeRow.rows(for: content, isLibraryVisible: visibility.isEnabled,
                                 isLibraryTileVisible: visibility.isVisibleOnHome,
-                                isGlobalRowEnabled: visibility.isGlobalRowEnabled)
+                                isGlobalRowEnabled: visibility.isGlobalRowEnabled, loadingRows: pending)
         return HomePresentationRow.resolve(rows: rows, content: content, visibility: visibility, upcoming: homeReleases,
                                            presentation: homePresentation.settings, accounts: customRowAccounts)
     }

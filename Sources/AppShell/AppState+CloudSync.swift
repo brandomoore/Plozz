@@ -9,6 +9,7 @@ import FeatureSyncSetup
 import FeatureSyncCloud
 import FeatureWatchlistCore
 import FeatureLiveTVCore
+import SeerService
 
 // MARK: - CloudSyncUIModel
 //
@@ -147,6 +148,17 @@ extension AppState {
         var channels = [mediaChannel, trackerTokenChannel]
         channels.append(appState.providerCredentialSync.channel(
             stateFileURL: syncDir.appendingPathComponent("cloud-provider-credentials-v1.sealed")))
+        appState.seerService.onConnectionsChanged = { [weak appState] in appState?.scheduleCloudPublish() }
+        channels.append(appState.providerCredentialSync.seerChannel(SeerCredentialSync(roster: { [weak appState] in
+            guard let profiles = appState?.profilesModel, !profiles.managementRequiresParentalPIN else { return [] }
+            return try profiles.confirmedSourceRoster()
+        }, restored: { [weak appState] ids in
+            guard let appState, ids.contains(appState.profilesModel.activeProfileID) else { return }
+            Task {
+                guard appState.isActiveProfileAuthorized, ids.contains(appState.profilesModel.activeProfileID) else { return }
+                await appState.seerService.reloadConnection()
+            }
+        }), in: syncDir))
         channels.append(Self.makeLiveTVSyncChannel(
             bridge: appState.liveTVPortableSync,
             stateFileURL: syncDir.appendingPathComponent("cloud-live-tv-state-v1.json")

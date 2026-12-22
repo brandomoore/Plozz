@@ -211551,6 +211551,7 @@
       }
     },
     "Applies when playback starts or resumes. Controls you reopen stay visible for %@." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -211783,6 +211784,7 @@
       }
     },
     "Applies when playback starts, resumes or pauses. Controls you reopen stay visible for %@." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -237628,6 +237630,7 @@
       }
     },
     "Available Now" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -593617,6 +593620,7 @@
       }
     },
     "Hide Watched" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -745392,6 +745396,7 @@
       }
     },
     "My Requests" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {

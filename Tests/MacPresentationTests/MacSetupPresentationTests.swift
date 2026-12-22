@@ -256,6 +256,59 @@ final class MacSetupPresentationTests: XCTestCase {
         }
     }
 
+    func testBlackAndLightStayInSyncAcrossProfileAndSettingsChanges() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let session = MacSession(defaults: defaults, initialVolume: 0)
+        session.restore { AccountStore(secureStore: InMemorySecureStore()) }
+        let original = try XCTUnwrap(session.viewer)
+        original.appearance.theme = .pureBlack
+        session.addProfile(named: "Guest")
+        let guest = try XCTUnwrap(session.viewer)
+        XCTAssertNotEqual(guest.profileID, original.profileID)
+        guest.appearance.theme = .light
+
+        // Keep both hosts alive, with opposite inherited schemes, so a stale scene
+        // value cannot accidentally agree with the palette on both transitions.
+        let main = offscreenWindow(size: .init(width: 900, height: 620))
+        let settings = offscreenWindow(size: .init(width: 800, height: 650))
+        defer { settings.close(); main.close() }
+        let root = NSHostingView(rootView: MacRootView(session: session)
+            .defaultAppStorage(defaults).environment(\.colorScheme, .light))
+        let controls = NSHostingView(rootView: MacPlaybackSettings(session: session)
+            .defaultAppStorage(defaults).environment(\.locale, Locale(identifier: "en_US"))
+            .environment(\.colorScheme, .dark).environment(\._accessibilityReduceMotion, true))
+        root.sizingOptions = []
+        controls.sizingOptions = []
+        main.contentView = root
+        settings.contentView = controls
+        main.orderBack(nil)
+        settings.orderBack(nil)
+
+        func check(_ theme: AppTheme, route: String) async throws {
+            let appearance: NSAppearance.Name = theme == .light ? .aqua : .darkAqua
+            try await waitFor("Window appearance did not follow \(route) to \(theme)") {
+                session.appearance?.theme == theme && main.appearance?.name == appearance
+                    && settings.appearance?.name == appearance
+            }
+            _ = try await renderedPoint("Gradient Backgrounds", in: controls, capture: "\(route)-\(theme.rawValue)")
+            try captureControl(renderedShelf(root), name: "Main-\(route)-\(theme.rawValue)")
+        }
+
+        try await waitFor("Initial Light appearance did not reach both windows") {
+            main.appearance?.name == .aqua && settings.appearance?.name == .aqua
+        }
+        session.select(profile: original.profileID)
+        try await check(.pureBlack, route: "Profile")
+        session.select(profile: guest.profileID)
+        try await check(.light, route: "Profile")
+        try click(settings, at: await renderedPoint("Black", in: controls))
+        try await check(.pureBlack, route: "Settings")
+        try click(settings, at: await renderedPoint("Light", in: controls))
+        try await check(.light, route: "Settings")
+    }
+
     func testCompactBackgroundUsesTheSameMeshScaleAsHome() throws {
         func renderBackground(_ size: CGSize) throws -> NSBitmapImageRep {
             let host = NSHostingView(rootView: MacPageBackground()
@@ -387,21 +440,46 @@ final class MacSetupPresentationTests: XCTestCase {
         await Task.yield()
         try await waitFor("Clicking a PIN slot should focus the editor") { window.firstResponder is NSTextView }
         let editor = try XCTUnwrap(window.firstResponder as? NSTextView)
+        func slotCaret(in view: NSView) -> NSTextInsertionIndicator? {
+            guard view !== editor else { return nil }
+            if let caret = view as? NSTextInsertionIndicator { return caret }
+            for child in view.subviews {
+                if let caret = slotCaret(in: child) { return caret }
+            }
+            return nil
+        }
+        func captureCaret(_ name: String, expectedX: CGFloat) async throws {
+            try await waitFor("PIN caret did not follow the focused slot: \(name)") {
+                host.layoutSubtreeIfNeeded()
+                guard let caret = slotCaret(in: host) else { return false }
+                return abs(caret.convert(caret.bounds, to: host).midX - expectedX) < 1
+            }
+            let caret = try XCTUnwrap(slotCaret(in: host))
+            // Capture the visible phase without racing the system blink interval.
+            caret.displayMode = .visible
+            defer { caret.displayMode = .automatic }
+            try attach(renderedShelf(host), name: name)
+        }
+        try await captureCaret("PIN-empty", expectedX: 161)
         let initialWidth = editor.bounds.width
         editor.insertText("012345", replacementRange: editor.selectedRange())
         try await waitFor("A longer Silo PIN should expand the row") {
             entry.value == "012345" && editor.bounds.width > initialWidth
         }
-        try attach(renderedShelf(host), name: "PIN-six")
+        try await captureCaret("PIN-six", expectedX: 355)
         editor.deleteBackward(nil)
         try await waitFor("Delete should remove one digit") { entry.value == "01234" }
         editor.insertText("6789", replacementRange: editor.selectedRange())
         try await waitFor("Long server PIN was truncated") { entry.value == "012346789" }
         XCTAssertTrue(window.firstResponder === editor)
+        try await waitFor("Standard secure entry should use only its own caret") { slotCaret(in: host) == nil }
         editor.selectAll(nil)
         editor.insertText("02", replacementRange: editor.selectedRange())
         try await waitFor("Replacement must return to four slots") { entry.value == "02" && editor.bounds.width == initialWidth }
-        try attach(renderedShelf(host), name: "PIN-partial")
+        try await captureCaret("PIN-partial", expectedX: 253)
+        editor.deleteBackward(nil)
+        try await waitFor("Delete did not move the PIN back one slot") { entry.value == "0" }
+        try await captureCaret("PIN-after-delete", expectedX: 207)
     }
 
     func testFixedPINRejectsInvalidPasteWithoutTruncatingToAnAcceptedCode() async throws {
@@ -6571,8 +6649,8 @@ final class MacSetupPresentationTests: XCTestCase {
             try attach(image, name: name)
             XCTAssertEqual(CGFloat(image.pixelsHigh) / scale, window.frame.height, accuracy: 1)
         }
-        try await waitFor("The native toolbar did not load") {
-            window.toolbar?.isVisible == true && window.toolbar?.visibleItems?.contains { $0.label == "Toggle Sidebar" } == true
+        try await waitFor("The sidebar did not take over window controls") {
+            window.standardWindowButton(.closeButton)?.isHidden == true
         }
         try await waitFor("The app root did not display the fixture artwork") {
             library.loaded && library.continuing.count == 3 && library.continuing.contains {
@@ -6581,17 +6659,12 @@ final class MacSetupPresentationTests: XCTestCase {
             }
         }
         let split = try XCTUnwrap(firstView(NSSplitView.self, in: controller.view))
-        func pressToolbar(_ title: String) throws {
-            let items = try XCTUnwrap(window.toolbar?.visibleItems)
-            let item = try XCTUnwrap(items.first { $0.label == title }, "Visible toolbar: \(items.map(\.label))")
-            XCTAssertTrue(item.isEnabled)
-            if let action = item.action {
-                XCTAssertTrue(NSApp.sendAction(action, to: item.target, from: item))
-            } else {
-                let view = try XCTUnwrap(item.view)
-                let rect = view.convert(view.bounds, to: nil)
-                try queueClick(window, at: CGPoint(x: rect.midX, y: rect.midY))
-            }
+        func toggleSidebar() throws {
+            let shortcut = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero,
+                modifierFlags: [.control, .command], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber, context: nil, characters: "\u{13}",
+                charactersIgnoringModifiers: "s", isARepeat: false, keyCode: 1))
+            XCTAssertTrue(window.performKeyEquivalent(with: shortcut))
         }
         let sidebar = try XCTUnwrap(split.arrangedSubviews.first)
         let table = try XCTUnwrap(firstView(NSTableView.self, in: sidebar))
@@ -6625,8 +6698,8 @@ final class MacSetupPresentationTests: XCTestCase {
                 window.setContentSize(.init(width: width, height: width == 760 ? 480 : 800))
                 await Task.yield()
                 try await waitFor("Sidebar did not settle after resizing", until: sidebarExpanded)
-                let labels = try XCTUnwrap(window.toolbar?.items.map(\.label))
-                XCTAssertTrue(Set(labels).isDisjoint(with: ["Upcoming", "Customize Home", "Refresh"]))
+                let labels = window.toolbar?.items.map(\.label) ?? []
+                XCTAssertTrue(Set(labels).isDisjoint(with: ["Toggle Sidebar", "Upcoming", "Customize Home", "Refresh"]))
                 try await capture("WindowHome-\(mode)-\(width)", in: window)
                 // The window bitmap omits AppKit's separately composited glass sidebar.
                 let rows = table.visibleRect
@@ -6651,20 +6724,18 @@ final class MacSetupPresentationTests: XCTestCase {
                     try await waitFor("Next did not reveal the whole last card") { rail.contentView.bounds.minX >= endX - 1 }
                     try await attach(compositedFixture(window), name: "Paged-\(mode)-760")
                     let pagedRect = rail.convert(rail.bounds, to: nil)
-                    try click(window, at: .init(x: pagedRect.minX + 30, y: pagedRect.midY))
+                    // The scroll view extends behind the pinned sidebar; its leading arrow does not.
+                    let sidebarEdge = sidebar.convert(sidebar.bounds, to: nil).maxX
+                    try click(window, at: .init(x: max(pagedRect.minX, sidebarEdge) + 30, y: pagedRect.midY))
                     try await waitFor("Previous did not restore the first card") { abs(rail.contentView.bounds.minX - initialX) < 1 }
                     XCTAssertNil(session.player)
                     page.documentView?.scroll(top)
                     try await waitFor("Home did not return to the hero") { abs(page.contentView.bounds.minY - top.y) < 1 }
                 }
-                if scheme == .light && width == 760 {
-                    let shortcut = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero,
-                        modifierFlags: [.control, .command], timestamp: ProcessInfo.processInfo.systemUptime,
-                        windowNumber: window.windowNumber, context: nil, characters: "\u{13}",
-                        charactersIgnoringModifiers: "s", isARepeat: false, keyCode: 1))
-                    XCTAssertTrue(window.performKeyEquivalent(with: shortcut))
+                if width == 1240 {
+                    try queueClick(window, at: .init(x: 111, y: window.frame.height - 26))
                 } else {
-                    try pressToolbar("Toggle Sidebar")
+                    try toggleSidebar()
                 }
                 try await waitFor("Sidebar didn't collapse") { split.isSubviewCollapsed(sidebar) }
                 try await capture("WindowWide-\(mode)-\(width)", in: window)
@@ -6681,7 +6752,7 @@ final class MacSetupPresentationTests: XCTestCase {
                     try await waitFor("Home didn't scroll back") { abs(scroll.contentView.bounds.minY - initial.y) < 1 }
                     try await capture("WindowRestored-dark-760", in: window)
                 }
-                try pressToolbar("Toggle Sidebar")
+                try toggleSidebar()
                 try await waitFor("Sidebar didn't reopen", until: sidebarExpanded)
             }
             try await moveToDestination(1)

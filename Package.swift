@@ -640,7 +640,7 @@ let package = Package(
             name: "CloudSyncRuntime",
             dependencies: [
                 "CoreModels", "CoreNetworking", "CoreSecureStore", "FeatureAuthCore", "FeatureSyncCloud",
-                "FeatureLiveTVCore", "FeatureWatchlistCore", "FeatureSyncSetup", "ProviderSilo", "TraktService"
+                "FeatureLiveTVCore", "FeatureWatchlistCore", "FeatureSyncSetup", "ProviderSilo", "TraktService", "SeerService"
             ]
         ),
 
@@ -1186,7 +1186,7 @@ let package = Package(
         .testTarget(
             name: "AppRuntimeTests",
             dependencies: [
-                "CloudSyncRuntime",
+                "CloudSyncRuntime", "SeerService",
                 "AppRuntime", "TrackerRuntime", "CoreModels", "FeatureAuthCore", "CrashReporting", "FeatureHomeCore", "FeatureSearchCore",
                 .target(name: "FeatureHome", condition: .when(platforms: [.tvOS])),
                 "FeatureSyncCloud", "MediaTransportCore", "ProviderShare", "TestSupportPerformance", "TestSupportNetworking"

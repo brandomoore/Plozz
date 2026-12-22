@@ -252,7 +252,9 @@ struct MacSeriesBrowser<Route: Hashable>: View {
                 .padding(.horizontal, MacDetail.pageInset)
                 switch model.episodes {
                 case .idle, .loading:
-                    ProgressView("Loading episodes…").frame(maxWidth: .infinity, minHeight: 120)
+                    MacCardRail(title: Text("Episodes"), customTitle: nil, preferredWidth: 260, showsHeading: false,
+                                loadingCard: .init(layout: .episode)) { _ in EmptyView() }
+                        .accessibilityElement(children: .ignore).accessibilityLabel("Loading episodes…")
                 case .failed(let error):
                     HStack {
                         Text(error.userMessage)
@@ -342,6 +344,10 @@ struct MacSeasonTabStyle: ButtonStyle {
     }
 }
 
+enum MacEpisodeLayout {
+    static func aspect(showsLabels: Bool) -> CGFloat { showsLabels ? 1.3 : 16 / 9 }
+}
+
 private struct MacSeriesEpisodeCard<Route: Hashable>: View {
     @Environment(MacSession.self) private var session
     @State private var download: MacDownloadRequest?
@@ -361,7 +367,7 @@ private struct MacSeriesEpisodeCard<Route: Hashable>: View {
         let showsLabels = session.viewer?.cards.captions.showsLabels(in: .episodes) != false
         Button { play(false) } label: {
             ZStack(alignment: .bottomLeading) {
-                Color.clear.aspectRatio(showsLabels ? 1.3 : 16 / 9, contentMode: .fit)
+                Color.clear.aspectRatio(MacEpisodeLayout.aspect(showsLabels: showsLabels), contentMode: .fit)
                 VStack(alignment: .leading, spacing: 6) {
                     if showsLabels { caption(title) }
                     EpisodeWatchStatePill(item: episode, showsWatched: false, showsBackground: false,

@@ -58,6 +58,7 @@ public final class SeerService {
     @ObservationIgnored private var destinationContinuation: CheckedContinuation<UUID?, Never>?
     @ObservationIgnored private var profileSource: (() -> Profile)?
     @ObservationIgnored private var accountConnectionStore: SeerAccountConnectionStoring = InMemorySeerAccountConnectionStore()
+    @ObservationIgnored public var onConnectionsChanged: () -> Void = {}
     @ObservationIgnored public var loginOptions: () -> [SeerLoginOption] = { [] }
     @ObservationIgnored public var embyUsernames: () -> [String] = { [] }
     @ObservationIgnored public var suggestedAddresses: () async throws -> [URL] = { [] }
@@ -636,6 +637,7 @@ public final class SeerService {
     private func persist(_ state: SeerProfileConnections) throws {
         guard let activeProfileID else { throw AppError.unauthorized }
         try accountConnectionStore.save(state, profileID: activeProfileID)
+        onConnectionsChanged()
         storageFailure = nil
         profileConnections = state
         _ = beginConnectionIntent()

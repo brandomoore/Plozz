@@ -1093,7 +1093,7 @@ public final class MacSession {
             guard selectableProfiles.contains(where: { $0.id == profileID }) else { return }
             if roster.count > 1, try profiles.readActiveAccountIDs(forProfile: profileID) == nil,
                try requiresExplicitMembership(roster) { return }
-            try activate(profileID)
+            try activate(profileID, restoring: true)
         } catch {
             store = nil
             // Restoration validates local membership before any provider request.
@@ -1130,7 +1130,7 @@ public final class MacSession {
     }
 
     private func activate(_ id: String, preferring accountID: String? = nil, verified: UnlockRequest? = nil,
-                          resolved: MacPlexHome.Switch? = nil) throws {
+                          resolved: MacPlexHome.Switch? = nil, restoring: Bool = false) throws {
         guard let store, player == nil else { throw AppError.accessRestricted }
         var current = try profiles.readProfiles()
         try validateHousehold(current)
@@ -1184,6 +1184,12 @@ public final class MacSession {
         let mapped = members.filter {
             target.homeUserBinding(forPlexAccount: $0.id) != nil || ($0.server.provider == .plex &&
                 (target.pendingIdentityAccountIDs.contains($0.id) || target.plexHomeImportIdentity?.ownerUserID == $0.userID))
+        }
+        // A Plex Home binding can arrive before its server sign-in. Keep the
+        // validated household available to sync without opening an owner session.
+        if restoring, target.playsAsPINProtectedPlexUser, mapped.isEmpty {
+            PlozzLog.auth.info("Mac Plex Home profile awaiting server sign-in; showing profile picker")
+            return
         }
         guard mapped.allSatisfy({ $0.server.provider == .plex }),
               !target.playsAsPINProtectedPlexUser || !mapped.isEmpty,
@@ -2731,6 +2737,7 @@ public struct MacRootView: View {
                         MacOfflineBrowser(library: library)
                     } else {
                         MacBrowser(library: library)
+                            .preference(key: SidebarWindowControls.self, value: true)
                             .modifier(MacAmbientScope(session: session, library: library))
                             .modifier(MacLiveGuideLifecycle(library: library))
                             .modifier(MacHomeReleaseLifecycle(library: library))
@@ -2906,13 +2913,22 @@ public struct MacRootView: View {
         .macAppearance(session.appearance)
         .macAppearancePreferences(session.viewer)
         .macAppLanguage(session.viewer?.appLanguage)
-        .background(MacPlaybackWindow(session: session, hideBrowserToolbar: session.player?.isMusic == false || musicDock.presented != nil))
+        .backgroundPreferenceValue(SidebarWindowControls.self) { sidebar in
+            MacPlaybackWindow(session: session, sidebarControls: sidebar,
+                              hideBrowserToolbar: session.player?.isMusic == false || musicDock.presented != nil)
+        }
         .windowToolbarFullScreenVisibility(.onHover)
     }
 }
 
+private struct SidebarWindowControls: PreferenceKey {
+    static let defaultValue = false
+    static func reduce(value: inout Bool, nextValue: () -> Bool) { value = value || nextValue() }
+}
+
 private struct MacPlaybackWindow: NSViewRepresentable {
     let session: MacSession
+    let sidebarControls: Bool
     let hideBrowserToolbar: Bool
 
     func makeNSView(context: Context) -> WindowObserver {
@@ -2922,12 +2938,18 @@ private struct MacPlaybackWindow: NSViewRepresentable {
     }
 
     func updateNSView(_ view: WindowObserver, context: Context) {
+        view.sidebarControls = sidebarControls
         view.hideBrowserToolbar = hideBrowserToolbar
     }
 
     final class WindowObserver: NSView {
         private weak var hiddenToolbar: NSToolbar?
         weak var session: MacSession?
+        var sidebarControls = false {
+            didSet {
+                if oldValue != sidebarControls { Task { @MainActor [weak self] in self?.updateChrome() } }
+            }
+        }
         var hideBrowserToolbar = false {
             didSet {
                 // SwiftUI reconciles the split view's toolbar at the end of its view update.
@@ -2937,6 +2959,7 @@ private struct MacPlaybackWindow: NSViewRepresentable {
 
         override func viewWillMove(toWindow newWindow: NSWindow?) {
             restoreToolbar()
+            if sidebarControls { setTitlebarButtonsHidden(false) }
             NotificationCenter.default.removeObserver(self, name: NSWindow.didExitFullScreenNotification, object: window)
             super.viewWillMove(toWindow: newWindow)
         }
@@ -2951,16 +2974,22 @@ private struct MacPlaybackWindow: NSViewRepresentable {
         }
 
         @objc private func updateChrome() {
-            guard hideBrowserToolbar, let window else { restoreToolbar(); return }
+            guard let window else { return }
             // SwiftUI's .toolbar(.hidden) hides the entire titlebar in a Window scene,
             // including the traffic lights. Hide only the browser's NSToolbar.
-            if let toolbar = window.toolbar, toolbar.isVisible {
+            if !hideBrowserToolbar {
+                restoreToolbar()
+            } else if let toolbar = window.toolbar, toolbar.isVisible {
                 hiddenToolbar = toolbar
                 toolbar.isVisible = false
             }
-            guard !window.styleMask.contains(.fullScreen) else { return }
+            setTitlebarButtonsHidden(sidebarControls && !hideBrowserToolbar)
+        }
+
+        private func setTitlebarButtonsHidden(_ hidden: Bool) {
+            guard let window, !window.styleMask.contains(.fullScreen) else { return }
             for kind in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
-                if let button = window.standardWindowButton(kind), button.isHidden { button.isHidden = false }
+                if let button = window.standardWindowButton(kind), button.isHidden != hidden { button.isHidden = hidden }
             }
         }
 
@@ -3031,6 +3060,21 @@ struct MacVersionChoice: View {
     }
 }
 
+private struct MacPINInsertionPoint: NSViewRepresentable {
+    let color: Color
+
+    func makeNSView(context: Context) -> NSTextInsertionIndicator {
+        let indicator = NSTextInsertionIndicator()
+        indicator.automaticModeOptions = []
+        indicator.displayMode = .automatic
+        return indicator
+    }
+
+    func updateNSView(_ indicator: NSTextInsertionIndicator, context: Context) {
+        indicator.color = NSColor(color)
+    }
+}
+
 struct MacPINField: View {
     let label: LocalizedStringResource
     @Binding var pin: String
@@ -3057,6 +3101,9 @@ struct MacPINField: View {
                 .tint(segmented ? Color.clear : palette.accent)
                 .focusEffectDisabled(segmented)
                 .focused($focused)
+                // Keep the native editor hit-testable while suppressing AppKit's
+                // fallback insertion color, which can ignore a clear tint.
+                .opacity(segmented ? 0.02 : 1)
                 .onChange(of: pin) { previous, value in
                     guard !variableLength else { return }
                     if value.count > ProfileLock.pinLength || !value.allSatisfy({ $0.isASCII && $0.isNumber }) {
@@ -3081,6 +3128,11 @@ struct MacPINField: View {
                                     }
                                     .overlay {
                                         if index < pin.count { Circle().fill(palette.primaryText).frame(width: 10, height: 10) }
+                                        if active {
+                                            MacPINInsertionPoint(color: palette.primaryText)
+                                                .frame(width: 2, height: 22)
+                                                .offset(x: index < pin.count ? 10 : 0)
+                                        }
                                     }
                                     .frame(width: 38, height: 44)
                             }
@@ -3377,6 +3429,7 @@ public struct MacPlaybackSettings: View {
         .macMediaPreferences(session.viewer)
         .scrollContentBackground(.hidden)
         .background { MacPageBackground(settings: true) }
+        .macContentScheme()
         .macAppearance(session.appearance)
         .macAppearancePreferences(session.viewer)
         .macAppLanguage(session.viewer?.appLanguage)
@@ -3863,9 +3916,9 @@ private struct MacControlsDelay: View {
             }
             Group {
                 if mode == .whilePlayingOrPaused {
-                    Text("Applies when playback starts, resumes or pauses. Controls you reopen stay visible for \(manualDelay).")
+                    Text("Applies when you pause or resume. Controls you open stay visible for \(manualDelay).")
                 } else {
-                    Text("Applies when playback starts or resumes. Controls you reopen stay visible for \(manualDelay).")
+                    Text("Applies when you resume playback. Controls you open stay visible for \(manualDelay).")
                 }
             }
             .font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)

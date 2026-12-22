@@ -10,6 +10,7 @@ import FeatureSyncSetup
 import FeatureSyncCloud
 import FeatureWatchlistCore
 import FeatureLiveTVCore
+import SeerService
 import UIKit
 
 // MARK: - PlozziOSAppModel + CloudKit config auto-sync
@@ -107,6 +108,19 @@ extension PlozziOSAppModel {
         var channels = [mediaChannel, trackerTokenChannel]
         channels.append(model.providerCredentialSync.channel(
             stateFileURL: syncDir.appendingPathComponent("cloud-provider-credentials-v1.sealed")))
+        model.seerService.onConnectionsChanged = { [weak model] in model?.scheduleCloudPublish() }
+        channels.append(model.providerCredentialSync.seerChannel(SeerCredentialSync(enabled: {
+            SyncSetupFeatureFlag().allowsAutomaticSync && !OfflineMode.shared.isEnabled
+        }, roster: { [weak model] in
+            guard let model, !model.managementRequiresParentalPIN else { return [] }
+            return try model.profiles.confirmedSourceRoster()
+        }, restored: { [weak model] ids in
+            guard let model, ids.contains(model.profiles.activeProfileID) else { return }
+            Task {
+                guard model.isActiveProfileAuthorized, ids.contains(model.profiles.activeProfileID) else { return }
+                await model.seerService.reloadConnection()
+            }
+        }), in: syncDir))
         channels.append(Self.makeLiveTVSyncChannel(
             bridge: model.liveTVPortableSync,
             stateFileURL: syncDir.appendingPathComponent("cloud-live-tv-state-v1.json")

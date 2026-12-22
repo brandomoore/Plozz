@@ -644,7 +644,7 @@ private struct PlozziOSSearchResultRow: View {
         let hidesStatus = spoilers.shouldHideThumbnail(for: item)
         let libraryMark = playback.visibleLibraryMark(hidesStatus: hidesStatus, seerConnected: seerConnected)
         let countLabel = playback.episodeCountAccessibilityLabel(enabled: showsEpisodeCount, hidesStatus: hidesStatus)
-        let width = regular ? (metrics.posterWidth * 0.8).rounded() : (56 * metrics.scale).rounded()
+        let width = regular ? CardGeometry.searchPosterWidth(for: metrics.posterWidth) : (56 * metrics.scale).rounded()
         let posterMetrics = metrics.fittingPosterIndicators(toWidth: width)
         let markLayout = posterMetrics.posterLibraryMarkLayout(badgeInset: metrics.cardInset)
         let cornerRadius = regular ? metrics.posterArtworkCornerRadius : markLayout.diameter / 2 + markLayout.inset

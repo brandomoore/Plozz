@@ -1415,14 +1415,15 @@ public actor CloudConfigSyncService {
     // context, and `.value` preserves the caller's ordering/awaiting semantics.
     var initialSetupZoneIDs: [CKRecordZone.ID] {
         let schemas: [CloudSyncSchemaDescriptor] = [
-            config.schema, .providerCredentialsV1, .liveTVSourcesV1
+            config.schema, .providerCredentialsV1, .seerCredentialsV1, .liveTVSourcesV1
         ].map { $0.scoped(to: config.installation) }
         return channels.filter { schemas.contains($0.schema) }.map { $0.schema.zoneID }
     }
 
     func initialSetupActivity(for zoneID: CKRecordZone.ID) -> InitialSetupRestorationActivity? {
         if zoneID == schema.zoneID { return .profilesAndSettings }
-        if zoneID == CloudSyncSchemaDescriptor.providerCredentialsV1.scoped(to: config.installation).zoneID {
+        if zoneID == CloudSyncSchemaDescriptor.providerCredentialsV1.scoped(to: config.installation).zoneID
+            || zoneID == CloudSyncSchemaDescriptor.seerCredentialsV1.scoped(to: config.installation).zoneID {
             return .servers
         }
         if zoneID == CloudSyncSchemaDescriptor.liveTVSourcesV1.scoped(to: config.installation).zoneID {
