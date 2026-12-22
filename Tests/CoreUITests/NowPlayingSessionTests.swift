@@ -6,6 +6,24 @@ import XCTest
 
 @MainActor
 final class NowPlayingSessionTests: XCTestCase {
+    #if os(tvOS)
+    func testPausedVideoOffersResumeWithoutAdvertisingAnotherPause() {
+        let session = NowPlayingSession()
+        session.activate(onCommand: { _ in }, onResigned: {})
+        defer { session.invalidate() }
+        let commands = MPRemoteCommandCenter.shared()
+        let video = [MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.video.rawValue]
+        session.publish(video, state: .playing, transport: .init())
+        XCTAssertTrue(commands.pauseCommand.isEnabled)
+        session.publish(video, state: .paused, transport: .init(canPause: false))
+        XCTAssertFalse(commands.pauseCommand.isEnabled)
+        XCTAssertTrue(commands.playCommand.isEnabled)
+        XCTAssertTrue(commands.togglePlayPauseCommand.isEnabled)
+        session.publish(video, state: .playing, transport: .init())
+        XCTAssertTrue(commands.pauseCommand.isEnabled)
+    }
+    #endif
+
     func testSpokenTransportUsesOnlyTheCurrentOwnersAdvertisedCommands() throws {
         let player = AVPlayer()
         player.isMuted = true

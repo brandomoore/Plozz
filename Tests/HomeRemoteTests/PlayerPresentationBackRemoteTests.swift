@@ -137,6 +137,19 @@ final class PlayerPresentationBackRemoteTests: XCTestCase {
         expect(app, "player-back-load-count", "0")
     }
 
+    func testPlayPauseResumesWhileTransportIsVisible() {
+        let app = launch()
+        defer { app.terminate() }
+        waitForLoadedSurface(app)
+        expect(app, "player-back-paused", "false")
+        XCUIRemote.shared.press(.playPause)
+        expect(app, "player-back-paused", "true")
+        expect(app, "player-back-controls", "true")
+        XCUIRemote.shared.press(.playPause)
+        expect(app, "player-back-paused", "false")
+        expect(app, "player-back-load-count", "1")
+    }
+
     func testMenuCancelsActualInitialVersionChoice() {
         let app = launch(extra: ["--player-back-versions"])
         defer { app.terminate() }

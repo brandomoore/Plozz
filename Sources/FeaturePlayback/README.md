@@ -2961,6 +2961,11 @@ hidden episode still; blur mode blurs only the artwork, not its numbered badge.
 
 ## Siri Remote input
 
+On Apple TV, paused video stops advertising Pause to Now Playing while Play
+and Toggle remain available when playback is allowed. A zero playback rate
+during buffering or seeking is not a viewer pause. Repeated Pause commands
+never toggle the video back to playing.
+
 `ScrubGestureInterpreter` routes upward and downward swipes through the same
 actions as the corresponding directional presses: Up reaches the track controls
 (or a pending Skip/Up Next affordance), and Down opens Info. Scrubbing locks after

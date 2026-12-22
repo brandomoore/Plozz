@@ -99,6 +99,7 @@ struct PlayerPresentationBackFixture: View {
             marker("player-back-phase", state.player?.phase == .ready ? "ready" : "pending")
             marker("player-back-make-count", String(state.makeCount))
             marker("player-back-load-count", String(state.engine.loadCount))
+            marker("player-back-paused", String(state.engine.isPaused))
             if let decision = state.engine.spatialDecision {
                 marker("player-spatial-boost-decision", String(decision))
             }

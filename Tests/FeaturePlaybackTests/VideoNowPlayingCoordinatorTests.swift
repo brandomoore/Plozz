@@ -44,6 +44,27 @@ final class VideoNowPlayingCoordinatorTests: XCTestCase {
         sut.end()
     }
 
+    #if os(tvOS)
+    func testRemotePauseAvailabilityFollowsIntentNotBuffering() {
+        let host = NowPlayingHostSpy()
+        host.nowPlayingReady = true
+        host.nowPlayingAdvancing = false
+        let publisher = VideoNowPlayingPublisherSpy()
+        let sut = makeCoordinator(host, publisher)
+        sut.begin(item: movie(), title: "Movie", subtitle: "", position: 0)
+        defer { sut.end() }
+        XCTAssertTrue(publisher.transport.canPause)
+        publisher.command?(.pause)
+        XCTAssertFalse(publisher.transport.canPause)
+        XCTAssertTrue(publisher.transport.canPlay)
+        publisher.command?(.pause)
+        XCTAssertEqual(host.playPauseCommands, [true])
+        publisher.command?(.togglePlayPause)
+        XCTAssertEqual(host.playPauseCommands, [true, false])
+        XCTAssertTrue(publisher.transport.canPause)
+    }
+    #endif
+
     func testUnknownDurationIsNeitherSeekableNorAssumedLive() {
         let host = NowPlayingHostSpy()
         host.nowPlayingReady = true

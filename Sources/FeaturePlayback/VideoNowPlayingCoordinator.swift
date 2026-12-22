@@ -31,6 +31,16 @@ protocol VideoNowPlayingHost: AnyObject {
 
 extension VideoNowPlayingHost {
     var nowPlayingArtworkPolicy: ArtworkPresentationPolicy { .init(area: .playback) }
+
+    var nowPlayingCanPause: Bool {
+        #if os(tvOS)
+        // MediaRemote can keep routing the Siri Remote button to Pause while it is enabled.
+        // Use intent, not the zero playback rate during a seek or buffering.
+        !nowPlayingPaused
+        #else
+        true
+        #endif
+    }
 }
 
 extension PlayerViewModel {
@@ -162,6 +172,7 @@ final class VideoNowPlayingCoordinator {
             state: host.nowPlayingPaused || !host.nowPlayingReady ? .paused : .playing,
             transport: NowPlayingTransport(
                 canPlay: host.nowPlayingCanPlay,
+                canPause: host.nowPlayingCanPause,
                 canSeek: host.nowPlayingReady && duration != nil,
                 hasNext: host.nowPlayingReady && host.nowPlayingCanPlay && host.nowPlayingNext != nil,
                 hasPrevious: host.nowPlayingReady && host.nowPlayingCanPlay && host.nowPlayingPrevious != nil,
@@ -206,7 +217,8 @@ final class VideoNowPlayingCoordinator {
         switch command {
         case .play:
             if host.nowPlayingCanPlay { host.nowPlayingSetPaused(false) }
-        case .pause: host.nowPlayingSetPaused(true)
+        case .pause:
+            if host.nowPlayingCanPause { host.nowPlayingSetPaused(true) }
         case .togglePlayPause:
             if !host.nowPlayingPaused || host.nowPlayingCanPlay {
                 host.nowPlayingSetPaused(!host.nowPlayingPaused)
