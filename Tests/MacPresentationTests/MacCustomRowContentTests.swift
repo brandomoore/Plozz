@@ -442,7 +442,8 @@ final class MacCustomRowContentTests: XCTestCase {
         }
         let entries = MacNavigationPlan(library: root).libraries
         XCTAssertEqual(entries.count, 2)
-        let grid = root.allLibrariesGrid(title: "All Libraries", entries: entries, session: session)
+        let grid = root.allLibrariesGrid(locale: Locale(identifier: "en_US"), entries: entries, session: session)
+        XCTAssertEqual(grid.title, "All Libraries")
         await grid.load()
         if grid.hasMore { await grid.load() }
         XCTAssertNil(grid.error)

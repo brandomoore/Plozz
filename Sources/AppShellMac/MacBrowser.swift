@@ -548,8 +548,7 @@ private struct MacAllLibraries: View {
     @State private var model: HomeRowBrowseModel?
 
     var body: some View {
-        let heading = library.viewer.navigation.libraryLayout.customNames[NavigationLibraryLayout.allLibrariesKey]
-            ?? AllLibrariesBrowse.title.macString(locale: locale)
+        let heading = library.allLibrariesHeading(locale: locale)
         Group {
             if let model { MacRowGrid(library: library, model: model).id(model.id) }
             else {
@@ -562,13 +561,18 @@ private struct MacAllLibraries: View {
         }
         .task(id: heading) {
             if let model, model.scopeIsCurrent, model.title == heading { return }
-            model = library.allLibrariesGrid(title: heading, entries: entries, session: session)
+            model = library.allLibrariesGrid(locale: locale, entries: entries, session: session)
         }
     }
 }
 
 extension MacLibrary {
-    func allLibrariesGrid(title: String, entries: [AggregatedLibrary], session: MacSession) -> HomeRowBrowseModel {
+    fileprivate func allLibrariesHeading(locale: Locale) -> String {
+        viewer.navigation.libraryLayout.customNames[NavigationLibraryLayout.allLibrariesKey]
+            ?? AllLibrariesBrowse.title.macString(locale: locale)
+    }
+
+    func allLibrariesGrid(locale: Locale, entries: [AggregatedLibrary], session: MacSession) -> HomeRowBrowseModel {
         let ids = Set(entries.map(\.accountID))
         let isCurrent: @MainActor @Sendable () -> Bool = { [weak self, weak session] in
             guard let self, let session, session.library === self, !session.switchingProfile,
@@ -580,7 +584,7 @@ extension MacLibrary {
             libraries: entries, in: customRowAccounts, identitySources: homeIdentitySources,
             identityRevision: trackers?.identityIndex.identityRevisionProvider ?? { @Sendable in 0 }
         )
-        let grid = HomeRowBrowseModel(title: title, loaders: [{ start, limit in
+        let grid = HomeRowBrowseModel(title: allLibrariesHeading(locale: locale), loaders: [{ start, limit in
             guard await isCurrent() else { throw CancellationError() }
             guard let provider else { throw AppError.notFound }
             let page = try await provider.items(in: AllLibrariesBrowse.containerID, kind: .unknown,
