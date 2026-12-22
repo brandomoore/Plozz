@@ -36,6 +36,7 @@ public struct PlayerTouchCardStrip: View {
     /// to this module, and exposing it would drag the transport's whole
     /// vocabulary into the app shells for no benefit.
     @State private var openPanel: PlayerControls.Category?
+    @State private var pendingTabRise: UUID?
     /// Required by the shared panels and deliberately inert here: nothing on a
     /// touch surface takes focus, so every control renders in its resting state.
     @FocusState private var focus: PlayerControls.FocusSlot?
@@ -53,13 +54,32 @@ public struct PlayerTouchCardStrip: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var cardCurve: Animation? {
-        if tabletop { return reduceMotion ? nil : .smooth(duration: 0.32) }
-        return .easeInOut(duration: 0.24)
+        tabletop && reduceMotion ? nil : .easeInOut(duration: 0.24)
+    }
+
+    private var panelTransition: AnyTransition {
+        .scale(scale: 0.94, anchor: .bottom).combined(with: .opacity)
     }
 
     private func setPanel(_ panel: PlayerControls.Category?) {
+        if tabletop, !reduceMotion, !isCardOpen, let panel {
+            let rise = UUID()
+            pendingTabRise = rise
+            withAnimation(cardCurve) {
+                openPanel = panel
+                isCardOpen = true
+            } completion: {
+                // A dismissal or a new opening can interrupt the rise.
+                guard pendingTabRise == rise else { return }
+                withAnimation(.easeOut(duration: 0.14)) {
+                    pendingTabRise = nil
+                }
+            }
+            return
+        }
         // Move the transport and the tab row in the same transaction.
         withAnimation(cardCurve) {
+            if panel == nil { pendingTabRise = nil }
             openPanel = panel
             if tabletop { isCardOpen = panel != nil }
         }
@@ -97,18 +117,19 @@ public struct PlayerTouchCardStrip: View {
                 .playerCameraSafeRow()
                 #endif
             if tabletop {
-                // Reveal the full-size card from the moving tab edge without reflowing its content.
+                // Reserve the space during the rise so inserting the card cannot move the tabs.
                 Color.clear
                     .frame(maxHeight: isCardOpen ? .infinity : 0)
                     .overlay(alignment: .top) {
-                        if let openPanel, isCardOpen {
-                            panel(openPanel).padding(.top, 8).transition(.opacity)
+                        if let openPanel, isCardOpen, pendingTabRise == nil {
+                            panel(openPanel).padding(.top, 8)
+                                .transition(reduceMotion ? .identity : panelTransition)
                         }
                     }
                     .mask(Rectangle().padding(.horizontal, -PlayerTouchLayout.horizontalInset))
             } else if let openPanel {
                 panel(openPanel)
-                    .transition(.scale(scale: 0.94, anchor: .bottom).combined(with: .opacity))
+                    .transition(panelTransition)
             }
         }
         .padding(.top, tabletop && isCardOpen ? 8 : 0)
