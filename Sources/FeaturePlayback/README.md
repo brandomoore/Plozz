@@ -455,8 +455,9 @@ reflection keeps colors distinct in the middle and diffuses at both edges
 as it fades into black. The image extends past the fade
 so the whole frame isn't compressed into the visible glow.
 While folding, the mirror can appear in unused space below the picture
-before the horizontal division activates. It extends farther as the hinge
-closes past 90 degrees and contracts, softens and dims toward flat.
+before the horizontal division activates. At 90 degrees it reaches the
+bottom edge. Closing farther shortens the bottom fade, while opening toward
+flat contracts, softens and dims the reflection.
 Only the active display division moves the picture and controls.
 Reduce Transparency leaves the lower background black. Flat
 and book layouts, inline previews and external displays keep their usual layout.

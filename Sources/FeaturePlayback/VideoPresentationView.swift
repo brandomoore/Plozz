@@ -749,8 +749,7 @@ final class VideoPresentationView: UIView {
         private let surroundingVisibility = CALayer()
         private lazy var tabletopFade: CAGradientLayer = {
             let fade = CAGradientLayer()
-            fade.locations = [0, 0.04, 0.1, 0.17, 0.24, 0.32, 0.4, 0.52, 0.62, 0.7, 0.76, 0.8, 1]
-            fade.colors = [CGFloat(0), 0.018, 0.15, 0.39, 0.57, 0.64, 0.59, 0.37, 0.17, 0.055, 0.009, 0, 0]
+            fade.colors = [CGFloat(0), 0.018, 0.15, 0.39, 0.57, 0.64, 0.64, 0.57, 0.41, 0.23, 0.07, 0]
                 .map { UIColor.white.withAlphaComponent($0).cgColor }
             return fade
         }()
@@ -879,7 +878,12 @@ final class VideoPresentationView: UIView {
                 let angle = min(CGFloat.pi, max(0, hingeAngle ?? .pi / 2))
                 let projection = angle >= .pi ? 0 : sin(max(.pi / 2, angle))
                 let closing = max(0, 1 - angle / (.pi / 2))
-                let depth = 0.35 + 0.65 * projection + 0.25 * closing
+                let depth = 0.28 + 0.72 * projection
+                // Once the mirror fills the pane, shorten only its trailing feather.
+                let tail = 0.6 - 0.22 * projection - 0.2 * closing
+                tabletopFade.locations = [0, 0.04, 0.1, 0.17, 0.24, 0.32, 1 - tail,
+                                           1 - tail * 0.8, 1 - tail * 0.6, 1 - tail * 0.4, 1 - tail * 0.2, 1]
+                    .map { NSNumber(value: Double($0)) }
                 tabletopFade.frame = CGRect(x: 0, y: translatedPicture.maxY, width: bounds.width, height: bottom * depth)
                 tabletopFade.opacity = Float(projection)
                 layoutMirror(height: bottom * (0.28 + 1.22 * projection + 0.7 * closing),
@@ -906,7 +910,7 @@ final class VideoPresentationView: UIView {
             }
             distantBlur.contentsRect = mirrorCrop
             distantBlur.frame = mirror.bounds
-            let reach = tabletopFade.frame.height * 0.8
+            let reach = tabletopFade.frame.height
             blurRamp.frame = CGRect(x: 0, y: height - reach, width: sample.width, height: reach)
             let softness = openness * 0.5
             blurRamp.colors = [CGFloat(1), 0.9, 0.38, 0, 0.12, 0.62, 1, 1]
