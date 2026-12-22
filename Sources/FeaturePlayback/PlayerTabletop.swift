@@ -5,7 +5,7 @@ import CoreUI
 public struct PlayerTabletop: Equatable {
     public var isActive: Bool { reflectionHeight > 0 }
     public let controlsInset: CGFloat
-    public let reflectionHeight: CGFloat
+    public fileprivate(set) var reflectionHeight: CGFloat
     let horizontalFoldY: CGFloat?
 
     public init(size: CGSize = .zero, division: CGRect? = nil, isActive: Bool = true) {
@@ -33,10 +33,14 @@ public extension View {
         modifier(PlayerUtilityTile())
     }
 
-    @ViewBuilder func playerTimelineTile(tabletop: Bool) -> some View {
+    func tabletopTransportLayout(enabled: Bool, scrubbing: Bool, dismiss: @escaping () -> Void) -> some View {
+        modifier(TabletopTransportLayout(enabled: enabled, scrubbing: enabled && scrubbing, dismiss: dismiss))
+    }
+
+    @ViewBuilder func playerTimelineTile(tabletop: Bool, scrubbing: Bool) -> some View {
         if tabletop {
             padding(.horizontal, 16)
-                .frame(height: 52)
+                .frame(height: scrubbing ? 72 : 52)
                 .playerPanelBackground(cornerRadius: 14)
                 .padding(.vertical, 8)
         } else {
@@ -45,9 +49,7 @@ public extension View {
     }
 
     func tabletopPicture(_ layout: PlayerTabletop) -> some View {
-        environment(\.playerTabletopLayout, layout)
-            .padding(.bottom, layout.reflectionHeight)
-            .ignoresSafeArea(edges: layout.reflectionHeight > 0 ? .all : [])
+        modifier(TabletopPicture(layout: layout))
     }
 
     func tabletopControls(_ layout: PlayerTabletop) -> some View {
@@ -85,6 +87,56 @@ public extension View {
         #else
         self
         #endif
+    }
+}
+
+private struct TabletopTransportLayout: ViewModifier {
+    let enabled: Bool
+    let scrubbing: Bool
+    let dismiss: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content
+            .environment(\.playerTabletopScrubbing, scrubbing)
+            .animation(reduceMotion ? nil : .smooth(duration: 0.2), value: scrubbing)
+            .padding(.bottom, enabled ? 44 : 0)
+            .overlay(alignment: .bottom) {
+                if enabled {
+                    Color.clear.frame(height: 44)
+                        .contentShape(Rectangle())
+                        .onTapGesture(perform: dismiss)
+                        .accessibilityHidden(true)
+                }
+            }
+    }
+}
+
+private struct TabletopPicture: ViewModifier {
+    let layout: PlayerTabletop
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content
+            .modifier(TabletopPlacement(layout: layout))
+            .animation(reduceMotion ? nil : .smooth(duration: 0.42), value: layout.isActive)
+    }
+}
+
+// Keep the decoder viewport and the mirror inset on the same animation frame.
+private struct TabletopPlacement: ViewModifier, Animatable {
+    var layout: PlayerTabletop
+
+    var animatableData: CGFloat {
+        get { layout.reflectionHeight }
+        set { layout.reflectionHeight = max(0, newValue) }
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .environment(\.playerTabletopLayout, layout)
+            .padding(.bottom, layout.reflectionHeight)
+            .ignoresSafeArea(edges: layout.isActive ? .all : [])
     }
 }
 

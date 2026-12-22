@@ -776,6 +776,7 @@ final class VideoPresentationView: UIView {
             blur.layer.mask = blurMask
             addSubview(blur)
             mirror.setAffineTransform(CGAffineTransform(scaleX: 1, y: -1))
+            mirror.opacity = 0
             mirror.addSublayer(distantBlur)
             distantBlur.mask = blurRamp
             fade.startPoint = CGPoint(x: 0.5, y: 0)
@@ -811,6 +812,8 @@ final class VideoPresentationView: UIView {
             mirror.contents = frame?.near
             distantBlur.contents = frame?.far
             CATransaction.commit()
+            mirror.setVideoGlowOpacity(frame == nil ? 0 : 1,
+                                       animated: frame != nil && !UIAccessibility.isReduceMotionEnabled, fadeIn: 0.5)
         }
 
         override func layoutSubviews() {
@@ -828,7 +831,7 @@ final class VideoPresentationView: UIView {
             let decorates = reflects || previewCornerRadius > 0
             // During the fold, use only the letterbox below both the hinge and the live picture.
             var visiblePicture = decorates && !mirrors ? picture : source.bounds
-            if mirrors, !tabletop, let horizontalFoldY {
+            if mirrors, let horizontalFoldY {
                 visiblePicture.size.height = min(videoSize.height, max(horizontalFoldY, picture.maxY))
             }
             isHidden = visiblePicture.isEmpty || visiblePicture.isNull || visiblePicture.isInfinite

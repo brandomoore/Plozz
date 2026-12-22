@@ -165,7 +165,7 @@ struct PlozziOSPlayerControlsOverlay: View {
                 .allowsHitTesting(false)
             }
 
-            let showsPrimaryControls = controlsVisible && !isScrubbing && !isCardOpen && !showsUpNext
+            let showsPrimaryControls = controlsVisible && (!isScrubbing || usesTiles) && !isCardOpen && !showsUpNext
             if controlsVisible || touchGestures.skip != nil || showsUpNext {
                 VStack(spacing: 0) {
                     let tiled = usesTiles && showsPrimaryControls
@@ -200,7 +200,7 @@ struct PlozziOSPlayerControlsOverlay: View {
                         showsTransport: controlsVisible || touchGestures.skip != nil,
                         showsUpNext: showsUpNext,
                         playbackControls: primaryPlaybackControls(compact: !tiled, tiled: tiled),
-                        timelineOnly: !controlsVisible || isScrubbing,
+                        timelineOnly: !controlsVisible || (isScrubbing && !tiled),
                         displayedSeconds: isScrubbing
                             ? scrubSeconds
                             : (touchGestures.skip?.target ?? viewModel.controls.timelineSeconds),
@@ -260,6 +260,8 @@ struct PlozziOSPlayerControlsOverlay: View {
                     .disabled(viewModel.cinemaSession?.isInteracting == true)
                 }
                 .environment(\.playerTabletopControls, usesTiles)
+                .tabletopTransportLayout(enabled: usesTiles && showsPrimaryControls, scrubbing: isScrubbing,
+                                         dismiss: backgroundTapped)
                 .modifier(PlayerTouchChromePadding(clearsCameraByRow: true))
                 .environment(\.playerWaitsForWindowInsets, true)
             }
@@ -396,7 +398,7 @@ struct PlozziOSPlayerControlsOverlay: View {
 
     var body: some View {
         interactiveControls
-        .preference(key: PlayerCloseHiddenKey.self, value: !controlsVisible || isScrubbing)
+        .preference(key: PlayerCloseHiddenKey.self, value: !controlsVisible || (isScrubbing && !usesTiles))
         .plozzSheet(item: $presentedSheet, onDismiss: { scheduleAutoHide() }) { sheet in
             switch sheet {
             case .speed:
@@ -1052,7 +1054,7 @@ struct PlozziOSPlayerTransport<PlaybackControls: View>: View {
                 onScrubChanged: onScrubChanged, onScrubEditingChanged: onScrubEditingChanged,
                 onInteraction: onInteraction
             )
-            .playerTimelineTile(tabletop: tabletop)
+            .playerTimelineTile(tabletop: tabletop, scrubbing: tiled && isScrubbing)
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("player-timeline")
             .reportSubtitleControlsFrame(
@@ -1065,7 +1067,7 @@ struct PlozziOSPlayerTransport<PlaybackControls: View>: View {
             .overlay(alignment: .bottom) {
                 if isScrubbing, showsScrubPreview {
                     PlayerTouchScrubPreview(image: scrubPreviewImage, availableSize: availableSize)
-                        .padding(.bottom, PlayerTouchLayout.timelineRowHeight + 12)
+                        .padding(.bottom, tiled ? 88 : PlayerTouchLayout.timelineRowHeight + 12)
                 }
             }
             .playerCameraSafeTimeline()

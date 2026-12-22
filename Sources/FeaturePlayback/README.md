@@ -447,8 +447,10 @@ Both panes accept playback gestures. The title, timeline and actions have their
 own rounded glass tiles. In tabletop mode each native menu opens from its
 own button, including its glass background. Brightness and volume flank the playback buttons
 at full row height when level gestures are enabled. Each tile shows a faint
-level that brightens on touch. Drag vertically to adjust without resizing
-the tile. Opening a menu blocks input without removing the level tiles.
+level that brightens and widens inward on touch. Drag vertically to adjust.
+Scrubbing expands the timeline into the rows above and below while keeping
+its center steady. Tap the empty strip below the tabs to hide the controls.
+Opening a menu blocks input without removing the level tiles.
 The lower pane mirrors a small copy of the current decoder frame without
 adding a material tint or boosting saturation. The blurred
 reflection is brightest near the fold and diffuses at both edges
@@ -458,7 +460,8 @@ While folding, the mirror can appear in unused space below the picture
 before the horizontal division activates. At 90 degrees it reaches the
 bottom edge. Closing farther shortens the bottom fade, while opening toward
 flat contracts, softens and dims the reflection.
-Only the active display division moves the picture and controls.
+The picture eases into and out of the upper pane when the division changes
+state. The mirror fades in when its first frame arrives.
 Reduce Transparency leaves the lower background black. Flat
 and book layouts, inline previews and external displays keep their usual layout.
 

@@ -1456,7 +1456,7 @@ struct LiveChannelOverlay: View {
 /// tap on the video puts away an open menu, then an open card, then the
 /// controls themselves.
 extension LiveChannelOverlay {
-    private var touchChromeHidden: Bool { touchTimelineOnly || scrubBehind != nil }
+    private var touchChromeHidden: Bool { touchTimelineOnly || (!tabletop && scrubBehind != nil) }
 
     /// Leaves the top row level with the host's presentation controls.
     static let touchTopBarInset: CGFloat = 0
@@ -1513,6 +1513,8 @@ extension LiveChannelOverlay {
                     }
                     touchBottomCluster
                 }
+                .tabletopTransportLayout(enabled: tabletop && !cardOpen && !touchChromeHidden,
+                                         scrubbing: scrubBehind != nil, dismiss: backgroundTapped)
                 menuLayer
             }
             .modifier(PlayerTouchChromePadding(clearsCameraByRow: true))
@@ -1714,7 +1716,7 @@ extension LiveChannelOverlay {
                 .playerTouchChromeHidden(touchChromeHidden)
                 .transition(.opacity)
                 timeline
-                    .playerTimelineTile(tabletop: tabletop)
+                    .playerTimelineTile(tabletop: tabletop, scrubbing: scrubBehind != nil)
                     .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("live-channel-timeline")
                     .reportSubtitleControlsFrame(in: tracks.subtitles.controlsLayout, region: .timeline)

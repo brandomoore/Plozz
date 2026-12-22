@@ -47,6 +47,7 @@ private struct TabletopLevels: ViewModifier {
             content.environment(\.layoutDirection, direction)
             side(.volume)
         }
+        .animation(reduceMotion ? nil : .smooth(duration: 0.2), value: selection)
         .environment(\.layoutDirection, .leftToRight)
         .background(LevelAnchor(view: anchor))
         .task(id: phase) {
@@ -145,7 +146,7 @@ private struct TabletopLevels: ViewModifier {
                 control?.endVolume()
             }
         }
-        .frame(width: 64)
+        .frame(width: selection == kind && value != nil ? 96 : 64)
     }
 
     private func refreshBrightness() {

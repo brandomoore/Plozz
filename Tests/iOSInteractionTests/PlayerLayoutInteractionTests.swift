@@ -34,6 +34,33 @@ final class PlayerLayoutInteractionTests: XCTestCase {
         XCTAssertEqual(headerPositions[0], headerPositions[1], accuracy: 1)
     }
 
+    func testTabletopScrubbingKeepsBothRowsAndExpandsAroundTheFinger() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.PresentationHost")
+        defer { app.terminate() }
+        app.launchArguments = ["--player-layout-fixture", "--populated-player", "--tabletop-menu",
+                               "--scrubbing", "-AppleLanguages", "(en)"]
+        app.launch()
+        let scrubber = app.descendants(matching: .any)["player-timeline-scrubber"].firstMatch
+        XCTAssertTrue(scrubber.waitForExistence(timeout: 10))
+        let play = app.buttons["Play"]
+        let info = app.buttons["Info"]
+        let center = scrubber.frame.midY
+        let upper = play.frame
+        let lower = info.frame
+        XCTAssertGreaterThanOrEqual(lower.height, 44)
+        scrubber.coordinate(withNormalizedOffset: .init(dx: 0.4, dy: 0.5)).press(
+            forDuration: 0.2, thenDragTo: scrubber.coordinate(withNormalizedOffset: .init(dx: 0.7, dy: 0.5))
+        )
+        XCTAssertEqual(scrubber.frame.midY, center, accuracy: 1)
+        XCTAssertGreaterThan(play.frame.maxY, upper.maxY)
+        XCTAssertLessThan(info.frame.minY, lower.minY)
+        XCTAssertGreaterThanOrEqual(app.frame.maxY - info.frame.maxY, 44)
+        info.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 1))
+            .withOffset(.init(dx: 0, dy: 22)).tap()
+        XCTAssertTrue(play.waitForNonExistence(timeout: 3))
+    }
+
     func testTabletopMoreMenuKeepsThePlaybackRowInPlace() throws {
         let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.PresentationHost")
         defer { app.terminate() }
@@ -75,21 +102,31 @@ final class PlayerLayoutInteractionTests: XCTestCase {
             brightness.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: y))
         }
         point(0.5).press(forDuration: 0.1, thenDragTo: point(-0.6))
-        XCTAssertEqual(brightness.frame, originalFrame)
+        XCTAssertGreaterThan(brightness.frame.width, originalFrame.width)
+        XCTAssertEqual(brightness.frame.minX, originalFrame.minX, accuracy: 1)
+        XCTAssertEqual(brightness.frame.height, originalFrame.height, accuracy: 1)
         XCTAssertEqual(brightness.value as? String, "100%")
         XCTAssertTrue(brightness.isSelected)
         XCTAssertTrue(brightness.wait(for: \.isSelected, toEqual: false, timeout: 5))
         XCTAssertEqual(brightness.value as? String, "100%")
         brightness.tap()
-        XCTAssertEqual(brightness.frame, originalFrame)
+        let expanded = brightness.frame
+        XCTAssertGreaterThan(expanded.width, originalFrame.width)
         XCTAssertNotNil(brightness.value as? String)
         point(0.25).press(forDuration: 0.1, thenDragTo: point(0.75))
         let percent = try XCTUnwrap(brightness.value as? String)
-        XCTAssertEqual(brightness.frame, originalFrame)
+        XCTAssertEqual(brightness.frame, expanded)
         XCTAssertEqual(try XCTUnwrap(Int(percent.filter(\.isNumber))), 25, accuracy: 2)
         let volumeFrame = volume.frame
         volume.tap()
-        XCTAssertEqual(volume.frame, volumeFrame)
+        if volume.isSelected {
+            XCTAssertGreaterThan(volume.frame.width, volumeFrame.width)
+        } else {
+            XCTAssertTrue(app.staticTexts["Volume unavailable"].exists)
+            XCTAssertEqual(volume.frame, volumeFrame)
+        }
+        XCTAssertEqual(volume.frame.maxX, volumeFrame.maxX, accuracy: 1)
+        XCTAssertEqual(brightness.frame, originalFrame)
     }
 
     func testVolumeBoostStaysOpenAndChecksOnlyAppliedLevels() {

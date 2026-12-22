@@ -169,7 +169,7 @@ struct VideoSurfaceContainer: UIViewRepresentable {
     private func updateReflection(_ view: VideoPresentationView) {
         view.ambientMode = ambientMode
         #if os(iOS)
-        if tabletop.horizontalFoldY != nil {
+        if tabletop.isActive || tabletop.horizontalFoldY != nil {
             view.updateReflection(height: tabletop.reflectionHeight, isActive: reflectionIsActive,
                                   tabletop: tabletop.isActive, horizontalFoldY: tabletop.horizontalFoldY)
             return

@@ -253,6 +253,7 @@ private struct PlayerControlsGroupedKey: EnvironmentKey {
 
 extension EnvironmentValues {
     @Entry public var playerTabletopControls = false
+    @Entry var playerTabletopScrubbing = false
     var playerControlsGrouped: Bool {
         get { self[PlayerControlsGroupedKey.self] }
         set { self[PlayerControlsGroupedKey.self] = newValue }
@@ -269,6 +270,7 @@ extension View {
 
 private struct PlayerTouchTabModifier: ViewModifier {
     let selected: Bool
+    @Environment(\.playerTabletopScrubbing) private var scrubbing
     @Environment(\.playerUsesNativeGlass) private var nativeGlass
     @Environment(\.playerTabletopControls) private var tabletop
 
@@ -277,7 +279,7 @@ private struct PlayerTouchTabModifier: ViewModifier {
         if tabletop {
             content.buttonStyle(PlayerTabletopButtonStyle())
                 .font(.headline)
-                .frame(height: 54)
+                .frame(height: scrubbing ? 44 : 54)
         } else {
             standardTab(content)
         }

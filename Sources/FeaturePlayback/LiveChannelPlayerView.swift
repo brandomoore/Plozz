@@ -418,6 +418,14 @@ public struct LiveChannelPlayerView: View {
     }
     #endif
 
+    private var showsPresentationControls: Bool {
+        #if os(iOS)
+        controlsVisible && isExpanded && (!touchScrubbing || playerLayout.isActive)
+        #else
+        controlsVisible && isExpanded && !touchScrubbing
+        #endif
+    }
+
     private var playerSurface: some View {
         ZStack {
             (hasInlineControls || isMultiview ? Color.clear : Color.black)
@@ -617,7 +625,7 @@ public struct LiveChannelPlayerView: View {
                         permitsExternalPresentation: permitsExternalPresentation
                             && networkBlock == nil && (isExpanded || model.continuesExternally),
                         isVisible: isActive && scenePhase == .active,
-                        showsControls: controlsVisible && isExpanded && !touchScrubbing,
+                        showsControls: showsPresentationControls,
                         intendsPlayback: model.intendsPlayback,
                         isAudioOnly: model.isPlayingAudioOnly,
                         automaticPictureInPictureEnabled: !model.externalDisplayActive
@@ -637,7 +645,7 @@ public struct LiveChannelPlayerView: View {
                     .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { tabletopRoutesWidth = $0 }
                     .reportSubtitleControlsFrame(
                         in: model.subtitles.controlsLayout, region: .topControls,
-                        isVisible: controlsVisible && isExpanded && !touchScrubbing
+                        isVisible: showsPresentationControls
                     )
                     // Beside the overlay's close button, as VOD's top bar.
                     .padding(.top, LiveChannelOverlay.touchTopBarInset)
