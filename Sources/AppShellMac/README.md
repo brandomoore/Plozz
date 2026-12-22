@@ -598,14 +598,14 @@ Continue Watching, Recently Added, Watchlist and random picks from enabled
 libraries. The selected title stays in place while it remains in the lineup.
 Home resolves the preferred backdrop or its fallback before sliding and keeps
 the same image when the slide lands.
-Close, minimize and fullscreen sit at the top of the sidebar and show their
+Close, minimize and fullscreen stay in the top-left corner and show their
 colors on hover. Use **Toggle Sidebar** beside them or Control-Command-S
 to hide or pin the sidebar.
 When hidden, move the pointer to the left edge of the window to reveal
 the sidebar over the current page at its last pinned width. Move away to
 dismiss it without resizing the page, or pin it in place. The panel stays
 visible as the page moves aside, unless Reduce Motion skips the transition.
-Back and Search move beside the panel while it’s open.
+Back and Search keep their positions as the sidebar opens and closes.
 Drag shortcuts in the sidebar to change their order for the current profile.
 In fullscreen, move the pointer to the top edge to reveal the toolbar.
 Below the sidebar divider, the gear opens Settings (Command-comma) and

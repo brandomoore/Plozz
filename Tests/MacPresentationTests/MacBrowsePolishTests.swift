@@ -1273,9 +1273,9 @@ final class MacBrowsePolishTests: XCTestCase {
         try click(window, at: .init(x: card.x, y: host.bounds.height - card.y))
         try await rendered("Search detail", at: hero, matches: blue)
         presentation.toggle(reduceMotion: true)
-        try await waitFor("Back did not move to the leading edge") {
+        try await waitFor("Back did not clear the window controls") {
             guard let back = self.firstView(MacDetailBackAction.Target.self, in: frame) else { return false }
-            return back.convert(back.bounds, to: nil).minX < presentation.width
+            return back.convert(back.bounds, to: nil).minX > presentation.width + MacSidebarPresentation.inset
         }
         presentation.hover(.active(.init(x: 3, y: 200)))
         try await waitFor("Floating sidebar covered Back") {

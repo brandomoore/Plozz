@@ -203,16 +203,11 @@ struct MacBrowser: View {
                 .padding(.trailing, 10)
                 .padding(.vertical, 6)
             }
-        let navigation = { (floating: Bool) in
-            VStack(spacing: 0) {
-                MacSidebarHeader { sidebar.toggle(reduceMotion: reduceMotion) }
-                    .offset(y: floating && !sidebar.isPinning ? -MacSidebarPresentation.inset : 0)
-                rows
-            }
+        let navigation = rows
+            .padding(.top, MacSidebarHeader.height)
             .macContentScheme()
-        }
         let browser = NavigationSplitView(columnVisibility: $sidebar.columns) {
-            navigation(false)
+            navigation
                 .ignoresSafeArea(.container, edges: .top)
                 .opacity(sidebar.isPinning ? 0 : 1)
                 .animation(nil, value: sidebar.isPinning)
@@ -337,7 +332,7 @@ struct MacBrowser: View {
                 .frame(width: detailWidth)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { musicInset = $0 }
         }
-        .modifier(MacSidebarPeek(presentation: sidebar, sidebar: navigation(true)))
+        .modifier(MacSidebarPeek(presentation: sidebar, sidebar: navigation))
 
         // The native column and temporary overlay share a single presentation and discovery lifetime.
         let presented = browser.sheet(item: $pinAction) { action in

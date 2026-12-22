@@ -221,7 +221,7 @@ private struct MacSidebarToolbarInset: NSViewRepresentable {
         }
 
         private func update() {
-            guard let window, inset > 0 else {
+            guard let window, window.styleMask.contains(.titled), inset > 0 else {
                 accessory.removeFromParent()
                 return
             }
@@ -254,7 +254,7 @@ struct MacSidebarPeek<Sidebar: View>: ViewModifier {
         let width = presentation.width + 2 * MacSidebarPresentation.inset
         content
             .background {
-                MacSidebarToolbarInset(width: mounted ? presentation.width : 0)
+                MacSidebarToolbarInset(width: presentation.width)
             }
             .overlay(alignment: direction == .leftToRight ? .leading : .trailing) {
                 if mounted && (presentation.columns == .detailOnly || presentation.isPinning) {
@@ -273,6 +273,12 @@ struct MacSidebarPeek<Sidebar: View>: ViewModifier {
                         .accessibilityHidden(!presentation.isPeeking)
                         .onAppear { if presentation.isPeeking { reveal(true) } }
                 }
+            }
+            .overlay(alignment: direction == .leftToRight ? .topLeading : .topTrailing) {
+                MacSidebarHeader { presentation.toggle(reduceMotion: reduceMotion) }
+                    .frame(width: presentation.width)
+                    .macContentScheme()
+                    .ignoresSafeArea(.container, edges: .top)
             }
             .onChange(of: presentation.isPeeking || presentation.isPinning, initial: true) { _, peeking in
                 if presentation.columns != .detailOnly {

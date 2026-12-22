@@ -376,7 +376,8 @@ final class MacNavigationSettingsTests: XCTestCase {
         }
         let panel = try XCTUnwrap(find(NSTableView.self, in: host, excluding: split))
         try captureControl(try await compositedFixture(window), name: "Sidebar-BeforeDock")
-        try queueClick(window, at: .init(x: 111 + MacSidebarPresentation.inset, y: host.bounds.height - 26))
+        let toggle = NSPoint(x: 111, y: host.bounds.height - 26)
+        try queueClick(window, at: toggle)
         let column = try XCTUnwrap(split.arrangedSubviews.first)
         var docking: [CGFloat] = []
         var shrinking: [CGFloat] = []
@@ -400,8 +401,14 @@ final class MacNavigationSettingsTests: XCTestCase {
         try await waitForLayout { find(NSSearchField.self, in: frame) != nil }
         let field = try XCTUnwrap(find(NSSearchField.self, in: frame))
         XCTAssertTrue(window.makeFirstResponder(field))
+        _ = try await renderedPoint("Search", in: host)
+        let pinnedSearch = field.convert(field.bounds, to: nil)
         sidebar.toggle(reduceMotion: true)
         try await waitForLayout { split.isSubviewCollapsed(column) }
+        try await waitForLayout { find(NSTableView.self, in: host, excluding: split) == nil }
+        _ = try await renderedPoint("Search", in: host)
+        try captureControl(try await compositedFixture(window), name: "Sidebar-Search-Hidden")
+        XCTAssertEqual(field.convert(field.bounds, to: nil), pinnedSearch)
         sidebar.hover(.ended)
         sidebar.hover(.active(.init(x: 3, y: 200)))
         try await waitForLayout {
@@ -411,19 +418,24 @@ final class MacNavigationSettingsTests: XCTestCase {
         }
         try captureControl(try await compositedFixture(window), name: "Sidebar-Search")
         let searchFrame = field.convert(field.bounds, to: nil)
+        XCTAssertEqual(searchFrame, pinnedSearch)
         XCTAssertGreaterThan(searchFrame.minX, pinnedWidth + MacSidebarPresentation.inset)
         XCTAssertEqual(searchFrame.midY, host.bounds.height - 26, accuracy: 2)
-        try queueClick(window, at: .init(x: 111 + MacSidebarPresentation.inset, y: host.bounds.height - 26))
-        var searchPositions: [CGFloat] = []
+        try queueClick(window, at: toggle)
+        var searchPositions: [CGRect] = []
         let end = ContinuousClock.now + .milliseconds(650)
         repeat {
-            searchPositions.append(field.convert(field.bounds, to: nil).minX)
+            searchPositions.append(field.convert(field.bounds, to: nil))
             try await Task.sleep(for: .milliseconds(12))
         } while ContinuousClock.now < end
-        XCTAssertTrue(searchPositions.allSatisfy { $0 >= pinnedWidth && $0 <= searchFrame.minX + 2 }, "\(searchPositions)")
+        XCTAssertTrue(searchPositions.allSatisfy { $0 == pinnedSearch }, "\(searchPositions)")
         try await waitForLayout { sidebar.columns == .all && !sidebar.isPinning }
-        XCTAssertTrue(window.titlebarAccessoryViewControllers.isEmpty)
         try captureControl(try await compositedFixture(window), name: "Sidebar-Search-Pinned")
+        try queueClick(window, at: toggle)
+        try await waitForLayout { split.isSubviewCollapsed(column) }
+        XCTAssertEqual(field.convert(field.bounds, to: nil), pinnedSearch)
+        try queueClick(window, at: toggle)
+        try await waitForLayout { sidebar.columns == .all && !split.isSubviewCollapsed(column) }
     }
 
     func testMountedSidebarKeepsSelectionThroughReorderAndRecoversWhenHidden() async throws {
