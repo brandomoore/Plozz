@@ -94,12 +94,10 @@ final class MacBrowsePolishTests: XCTestCase {
         let host = NSHostingView(rootView: StudioHost(library: library, search: search, request: request)
             .environment(session).background { MacPageBackground() }.macAppearance(session.appearance))
         host.sizingOptions = []
-        let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 760, height: 440),
-                              styleMask: [.titled], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
+        let window = backgroundFixturePanel(size: .init(width: 760, height: 440))
         window.contentView = host
         let start = ContinuousClock.now
-        window.makeKeyAndOrderFront(nil)
+        window.orderBack(nil)
         defer { window.close() }
         func color(_ x: Int) -> NSColor? {
             host.layoutSubtreeIfNeeded()
@@ -306,14 +304,13 @@ final class MacBrowsePolishTests: XCTestCase {
         for width in [760, 1240] {
             session.viewer?.appearance.theme = width == 760 ? .dark : .light
             let host = NSHostingView(rootView: TagHost(library: root, item: item)
-                .environment(session).macAppearance(session.appearance).environment(\._accessibilityReduceTransparency, true))
+                .environment(session).macAppearance(session.appearance).environment(\._accessibilityReduceTransparency, true)
+                .environment(\._accessibilityReduceMotion, true))
             host.sizingOptions = []
-            let window = NSWindow(contentRect: .init(x: 0, y: 0, width: width, height: width == 760 ? 480 : 650),
-                                  styleMask: [.titled], backing: .buffered, defer: false)
-            window.isReleasedWhenClosed = false
-            window.animationBehavior = .none
+            let window = keyboardFixtureWindow(size: .init(width: width, height: width == 760 ? 480 : 650))
             window.contentView = host
-            window.makeKeyAndOrderFront(nil)
+            window.orderBack(nil)
+            window.makeKey()
             defer { window.close() }
             func capture(_ name: String) throws {
                 host.layoutSubtreeIfNeeded()
@@ -326,9 +323,10 @@ final class MacBrowsePolishTests: XCTestCase {
                 attachment.lifetime = .keepAlways
                 add(attachment)
             }
+            var posterX: CGFloat = 0
             func hasPoster() -> Bool {
                 host.layoutSubtreeIfNeeded()
-                let area = CGRect(x: 238, y: host.isFlipped ? 114 : host.bounds.height - 118, width: 4, height: 4)
+                let area = CGRect(x: posterX, y: host.isFlipped ? 114 : host.bounds.height - 118, width: 4, height: 4)
                 guard let image = host.bitmapImageRepForCachingDisplay(in: area) else { return false }
                 host.cacheDisplay(in: area, to: image)
                 guard let pixel = image.colorAt(x: 2, y: 2)?.usingColorSpace(.sRGB) else { return false }
@@ -349,11 +347,12 @@ final class MacBrowsePolishTests: XCTestCase {
             await Task.yield()
             let offset = rail.contentView.bounds.minY
             try capture("List")
-            try click(window, at: .init(x: width == 760 ? 74 : 811, y: 54))
+            try click(window, at: await renderedPoint("Space travel", in: host))
+            posterX = try await renderedPoint("Moonrise", in: host).x
             try await waitFor("Tag did not show the matching poster") { hasPoster() }
             try capture("Grid")
             let before = await server.requests.count
-            try click(window, at: .init(x: 238, y: host.bounds.height - 114))
+            try click(window, at: .init(x: posterX, y: host.bounds.height - 114))
             try await waitFor("Tag result did not open Moonrise") {
                 let requested = await server.requests.dropFirst(before).contains { $0.target.contains("Ids=moon") }
                 return requested && !hasPoster()
@@ -376,6 +375,10 @@ final class MacBrowsePolishTests: XCTestCase {
             try await waitFor("Back lost tag scroll position") {
                 guard let current = scroll(), !hasPoster() else { return false }
                 return abs(current.contentView.bounds.minY - offset) < 3
+            }
+            _ = try await renderedPoint("Space travel", in: host)
+            try await waitFor("Tag responder was not restored") {
+                window.firstResponder != nil && window.firstResponder !== window
             }
             window.sendEvent(space)
             try await waitFor("Space did not reopen the focused tag") { hasPoster() }
@@ -437,13 +440,11 @@ final class MacBrowsePolishTests: XCTestCase {
             .environment(session).macAppearance(session.appearance)
             .environment(\._accessibilityReduceTransparency, true).environment(\._accessibilityReduceMotion, true))
         host.sizingOptions = []
-        let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 760, height: 480), styleMask: [.titled],
-                              backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.animationBehavior = .none
+        let window = keyboardFixtureWindow(size: .init(width: 760, height: 480))
         window.contentView = host
         window.setContentSize(.init(width: 760, height: 480))
-        window.makeKeyAndOrderFront(nil)
+        window.orderBack(nil)
+        window.makeKey()
         defer { window.close() }
         func capture(_ name: String) throws {
             let image = try renderedShelf(host)
@@ -473,7 +474,8 @@ final class MacBrowsePolishTests: XCTestCase {
             return model.appliedQuery.sort?.field == .name && pixel.redComponent > pixel.blueComponent + 0.5
         }
         try await choose("Unwatched", in: "Watch status") {
-            try queueClick(window, at: fromTop(690, 35))
+            // The top of the hero-sized filter bezel must open the menu too.
+            try queueClick(window, at: fromTop(668, 21))
         }
         try await waitFor("Unwatched filter wasn't applied") {
             guard let pixel = color(238) else { return false }
@@ -492,7 +494,7 @@ final class MacBrowsePolishTests: XCTestCase {
         }
         try capture("Detail")
         let heroHeight = MacHero.detailHeight(width: host.bounds.width, viewport: host.bounds.height)
-        try click(window, at: fromTop(150, heroHeight - 42))
+        try click(window, at: fromTop(MacDetail.pageInset + 125, heroHeight - 42))
         try await waitFor("Watched action did not commit") { root.revision != revision }
         try goBack(window)
         try await waitFor("Unwatched didn't remove just the east copy") {
@@ -710,17 +712,18 @@ final class MacBrowsePolishTests: XCTestCase {
         let cast = MediaPersonCredit.ordered(others + [actor])
         for width in [760, 1240] {
             session.viewer?.appearance.theme = width == 760 ? .dark : .light
-            let window = NSWindow(contentRect: .init(x: 0, y: 0, width: width, height: width == 760 ? 480 : 800),
-                                  styleMask: [.titled], backing: .buffered, defer: false)
-            window.isReleasedWhenClosed = false
-            window.animationBehavior = .none
+            let window = keyboardFixtureWindow(size: .init(width: width, height: width == 760 ? 480 : 800))
+            window.toolbarStyle = .unified
+            window.titleVisibility = .hidden
             let host = NSHostingView(rootView: Group {
                 if width == 760 { MacBrowser(library: root) }
                 else { CastHost(library: root, credits: cast) }
-            }.environment(session).defaultAppStorage(defaults).macAppearance(session.appearance))
+            }.environment(session).defaultAppStorage(defaults).macAppearance(session.appearance)
+                .environment(\._accessibilityReduceMotion, true))
             host.sizingOptions = []
             window.contentView = host
-            window.makeKeyAndOrderFront(nil)
+            window.orderBack(nil)
+            window.makeKey()
             defer { window.close() }
             func capture(_ name: String) throws {
                 host.layoutSubtreeIfNeeded()
@@ -735,7 +738,7 @@ final class MacBrowsePolishTests: XCTestCase {
             }
             await Task.yield()
             var previousOffset: CGFloat?
-            var leading: CGFloat = 28
+            var leading = MacPageLayout.inset
             let frame = try XCTUnwrap(host.superview)
             func field() -> NSSearchField? { firstView(NSSearchField.self, in: frame) }
             func pixel(_ x: CGFloat, _ y: CGFloat) -> NSColor? {
@@ -745,8 +748,9 @@ final class MacBrowsePolishTests: XCTestCase {
                 host.cacheDisplay(in: rect, to: image)
                 return image.colorAt(x: image.pixelsWide / 2, y: image.pixelsHigh / 2)?.usingColorSpace(.sRGB)
             }
+            let posterY: CGFloat = width == 760 ? 285 : 395
             func hasPoster() -> Bool {
-                guard let pixel = pixel(leading + 27, 253) else { return false }
+                guard let pixel = pixel(leading + 27, posterY) else { return false }
                 return pixel.redComponent > pixel.blueComponent + 0.4
             }
             func castRail() -> NSScrollView? {
@@ -780,12 +784,13 @@ final class MacBrowsePolishTests: XCTestCase {
                 let after = await server.requests.filter { $0.target.contains("searchTerm=") }.count
                 XCTAssertEqual(after, queries)
             } else {
-                try await waitFor("Cast rail not mounted") { (castRail()?.documentView?.bounds.width ?? 0) > 2600 }
+                let layout = MacRailLayout(width: host.bounds.width - MacRailLayout.inset, preferredWidth: 112, scale: 1)
+                try await waitFor("Cast rail not mounted") { (castRail()?.documentView?.bounds.width ?? 0) > 2400 }
                 let rail = try XCTUnwrap(castRail())
                 let document = try XCTUnwrap(rail.documentView)
                 let rect = rail.convert(rail.bounds, to: nil)
-                let next = CGPoint(x: rect.maxX + 18, y: rect.midY)
-                let firstPage = rail.contentView.bounds.minX + rect.width + 16
+                let next = CGPoint(x: rect.maxX - 30, y: rect.midY)
+                let firstPage = rail.contentView.bounds.minX + CGFloat(layout.count) * layout.pitch
                 try click(window, at: next)
                 try await waitFor("First cast page didn't settle") {
                     host.layoutSubtreeIfNeeded()
@@ -799,7 +804,7 @@ final class MacBrowsePolishTests: XCTestCase {
                 }
                 previousOffset = rail.contentView.bounds.minX
             }
-            let portraitX: CGFloat = width == 760 ? leading + 27 : 1115
+            let portraitX: CGFloat = width == 760 ? leading + 27 : try await renderedPoint("Alex Rivera", in: host).x
             let portraitY: CGFloat = width == 760 ? 132 : 104
             func portraitVisible() -> Bool {
                 guard let color = pixel(portraitX - (width == 760 ? 19 : 34), portraitY) else { return false }
@@ -813,16 +818,28 @@ final class MacBrowsePolishTests: XCTestCase {
                 await server.requests.dropFirst(before).contains { $0.target.contains("PersonIds=person") }
             }
             try await waitFor("Known for artwork didn't appear") { hasPoster() }
+            try await waitFor("Actor portrait did not resolve") {
+                let x = width == 760 ? leading + 29 : (host.bounds.width - 810) / 2 + 48
+                guard let color = pixel(x, width == 760 ? 79 : 126) else { return false }
+                return color.blueComponent > color.redComponent + 0.4
+            }
             try capture("Detail")
+            let chrome = try renderedShelf(frame)
+            try captureControl(chrome, name: "Actor-Window-\(width)")
             if width == 760 {
                 let opened = await server.requests.count
-                try click(window, at: .init(x: leading + 40, y: host.bounds.height - 253))
+                try click(window, at: .init(x: leading + 40, y: host.bounds.height - posterY))
                 try await waitFor("Known for didn't open The Coast") {
                     let fetched = await server.requests.dropFirst(opened).contains { $0.target.contains("Ids=coast") }
                     return fetched && !hasPoster()
                 }
                 try goBack(window)
                 try await waitFor("Back from The Coast didn't restore the person") { hasPoster() }
+                // The cached poster can reappear before AppKit replaces the title's Back button.
+                try await waitFor("The restored person page has no accessible Back button") {
+                    window.displayIfNeeded()
+                    return window.toolbar?.visibleItems?.contains { self.isBackButton($0) } == true
+                }
             }
             try goBack(window)
             if width == 760 {
@@ -836,8 +853,10 @@ final class MacBrowsePolishTests: XCTestCase {
                 }
             }
             let returned = await server.requests.count
-            try await waitFor("No restored portrait and responder at \(width)") {
-                portraitVisible() && window.firstResponder != nil && window.firstResponder !== window
+            try await waitFor("No restored portrait at \(width)") { portraitVisible() }
+            _ = try await renderedPoint("Alex Rivera", in: host)
+            try await waitFor("Portrait responder not restored at \(width)") {
+                window.firstResponder != nil && window.firstResponder !== window
             }
             try capture("Returned")
             let space = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
@@ -863,7 +882,7 @@ final class MacBrowsePolishTests: XCTestCase {
                 filter.selectedSegment = 2
                 XCTAssertTrue(filter.sendAction(filter.action, to: filter.target))
                 func movieVisible(at y: CGFloat) -> Bool {
-                    guard let color = pixel(leading + 16, y) else { return false }
+                    guard let color = pixel(leading + 9, y) else { return false }
                     return color.redComponent > color.blueComponent + 0.4
                 }
                 func personVisible(at y: CGFloat) -> Bool {
@@ -891,37 +910,52 @@ final class MacBrowsePolishTests: XCTestCase {
                 editor.deleteBackward(nil)
                 let movieID = "item:" + workItem.stablePresentationID
                 let personID = "person:" + hit.id
+                let first = host.bounds.height - (try await renderedPoint("The Coast", in: host)).y
+                let second = host.bounds.height - (try await renderedPoint("Alex Rivera", in: host)).y
+                XCTAssertLessThan(first, second)
                 try await waitFor("Recently Searched didn't show movie then person") {
-                    field()?.stringValue == "" && movieVisible(at: 95) && personVisible(at: 180)
+                    field()?.stringValue == "" && movieVisible(at: first) && personVisible(at: second)
                 }
                 XCTAssertEqual(try history.store.results().map(\.id), [movieID, personID])
                 try capture("Recent")
-                try click(window, at: .init(x: leading + 25, y: host.bounds.height - 180))
+                // A full-size card mask cuts both ends off the 44 × 66 poster near its sides.
+                let image = try renderedShelf(host)
+                let scale = CGFloat(image.pixelsWide) / host.bounds.width
+                for offset in [3, 40] {
+                    let x = Int((leading + CGFloat(offset)) * scale)
+                    let rows = (-44...44).filter { dy in
+                        let y = Int((first + CGFloat(dy)) * scale)
+                        guard let color = image.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { return false }
+                        return color.redComponent > color.blueComponent + 0.4
+                    }
+                    XCTAssertGreaterThanOrEqual(rows.count, 61, "Recent poster clipped at offset \(offset)")
+                }
+                try click(window, at: .init(x: leading + 25, y: host.bounds.height - second))
                 try await waitFor("Recent person didn't reopen the credit grid") { hasPoster() }
                 try goBack(window)
                 try await waitFor("Reopened person didn't move ahead of the movie") {
-                    field()?.stringValue == "" && personVisible(at: 95) && movieVisible(at: 180)
+                    field()?.stringValue == "" && personVisible(at: first) && movieVisible(at: second)
                 }
                 XCTAssertEqual(try history.store.results().map(\.id), [personID, movieID])
                 try capture("RecentPersonFirst")
-                try await openMovie(at: 180)
+                try await openMovie(at: second)
                 try await waitFor("Reopened movie didn't move ahead of the person") {
-                    field()?.stringValue == "" && movieVisible(at: 95) && personVisible(at: 180)
+                    field()?.stringValue == "" && movieVisible(at: first) && personVisible(at: second)
                 }
                 XCTAssertEqual(try history.store.results().map(\.id), [movieID, personID])
                 root.home.setEnabled(true, for: "\(root.account.id):hidden")
                 try await waitFor("History from another library selection remained visible") {
-                    !movieVisible(at: 95) && !personVisible(at: 180)
+                    !movieVisible(at: first) && !personVisible(at: second)
                 }
                 XCTAssertTrue(try XCTUnwrap(session.searchHistory(for: root)).store.results().isEmpty)
                 root.home.setEnabled(false, for: "\(root.account.id):hidden")
                 try await waitFor("Restoring library access didn't restore recent order") {
-                    movieVisible(at: 95) && personVisible(at: 180)
+                    movieVisible(at: first) && personVisible(at: second)
                 }
-                try click(window, at: .init(x: host.bounds.maxX - 52, y: host.bounds.height - 34))
+                try click(window, at: await renderedPoint("Clear", in: host))
                 try await waitFor("Clear didn't restore editing") {
                     guard let editor = field()?.currentEditor() else { return false }
-                    return window.firstResponder === editor && !movieVisible(at: 95) && !personVisible(at: 180)
+                    return window.firstResponder === editor && !movieVisible(at: first) && !personVisible(at: second)
                 }
                 let key = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
                     timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
@@ -933,6 +967,65 @@ final class MacBrowsePolishTests: XCTestCase {
         }
         let requests = await server.requests
         XCTAssertFalse(requests.contains { $0.target.contains("PersonIds=") && !$0.target.contains("ParentId=allowed") })
+    }
+
+    func testCastPreservesPortraitAndCaptionContrastWithoutNavigation() async throws {
+        let image = try XCTUnwrap(ImageRenderer(content: LinearGradient(colors: [.teal, .indigo],
+            startPoint: .topLeading, endPoint: .bottomTrailing)
+            .frame(width: 240, height: 240)
+            .overlay { Image(systemName: "person.fill").font(.system(size: 120)).foregroundStyle(.white) }
+        ).nsImage?.tiffRepresentation)
+        let server = try LoopbackHTTPServer { request in
+            if request.target.hasPrefix("/photo") {
+                return .init(headers: ["Content-Type": "image/tiff"], body: image)
+            }
+            return .json(#"{"Items":[]}"#)
+        }
+        addTeardownBlock { await server.stop() }
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let session = MacSession(defaults: defaults, initialVolume: 0)
+        session.restore { AccountStore(secureStore: InMemorySecureStore()) }
+        let address = try await server.start()
+        let media = MediaServer(id: "cinema", name: "Cinema", baseURL: address, provider: .jellyfin)
+        session.choosingServer = true
+        try session.connect(.init(server: media, userID: "viewer", userName: "Viewer", deviceID: "test", accessToken: "fixture"))
+        let owner = try XCTUnwrap(session.library)
+        defer { owner.deactivate() }
+        owner.viewer.appearance.theme = .pureBlack
+        owner.viewer.appearance.gradientEnabled = false
+        let url = address.appendingPathComponent("photo")
+        _ = try await owner.artwork.image(url: url, maxPixels: 320, library: owner)
+        let credits = MediaPersonCredit.ordered([
+            MediaPerson(id: "a", name: "Alex Rivera", role: "Morgan", kind: "Actor", imageURL: url),
+            MediaPerson(id: "b", name: "Lee Davis", role: "Chris", kind: "Actor"),
+            MediaPerson(id: "", name: "Sam Taylor", kind: "Director", imageURL: url)
+        ])
+        let window = backgroundFixturePanel(size: .init(width: 600, height: 450))
+        defer { window.close() }
+        let host = NSHostingView(rootView: VStack(spacing: 16) {
+            MacDetailCredits(owner: owner, credits: credits)
+                .environment(\.macBrowserPath, .constant(NavigationPath()))
+            MacDetailCredits(owner: owner, credits: credits)
+        }
+        .background { MacPageBackground() }
+        .environment(session).macAppearance(owner.viewer.appearance)
+        .environment(\._accessibilityReduceMotion, true))
+        host.sizingOptions = []
+        window.contentView = host
+        window.orderBack(nil)
+        let alex = try await renderedPoint("Alex Rivera", in: host)
+        let sam = try await renderedPoint("Sam Taylor", in: host)
+        let frame = try renderedShelf(host)
+        let scale = window.backingScaleFactor
+        for point in [alex, sam] {
+            // Sample the center of the white head, not the antialiased neckline.
+            let pixel = try XCTUnwrap(frame.colorAt(x: Int(point.x * scale),
+                                                    y: Int((host.bounds.height - point.y - 87) * scale))?.usingColorSpace(.sRGB))
+            XCTAssertGreaterThan(pixel.brightnessComponent, 0.95)
+        }
+        try captureControl(await compositedFixture(window), name: "Cast-contrast")
     }
 
     private struct CastHost: View {
@@ -949,6 +1042,112 @@ final class MacBrowsePolishTests: XCTestCase {
             }
             .environment(\.macBrowserPath, $path)
             .background { MacPageBackground() }
+        }
+    }
+
+    func testEscapeDefersToEditingSheetsAndPlaybackAndStopsAtRoot() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let session = MacSession(defaults: defaults, initialVolume: 0)
+        let window = keyboardFixtureWindow(size: .init(width: 400, height: 160))
+        let field = NSSearchField(frame: .init(x: 12, y: 12, width: 260, height: 30))
+        window.contentView?.addSubview(field)
+        window.orderBack(nil)
+        window.makeKey()
+        defer { window.close() }
+        var peeking = true
+        var depth = 2
+        let handler = MacBrowseEscape(session: session, dismissPeek: {
+            guard peeking else { return false }
+            peeking = false
+            return true
+        }, pop: {
+            guard depth > 0 else { return false }
+            depth -= 1
+            return true
+        })
+        func escape(_ modifiers: NSEvent.ModifierFlags = [], repeated: Bool = false) throws -> Bool {
+            handler.handle(try escapeEvent(window, modifiers: modifiers, repeated: repeated), in: window)
+        }
+        XCTAssertTrue(window.makeFirstResponder(field))
+        XCTAssertFalse(try escape())
+        XCTAssertTrue(window.makeFirstResponder(nil))
+        let sheet = NSWindow(contentRect: .init(x: 0, y: 0, width: 200, height: 80),
+                             styleMask: .titled, backing: .buffered, defer: false)
+        sheet.animationBehavior = .none
+        window.beginSheet(sheet, completionHandler: nil)
+        try await waitForSheet(window, open: true)
+        XCTAssertFalse(try escape())
+        window.endSheet(sheet)
+        try await waitForSheet(window, open: false)
+        window.makeKey()
+        XCTAssertTrue(window.makeFirstResponder(nil))
+        session.musicPanel = .queue
+        XCTAssertFalse(try escape())
+        session.musicPanel = nil
+        session.busy = true
+        XCTAssertFalse(try escape())
+        session.busy = false
+        XCTAssertFalse(try escape(.command))
+        XCTAssertFalse(try escape(repeated: true))
+        XCTAssertTrue(peeking)
+        XCTAssertTrue(try escape())
+        XCTAssertFalse(peeking)
+        XCTAssertEqual(depth, 2)
+        XCTAssertTrue(try escape())
+        XCTAssertEqual(depth, 1)
+        XCTAssertTrue(try escape())
+        XCTAssertEqual(depth, 0)
+        XCTAssertFalse(try escape())
+    }
+
+    private struct DetailExitFixture: View {
+        @State private var path = [1, 2]
+
+        var body: some View {
+            NavigationStack(path: $path) {
+                Color.red.navigationDestination(for: Int.self) { number in
+                    if number == 2 {
+                        Color.white.modifier(MacDetailEntrance(animatesBack: true)).background(.black)
+                    } else {
+                        Color.green
+                    }
+                }
+            }
+        }
+    }
+
+    func testDetailBackReversesEntranceBeforePoppingOnceUnlessMotionIsReduced() async throws {
+        for reduced in [false, true] {
+            let window = keyboardFixtureWindow(size: .init(width: 480, height: 300))
+            defer { window.close() }
+            let host = NSHostingView(rootView: DetailExitFixture().environment(\._accessibilityReduceMotion, reduced))
+            host.sizingOptions = []
+            window.contentView = host
+            window.orderBack(nil)
+            window.makeKey()
+            func center() throws -> NSColor {
+                let frame = try renderedShelf(host)
+                return try XCTUnwrap(frame.colorAt(x: frame.pixelsWide / 2, y: frame.pixelsHigh / 2)?.usingColorSpace(.sRGB))
+            }
+            try await waitFor("Detail did not settle") {
+                guard let pixel = try? center() else { return false }
+                return min(pixel.redComponent, pixel.greenComponent, pixel.blueComponent) > 0.99
+                    && window.toolbar?.visibleItems?.isEmpty == false
+            }
+            try goBack(window)
+            if !reduced { try goBack(window) }
+            var faded = false
+            try await waitFor("Back should reveal the previous destination, not the root") {
+                guard let pixel = try? center() else { return false }
+                if pixel.greenComponent > pixel.redComponent + 0.25 { return true }
+                if (0.68...0.96).contains(pixel.redComponent), abs(pixel.greenComponent - pixel.redComponent) < 0.02 {
+                    faded = true
+                }
+                return false
+            }
+            XCTAssertEqual(faded, !reduced)
         }
     }
 
@@ -998,16 +1197,16 @@ final class MacBrowsePolishTests: XCTestCase {
         defer { library.deactivate() }
         library.hero.settings.isEnabled = false
         library.loaded = true
-        let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 1100, height: 720), styleMask: [.titled],
-                              backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
+        let window = keyboardFixtureWindow(size: .init(width: 1100, height: 720))
         let opaque = await useOpaqueFixtureSurface(window)
-        let host = NSHostingView(rootView: MacBrowser(library: library).environment(session)
+        let presentation = MacSidebarPresentation()
+        let host = NSHostingView(rootView: MacBrowser(library: library, sidebar: presentation).environment(session)
             .defaultAppStorage(defaults).macAppearance(session.viewer?.appearance).environment(\.appearsActive, true)
             .environment(\._accessibilityReduceTransparency, opaque))
         host.sizingOptions = []
         window.contentView = host
-        window.makeKeyAndOrderFront(nil)
+        window.orderBack(nil)
+        window.makeKey()
         defer { window.close() }
         let frame = try XCTUnwrap(host.superview)
         try await waitFor("Missing sidebar") { self.firstView(NSTableView.self, in: host)?.selectedRow == 0 }
@@ -1073,6 +1272,18 @@ final class MacBrowsePolishTests: XCTestCase {
         try await rendered("Search result", at: card, matches: orange)
         try click(window, at: .init(x: card.x, y: host.bounds.height - card.y))
         try await rendered("Search detail", at: hero, matches: blue)
+        presentation.toggle(reduceMotion: true)
+        try await waitFor("Back did not clear the window controls") {
+            guard let back = self.firstView(MacDetailBackAction.Target.self, in: frame) else { return false }
+            return back.convert(back.bounds, to: nil).minX > presentation.width + MacSidebarPresentation.inset
+        }
+        presentation.hover(.active(.init(x: 3, y: 200)))
+        try await waitFor("Floating sidebar covered Back") {
+            guard let back = self.firstView(MacDetailBackAction.Target.self, in: frame) else { return false }
+            return back.convert(back.bounds, to: nil).minX > presentation.width + MacSidebarPresentation.inset
+        }
+        presentation.toggle(reduceMotion: true)
+        try await waitFor("Sidebar did not return") { !sidebar.isHiddenOrHasHiddenAncestor }
         let saved = try XCTUnwrap(session.searchHistory(for: library)).store.results()
         guard case .item(let selected) = saved.first else { return XCTFail("Opening a result didn't save the title") }
         XCTAssertEqual(selected.id, "sun")
@@ -1080,9 +1291,21 @@ final class MacBrowsePolishTests: XCTestCase {
         try await rendered("Home after detail", at: hero) { !blue($0) }
         try await selectSearch(true)
         try await rendered("Restored search detail", at: hero, matches: blue)
-        try goBack(window)
+        // Sample Back only after the restored stack has finished sliding into place.
+        try await rendered("Restored detail leading edge", at: .init(x: 260, y: 70), matches: blue)
+        _ = try await renderedPoint("The last summer voyage", in: host)
+        var frames = [try renderedShelf(host)]
+        NSApp.sendEvent(try escapeEvent(window))
+        while frames.count < 16, field() == nil {
+            try await Task.sleep(for: .milliseconds(16))
+            frames.append(try renderedShelf(host))
+        }
         try await rendered("Search after Back", at: card, matches: orange)
         try await waitFor("Back did not restore search input") { field()?.stringValue == "Midnight" }
+        frames.append(try renderedShelf(host))
+        for (index, image) in frames.enumerated() {
+            try captureControl(image, name: "Mac detail Back \(index)")
+        }
         XCTAssertEqual(field()?.accessibilityValue() as? String, "Midnight")
         try await selectSearch(false)
         try await waitFor("Search did not leave the toolbar") { field() == nil }
@@ -1253,13 +1476,23 @@ final class MacBrowsePolishTests: XCTestCase {
         XCTAssertTrue(search.results(for: current, in: library).items.isEmpty)
     }
 
+    private func escapeEvent(_ window: NSWindow, modifiers: NSEvent.ModifierFlags = [], repeated: Bool = false) throws -> NSEvent {
+        try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: modifiers,
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+            characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: repeated, keyCode: 53))
+    }
+
+    private func isBackButton(_ item: NSToolbarItem) -> Bool {
+        item.label.contains("Back") || item.toolTip?.contains("Back") == true
+    }
+
     private func goBack(_ window: NSWindow) throws {
         let back = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command,
             timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
             characters: "[", charactersIgnoringModifiers: "[", isARepeat: false, keyCode: 33))
         if window.performKeyEquivalent(with: back) { return }
         let items = try XCTUnwrap(window.toolbar?.visibleItems)
-        let item = try XCTUnwrap(items.first { $0.label.contains("Back") || $0.toolTip?.contains("Back") == true },
+        let item = try XCTUnwrap(items.first { isBackButton($0) },
                                  "Visible toolbar: \(items.map(\.label))")
         if let action = item.action {
             XCTAssertTrue(NSApp.sendAction(action, to: item.target, from: item))

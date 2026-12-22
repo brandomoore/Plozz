@@ -206,6 +206,70 @@ final class MacPlaybackTests: XCTestCase {
         XCTAssertEqual(library.libraries.first?.id, "lib")
     }
 
+    func testHomeRefreshKeepsPendingEmbyHistoryUntilItsOwnEmptyResponse() async throws {
+        actor Phase {
+            var pending: ProviderKind?
+            func hold(_ kind: ProviderKind) { pending = kind }
+        }
+        let phase = Phase()
+        let embyGate = AsyncStream.makeStream(of: Void.self)
+        let jellyfinGate = AsyncStream.makeStream(of: Void.self)
+        let session = try localSession()
+        for kind in [ProviderKind.emby, .jellyfin] {
+            let id = kind.rawValue
+            let gate = kind == .emby ? embyGate : jellyfinGate
+            let server = try LoopbackHTTPServer { request in
+                if request.target.contains("/Latest") { return .json("[]") }
+                if request.target.contains("/Resume") {
+                    if let pending = await phase.pending {
+                        if kind == pending { for await _ in gate.stream { break } }
+                    } else {
+                        return .json("""
+                        {"Items":[{"Id":"\(id)","Name":"\(id)","Type":"Movie","RunTimeTicks":36000000000,
+                        "UserData":{"PlaybackPositionTicks":1200000000,"PlayedPercentage":3,"Played":false}}],"TotalRecordCount":1}
+                        """)
+                    }
+                }
+                return .json(#"{"Items":[],"TotalRecordCount":0}"#)
+            }
+            addTeardownBlock { gate.continuation.finish(); await server.stop() }
+            let media = MediaServer(id: id, name: id, baseURL: try await server.start(), provider: kind)
+            session.choosingServer = true
+            try session.connect(UserSession(server: media, userID: id, userName: id, deviceID: "test", accessToken: "fixture"))
+        }
+        let root = try XCTUnwrap(session.library)
+        defer { root.deactivate() }
+        await root.refresh()
+        let emby = try XCTUnwrap(root.continuing.first { $0.id == ProviderKind.emby.rawValue })
+        XCTAssertEqual(root.continuing.count, 2)
+
+        await phase.hold(.emby)
+        root.revision = UUID()
+        let refresh = Task { await root.refresh() }
+        defer { embyGate.continuation.finish(); refresh.cancel() }
+        try await eventually("Jellyfin's empty response did not publish") {
+            !root.continuing.contains { $0.id == ProviderKind.jellyfin.rawValue }
+        }
+        XCTAssertEqual(root.continuing, [emby])
+        XCTAssertNil(root.feeds.confirmedWatching(in: root))
+        refresh.cancel()
+        embyGate.continuation.finish()
+        await refresh.value
+
+        await phase.hold(.jellyfin)
+        root.revision = UUID()
+        let retry = Task { await root.refresh() }
+        defer { jellyfinGate.continuation.finish(); retry.cancel() }
+        try await eventually("Emby's empty response did not publish") {
+            !root.continuing.contains { $0.id == emby.id }
+        }
+        XCTAssertTrue(root.continuing.isEmpty, "The cancelled refresh already confirmed Jellyfin was empty")
+        jellyfinGate.continuation.finish()
+        await retry.value
+        XCTAssertEqual(root.feeds.confirmedWatching(in: root), [])
+        XCTAssertTrue(root.continuing.isEmpty)
+    }
+
     func testHomeInterleavesServersAndKeepsActualPlaybackOriginThroughAFailedRead() async throws {
         actor ResponseState {
             var status = 200
@@ -402,6 +466,45 @@ final class MacPlaybackTests: XCTestCase {
                 return .init(headers: ["Content-Type": "video/mp4"], body: media, disconnect: interrupted)
             default: return .init(status: 404)
             }
+        }
+    }
+
+    func testEmbyOriginalTransfersCompleteBodyAndReportFinalProgress() async throws {
+        var body = Data(repeating: 0x67, count: 32 * 1_024 * 1_024 + 137)
+        for index in stride(from: 0, to: body.count, by: 16_381) {
+            body[index] = UInt8(truncatingIfNeeded: index)
+        }
+        let payload = body
+        let server = try LoopbackHTTPServer { _ in
+            .init(headers: ["Content-Type": "video/mp4", "ETag": "\"movie\""], body: payload)
+        }
+        addTeardownBlock { await server.stop() }
+        let address = try await server.start()
+        let root = DownloadTestFactory.tempDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let file = root.appendingPathComponent("movie.mp4")
+        let registry = DownloadedMediaRegistry(store: InMemoryDownloadedMediaStore())
+        let engine = ManagedDownloadEngine(profileID: UUID().uuidString, registry: registry) { _, _, _, _ in
+            .init(url: address, expectedDuration: nil, cleanupURL: nil)
+        }
+        let record = DownloadedMediaRecord(
+            identity: .sameItemID("movie"), sourceKind: .managedHTTP, status: .downloading,
+            managedHTTPSource: .init(provider: .emby, accountID: "test", itemID: "movie"),
+            localFileName: file.lastPathComponent, totalBytes: Int64(payload.count),
+            snapshot: .init(title: "Movie", kind: .movie))
+        let progress = Progress(totalUnitCount: Int64(payload.count))
+        for _ in 0..<3 {
+            let start = ContinuousClock.now
+            let count = try await engine.download(record: record, to: file) { written, total in
+                XCTAssertEqual(total, Int64(payload.count))
+                progress.completedUnitCount = written
+            }
+            let elapsed = start.duration(to: .now)
+            XCTAssertEqual(count, Int64(payload.count))
+            XCTAssertEqual(progress.completedUnitCount, count)
+            XCTAssertEqual(try Data(contentsOf: file), payload)
+            print("Emby loopback \(count) bytes in \(elapsed)")
+            progress.completedUnitCount = 0
         }
     }
 

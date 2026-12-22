@@ -1,6 +1,7 @@
 import AppKit
 import CoreModels
 import FeatureAuthCore
+import ProviderJellyfin
 import SharedRendering
 import SwiftUI
 import Vision
@@ -40,6 +41,14 @@ func heroActionPanel(size: CGSize) -> NSPanel {
     panel.hidesOnDeactivate = false
     panel.isReleasedWhenClosed = false
     panel.animationBehavior = .none
+    return panel
+}
+
+@MainActor
+func backgroundFixturePanel(size: CGSize) -> NSPanel {
+    let panel = heroActionPanel(size: size)
+    panel.becomesKeyOnlyIfNeeded = true
+    panel.setFrameOrigin(.init(x: (NSScreen.screens.map(\.frame.maxX).max() ?? 0) + 100, y: 0))
     return panel
 }
 
@@ -116,6 +125,34 @@ final class MacHeroBadgeTests: XCTestCase {
     }
 
     @MainActor
+    func testEmbyDetailUsesBackdropsInsteadOfTheLandscapeCard() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let session = MacSession(defaults: defaults, initialVolume: 0)
+        session.restore { AccountStore(secureStore: InMemorySecureStore()) }
+        let viewer = try XCTUnwrap(session.viewer)
+        let server = MediaServer(id: suite, name: "Cinema", baseURL: try XCTUnwrap(URL(string: "https://fixture.invalid")), provider: .emby)
+        let http = StubHTTPClient()
+        let provider = JellyfinProvider(session: .init(server: server, userID: "u1", userName: "Viewer",
+                                                       deviceID: "test", accessToken: "fixture"), http: http)
+        for (id, tags) in [("one", #"["a"]"#), ("two", #"["a","b"]"#)] {
+            http.stubPresentation(id, kind: .emby, json: """
+            {"Id":"\(id)","Name":"Bay","Type":"Movie","BackdropImageTags":\(tags),"ImageTags":{"Thumb":"card"}}
+            """)
+            let item = try await provider.item(id: id)
+            for preference in ArtworkPreference.allCases {
+                viewer.cards.artwork.applyPreset(preference)
+                let artwork = MacEpisodeArtwork(hero: item, session: session, detail: true)
+                guard case .remote(let url)? = artwork.candidates.first else { return XCTFail("Missing backdrop") }
+                let alternate = id == "two" && preference != .library
+                XCTAssertEqual(url.lastPathComponent, alternate ? "1" : "Backdrop")
+                XCTAssertTrue(url.absoluteString.contains("maxWidth=3840"))
+            }
+        }
+    }
+
+    @MainActor
     func testDetailHeroKeepsTopOfLandscapeArtworkAndCompactFormatsAcrossWindowSizes() async throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -138,8 +175,17 @@ final class MacHeroBadgeTests: XCTestCase {
                               overview: "A lighthouse keeper follows a forgotten route across the bay.",
                               productionYear: 2025, officialRating: "PG-13", genres: ["Adventure", "Drama"],
                               runtime: 5_400, backdropURL: url)
+        let thumb = ArtworkReference.remote(try XCTUnwrap(URL(string: "https://example.invalid/Images/Thumb")))
+        movie.artworkSelections = [.init(placement: .landscapeCard, references: [thumb]),
+                                   .init(placement: .detailBackdrop, references: [thumb, .remote(url)])]
+        XCTAssertEqual(MacEpisodeArtwork(hero: movie, session: session, detail: true).candidates.first, .remote(url))
         movie.mediaInfo = .init(video: .init(width: 3840, videoRangeType: "DOVIWithHDR10"),
-                                audio: .init(codec: "eac3", channels: 6))
+                                audio: .init(codec: "eac3", profile: "Dolby Digital+ Atmos", channels: 6))
+        movie.familyGuidance = .init(recommendedAge: 12, qualityRating: 4)
+        movie.people = [.init(id: "1", name: "Avery Blake", kind: "Actor"),
+                        .init(id: "2", name: "Sam Chen", kind: "Actor"),
+                        .init(id: "3", name: "Riley Park", kind: "Actor"),
+                        .init(id: "4", name: "Taylor Reed", kind: "Director")]
         movie.ratings = [.init(source: .imdb, value: 8.2, scale: .outOfTen),
                          .init(source: .rottenTomatoesAudience, value: 84, scale: .percent),
                          .init(source: .rottenTomatoes, value: 91, scale: .percent),
@@ -157,12 +203,30 @@ final class MacHeroBadgeTests: XCTestCase {
             XCTAssertEqual(sizes[0], sizes[1])
             XCTAssertEqual(sizes[0].width, resume ? 156 : 92, accuracy: 12)
             XCTAssertEqual(sizes[0].height, 36, accuracy: 2)
+            if !resume {
+                let season = MediaItem(id: "first", title: "Season 1", kind: .season)
+                for style in [SeasonPickerStyle.tabs, .adaptive] {
+                    let picker = SeriesSeasonPicker(
+                        seasons: [season, MediaItem(id: "next", title: "Season 2", kind: .season)],
+                        selection: season.id, style: style, horizontalInset: 0,
+                        tabStyle: MacSeasonTabStyle.init(isSelected:), onSelect: { _ in }
+                    )
+                    let row = NSHostingView(rootView: picker.frame(width: 540).fixedSize(horizontal: false, vertical: true))
+                    let buttonHeight = row.fittingSize.height - 2 * PlozzContentTabsLayout.verticalInset
+                    XCTAssertEqual(buttonHeight, sizes[0].height, accuracy: 1, "\(style)")
+                }
+            }
         }
         movie.resumePosition = nil
         let chips = MacHeroBadges(ratings: [], familyGuidanceAge: nil, formats: formats)
         let bounds = NSHostingView(rootView: chips.fixedSize()).fittingSize
         XCTAssertEqual(bounds.height, 16, accuracy: 1)
         XCTAssertLessThan(bounds.width, 220)
+        let dense = MacHeroMetadata(item: movie, detail: true, spoilers: .default, ratings: movie.ratings,
+                                    logoSize: .default, textSize: .default, familyGuidanceAge: 12)
+        let wide = NSHostingView(rootView: dense.environment(session).frame(width: 760).fixedSize(horizontal: false, vertical: true))
+        let narrow = NSHostingView(rootView: dense.environment(session).frame(width: 480).fixedSize(horizontal: false, vertical: true))
+        XCTAssertGreaterThan(narrow.fittingSize.height, wide.fittingSize.height + 12)
         let enlarged = MacHeroBadges(ratings: movie.ratings, familyGuidanceAge: nil, formats: formats,
                                      textSize: .init(rawValue: 5), facts: "2025  ·  1h 30m")
         let wrapped = NSHostingView(rootView: enlarged.frame(width: 360).fixedSize(horizontal: false, vertical: true))
@@ -197,13 +261,19 @@ final class MacHeroBadgeTests: XCTestCase {
             }
             XCTAssertGreaterThanOrEqual(height, size.height * 0.78)
             XCTAssertLessThan(height, size.height)
-            let bitmap = try await settledHero(in: host, scheme: scheme, playOrigin: .init(x: 28, y: height - 24 - 36))
+            let bitmap = try await settledHero(in: host, scheme: scheme, playOrigin: .init(x: MacDetail.pageInset, y: height - 24 - 36))
             let scale = bitmap.pixelsWide / Int(size.width)
             for x in [8, Int(size.width / 2), Int(size.width) - 8] {
                 let pixel = try XCTUnwrap(bitmap.colorAt(x: x * scale, y: 5 * scale)?.usingColorSpace(.sRGB))
                 XCTAssertGreaterThan(pixel.greenComponent - pixel.redComponent, 0.2, "Lost the top at \(x), \(size)")
             }
             try captureControl(bitmap, name: "Detail-hero-\(scheme == .dark ? "dark" : "light")-\(Int(size.width))")
+            if size.width == 1240 {
+                let starring = try await renderedPoint("Starring", in: host)
+                let director = try await renderedPoint("Director", in: host)
+                XCTAssertGreaterThan(starring.x, size.width * 0.70)
+                XCTAssertGreaterThan(starring.y, director.y)
+            }
         }
         for scheme in [ColorScheme.light, .dark] {
             library.viewer.appearance.theme = scheme == .dark ? .dark : .light

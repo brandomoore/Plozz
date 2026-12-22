@@ -542,13 +542,15 @@ final class JellyfinPlaybackNegotiationTests: XCTestCase {
         }
     }
 
-    func testNoCompatibleStreamReportDistinguishesServerDecisionFromSourceConversionLimit() async throws {
+    func testNegotiationReportDistinguishesRefusalMissingSelectionAndConversionLimit() async throws {
         let directOnly = """
         {"PlaySessionId":"refused","MediaSources":[{"Id":"version","Container":"mp4","Bitrate":30000000,
         "SupportsDirectPlay":true,"SupportsTranscoding":false}]}
         """
         for (response, reason, expected) in [
             (#"{"PlaySessionId":"refused","ErrorCode":"NoCompatibleStream"}"#, "serverRejected", StreamingQualityError.noCompatibleStream),
+            (#"{"PlaySessionId":"refused","MediaSources":[{"Id":"other","SupportsDirectPlay":true}]}"#,
+             "requestedSourceMissing", .sourceUnavailable),
             (directOnly, "conversionNotSupported", .conversionUnavailable(originalSourceID: "version")),
             (directOnly.replacingOccurrences(of: "\"SupportsDirectPlay\":true", with: "\"SupportsDirectPlay\":false"),
              "conversionNotSupported", .conversionUnavailable(originalSourceID: nil))
@@ -556,7 +558,7 @@ final class JellyfinPlaybackNegotiationTests: XCTestCase {
             let http = fixtureHTTP(decisions: [response])
             do {
                 _ = try await request(provider(.jellyfin, http: http), streaming: true)
-                XCTFail("Neither refusal should become a playable request.")
+                XCTFail("A refused or missing selection should not become a playable request.")
             } catch {
                 XCTAssertEqual(error as? StreamingQualityError, expected)
             }

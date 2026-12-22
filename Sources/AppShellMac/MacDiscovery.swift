@@ -85,6 +85,7 @@ final class MacDiscovery {
         self.root = root
         connections = configuration.connections
         seer = configuration.makeService()
+        seer.onConnectionsChanged = { [weak session] in session?.cloud.schedulePublish() }
         seer.configureProfiles(store: configuration.connections, profiles: session.roster, current: { profile })
         seer.refusesAdminRequests = { [weak self] in self?.authorized != true }
         configureAuthentication()

@@ -1,10 +1,23 @@
 import Foundation
 import Observation
 
+public enum SeasonPickerStyle: String, Codable, CaseIterable, Sendable {
+    case tabs, menu, adaptive
+
+    public var title: LocalizedStringResource {
+        switch self {
+        case .tabs: "Tabs"
+        case .menu: "Menu"
+        case .adaptive: "Adaptive"
+        }
+    }
+}
+
 /// The compact detail header is a preview; complete ratings remain in title information.
 public struct DetailPageSettings: Codable, Equatable, Sendable {
     public var logoSize: HeroLogoSize
     public var textSize: HeroTextSize
+    public var seasonPickerStyle: SeasonPickerStyle
     public var showsHeaderRatings: Bool
     public var showsHeaderFamilyGuidance: Bool
     // Sparse overrides inherit pre-existing profile choices, including an empty selection.
@@ -24,7 +37,8 @@ public struct DetailPageSettings: Codable, Equatable, Sendable {
         ratingSourceOrder: [RatingSource] = defaultRatingOrder,
         enabledRatingSources: Set<RatingSource> = Set(RatingSource.allCases),
         logoSize: HeroLogoSize = .default,
-        textSize: HeroTextSize = .default
+        textSize: HeroTextSize = .default,
+        seasonPickerStyle: SeasonPickerStyle = .tabs
     ) {
         self.showsHeaderRatings = showsHeaderRatings
         self.showsHeaderFamilyGuidance = showsHeaderFamilyGuidance
@@ -32,11 +46,12 @@ public struct DetailPageSettings: Codable, Equatable, Sendable {
         self.enabledRatingSources = enabledRatingSources
         self.logoSize = logoSize
         self.textSize = textSize
+        self.seasonPickerStyle = seasonPickerStyle
     }
 
     private enum CodingKeys: String, CodingKey {
         case showsHeaderRatings, showsHeaderFamilyGuidance, ratingChoices, ratingSourceOrder, enabledRatingSources
-        case logoSize, textSize
+        case logoSize, textSize, seasonPickerStyle
     }
 
     public init(from decoder: Decoder) throws {
@@ -49,7 +64,8 @@ public struct DetailPageSettings: Codable, Equatable, Sendable {
             enabledRatingSources: try values.decodeIfPresent(Set<RatingSource>.self, forKey: .enabledRatingSources)
                 ?? Set(RatingSource.allCases),
             logoSize: try values.decodeIfPresent(HeroLogoSize.self, forKey: .logoSize) ?? .default,
-            textSize: try values.decodeIfPresent(HeroTextSize.self, forKey: .textSize) ?? .default
+            textSize: try values.decodeIfPresent(HeroTextSize.self, forKey: .textSize) ?? .default,
+            seasonPickerStyle: try values.decodeIfPresent(SeasonPickerStyle.self, forKey: .seasonPickerStyle) ?? .tabs
         )
         ratingChoices = try values.decodeIfPresent([String: [String: Bool]].self, forKey: .ratingChoices) ?? [:]
     }
@@ -117,7 +133,8 @@ public final class DetailPageSettingsStore: DetailPageSettingsStoring, @unchecke
                 .map { Set($0.compactMap(RatingSource.init(rawValue:))) }
                 ?? Set(RatingSource.allCases),
             logoSize: HeroLogoSize(rawValue: values["logoSize"] as? Int ?? 0),
-            textSize: HeroTextSize(rawValue: values["textSize"] as? Int ?? 0)
+            textSize: HeroTextSize(rawValue: values["textSize"] as? Int ?? 0),
+            seasonPickerStyle: (values["seasonPickerStyle"] as? String).flatMap(SeasonPickerStyle.init(rawValue:)) ?? .tabs
         )
         settings.ratingChoices = values["ratingChoices"] as? [String: [String: Bool]] ?? [:]
         return settings
@@ -131,7 +148,8 @@ public final class DetailPageSettingsStore: DetailPageSettingsStoring, @unchecke
             "ratingSourceOrder": settings.orderedSources.map(\.rawValue),
             "enabledRatingSources": settings.enabledRatingSources.map(\.rawValue).sorted(),
             "logoSize": settings.logoSize.rawValue,
-            "textSize": settings.textSize.rawValue
+            "textSize": settings.textSize.rawValue,
+            "seasonPickerStyle": settings.seasonPickerStyle.rawValue
         ], forKey: key)
     }
 }

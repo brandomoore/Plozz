@@ -147,6 +147,29 @@ struct MacHomeReleaseLifecycle: ViewModifier {
     }
 }
 
+struct MacUpcomingRail: View {
+    let library: MacLibrary
+    let source: HomePresentationRow.Source?
+    let name: String?
+    let appearance: HomeRowAppearance
+
+    var body: some View {
+        let width = appearance.style?.macWidth ?? FeaturedArtwork.releaseDesktopWidth
+        if case .releases(let releases) = source {
+            MacCardRail(title: Text("Upcoming"), customTitle: name, preferredWidth: width, browse: .page(.upcoming)) { width in
+                ForEach(releases) { release in
+                    MacUpcomingLink(release: release, library: library, appearance: appearance).frame(width: width)
+                }
+            }
+        } else if library.upcoming.isLoading {
+            let card = appearance.style.map {
+                MacPosterSkeleton(style: $0, titleLogo: appearance.titleLogo, showsSubtitle: true)
+            } ?? MacPosterSkeleton(layout: .artwork(aspect: 1 / FeaturedArtwork.releaseHeightRatio))
+            MacCardRail(title: Text("Upcoming"), customTitle: name, preferredWidth: width, loadingCard: card) { _ in EmptyView() }
+        }
+    }
+}
+
 struct MacUpcomingCard: View {
     let release: UpcomingRelease
     let appearance: HomeRowAppearance
@@ -284,10 +307,8 @@ struct MacUpcomingPage: View {
         if session.library === library, session.unlockRequest == nil, library.active, model.scopeKey == library.releaseScope {
             ScrollViewReader { proxy in
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 24) {
-                        HStack {
-                            Text("Upcoming").font(.title.bold()).accessibilityAddTraits(.isHeader)
-                            Spacer()
+                    LazyVStack(alignment: .leading, spacing: MacPageLayout.spacing) {
+                        MacPageHeader(Text("Upcoming")) {
                             DatePicker("Date", selection: $day, in: interval.start...interval.end.addingTimeInterval(-1),
                                        displayedComponents: .date).labelsHidden()
                             Button("Today") { day = .now }
@@ -330,18 +351,20 @@ struct MacUpcomingPage: View {
                             }
                         }
                         ForEach(groups.keys.sorted(), id: \.self) { date in
-                            VStack(alignment: .leading) {
-                                Text(date, format: .dateTime.weekday(.wide).month(.wide).day()).font(.title2.bold())
+                            VStack(alignment: .leading, spacing: DesktopMediaRailLayout.headingSpacing) {
+                                Text(date, format: .dateTime.weekday(.wide).month(.wide).day()).macRailHeading()
                                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 150 * scale), spacing: 16 * scale)],
                                           spacing: 20 * scale) {
                                     ForEach(groups[date] ?? []) { release in
                                         MacUpcomingLink(release: release, library: library, appearance: .init(style: .poster))
                                     }
                                 }
-                            }.id(date)
+                            }.padding(.horizontal, MacPageLayout.inset).id(date)
                         }
-                        if model.failedSourceCount > 0 { MacUpcomingFailure(model: model) }
-                    }.padding(28)
+                        if model.failedSourceCount > 0 {
+                            MacUpcomingFailure(model: model).padding(.horizontal, MacPageLayout.inset)
+                        }
+                    }.padding(.vertical, MacPageLayout.verticalInset)
                 }
                 .onChange(of: !groups.isEmpty && !model.isLoading, initial: true) { _, hasDates in
                     guard hasDates, !positioned else { return }

@@ -9,6 +9,59 @@ import XCTest
 
 @MainActor
 final class MacSettingsPolishTests: XCTestCase {
+    @MainActor @Observable final class Updates: MacSoftwareUpdating {
+        var canCheck = true
+        var automatic = true
+        var installs = false
+        var lastChecked: Date?
+        func check() {
+            canCheck = false
+            lastChecked = .now
+        }
+        func setAutomatic(_ enabled: Bool) { automatic = enabled }
+        func setInstalls(_ enabled: Bool) { installs = enabled }
+    }
+
+    func testDirectUpdatesKeepInstallChoiceAndAllowManualChecks() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let session = MacSession(defaults: defaults, initialVolume: 0)
+        session.restore { AccountStore(secureStore: InMemorySecureStore()) }
+        XCTAssertFalse(MacPlaybackSettings(session: session).sidebarGroups.flatMap(\.pages).contains(.general))
+        XCTAssertNil(MacSettingsCatalog(session: session).pages["mac-update-install"])
+        XCTAssertEqual(MacSettingsCatalog(session: session, hasUpdates: true).pages["mac-update-install"], .general)
+        let updates = Updates()
+        let viewer = try XCTUnwrap(session.viewer)
+        for theme in [AppTheme.light, .dark] {
+            viewer.appearance.theme = theme
+            let host = NSHostingView(rootView: MacPlaybackSettings(session: session, page: .general, updates: updates)
+                .defaultAppStorage(defaults).environment(\.locale, Locale(identifier: "en_US"))
+                .environment(\.appearsActive, true).transaction { $0.disablesAnimations = true })
+            host.sizingOptions = []
+            let window = offscreenWindow(size: .init(width: 760, height: 500))
+            window.appearance = NSAppearance(named: theme == .dark ? .darkAqua : .aqua)
+            window.contentView = host
+            window.orderBack(nil)
+            defer { window.close() }
+            let install = try await renderedPoint("Automatically download", in: host, capture: "Updates-\(theme.rawValue)")
+            if theme == .dark { continue }
+            try click(window, at: install)
+            XCTAssertTrue(updates.installs)
+            let checks = try await renderedPoint("Automatically check", in: host)
+            try click(window, at: checks)
+            XCTAssertFalse(updates.automatic)
+            let manual = try await renderedPoint("Check for Updates", in: host, capture: "Updates-manual")
+            try click(window, at: install)
+            XCTAssertTrue(updates.installs, "Disabling checks must not overwrite the installation preference")
+            try click(window, at: manual)
+            XCTAssertNotNil(updates.lastChecked)
+            try click(window, at: checks)
+            XCTAssertTrue(updates.automatic)
+            updates.canCheck = true
+        }
+    }
+
     func testCardLabelsOpensFromTitleWhitespaceAndChevron() async throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -22,7 +75,7 @@ final class MacSettingsPolishTests: XCTestCase {
         window.contentView = host
         window.orderBack(nil)
         defer { window.close() }
-        for x in [35, 245, 473] {
+        for x in [6, 35, 245, 473] {
             await Task.yield()
             host.layoutSubtreeIfNeeded()
             try click(window, at: CGPoint(x: x, y: 468))
@@ -48,6 +101,10 @@ final class MacSettingsPolishTests: XCTestCase {
         XCTAssertTrue(ids().isEmpty)
         session.restore { AccountStore(secureStore: InMemorySecureStore()) }
         XCTAssertTrue(ids().contains("theme"))
+        XCTAssertTrue(ids().contains("sources-add-source"))
+        let sourceSearch = SettingsSearchIndex(entries: MacSettingsCatalog(session: session).entries, locale: Locale(identifier: "en"))
+        XCTAssertEqual(sourceSearch.results(for: "Connect a server").first?.id, "sources-add-source")
+        XCTAssertTrue(MacPlaybackSettings(session: session).sidebarGroups.flatMap(\.pages).contains(.libraries))
         XCTAssertFalse(ids().contains("external-template"))
         XCTAssertEqual(MacSettingsCatalog(session: session).pages["icloud-sync"], .sync)
         XCTAssertTrue(ids().contains("audio-language"))
@@ -108,6 +165,7 @@ final class MacSettingsPolishTests: XCTestCase {
         XCTAssertEqual(routes["home-row-arrangement"], .editHome)
         XCTAssertEqual(routes["card-label-view-browse"], .libraryPresentation)
         XCTAssertEqual(routes["detail-logo-size"], .detail)
+        XCTAssertEqual(routes["detail-seasons"], .detail)
         XCTAssertEqual(routes["content-ratings"], .ratingsAndSpoilers)
         XCTAssertEqual(routes["manage-profiles"], .profiles)
         let groups = MacPlaybackSettings(session: session).sidebarGroups
@@ -117,6 +175,7 @@ final class MacSettingsPolishTests: XCTestCase {
         XCTAssertTrue(groups.allSatisfy { !$0.pages.isEmpty })
         let index = SettingsSearchIndex(entries: MacSettingsCatalog(session: session).entries, locale: Locale(identifier: "en"))
         XCTAssertEqual(index.results(for: "Player URL template").first?.id, "external-template")
+        XCTAssertEqual(index.results(for: "season picker").first?.id, "detail-seasons")
         XCTAssertEqual(routes["external-template"], .playback)
         XCTAssertEqual(index.results(for: "Match server").first?.id, "home-row-arrangement")
         XCTAssertEqual(index.results(for: "Edit Home").first?.id, "home-row-arrangement")
@@ -984,6 +1043,27 @@ final class MacSettingsPolishTests: XCTestCase {
         XCTAssertEqual(restored.viewer?.contentRatings.showsRatings, false)
         restored.select(profile: guest.profileID)
         XCTAssertEqual(restored.viewer?.contentRatings.showsRatings, true)
+    }
+
+    func testSeasonPickerMenuPersistsForTheCurrentViewer() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let session = MacSession(defaults: defaults, initialVolume: 0)
+        session.restore { AccountStore(secureStore: InMemorySecureStore()) }
+        let viewer = try XCTUnwrap(session.viewer)
+        let host = NSHostingView(rootView: MacPlaybackSettings(session: session, page: .detail)
+            .defaultAppStorage(defaults).environment(\.locale, Locale(identifier: "en_US")))
+        host.sizingOptions = []
+        let window = offscreenWindow(size: .init(width: 800, height: 620))
+        window.contentView = host
+        window.orderBack(nil)
+        defer { window.close() }
+        let point = try await renderedPoint("Tabs", in: host, capture: "Season-picker-settings")
+        try await selectMenuItem("Adaptive", replacing: "Tabs", in: window, at: point, choices: ["Tabs", "Menu", "Adaptive"])
+        _ = try await renderedPoint("Adaptive", in: host)
+        XCTAssertEqual(MacViewer(profileID: viewer.profileID, defaults: defaults).detailPage.settings.seasonPickerStyle, .adaptive)
+        XCTAssertEqual(MacViewer(profileID: "Guest", defaults: defaults).detailPage.settings.seasonPickerStyle, .tabs)
     }
 
     func testDetailHeaderControlsPersistWithoutChangingHomeOrAnotherProfile() async throws {

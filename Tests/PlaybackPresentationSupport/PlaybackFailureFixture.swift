@@ -5,11 +5,15 @@ import FeatureSettings
 import SwiftUI
 
 struct PlaybackFailureFixture: View {
+    var versions: PlayerVersionMenuModel?
     @State private var closed = false
     @State private var action = ""
     private var arguments: [String] { ProcessInfo.processInfo.arguments }
 
     private var report: PlaybackDiagnosticReport {
+        if versions != nil {
+            return .onDemand(error: .sourceUnavailable, provider: .jellyfin, engine: nil, stage: .preparation)
+        }
         if arguments.contains("--failure-live") {
             return .playback(.init(failure: .startupTimedOut))
         }
@@ -34,13 +38,15 @@ struct PlaybackFailureFixture: View {
                 }
             } else {
                 StreamingPlaybackFailureView(
-                    message: report.message!, report: report,
+                    message: report.message!, report: report, versions: versions,
                     onRetry: { action = "Retried" }, onDismiss: { closed = true }
                 )
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(.black)
+        .onAppear { versions?.onSelect = { action = "Selected \($0)" } }
+        .onDisappear { versions?.onSelect = nil }
         .overlay(alignment: .bottom) {
             Text(verbatim: action).foregroundStyle(.white).accessibilityIdentifier("failure-fixture-action")
         }

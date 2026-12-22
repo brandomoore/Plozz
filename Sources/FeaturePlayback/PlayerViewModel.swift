@@ -160,6 +160,9 @@ public final class PlayerViewModel {
     /// including startup and buffering when the engine is not advancing frames.
     /// Visibility and scene activity are separate gates owned by the view.
     var wantsForegroundDisplayAwake: Bool {
+        #if os(iOS)
+        if controls.externalDisplayActive { return false }
+        #endif
         guard intendsPlayback, !didStop, !didReachNaturalEnd else { return false }
         switch phase {
         case .loading, .ready: return true
@@ -2489,6 +2492,9 @@ public final class PlayerViewModel {
         }
         #endif
         engine.setBackgroundAudioEnabled(playbackSettings.backgroundAudio)
+        #if os(iOS)
+        if controls.externalDisplayActive { engine.setExternalDisplayActive(true) }
+        #endif
         let titles = Self.titleLines(for: request.item)
         if let systemVideoAdmission, !systemVideoAdmission(request.item) {
             phase = .failed(.accessRestricted)
@@ -2866,8 +2872,18 @@ public final class PlayerViewModel {
     }
 
     #if os(iOS)
+    func setExternalDisplayActive(_ active: Bool) {
+        guard controls.externalDisplayActive != active, !didStop || !active else { return }
+        controls.presentation.externalDisplayActive = active
+        automaticPiP.cancel()
+        engine.setExternalDisplayActive(active)
+        guard !didStop else { return }
+        if !active && isInBackground { suspendForBackground() }
+        nowPlaying?.refresh()
+    }
+
     private func prepareAutomaticPictureInPicture() -> Bool {
-        phase == .ready && intendsPlayback && !isDiscMenuPlayback && !didStop
+        !controls.externalDisplayActive && phase == .ready && intendsPlayback && !isDiscMenuPlayback && !didStop
             && automaticPiP.prepare(for: engineToken)
     }
     #endif
@@ -2893,6 +2909,7 @@ public final class PlayerViewModel {
         // the moment the phone was put down. The checkpoint above still runs, so
         // resume position stays correct either way.
         if (playbackSettings.backgroundAudio && phase == .ready)
+            || controls.externalDisplayActive
             || pictureInPictureEngine?.continuesPlaybackInBackground == true {
             HandoffDiagnostics.emit(
                 "session SUSPEND_CONTINUING vm=\(instanceID) pausedIntent=\(!intendsPlayback)"
@@ -2908,7 +2925,7 @@ public final class PlayerViewModel {
         // routes through `cancelResumeConfirm()` so a recovery loop can't wake the
         // engine back up as the app suspends.
         if intendsPlayback {
-            applyPaused(true, origin: "scene-suspension")
+            applyPaused(true, origin: .sceneSuspension)
         }
     }
 
@@ -2945,6 +2962,7 @@ public final class PlayerViewModel {
     }
 
     public func externalPlaybackChanged(continuing: Bool, whileAppInBackground: Bool) {
+        controls.presentation.systemPresentationActive = continuing
         automaticPiP.cancel()
         // Restoration also ends the window, but must not pause the returning player.
         guard !continuing, whileAppInBackground, isInBackground, !didStop else { return }
@@ -3176,19 +3194,31 @@ public final class PlayerViewModel {
     }
 
     public func setPaused(_ paused: Bool) {
-        applyPaused(paused, origin: "transport")
+        applyPaused(paused, origin: .transport)
     }
 
     public func yieldToHomeView() {
         nowPlaying?.deferInitialActivation()
-        applyPaused(true, origin: "homeView")
+        applyPaused(true, origin: .homeView)
     }
 
+    private enum PauseOrigin: String {
+        case transport, homeView, seek
+        case sceneSuspension = "scene-suspension"
+        case systemCommand = "system-command"
+        case systemResign = "system-resign"
+        case systemStop = "system-stop"
+    }
+
+    #if os(tvOS)
+    @ObservationIgnored private var pausedByViewer = false
+    #endif
+
     @discardableResult
-    private func applyPaused(_ paused: Bool, origin: String) -> Bool {
+    private func applyPaused(_ paused: Bool, origin: PauseOrigin) -> Bool {
         guard !didStop, !didReachNaturalEnd else { return false }
         HandoffDiagnostics.emit(
-            "session PLAYBACK_INTENT vm=\(instanceID) origin=\(origin)"
+            "session PLAYBACK_INTENT vm=\(instanceID) origin=\(origin.rawValue)"
                 + " fromPaused=\(!intendsPlayback) paused=\(paused) loading=\(phase == .loading)"
                 + " engineReady=\(engine.status == .ready) enginePaused=\(engine.isPaused)"
         )
@@ -3197,6 +3227,9 @@ public final class PlayerViewModel {
         // that the engine's transient post-seek pause can't corrupt.
         intendsPlayback = !paused
         controls.intendsPause = paused
+        #if os(tvOS)
+        pausedByViewer = paused && (origin == .transport || origin == .systemCommand)
+        #endif
         #if os(iOS)
         if paused { automaticPiP.cancel() }
         #endif
@@ -3676,7 +3709,7 @@ extension PlayerViewModel: SeekScrubCoordinatorHost {
     var seekEngine: any VideoEngine { engine }
     var seekIntendsPlayback: Bool { intendsPlayback }
     var seekDidStop: Bool { didStop }
-    func seekApplyPaused(_ paused: Bool) { applyPaused(paused, origin: "seek") }
+    func seekApplyPaused(_ paused: Bool) { applyPaused(paused, origin: .seek) }
     func seekDidSettle() { startSongWatch() }
 }
 
@@ -4151,6 +4184,9 @@ extension PlayerViewModel: VideoNowPlayingHost {
     var nowPlayingDuration: TimeInterval { engine.duration }
     var nowPlayingSpeed: Double { temporarySpeedBoostRate ?? controls.playbackSpeed }
     var nowPlayingPaused: Bool { !intendsPlayback }
+    #if os(tvOS)
+    var canResumeFromRepeatedPause: Bool { pausedByViewer && !controls.isPanelOpen }
+    #endif
     var nowPlayingAdvancing: Bool { engine.preventsDisplaySleep }
     var nowPlayingReady: Bool {
         phase == .ready && !didStop && !isRecoveringAfterForeground
@@ -4164,7 +4200,7 @@ extension PlayerViewModel: VideoNowPlayingHost {
     var nowPlayingForwardInterval: TimeInterval { playbackSettings.skipForwardInterval.seconds }
     var nowPlayingCanPlay: Bool {
         #if os(iOS)
-        return !isInBackground || playbackSettings.backgroundAudio
+        return !isInBackground || playbackSettings.backgroundAudio || controls.externalDisplayActive
             || pictureInPictureEngine?.continuesPlaybackInBackground == true
         #else
         return !isInBackground
@@ -4177,7 +4213,7 @@ extension PlayerViewModel: VideoNowPlayingHost {
         // already applied, and let the transport reveal and restart its countdown
         // once the intent is in place (see `RemotePlayPauseInput`).
         guard controls.remotePlayPause.admit(.systemCommand) else { return }
-        if applyPaused(paused, origin: "system-command") {
+        if applyPaused(paused, origin: .systemCommand) {
             controls.remotePlayPause.onSystemCommand?()
         }
         #if os(iOS)
@@ -4194,13 +4230,13 @@ extension PlayerViewModel: VideoNowPlayingHost {
 
     /// Another session took Now Playing. Not viewer input, so it never reveals
     /// the transport or counts as a press's echo.
-    func nowPlayingResigned() { applyPaused(true, origin: "system-resign") }
+    func nowPlayingResigned() { applyPaused(true, origin: .systemResign) }
 
     func nowPlayingSeek(to seconds: TimeInterval) { requestSeek(to: seconds, origin: "now-playing") }
     func nowPlayingPlayEpisode(_ item: MediaItem) { playEpisode(item) }
     func nowPlayingStop() {
         nowPlaying?.end()
-        applyPaused(true, origin: "system-stop")
+        applyPaused(true, origin: .systemStop)
         shouldDismiss = true
     }
 }

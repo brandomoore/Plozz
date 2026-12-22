@@ -261,6 +261,32 @@ final class MacCloudSyncTests: XCTestCase {
         XCTAssertTrue(SyncedTokenRegistry.shared.isSignedOut(account))
     }
 
+    func testIsolatedMacKeychainRestoresOnceOnlyWithPriorSyncConsent() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let flag = SyncSetupFeatureFlag(defaults: defaults)
+        flag.prepareForLaunch(hasExistingInstallation: false)
+        MacCloudSync.prepareCredentialRestore(defaults: defaults, installation: UUID())
+        XCTAssertTrue(flag.needsOnboardingChoice)
+        XCTAssertFalse(flag.isInitialRestorationPending)
+        flag.isEnabled = false
+        MacCloudSync.prepareCredentialRestore(defaults: defaults, installation: UUID())
+        XCTAssertFalse(flag.isEnabled)
+        XCTAssertFalse(flag.isInitialRestorationPending)
+        flag.isEnabled = true
+        let installation = UUID()
+        MacCloudSync.prepareCredentialRestore(defaults: defaults, installation: installation)
+        XCTAssertTrue(flag.isInitialRestorationPending)
+        flag.isInitialRestorationPending = false
+        MacCloudSync.prepareCredentialRestore(defaults: defaults, installation: installation)
+        XCTAssertFalse(flag.isInitialRestorationPending)
+        flag.isManualSetupPending = true
+        MacCloudSync.prepareCredentialRestore(defaults: defaults, installation: UUID())
+        XCTAssertTrue(flag.isManualSetupPending)
+        XCTAssertFalse(flag.isInitialRestorationPending)
+    }
+
     func testUnentitledHostCannotActivateCloudKitOrOptInByRestoring() throws {
         let session = try makeSession()
         let flag = SyncSetupFeatureFlag(defaults: session.cloud.defaults)
@@ -272,6 +298,46 @@ final class MacCloudSyncTests: XCTestCase {
         XCTAssertFalse(flag.allowsAutomaticSync)
         XCTAssertFalse(session.cloud.enabled)
         XCTAssertNil(session.cloud.service)
+    }
+
+    func testRememberedProtectedPlexProfileWaitsForItsServerWithoutLosingTheHousehold() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let profiles = ProfileStore(defaults: defaults)
+        let owner = Profile(name: "Owner")
+        let binding = PlexHomeUserBinding(homeUserID: "managed", name: "Viewer", requiresPIN: true, isManaged: true)
+        let viewer = Profile(name: "Viewer", plexHomeUserBindings: ["plex": binding])
+        profiles.saveProfiles([owner, viewer])
+        profiles.setActiveAccountIDs([], forProfile: owner.id)
+        profiles.setActiveAccountIDs(["plex"], forProfile: viewer.id)
+        profiles.setActiveProfileID(viewer.id)
+        let store = AccountStore(secureStore: InMemorySecureStore())
+        let session = MacSession(defaults: defaults, initialVolume: 0)
+        session.restore { store }
+
+        XCTAssertNil(session.failure)
+        XCTAssertTrue(session.store === store)
+        XCTAssertNil(session.viewer)
+        XCTAssertNil(session.library)
+        XCTAssertFalse(session.canManageProfiles)
+        XCTAssertEqual(profiles.activeProfileID(), viewer.id)
+        session.cloud.apply([:])
+        XCTAssertNil(session.cloud.problem)
+        let host = NSHostingView(rootView: MacWelcome().environment(session).defaultAppStorage(defaults)
+            .environment(\.locale, Locale(identifier: "en_US")).macAppearance(session.appearance))
+        host.sizingOptions = []
+        let window = offscreenWindow(size: .init(width: 760, height: 480))
+        window.contentView = host
+        window.orderBack(nil)
+        defer { window.close() }
+        _ = try await renderedPoint("Viewer", in: host, capture: "Plex-restore-picker")
+        session.select(profile: viewer.id)
+        XCTAssertNotNil(session.failure)
+        XCTAssertNil(session.viewer)
+        session.failure = nil
+        session.select(profile: owner.id)
+        XCTAssertEqual(session.viewer?.profileID, owner.id)
     }
 
     func testRelaunchWithoutEntitlementKeepsLocalAccessAndPendingRestoration() throws {

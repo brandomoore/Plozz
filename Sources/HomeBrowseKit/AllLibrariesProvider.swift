@@ -1,6 +1,6 @@
 import CoreModels
 
-/// Both shells use the same source inventory, per-library kinds and merge policy.
+/// All shells use the same source inventory, per-library kinds and merge policy.
 public func resolveAllLibrariesBrowse(
     libraries: [AggregatedLibrary],
     in accounts: [ResolvedAccount],

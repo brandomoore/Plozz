@@ -118,6 +118,77 @@ PLOZZ_RELEASE_ID=release/045 fastlane beta --env fastlane
 PLOZZ_RELEASE_ID=release/045 fastlane release --env fastlane
 ```
 
+### Direct Mac downloads
+
+Use `tools/build-mac-direct.sh arm64` or `tools/build-mac-direct.sh x86_64`
+for a local test. Each builds a sandboxed app and widget, creates a DMG and
+verifies the DMG and appcast signatures using a disposable test key. These
+ad-hoc builds and `example.invalid` feeds are **not for publication**.
+The script restores the normal Xcode project after building. Only the
+direct project links [Sparkle](https://sparkle-project.org/); the Mac App
+Store and TestFlight use Apple's updater. Keep the pinned archive checksum
+and Sparkle license in sync when upgrading.
+
+The direct app uses `com.thatcube.Plozz.Direct` and a separate widget group.
+It keeps the original Intel sandbox, not the Store sandbox. Builds 80 and 80.1
+shipped without iCloud. Future Developer ID builds require the same production
+CloudKit container and key-value store as the Apple app, and production push.
+Only the host receives those entitlements; the widget and Sparkle helpers
+do not. The DMGs still omit private service configuration. Intel build 80
+predates the updater and needs one manual replacement. Do not replace its
+assets or publish an Apple silicon build with its Intel-only notes.
+
+**Provisioning:** In Apple Developer, associate the explicit Direct App ID
+with the existing `iCloud.com.thatcube.Plozz` container and enable push.
+Do not create a Direct-specific container. Generate a Developer ID provisioning
+profile for the signing certificate **after** the association. Install it in
+Xcode and set `PLOZZ_DIRECT_PROFILE` to the installed `.provisionprofile` path
+or link it at `~/.config/plozz/mac-direct.provisionprofile`. Keep it outside Git.
+On renewal, update the link. An expired profile can prevent launch.
+
+Run `tools/build-mac-direct.sh arm64 --verify-cloud` and the same command
+with `x86_64` to check signing without notarization or upload. This verifies
+the profile before building and the embedded profile, host entitlements,
+widget isolation and signatures afterwards. These test DMGs use disposable
+update keys; do not distribute them. To verify real sync use a dedicated
+test iCloud account, opt in on a fresh installation and confirm the expected
+profiles, memberships and supported sign-ins arrive without resetting cloud
+data. A successful signing check alone does not establish a live transfer.
+
+For a separately approved direct release:
+
+1. Use a clean, committed release candidate. Add the approved Mac-only
+   direct notes in `App/Resources/Direct/ReleaseNotes.json` with the same
+   release ID, version, marketing version and build as the main catalog.
+   Increment `CFBundleVersion` even if the date hasn't changed. Submit the
+   Apple Mac build first. Fetch its `release/<build>` tag and build both
+   DMGs from that exact commit. A tag alone does not prove availability:
+   confirm external TestFlight availability for a beta or Mac App Store
+   availability for a stable release before publishing the matching feeds.
+   Never distribute an in-app updater in the Apple build.
+2. On the authorized signing Mac, use the verified Sparkle tools from a
+   local build (`.build/mac-direct/sparkle-*/bin`). On first setup only,
+   run `generate_keys --account com.thatcube.Plozz.Direct`, back up the
+   signing key securely and pin its **public** value in the release
+   environment as `PLOZZ_SPARKLE_PUBLIC_KEY`. The build only reads the
+   existing Keychain identity. Never regenerate it for an update.
+3. Set `PLOZZ_RELEASE_ID`, `PLOZZ_BUILD_NUMBER` and `PLOZZ_NOTARY_PROFILE`
+   (or the existing team API key environment). With Developer ID Application
+   signing available, run `tools/build-mac-direct.sh arm64 --distribution`
+   and `tools/build-mac-direct.sh x86_64 --distribution` serially.
+   Each verifies the sandbox and architecture, notarizes and staples the
+   image, then signs the final image and feed. Keep the two output paths.
+4. Verify launch and updating from the previous direct release on both
+   architectures. Attach `Plozz-AppleSilicon.dmg`, `Plozz-Intel.dmg` and
+   their `.sha256` files to the matching GitHub release with the corresponding
+   source. Check the public downloads against those hashes **before** copying
+   `arm64.xml` and `x86_64.xml` unchanged into `docs/mac-updates/` on `main`.
+   Update the README links to the verified release assets. Never use
+   `/releases/latest`: other platforms may ship independently.
+5. Verify each public feed against its signed original and check for updates
+   from an installed copy in Applications. The build does not publish feeds
+   or release assets. Keep the last working feed if a release fails.
+
 ### Native Mac TestFlight
 
 Use the existing `com.thatcube.Plozz` app record. Before the first Mac beta,

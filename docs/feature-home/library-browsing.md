@@ -7,6 +7,15 @@ across on typical phones (375–440 pt wide). A short row starts at the same
 leading edge without enlarging its posters. Accessibility text sizes keep a
 single column.
 
+On Apple TV, choose **List** beside the browse controls in a library, on a
+Home row's **View All** page, or in Watchlist. The profile remembers one
+choice across all three, whether you open Watchlist from navigation or Home.
+**Grid** is the default; Recommended keeps its own layout.
+Move up or down to preview a title, select it to open it, or press and hold
+for the usual actions. The list follows the language's reading direction.
+The year, synopsis, and enabled ratings appear beside the poster when
+available. The preview follows Home's ratings and spoiler settings.
+
 ## Browse by tag
 
 Select a tag on a title's details page to open the same sortable, filterable
@@ -234,17 +243,16 @@ temporarily admitting a hidden navigation entry without changing the saved layou
 Both reuse the full profile-scoped Watchlist and its saved sorting/filtering
 preferences instead of creating a separate row browser.
 
-On TV, browser entry keeps query controls and later cards out of focus until
-the first grid item actually receives native focus. This also covers delayed
+On TV, browser entry keeps query controls and later titles out of focus until
+the first grid or list item actually receives native focus. This also covers delayed
 loads and nested Watchlist; empty and failed loads release the controls. Once
 entered, ordinary directional navigation and detail-return focus stay native.
-The shared row browser's sort and filter menus sit at the trailing end of the
-TV heading and in the top-right navigation toolbar on iPhone/iPad. Mobile uses
-a native inline navigation title rather than a second large content heading;
-long titles truncate to fit alongside Back and the menus. Watchlist
-and library grids use that same mobile toolbar placement, keeping supported
-query actions available while the content scrolls without adding a pinned
-content header.
+On iPhone and iPad, expanded rows use the same large, scrolling heading as
+pinned libraries. The grid and its loading placeholders use Home's artwork
+inset so the first poster aligns with the heading in both card styles.
+Back, Filter and Sort stay in the native toolbar, including
+the vertical rail on iPhone Duo. On TV, Filter and Sort sit at the trailing
+end of the heading.
 On iPhone and iPad, the expanded row keeps Home's ambient background (or the
 theme's solid color when gradients are off). Opening a row shows its already-loaded
 titles and cached posters immediately. A paged shelf still fetches from its original

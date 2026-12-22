@@ -1,7 +1,16 @@
 # Screenshots and media credits
 
-The README uses selected published App Store artwork: Home on Apple TV,
-offline downloads on iPhone, and Live TV on iPad. Each image highlights a
+The README hero shows a cropped Mac Movies grid with a soft fade at the bottom.
+Only the wordmark animates.
+The [demo library credits](assets/readme/poster-credits.json) list the original
+posters, creators and licenses. The app resizes the posters for the grid.
+The gradient wordmark and Apple icon ([Simple Icons](https://simpleicons.org/))
+match plozz.app. The two download links are separate from the animation.
+Both the hero and the Apple TV playback GIF have still alternatives
+for reduced motion. See the [film credits](../README.md#license-and-credits).
+
+The README also uses published App Store artwork for offline downloads on iPhone
+and Live TV on iPad. Each image highlights a
 different feature, with real app captures in promotional layouts. Local, content-versioned
 JPEG copies keep the gallery independent of Apple's image URLs.
 [App Store image records](assets/app-store/provenance.json) retain the source
@@ -45,6 +54,7 @@ replacement for behavioral tests. Use the smallest applicable command:
 ```sh
 tools/feature-shots.py playback --regen
 tools/feature-shots.py cards --only tv
+tools/feature-shots.py downloads --only iphone ipad
 tools/feature-shots.py Artwork --route iphone appearance 'tap appearance-artwork' 'wait artwork-preset-library'
 tools/feature-shots.py tracker-status --view --only mac
 tools/feature-shots.py appearance --only iphone ipad --device iphone="$PHONE" --device ipad="$PAD"

@@ -279,6 +279,7 @@ struct NowPlayingMorphContainer: View {
                               queue: columns ? 0 : panelP,
                               contentLeft: contentLeft,
                               hasBottomBar: hasBottomBar,
+                              wide: wide,
                               presentation: presentation,
                               measuredArtRect: artSlotRect,
                               // A short window keeps the cover exactly where it is
@@ -732,10 +733,7 @@ struct NowPlayingMorphContainer: View {
     /// at each call site: one piece of state (`openPanel`), drawn two ways.
     private func besideBody(_ m: Morph) -> some View {
         VStack(spacing: 0) {
-            // Hoisted out of the header so it is centred on the window rather
-            // than on the left column. The geometry is unchanged: the header's
-            // own grabber block was exactly this tall, so the artwork below it
-            // still lands on `expArtTopGap`.
+            // Centre the grabber on the window, not the player column.
             grabber(m)
             if m.isShort {
                 shortPlayer(m)
@@ -762,23 +760,29 @@ struct NowPlayingMorphContainer: View {
         .onPreferenceChange(ChromeRegionHeightKey.self) { chromeRegionH = $0 }
     }
 
-    /// The record and its controls.
-    ///
-    /// Stacked — cover over titles over transport — wherever there is height for
-    /// it. In a short window (a phone on its side) the cover moves BESIDE the
-    /// controls instead, because stacked simply does not fit: see `Morph.isShort`.
-    /// Both forms hand the travelling cover its position by measurement, so
-    /// neither has to be predicted.
-    @ViewBuilder
+    /// The regular-width player, with or without a panel beside it.
     private func playerColumn(_ m: Morph) -> some View {
-        let centersGroup = m.height > m.width
-        VStack(spacing: 0) {
-            if centersGroup { Spacer(minLength: 0) }
-            header(m, showsGrabber: false)
-            bottomChrome(m, showsButtons: false, compactSpacing: centersGroup)
-            if centersGroup { Spacer(minLength: 0) }
+        let portrait = m.height > m.width
+        let lift: CGFloat = portrait ? 0 : 8
+        return PlayerColumnLayout {
+            artSlot(m, flexible: true)
+                .contentShape(Rectangle())
+                .gesture(dragGesture)
+            VStack(spacing: 0) {
+                titleRow(m)
+                    .padding(.top, 22)
+                    .contentShape(Rectangle())
+                    .gesture(dragGesture)
+                scrubber.padding(.top, portrait ? 22 : 16)
+                transport(m)
+                    .frame(minWidth: 0, maxWidth: .infinity)
+                    .padding(.top, portrait ? 54 : 20)
+            }
         }
-        .frame(maxHeight: .infinity)
+        .padding(.horizontal, Self.heroSideInset)
+        // Redistribute the inset so lifting the group never changes the cover size.
+        .padding(.top, PlayerControlMetrics.playHit / 2 - lift)
+        .padding(.bottom, lift)
     }
 
     /// The player laid sideways: the record on the left at the full height of the
@@ -943,8 +947,7 @@ struct NowPlayingMorphContainer: View {
     /// format badge, and the bottom button row + route label. Factored out so the
     /// whole block can fade away as one unit during a drag-reorder.
     @ViewBuilder
-    private func bottomChrome(_ m: Morph, showsButtons: Bool = true,
-                              sideInset: CGFloat = 32, compactSpacing: Bool = false) -> some View {
+    private func bottomChrome(_ m: Morph, showsButtons: Bool = true, sideInset: CGFloat = 32) -> some View {
         VStack(spacing: 0) {
             scrubber
                 .padding(.horizontal, sideInset)
@@ -959,10 +962,7 @@ struct NowPlayingMorphContainer: View {
             // split what is spare evenly, and the unequal minimums leave the
             // transport just above the middle of the band it occupies, so the
             // player reads as two balanced halves.
-            // Tall regular-width columns instead keep this gap bounded and
-            // put their spare height outside the artwork-and-controls group.
             Spacer(minLength: 54)
-                .frame(height: compactSpacing ? 54 : nil)
             transport(m)
                 // The same rail the scrub bar above keeps. Without it the row
                 // spread to the full column while the scrubber stayed inset, so
@@ -970,7 +970,6 @@ struct NowPlayingMorphContainer: View {
                 // 32pt out past everything else on the screen.
                 .padding(.horizontal, sideInset)
             Spacer(minLength: 20)
-                .frame(height: compactSpacing ? 20 : nil)
             // At a wide width this row is not part of the chrome: it spans both
             // columns beneath them (`wideButtonRow`), so the AirPlay control sits
             // under the record and the panel toggles sit over the column they act
@@ -988,14 +987,14 @@ struct NowPlayingMorphContainer: View {
                 .padding(.bottom, Morph.bottomOverhang + m.safeBottom + 12)
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: compactSpacing ? nil : .infinity, alignment: .top)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 
     /// Grabber + reserved artwork slot + titles. Owns the dismiss drag so the
     /// scrubber and up-next scroll keep their own gestures.
-    private func header(_ m: Morph, showsGrabber: Bool = true) -> some View {
+    private func header(_ m: Morph) -> some View {
         VStack(spacing: 0) {
-            if showsGrabber { grabber(m) }
+            grabber(m)
 
             artSlot(m)
                 .padding(.top, 26)
@@ -1018,8 +1017,8 @@ struct NowPlayingMorphContainer: View {
     /// predicted centre would have to be right in all of them forever. Android
     /// measures for exactly this reason.
     ///
-    /// Only the CENTRE is measured. The size stays computed — feeding a measured
-    /// side back into the frame that produced it is a loop.
+    /// Flexible slots report their size too. Their layout never reads that
+    /// measurement back, so resizing doesn't produce a feedback loop.
     ///
     /// Safe to measure because the drawer body is laid out at a fixed full-screen
     /// size (see `surface`) and merely clipped as the surface shrinks, so this
@@ -1031,11 +1030,6 @@ struct NowPlayingMorphContainer: View {
                                    value: g.frame(in: .named(Self.artSlotSpace)))
         }
         if flexible {
-            // Sideways the cover takes the height the row gives it and stays
-            // square, rather than being sized from a subtraction. The arithmetic
-            // version had to know every inset the layout was working with — safe
-            // areas included — and got it wrong by 90pt on a real phone. Here the
-            // layout decides and then says what it decided.
             Color.clear
                 .aspectRatio(1, contentMode: .fit)
                 .background(reporter)
@@ -1882,7 +1876,7 @@ struct NowPlayingMorphContainer: View {
                     playback.toggleShuffle()
                 }
                 .frame(width: Self.transportColumns[0])
-                Spacer(minLength: 12)
+                Spacer(minLength: 0)
             }
             TransportSkipButton(travel: .backward,
                                 direction: snapshot.transportDirection,
@@ -1890,11 +1884,11 @@ struct NowPlayingMorphContainer: View {
                                 isEnabled: snapshot.hasPrevious,
                                 label: "Previous") { playback.previous() }
                 .frame(width: Self.transportColumns[1])
-            if modes { Spacer(minLength: 12) }
+            if modes { Spacer(minLength: 0) }
             PlayPauseButton(playing: playing,
                             buffering: snapshot.status == .buffering) { playback.togglePlayPause() }
                 .frame(width: Self.transportColumns[2])
-            if modes { Spacer(minLength: 12) }
+            if modes { Spacer(minLength: 0) }
             TransportSkipButton(travel: .forward,
                                 direction: snapshot.transportDirection,
                                 generation: snapshot.transportGeneration,
@@ -1905,7 +1899,7 @@ struct NowPlayingMorphContainer: View {
             // there is no repeat-one icon in this set, and the state is carried
             // by the accent and read out by the label.
             if modes {
-                Spacer(minLength: 12)
+                Spacer(minLength: 0)
                 PlayerIconButton(glyph: .repeatTracks,
                                  glyphSize: 22,
                                  tint: mode != .off ? .primary : .secondary,
@@ -2020,14 +2014,15 @@ struct NowPlayingMorphContainer: View {
     /// (so a tap still opens the system picker). Tinted to signal when audio is
     /// routed off the phone speaker.
     private var routeControl: some View {
-        ZStack {
-            AirPlayRoutePicker(tint: .clear)   // invisible glyph, still tappable
-            Image(systemName: routeMonitor.output.icon)
-                .font(.system(size: PlayerControlMetrics.routeGlyph))
-                .foregroundStyle(routeMonitor.output.showsLabel ? Color.primary : Color.secondary)
-                .allowsHitTesting(false)
-        }
-        .frame(width: PlayerControlMetrics.minHit, height: PlayerControlMetrics.minHit)
+        AirPlayRoutePicker(tint: .clear)
+            .frame(width: PlayerControlMetrics.minHit, height: PlayerControlMetrics.minHit)
+            .overlay {
+                Image(systemName: routeMonitor.output.icon)
+                    .font(.system(size: PlayerControlMetrics.routeGlyph))
+                    .foregroundStyle(routeMonitor.output.showsLabel ? Color.primary : Color.secondary)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
     }
 
     /// The route line under the controls. For external speakers/rooms (AirPlay,
@@ -2270,9 +2265,25 @@ private struct MarqueeLine: View {
     }
 }
 
-/// Publishes the measured height of the transport-chrome region up the view tree,
-/// so the queue panel knows how far it may grow into the reclaimed space during a
-/// drag-reorder.
+/// Give the controls their intrinsic height first. The remaining square sets
+/// both keylines; only the traveling cover scales down on pause.
+private struct PlayerColumnLayout: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Void) -> CGSize {
+        proposal.replacingUnspecifiedDimensions()
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Void) {
+        let controls = subviews[1]
+        let height = controls.sizeThatFits(.init(width: bounds.width, height: nil)).height
+        let side = min(bounds.width, max(0, bounds.height - height))
+        let top = bounds.midY - (height + side) / 2
+        subviews[0].place(at: CGPoint(x: bounds.midX, y: top), anchor: .top,
+                          proposal: .init(width: side, height: side))
+        controls.place(at: CGPoint(x: bounds.midX, y: top + side), anchor: .top,
+                       proposal: .init(width: side, height: height))
+    }
+}
+
 /// Where the expanded artwork's reserved slot actually landed, in the drawer
 /// body's coordinate space. See `artSlot`.
 struct ArtSlotKey: PreferenceKey {
@@ -3049,6 +3060,7 @@ private struct Morph {
     /// Whether a bottom bar sits under the island. False beside a rail, where the
     /// island takes the bar's place against the bottom edge.
     let hasBottomBar: Bool
+    let wide: Bool
     /// Which way the expanded player is laid out — decides where the cover flies to.
     let presentation: PlayerPresentation
     /// Where the layout actually put the artwork's slot, once it has been laid out
@@ -3137,10 +3149,8 @@ private struct Morph {
     ///
     /// A title, a scrub bar and three buttons stretched across a whole iPad is
     /// not a player, it is a toolbar: past this the column stops growing and
-    /// simply centres itself. Android's `SINGLE_COLUMN_MAX`, to the point. On a
-    /// phone the window is narrower than the cap, so nothing appears to be
-    /// capped at all.
-    static let singleColumnMax: CGFloat = 560
+    /// simply centres itself. Includes the insets on both sides of the cover.
+    static let singleColumnMax: CGFloat = 616
     /// A short window ignores the cap: the reference layout runs the controls to
     /// the window's edge beside a big cover, and capping the pair at 560 would
     /// waste most of the width a phone on its side has.
@@ -3170,20 +3180,13 @@ private struct Morph {
     /// under it.
     var shortArtReserve: CGFloat { 13 + 20 + safeBottom + 20 }
 
-    /// Height is in this at all because a wide window is usually a short one: a
-    /// landscape iPad's cover, sized purely by width, runs off the bottom of the
-    /// screen and takes the transport with it. On a phone in portrait the width is
-    /// always the smaller of the two, so this changes nothing there.
+    /// Compact stacked players size their own slot. Other layouts measure it,
+    /// using the estimate below only until the first layout pass.
     var expArtSide: CGFloat {
-        // Sideways the slot is flexible, so its measured size is the answer —
-        // no loop, because nothing sizes that slot from this. Stacked, the slot
-        // IS this value, so the measurement would feed itself and is ignored.
-        if isShort, let side = measuredArtRect?.width, side > 0 { return side }
+        if wide || isShort, let side = measuredArtRect?.width, side > 0 { return side }
         let byHeight = isShort
             ? height - safeTop - safeBottom - shortArtReserve
             : (height - safeTop - safeBottom) * 0.52
-        // Side by side, the cover may take about half its column; stacked, it is
-        // the column less the same 32pt inset the controls under it use.
         // Sideways the cover is sized by the HEIGHT it has and takes the width
         // that follows — about a third of the window, which is what the reference
         // layout does; the width bound is only a rail for a very wide short

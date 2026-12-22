@@ -4,7 +4,7 @@ import CoreModels
 import CoreUI
 import FeatureHomeCore
 
-/// A full-grid root for Plozz's universal Watchlist.
+/// The full Watchlist, opened from navigation or from Home.
 ///
 /// It shares Home's retained model, so opening this destination never creates a
 /// second provider fetch or a second interpretation of cross-provider membership.
@@ -19,6 +19,7 @@ public struct WatchlistBrowseView: View {
     @Environment(\.plozzMetrics) private var metrics
     @Environment(\.plozzNavigationContentInset) private var navigationContentInset
     #if os(tvOS)
+    @Environment(LibraryPresentationSettingsModel.self) private var presentation: LibraryPresentationSettingsModel?
     @Namespace private var entryFocusScope
     @State private var hasResolvedEntryFocus = false
     #endif
@@ -36,48 +37,12 @@ public struct WatchlistBrowseView: View {
     }
 
     public var body: some View {
-        @Bindable var browse = viewModel.watchlistBrowse
-        ScrollView(.vertical) {
-            LazyVStack(alignment: .leading, spacing: metrics.sectionTitleSpacing) {
-                HStack {
-                    (visibility.homeRowName(for: .global(.watchlist)).map { Text(verbatim: $0) } ?? Text("Watchlist"))
-                        .font(.largeTitle.bold())
-                        .accessibilityIdentifier("watchlist-title")
-                    Spacer(minLength: PlozzTheme.Spacing.large)
-                    WatchlistBrowseControls(preferences: $browse.preferences)
-                        #if os(tvOS)
-                        .disabled(awaitsGridEntry)
-                        #endif
-                }
-                .padding(.leading, contentLeadingPadding)
-                .padding(.trailing, HomeLayout.horizontalPadding)
-                .focusSection()
-
-                ContentStateView(
-                    state: viewModel.state,
-                    emptyMessage: "Your Watchlist is empty.",
-                    onRetry: { Task { await viewModel.load() } },
-                    loadingContent: {
-                        watchlistContent(
-                            [],
-                            loadingPlaceholderCount: max(metrics.posterColumns.count * 2, 6)
-                        )
-                    }
-                ) { content in
-                    watchlistContent(
-                        content.watchlist,
-                        loadingPlaceholderCount: viewModel.watchlistLoadingPlaceholderCount
-                    )
-                }
-            }
-            .padding(.top, PlozzTheme.Spacing.large)
-        }
-        .scrollClipDisabled()
+        browser
         .scrollsTopNavigation()
         #if os(tvOS)
         .focusScope(entryFocusScope)
         .background {
-            NativeFocusRegionObserver(isEnabled: !hasResolvedEntryFocus && !awaitsGridEntry) {
+            NativeFocusRegionObserver(isEnabled: !hasResolvedEntryFocus && !awaitsContentEntry) {
                 hasResolvedEntryFocus = true
             }
         }
@@ -126,6 +91,94 @@ public struct WatchlistBrowseView: View {
         }
     }
 
+    private var controls: some View {
+        @Bindable var browse = viewModel.watchlistBrowse
+        return HStack {
+            (visibility.homeRowName(for: .global(.watchlist)).map { Text(verbatim: $0) } ?? Text("Watchlist"))
+                .font(.largeTitle.bold())
+                .accessibilityIdentifier("watchlist-title")
+            Spacer(minLength: PlozzTheme.Spacing.large)
+            #if os(tvOS)
+            HStack(spacing: PlozzTheme.Spacing.medium) {
+                if let presentation { TVBrowseLayoutButton(presentation: presentation) }
+                WatchlistBrowseControls(preferences: $browse.preferences)
+            }
+            .disabled(awaitsContentEntry)
+            #else
+            WatchlistBrowseControls(preferences: $browse.preferences)
+            #endif
+        }
+        .focusSection()
+    }
+
+    @ViewBuilder private var browser: some View {
+        #if os(tvOS)
+        if presentation?.settings.usesTVList == true {
+            let items = viewModel.state.value?.watchlist ?? []
+            let filtered = MediaRowView.uniqued(viewModel.watchlistBrowse.preferences.items(from: items))
+            WatchlistMediaList(
+                items: filtered, spoilers: spoilerSettings, leading: contentLeadingPadding,
+                hasResolvedEntryFocus: $hasResolvedEntryFocus, isPendingRemoval: isPendingRemoval,
+                onSelect: onSelect
+            ) {
+                controls
+            } footer: {
+                ContentStateView(
+                    state: viewModel.state,
+                    emptyMessage: "Your Watchlist is empty.",
+                    onRetry: { Task { await viewModel.load() } },
+                    loadingContent: { ProgressView() }
+                ) { _ in
+                    if viewModel.watchlistLoadingPlaceholderCount > 0 {
+                        ProgressView()
+                    } else if filtered.isEmpty {
+                        emptyState(isFiltered: !items.isEmpty)
+                    }
+                }
+            }
+        } else {
+            grid
+        }
+        #else
+        grid
+        #endif
+    }
+
+    private var grid: some View {
+        ScrollView(.vertical) {
+            LazyVStack(alignment: .leading, spacing: metrics.sectionTitleSpacing) {
+                controls
+                    .padding(.leading, contentLeadingPadding)
+                    .padding(.trailing, HomeLayout.horizontalPadding)
+
+                ContentStateView(
+                    state: viewModel.state,
+                    emptyMessage: "Your Watchlist is empty.",
+                    onRetry: { Task { await viewModel.load() } },
+                    loadingContent: {
+                        watchlistContent(
+                            [],
+                            loadingPlaceholderCount: max(metrics.posterColumns.count * 2, 6)
+                        )
+                    }
+                ) { content in
+                    watchlistContent(
+                        content.watchlist,
+                        loadingPlaceholderCount: viewModel.watchlistLoadingPlaceholderCount
+                    )
+                }
+            }
+            .padding(.top, PlozzTheme.Spacing.large)
+        }
+        .scrollClipDisabled()
+    }
+
+    private func emptyState(isFiltered: Bool) -> some View {
+        WatchlistEmptyStateView(isFiltered: isFiltered) {
+            viewModel.watchlistBrowse.preferences.filter = .all
+        }
+    }
+
     @ViewBuilder
     private func watchlistContent(
         _ items: [MediaItem],
@@ -133,9 +186,7 @@ public struct WatchlistBrowseView: View {
     ) -> some View {
         let filteredItems = viewModel.watchlistBrowse.preferences.items(from: items)
         if filteredItems.isEmpty, loadingPlaceholderCount == 0 {
-            WatchlistEmptyStateView(isFiltered: !items.isEmpty) {
-                viewModel.watchlistBrowse.preferences.filter = .all
-            }
+            emptyState(isFiltered: !items.isEmpty)
         } else {
             LazyVGrid(columns: metrics.posterColumns, spacing: metrics.gridSpacing) {
                 ForEach(MediaRowView.presentationElements(
@@ -179,14 +230,14 @@ public struct WatchlistBrowseView: View {
     }
 
     #if os(tvOS)
-    private var awaitsGridEntry: Bool {
+    private var awaitsContentEntry: Bool {
         guard !hasResolvedEntryFocus else { return false }
         switch viewModel.state {
         case .idle, .loading:
             return true
         case let .loaded(content):
             return viewModel.watchlistLoadingPlaceholderCount > 0
-                || !viewModel.watchlistBrowse.preferences.items(from: content.watchlist).isEmpty
+                || content.watchlist.contains(where: viewModel.watchlistBrowse.preferences.filter.includes)
         case .empty, .failed:
             return false
         }
@@ -206,5 +257,45 @@ public struct WatchlistBrowseView: View {
             .isActivelyRemovingFromWatchlist(item)
     }
 }
+
+#if os(tvOS)
+private struct WatchlistMediaList<Header: View, Footer: View>: View {
+    let items: [MediaItem]
+    let spoilers: SpoilerSettings
+    let leading: CGFloat
+    @Binding var hasResolvedEntryFocus: Bool
+    let isPendingRemoval: (MediaItem) -> Bool
+    let onSelect: (MediaItem) -> Void
+    @ViewBuilder let header: Header
+    @ViewBuilder let footer: Footer
+    @FocusState private var focusedID: String?
+    @State private var previewID: String?
+
+    var body: some View {
+        let preview = items.first { $0.stablePresentationID == previewID } ?? items.first
+        TVMediaList(
+            item: preview, spoilers: spoilers, leading: leading, trailing: HomeLayout.horizontalPadding,
+            isPendingRemoval: preview.map(isPendingRemoval) ?? false
+        ) {
+            header
+        } rows: {
+            ForEach(items, id: \.stablePresentationID) { item in
+                TVMediaListRow(item: item, spoilers: spoilers, isPendingRemoval: isPendingRemoval(item)) {
+                    onSelect(item)
+                }
+                .focused($focusedID, equals: item.stablePresentationID)
+                .disabled(!hasResolvedEntryFocus && item.stablePresentationID != items.first?.stablePresentationID)
+            }
+        } footer: {
+            footer
+        }
+        .onChange(of: focusedID) { _, id in
+            guard let id else { return }
+            hasResolvedEntryFocus = true
+            previewID = id
+        }
+    }
+}
+#endif
 
 #endif

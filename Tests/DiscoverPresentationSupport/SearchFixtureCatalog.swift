@@ -15,11 +15,16 @@ enum SearchFixtureCatalog {
                        parentTitle: "The Show", seasonNumber: 3, episodeNumber: 2),
              .init(red: 0.18, green: 0.17, blue: 0.35, alpha: 1), .systemIndigo)
         ]
+        return posters(rows)
+    }()
+
+    static func posters(_ rows: [(MediaItem, UIColor, UIColor)]) -> [MediaItem] {
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
         format.opaque = true
         let renderer = UIGraphicsImageRenderer(size: CGSize(width: 240, height: 360), format: format)
-        return rows.enumerated().map { index, row in
+        return rows.enumerated().map { offset, row in
+            let index = offset % 3
             var (item, base, accent) = row
             let url = URL(string: "https://search-fixture.invalid/posters/\(item.id).jpg")!
             let data = renderer.jpegData(withCompressionQuality: 0.92) { ctx in
@@ -39,7 +44,8 @@ enum SearchFixtureCatalog {
                     ridge.fill()
                 }
                 (item.title.uppercased() as NSString).draw(at: CGPoint(x: 12, y: 292), withAttributes: [
-                    .font: UIFont.systemFont(ofSize: 41, weight: .heavy), .foregroundColor: UIColor.white
+                    .font: UIFont.systemFont(ofSize: min(41, 295 / CGFloat(max(1, item.title.count))), weight: .heavy),
+                    .foregroundColor: UIColor.white
                 ])
             }
             guard let cache = ArtworkSession.shared.configuration.urlCache else {
@@ -55,5 +61,5 @@ enum SearchFixtureCatalog {
             item.allowsTitleBasedMetadataMatching = false
             return item
         }
-    }()
+    }
 }

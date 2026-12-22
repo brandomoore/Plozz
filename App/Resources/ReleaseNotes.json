@@ -2,6 +2,139 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "id": "release/080.3",
+      "version": "2026.12.22",
+      "marketingVersion": "2026.12.20",
+      "build": "80.3",
+      "releasedAt": "2026-12-22",
+      "sections": [
+        {
+          "category": "New",
+          "items": [
+            {"text": "Cast and director credits on wide detail pages, with studio and source details for anime.", "platforms": ["macOS"]}
+          ]
+        },
+        {
+          "category": "Updated",
+          "items": [
+            {"text": "Simpler sign-in, profile selection and PIN entry.", "platforms": ["macOS"]},
+            {"text": "Larger buttons, more room for badges and clearer navigation in Requests and Downloads.", "platforms": ["macOS"]},
+            {"text": "Jellyfin reuses recent file details when you choose a version to play.", "platforms": ["macOS"]}
+          ]
+        },
+        {
+          "category": "Fixed",
+          "items": [
+            {"text": "Emby and Jellyfin thumbnails appearing instead of backdrops on detail pages.", "platforms": ["macOS"]},
+            {"text": "Missing profile photos that required editing each profile to restore.", "platforms": ["macOS"]},
+            {"text": "Duplicate Download buttons and missing season requests on TV show pages.", "platforms": ["macOS"]},
+            {"text": "Trakt asking you to reenter the code after scanning the QR code.", "platforms": ["macOS"]}
+          ]
+        }
+      ]
+    },
+    {
+      "id": "release/080.2",
+      "version": "2026.12.21",
+      "marketingVersion": "2026.12.20",
+      "build": "80.2",
+      "releasedAt": "2026-12-21",
+      "sections": [
+        {
+          "category": "Updated",
+          "items": [
+            {"text": "The Mac app is now named Plozz.", "platforms": ["macOS"]},
+            {"text": "Each copy of Plozz keeps its sign-ins separate. You may need to reconnect accounts that weren’t synced to iCloud.", "platforms": ["macOS"]}
+          ]
+        },
+        {
+          "category": "Fixed",
+          "items": [
+            {"text": "Repeated Keychain password prompts and a misleading provider error at startup.", "platforms": ["macOS"]}
+          ]
+        }
+      ]
+    },
+    {
+      "id": "release/080.1",
+      "version": "2026.12.21",
+      "marketingVersion": "2026.12.20",
+      "build": "80.1",
+      "releasedAt": "2026-12-21",
+      "sections": [
+        {
+          "category": "Updated",
+          "items": [
+            {"text": "Clearer playback menu labels and simpler visual effects on Macs with limited graphics support.", "platforms": ["macOS"]}
+          ]
+        }
+      ]
+    },
+    {
+      "id": "release/080",
+      "version": "2026.12.20",
+      "marketingVersion": "2026.12.20",
+      "build": 80,
+      "releasedAt": "2026-12-20",
+      "sections": [
+        {
+          "category": "New",
+          "items": [
+            {"text": "The first native Mac beta of Plozz. Requires Apple silicon and macOS 15 or later.", "platforms": ["macOS"]},
+            {"text": "Connect your servers and network shares, or bring over profiles and settings from another device.", "platforms": ["macOS"]},
+            {"text": "Search your libraries, play movies and music, and open local files with Command-O.", "platforms": ["macOS"]},
+            {"text": "Watch up to four Live TV channels at once with Multiview.", "platforms": ["macOS"]},
+            {"text": "Download movies and shows for offline viewing from supported sources.", "platforms": ["macOS"]},
+            {"text": "Add Continue Watching and Upcoming widgets to your desktop.", "platforms": ["macOS"]}
+          ]
+        }
+      ]
+    },
+    {
+      "id": "release/079.4",
+      "version": "2026.12.20",
+      "marketingVersion": "2026.12.16",
+      "build": "79.4",
+      "releasedAt": "2026-12-20",
+      "sections": [
+        {
+          "category": "New",
+          "items": [
+            "Find artists, albums and songs in Search, plus playlists on supported servers.",
+            "Use Siri and Shortcuts to play or queue music, tune in to Live TV and control playback.",
+            "Now Playing shows the detected audio format of the music stream.",
+            "Discover trailers for movies outside your library, mix them with library trailers or choose a trailer folder on supported sources. Not available in child profiles.",
+            {"text": "Test and enable HDMI passthrough formats individually, or check your surround and height speakers. Start at low volume. Incompatible equipment may play loud static or no sound.", "platforms": ["tvOS"]}
+          ]
+        },
+        {
+          "category": "Updated",
+          "items": [
+            "Improved support for multichannel FLAC and spatial music on compatible servers.",
+            "Smoother song changes and more predictable queue controls, including when a song appears twice.",
+            "Clearer labels for titles outside your library in Search and Discover.",
+            "Plex can use a compatible alternate soundtrack to play a movie directly.",
+            "Plozz restores both subtitle selections when you change playback quality.",
+            "Improved Live TV guide refreshes.",
+            "Device Setup preserves the default profile when sharing server access.",
+            {"text": "Updated album and playlist layouts.", "platforms": ["tvOS"]},
+            {"text": "Updated iPad music controls.", "platforms": ["iOS"]},
+            {"text": "Finishing a downloaded video offline clears its resume position.", "platforms": ["iOS"]}
+          ]
+        },
+        {
+          "category": "Fixed",
+          "items": [
+            "Large music libraries could stop loading as you scrolled.",
+            "Plex Home users could be missing on shared servers. You may need to link Plex again.",
+            "Episode images could appear even with spoiler protection on.",
+            {"text": "Going back from a song could reopen Now Playing.", "platforms": ["tvOS"]},
+            {"text": "A newly added Emby movie could fail to open the first time.", "platforms": ["iOS"]}
+          ]
+        }
+      ]
+    },
+    {
       "id": "release/079.3",
       "version": "2026.12.19",
       "marketingVersion": "2026.12.16",

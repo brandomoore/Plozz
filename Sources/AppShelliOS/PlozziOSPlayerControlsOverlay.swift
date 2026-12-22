@@ -154,6 +154,7 @@ struct PlozziOSPlayerControlsOverlay: View {
                     if controlsVisible && !isScrubbing {
                         PlozziOSPlayerTopBar(
                             subtitleLayout: viewModel.controls.subtitleLayout,
+                            externalDisplayActive: viewModel.controls.externalDisplayActive,
                             pictureInPictureAvailable: pictureInPicture.isAvailable,
                             onTogglePictureInPicture: {
                                 pictureInPicture.toggle()
@@ -685,7 +686,8 @@ struct PlozziOSPlayerControlsOverlay: View {
     private var automaticPictureInPictureEligible: Bool {
         let enabled = playbackSettings?.settings.automaticPictureInPicture
             ?? PlaybackSettings.default.automaticPictureInPicture
-        return enabled && viewModel.phase == .ready && !viewModel.controls.intendsPause
+        return enabled && !viewModel.controls.externalDisplayActive
+            && viewModel.phase == .ready && !viewModel.controls.intendsPause
             && !viewModel.isDiscMenuPlayback
     }
 
@@ -811,6 +813,7 @@ struct PlozziOSPlayerCloseButton: View {
 /// thing: WHERE this is playing, not what.
 private struct PlozziOSPlayerTopBar: View {
     let subtitleLayout: SubtitleControlsLayout
+    let externalDisplayActive: Bool
     let pictureInPictureAvailable: Bool
     let onTogglePictureInPicture: () -> Void
     let onClose: (() -> Void)?
@@ -844,6 +847,11 @@ private struct PlozziOSPlayerTopBar: View {
             .reportSubtitleControlsFrame(in: subtitleLayout, region: .topControls)
 
             Spacer(minLength: 0)
+            if externalDisplayActive {
+                Label("External display", systemImage: "display")
+                    .font(.headline)
+                    .frame(minHeight: 44)
+            }
         }
         .foregroundStyle(.white)
         .frame(maxWidth: .infinity, alignment: .topLeading)

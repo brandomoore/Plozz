@@ -12,6 +12,63 @@ import XCTest
 
 @MainActor
 final class ProfileToolbarPresentationTests: XCTestCase {
+    func testProfileMenuDeliversSettingsWhenSelectionEndsTheOpeningAnimation() async throws {
+        try await checkProfileMenuSelection(refreshWhileOpen: false)
+    }
+
+    func testOpenProfileMenuUsesUpdatedActionAfterSwiftUIRefresh() async throws {
+        try await checkProfileMenuSelection(refreshWhileOpen: true)
+    }
+
+    private func checkProfileMenuSelection(refreshWhileOpen: Bool) async throws {
+        let suite = "ProfileMenu-\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let app = PlozziOSAppModel(
+            accountStore: AccountStore(secureStore: InMemorySecureStore()),
+            profileStore: ProfileStore(defaults: defaults)
+        )
+        var selections: [String] = []
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previous = scene.windows.first(where: \.isKeyWindow)
+        let window = UIWindow(windowScene: scene)
+        func avatar(_ revision: String) -> some View {
+            PlozziOSSettingsAvatarButton(onEditHome: { selections.append("edit") }) {
+                selections.append(revision)
+            }
+            .environment(app)
+            .environment(\.themePalette, .dark)
+        }
+        let host = UIHostingController(rootView: avatar("initial"))
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+            previous?.makeKeyAndVisible()
+        }
+        try await waitForHostedLayout(window)
+        let button = try XCTUnwrap(descendants(window).compactMap { $0 as? UIButton }.first { $0.menu != nil })
+        XCTAssertNotNil(button.configuration?.image, "The avatar must belong to the native menu button.")
+        let settings = try XCTUnwrap(button.menu?.children.compactMap { $0 as? UIAction }.first {
+            $0.accessibilityIdentifier == "home-profile-settings"
+        })
+        let interaction = try XCTUnwrap(button.contextMenuInteraction)
+
+        button.performPrimaryAction()
+        if refreshWhileOpen {
+            try await waitForHostedLayout(window)
+            host.rootView = avatar("updated")
+            try await waitForHostedLayout(window)
+            XCTAssertNotEqual(interaction.menuAppearance, .unknown)
+        }
+        // No suspension between dismissal and UIKit's action delivery. A fast
+        // choice can end the menu before the opening animation completes.
+        interaction.dismissMenu()
+        button.sendAction(settings)
+        XCTAssertEqual(selections, [refreshWhileOpen ? "updated" : "initial"])
+    }
+
     func testHomeProfileSharesTheTopTabRowAcrossSidebarChanges() async throws {
         try await assertHomeProfileAlignment(reduceTransparency: false)
     }
@@ -305,7 +362,7 @@ final class ProfileToolbarPresentationTests: XCTestCase {
         profile.avatarImageURL = try await photoURL().absoluteString
         app.profiles.update(profile)
 
-        try await withToolbar(app: app) { window, _ in
+        try await withToolbar(app: app, hasMenu: true) { window, _ in
             for emoji in [nil, "\u{1F600}"] as [String?] {
                 profile.avatarImageURL = nil
                 profile.avatarEmoji = emoji
@@ -324,7 +381,7 @@ final class ProfileToolbarPresentationTests: XCTestCase {
     }
 
     private func withToolbar(
-        app: PlozziOSAppModel, hasNeighbor: Bool = false, width: CGFloat = 1024,
+        app: PlozziOSAppModel, hasNeighbor: Bool = false, width: CGFloat = 1024, hasMenu: Bool = false,
         inspect: (UIWindow, UIView) async throws -> Void
     ) async throws {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
@@ -350,7 +407,7 @@ final class ProfileToolbarPresentationTests: XCTestCase {
                                     .tint(.orange)
                             }
                         }
-                        PlozziOSSettingsToolbarItem {}
+                        PlozziOSSettingsToolbarItem(onEditHome: hasMenu ? {} : nil) {}
                     }
             }
             .environment(app)

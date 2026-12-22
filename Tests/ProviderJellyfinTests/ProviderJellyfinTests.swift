@@ -1004,6 +1004,17 @@ final class JellyfinProviderMappingTests: XCTestCase {
                     }
                     XCTAssertEqual(thumb.path, "/Items/m1/Images/Thumb")
                     XCTAssertTrue(thumb.absoluteString.contains("maxWidth=3840"))
+                    if tags.contains("tagA") {
+                        for preference in ArtworkPreference.allCases {
+                            let detail = ArtworkSettings(preference: preference)
+                                .artworkReferences(for: item, placement: .detailBackdrop, in: .details)
+                            XCTAssertFalse(detail.contains(.remote(thumb)))
+                            guard case .remote(let hero)? = detail.first else { return XCTFail("Missing backdrop") }
+                            XCTAssertTrue(hero.absoluteString.contains("maxWidth=3840"))
+                            let alternate = tags.contains("tagB") && preference != .library
+                            XCTAssertEqual(hero.path, alternate ? "/Items/m1/Images/Backdrop/1" : "/Items/m1/Images/Backdrop")
+                        }
+                    }
                     if tags.contains("tagB") {
                         guard case .remote(let home)? = item.artworkReferences(for: .homeHero).first else {
                             return XCTFail("Expected the existing first backdrop")

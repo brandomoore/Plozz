@@ -137,6 +137,41 @@ final class ContinueWatchingDetailsInteractionTests: XCTestCase {
         XCTAssertTrue(app.buttons["detail-hero-play"].label.contains("E2"), app.debugDescription)
     }
 
+    func testSeasonsThatDoNotFitSwitchFromAMenuInServerOrder() {
+        // More than the widest iPad can show as tabs.
+        launch(["--season-count", "16", "--adaptive-seasons", "--harness-no-session-driver"])
+        openCard("E2")
+        let menu = app.buttons["series-season-menu"]
+        XCTAssertTrue(menu.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertFalse(app.descendants(matching: .any)["series-season-tabs"].exists)
+        XCTAssertEqual(menu.value as? String, "Season 1")
+        for _ in 0..<3 where !menu.isHittable { app.swipeUp() }
+        menu.tap()
+        let options = ["Season 1", "Season 2", "Season 3"].map { title in
+            app.collectionViews.buttons.matching(NSPredicate(format: "label == %@", title)).firstMatch
+        }
+        for option in options { XCTAssertTrue(option.waitForExistence(timeout: 5), app.debugDescription) }
+        XCTAssertEqual(options.map(\.frame.minY), options.map(\.frame.minY).sorted())
+        XCTAssertTrue(options[0].isSelected, app.debugDescription)
+        options[2].tap()
+        let switched = XCTNSPredicateExpectation(
+            predicate: NSPredicate { _, _ in menu.value as? String == "Season 3" }, object: nil
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [switched], timeout: 10), .completed, app.debugDescription)
+        XCTAssertTrue(
+            app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Opening of season 3"))
+                .firstMatch.waitForExistence(timeout: 10), app.debugDescription
+        )
+        XCTAssertTrue(app.buttons["detail-hero-play"].label.contains("E2"), app.debugDescription)
+    }
+
+    func testSeasonsThatFitKeepTheTabs() {
+        launch(["--season-count", "2", "--adaptive-seasons", "--harness-no-session-driver"])
+        openCard("E2")
+        XCTAssertTrue(app.descendants(matching: .any)["series-season-tabs"].waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertFalse(app.buttons["series-season-menu"].exists)
+    }
+
     func testSearchAndStaleContinueWatchingShowTheSameFrenchSeriesAndResume() {
         for options in [[], ["--plex"], ["--details-search"], ["--details-search", "--plex"]] {
             app.launchArguments = ["--continue-watching-details-fixture", "--detail-route-parity"] + options
@@ -182,7 +217,7 @@ final class ContinueWatchingDetailsInteractionTests: XCTestCase {
         let position = tag.frame.midY
         capture("tag-list")
         tag.tap()
-        XCTAssertTrue(app.navigationBars["Space travel"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.scrollViews["home-row-browser"].staticTexts["Space travel"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.buttons["home-row-sort-menu"].wait(for: \.isHittable, toEqual: true, timeout: 10))
         XCTAssertTrue(app.buttons["home-row-filter-menu"].wait(for: \.isHittable, toEqual: true, timeout: 10))
         let first = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Browse movie 1")).firstMatch
@@ -230,7 +265,7 @@ final class ContinueWatchingDetailsInteractionTests: XCTestCase {
         XCTAssertLessThanOrEqual(longTag.frame.maxX, app.frame.maxX)
         capture("large-type-series-tags")
         tag.tap()
-        XCTAssertTrue(app.navigationBars["Space travel"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.scrollViews["home-row-browser"].staticTexts["Space travel"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Browse movie 401"))
             .firstMatch.waitForExistence(timeout: 10))
         app.navigationBars.buttons.firstMatch.tap()
@@ -260,16 +295,30 @@ final class ContinueWatchingDetailsInteractionTests: XCTestCase {
     private func assertMovieRowNavigation(title: String) {
         let heading = app.buttons.matching(identifier: "home-row-see-all")
             .matching(NSPredicate(format: "label == %@", title)).firstMatch
-        for _ in 0..<4 {
+        for visit in 0..<4 {
             for _ in 0..<4 where !heading.exists { app.swipeUp() }
             XCTAssertTrue(heading.waitForExistence(timeout: 10), app.debugDescription)
             for _ in 0..<3 where !heading.isHittable { app.swipeUp() }
             heading.tap()
             // The same movie is also present on Home. Wait for the destination toolbar first.
-            XCTAssertTrue(app.buttons["home-row-sort-menu"].wait(for: \.isHittable, toEqual: true, timeout: 10))
+            let sort = app.buttons["home-row-sort-menu"]
+            XCTAssertTrue(sort.wait(for: \.isHittable, toEqual: true, timeout: 10))
             XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Browse movie 0"))
                 .firstMatch.waitForExistence(timeout: 10), app.debugDescription)
-            app.navigationBars.buttons.firstMatch.tap()
+            if visit == 0 {
+                let browser = app.scrollViews["home-row-browser"]
+                let pageTitle = browser.staticTexts[title]
+                let filter = app.buttons["home-row-filter-menu"]
+                XCTAssertTrue(pageTitle.isHittable)
+                XCTAssertTrue(filter.isHittable)
+                capture("home-row-\(title)")
+                browser.swipeUp()
+                XCTAssertTrue(pageTitle.wait(for: \.isHittable, toEqual: false, timeout: 5))
+                XCTAssertTrue(filter.isHittable)
+                XCTAssertTrue(sort.isHittable)
+            }
+            let back = app.buttons["BackButton"]
+            (back.exists ? back : app.navigationBars.buttons.firstMatch).tap()
             XCTAssertTrue(heading.wait(for: \.isHittable, toEqual: true, timeout: 10))
         }
     }

@@ -14,6 +14,9 @@ protocol VideoNowPlayingHost: AnyObject {
     var nowPlayingDuration: TimeInterval { get }
     var nowPlayingSpeed: Double { get }
     var nowPlayingPaused: Bool { get }
+    #if os(tvOS)
+    var canResumeFromRepeatedPause: Bool { get }
+    #endif
     var nowPlayingAdvancing: Bool { get }
     var nowPlayingReady: Bool { get }
     var nowPlayingSeeking: Bool { get }
@@ -31,6 +34,16 @@ protocol VideoNowPlayingHost: AnyObject {
 
 extension VideoNowPlayingHost {
     var nowPlayingArtworkPolicy: ArtworkPresentationPolicy { .init(area: .playback) }
+
+    var nowPlayingCanPause: Bool {
+        #if os(tvOS)
+        // MediaRemote can keep routing the Siri Remote button to Pause while it is enabled.
+        // Use intent, not the zero playback rate during a seek or buffering.
+        !nowPlayingPaused
+        #else
+        true
+        #endif
+    }
 }
 
 extension PlayerViewModel {
@@ -162,6 +175,7 @@ final class VideoNowPlayingCoordinator {
             state: host.nowPlayingPaused || !host.nowPlayingReady ? .paused : .playing,
             transport: NowPlayingTransport(
                 canPlay: host.nowPlayingCanPlay,
+                canPause: host.nowPlayingCanPause,
                 canSeek: host.nowPlayingReady && duration != nil,
                 hasNext: host.nowPlayingReady && host.nowPlayingCanPlay && host.nowPlayingNext != nil,
                 hasPrevious: host.nowPlayingReady && host.nowPlayingCanPlay && host.nowPlayingPrevious != nil,
@@ -203,10 +217,25 @@ final class VideoNowPlayingCoordinator {
 
     private func handle(_ command: NowPlayingCommand) {
         guard publisher.isActive, let host else { return }
+        #if os(tvOS)
+        if command == .play || command == .pause || command == .togglePlayPause {
+            HandoffDiagnostics.emit("remote PLAY_PAUSE origin=system command=\(command) paused=\(host.nowPlayingPaused)")
+        }
+        #endif
         switch command {
         case .play:
             if host.nowPlayingCanPlay { host.nowPlayingSetPaused(false) }
-        case .pause: host.nowPlayingSetPaused(true)
+        case .pause:
+            #if os(tvOS)
+            // tvOS can send Pause for both presses even after Pause is disabled.
+            if host.nowPlayingPaused {
+                guard host.nowPlayingCanPlay, host.nowPlayingReady, !host.nowPlayingSeeking,
+                      host.canResumeFromRepeatedPause else { return }
+                host.nowPlayingSetPaused(false)
+                break
+            }
+            #endif
+            host.nowPlayingSetPaused(true)
         case .togglePlayPause:
             if !host.nowPlayingPaused || host.nowPlayingCanPlay {
                 host.nowPlayingSetPaused(!host.nowPlayingPaused)

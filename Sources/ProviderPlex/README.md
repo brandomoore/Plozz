@@ -327,7 +327,8 @@ reauthentication still uses the current provider's credentials and route.
 The existing parent-series metadata batches (at most 50 referenced series per
 request) provide both recency and artwork context. Episodes retain their own
 playable IDs, external IDs, resume positions, and watched state; the parent fills
-missing `clearLogo` URLs and `Series*` external IDs. Existing feed logos win.
+missing series posters, backdrops, `clearLogo` URLs and `Series*` external IDs.
+Existing feed artwork wins.
 This adds no requests and also works when the parent has no last-viewed date.
 Unrequested or non-series records are rejected, and a failed parent lookup keeps
 the original feed available.

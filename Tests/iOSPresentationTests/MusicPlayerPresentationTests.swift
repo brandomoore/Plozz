@@ -1,5 +1,6 @@
 #if os(iOS)
 import AVFoundation
+import class AVKit.AVRoutePickerView
 @testable import AppShelliOS
 import CoreModels
 import CoreNetworking
@@ -493,7 +494,7 @@ final class MusicPlayerPresentationTests: XCTestCase {
         }
     }
 
-    func testPortraitPlayerKeepsTransportNearArtworkAcrossWindowSizes() async throws {
+    func testWidePlayerAlignsArtworkAndControlsAcrossWindowSizes() async throws {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let previous = scene.windows.first(where: \.isKeyWindow)
         let window = UIWindow(windowScene: scene)
@@ -523,7 +524,8 @@ final class MusicPlayerPresentationTests: XCTestCase {
         )
         host.traitOverrides.horizontalSizeClass = .regular
         for size in [CGSize(width: 834, height: 1194), CGSize(width: 1024, height: 1366),
-                     CGSize(width: 1194, height: 834), CGSize(width: 834, height: 1194)] {
+                     CGSize(width: 1194, height: 834), CGSize(width: 1376, height: 960),
+                     CGSize(width: 834, height: 1194)] {
             window.frame = CGRect(origin: .zero, size: size)
             window.rootViewController = host
             window.makeKeyAndVisible()
@@ -540,25 +542,77 @@ final class MusicPlayerPresentationTests: XCTestCase {
                 $0.topCandidates(1).first?.string == "Portrait spacing"
             })
             let titleBottom = (1 - title.boundingBox.minY) * size.height
-            let artwork = try playerInkRange(
-                in: image, x: size.width / 4 - 80, width: 1, range: 20..<titleBottom - 20,
-                matches: { red, _, blue in red >= 39 && red < 60 && blue < 65 }
-            )
+            let centerX = size.width / 4
+            func artworkRange(in frame: UIImage) throws -> ClosedRange<CGFloat> {
+                try playerInkRange(
+                    in: frame, x: centerX - 80, width: 1, range: 20..<titleBottom - 20,
+                    matches: { red, _, blue in red >= 39 && red < 60 && blue < 65 }
+                )
+            }
+            let artwork = try artworkRange(in: image)
+            // The lossless badge sits between the timeline and pause glyph.
             let transport = try playerInkRange(
-                in: image, x: size.width / 4 - 20, width: 40, range: titleBottom + 70..<size.height - 100,
+                in: image, x: centerX - 20, width: 40, range: titleBottom + 105..<size.height - 60,
                 matches: { red, green, blue in red > 220 && green > 220 && blue > 220 }
             )
-            XCTAssertGreaterThan(artwork.upperBound - artwork.lowerBound, 200)
+            let side = artwork.upperBound - artwork.lowerBound
+            let leading = centerX - side / 2
+            XCTAssertGreaterThan(side, 200)
+            // Vision pads the recognized word differently at each window size.
+            // Measure the first letter's visible stem on the artwork keyline.
+            let stem = try playerInkRange(
+                in: image, x: leading, width: 5, range: titleBottom - 22..<titleBottom + 3,
+                matches: { red, _, _ in red > 190 }
+            )
+            XCTAssertGreaterThan(stem.upperBound - stem.lowerBound, 10)
+            let scrubber = try playerInkRange(
+                in: image, x: centerX - 80, width: 1, range: titleBottom + 35..<titleBottom + 68,
+                matches: { red, _, _ in red > 39 }
+            )
+            let barY = (scrubber.lowerBound + scrubber.upperBound) / 2
+            func checkScrubberEdges(in frame: UIImage) throws {
+                for edge in [leading, leading + side] {
+                    let inset: CGFloat = edge < centerX ? 3 : -3
+                    XCTAssertGreaterThan(try pixel(in: frame, at: .init(x: edge + inset, y: barY))[0], 39)
+                    XCTAssertLessThan(try pixel(in: frame, at: .init(x: edge - inset, y: barY))[0], 39)
+                }
+            }
+            try checkScrubberEdges(in: image)
             XCTAssertEqual(transport.upperBound - transport.lowerBound, 40, accuracy: 3)
+            let grabber = try playerInkRange(
+                in: image, x: size.width / 2, width: 1, range: 8..<70,
+                matches: { red, _, _ in red > 100 }
+            )
+            func routePicker(in view: UIView) -> AVRoutePickerView? {
+                if let picker = view as? AVRoutePickerView { return picker }
+                for child in view.subviews {
+                    if let picker = routePicker(in: child) { return picker }
+                }
+                return nil
+            }
+            let picker = try XCTUnwrap(routePicker(in: window))
+            let route = picker.convert(picker.bounds, to: window)
+            XCTAssertGreaterThanOrEqual(route.width, 44)
+            XCTAssertGreaterThanOrEqual(route.height, 44)
+            XCTAssertEqual(route.midX, 54, accuracy: 2)
+            XCTAssertGreaterThan(route.midY, size.height - 100)
+            let grabberY = (grabber.lowerBound + grabber.upperBound) / 2
+            let groupCenter = (artwork.lowerBound + transport.upperBound) / 2
+            let availableCenter = (grabberY + route.midY) / 2
+            XCTAssertEqual(availableCenter - groupCenter, size.height > size.width ? 0 : 8, accuracy: 3,
+                           "Keep the group centered in portrait and slightly higher in landscape")
             if size.height > size.width {
                 XCTAssertLessThan(transport.lowerBound - titleBottom, 190,
                                   "Portrait transport must stay near metadata, not split the remaining height")
-                XCTAssertEqual((artwork.lowerBound + transport.upperBound) / 2,
-                               size.height / 2, accuracy: 45,
-                               "The artwork and controls must form one centered portrait group")
             } else {
-                XCTAssertLessThan(artwork.lowerBound, 110,
-                                  "Landscape must retain its existing top-aligned artwork")
+                XCTAssertGreaterThan(side, size.width > 1200 ? 530 : 420, "Use the available space above the transport")
+                player.controller.pause()
+                try await Task.sleep(for: .milliseconds(600))
+                let paused = attach(window, name: "Music player paused in landscape")
+                let pausedArt = try artworkRange(in: paused)
+                XCTAssertLessThan(pausedArt.upperBound - pausedArt.lowerBound, side)
+                try checkScrubberEdges(in: paused)
+                player.controller.resume()
             }
         }
     }

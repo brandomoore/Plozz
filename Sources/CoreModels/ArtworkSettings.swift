@@ -174,12 +174,20 @@ public struct ArtworkSettings: Codable, Equatable, Sendable {
             for: placement,
             preferringLibrarySelection: preservesLibrarySelection
         )
+        guard area == .details, placement == .detailBackdrop else { return references }
+        // Older library snapshots also nominated titled landscape cards as alternate backdrops.
+        let landscape = item.artworkSelections.first { $0.placement == .landscapeCard }
+        let cards = Set((landscape?.references ?? []).filter { if case .remote = $0 { true } else { false } })
+        let backdrops = references.filter { !cards.contains($0) }
+        let fallback = references.filter { cards.contains($0) }
         guard variesBackground,
-              let home = artworkReferences(for: item, placement: .homeHero, in: .home).first else {
-            return references
+              let home = artworkReferences(for: item, placement: .homeHero, in: .home).first,
+              let selection = item.artworkSelections.first(where: { $0.placement == .detailBackdrop }),
+              selection.references.contains(where: { $0 != home && backdrops.contains($0) }) else {
+            return backdrops + fallback
         }
-        // Vary artwork already supplied with the item; do not wait on another lookup.
-        return references.filter { $0 != home } + references.filter { $0 == home }
+        // Vary actual selections, not two resolutions of the same library image.
+        return backdrops.filter { $0 != home } + backdrops.filter { $0 == home } + fallback
     }
 
     public func prefersTextlessArtwork(in area: ArtworkArea) -> Bool {

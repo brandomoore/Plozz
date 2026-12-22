@@ -949,9 +949,8 @@ struct MainTabView: View {
     /// different server's container id. Better to drop the row.
     private var availableRailLibraries: [AggregatedLibrary] {
         let liveAccountIDs = Set(accounts.map(\.account.id))
-        return railLibraries.filter {
-            liveAccountIDs.contains($0.accountID) && homeVisibility.isEnabled($0.key)
-        }
+        return NavigationRailPlan.includedLibraries(railLibraries, accountIDs: liveAccountIDs,
+                                                    visibility: homeVisibility.visibility)
     }
 
     private var navigationAvailability: NavigationContentAvailability {
@@ -1275,7 +1274,11 @@ struct MainTabView: View {
             .settingsPageBackground()
             .environment(Self.subtitleStyleDestination)
             #if os(tvOS)
-            .environment(\.makeHDMIAudioTestPlayer, { HDMIAudioTestPlayer() })
+            .environment(\.makeHDMIAudioTestPlayer, { [audioController, themeMusicController] in
+                audioController.suspendForSpeakerTest()
+                themeMusicController.stop()
+                return HDMIAudioTestPlayer()
+            })
             #endif
     }
 

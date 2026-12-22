@@ -105,6 +105,7 @@ public final class NativeVideoEngine: VideoEngine {
 
     @ObservationIgnored private var player: AVPlayer?
     @ObservationIgnored private var backgroundAudioEnabled = false
+    @ObservationIgnored private var externalDisplayActive = false
     #if os(iOS)
     @ObservationIgnored private var pictureInPictureActive = false
     @ObservationIgnored private var wantsNativeSubtitles = false
@@ -1664,9 +1665,15 @@ extension NativeVideoEngine: PictureInPicturePresentingEngine {
         updateBackgroundPlaybackPolicy()
     }
 
+    public func setExternalDisplayActive(_ active: Bool) {
+        externalDisplayActive = active
+        updateBackgroundPlaybackPolicy()
+    }
+
     private func updateBackgroundPlaybackPolicy() {
+        player?.preventsDisplaySleepDuringVideoPlayback = !externalDisplayActive
         player?.audiovisualBackgroundPlaybackPolicy =
-            backgroundAudioEnabled || pictureInPictureActive ? .continuesIfPossible : .automatic
+            backgroundAudioEnabled || pictureInPictureActive || externalDisplayActive ? .continuesIfPossible : .automatic
     }
 
     public var continuesPlaybackInBackground: Bool {

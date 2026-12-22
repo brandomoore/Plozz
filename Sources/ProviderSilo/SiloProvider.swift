@@ -528,7 +528,7 @@ public final class SiloProvider: MediaProvider, CapabilityReporting, MediaSortFi
         Self.resourceURL(value, relativeTo: client.baseURL)
     }
 
-    static func resourceURL(_ value: String?, relativeTo baseURL: URL) -> URL? {
+    package static func resourceURL(_ value: String?, relativeTo baseURL: URL) -> URL? {
         guard let value, !value.isEmpty,
               let url = URL(string: value, relativeTo: baseURL)?.absoluteURL, url.host?.isEmpty == false,
               ["http", "https"].contains(url.scheme?.lowercased() ?? ""),
@@ -681,8 +681,8 @@ public final class SiloProvider: MediaProvider, CapabilityReporting, MediaSortFi
     func inheritingSeriesArtwork(_ episode: MediaItem, from series: MediaItem) -> MediaItem {
         guard episode.kind == .episode, series.kind == .series, episode.seriesID == series.id else { return episode }
         var item = episode
-        if item.logoURL == nil {
-            item.logoURL = series.logoURL
+        item.fillMissingSeriesArtwork(from: series)
+        if episode.logoURL == nil {
             artwork.record(item.logoURL, itemID: item.id, kind: .logo)
         }
         item.providerIDs.mergeSeriesProviderIDs(from: series.providerIDs)

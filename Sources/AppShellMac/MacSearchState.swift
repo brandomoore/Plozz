@@ -8,6 +8,7 @@ import SeerService
 /// The browser lives for one signed-in library, unlike its replaceable destination stacks.
 @MainActor @Observable
 final class MacSearchState {
+    var focusRequest = 0
     struct Request: Equatable, Sendable {
         let term: String
         let scope: LibraryMatchScope

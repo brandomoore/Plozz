@@ -116,12 +116,15 @@ public struct KeychainStore: SecureStore {
         synchronizable ? kSecAttrAccessibleAfterFirstUnlock : kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
     }
 
-    private func baseQuery(for key: String, userIndependent: Bool) -> [String: Any] {
+    private func baseQuery(for key: String? = nil, userIndependent: Bool) -> [String: Any] {
         var query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: key
+            kSecAttrService as String: service
         ]
+        if let key { query[kSecAttrAccount as String] = key }
+        #if os(macOS)
+        if !synchronizable { MacKeychainScope.current.apply(to: &query, service: service) }
+        #endif
         if synchronizable {
             // Must be present on EVERY query (add/update/copy/delete) or it won't
             // match the synced items. Enables iCloud Keychain propagation.
@@ -305,14 +308,12 @@ public struct KeychainStore: SecureStore {
                 KeychainReadCache.shared.invalidate(service: service, account: key)
             }
         }
-        let status = SecItemDelete(
-            baseQuery(for: key, userIndependent: userIndependent) as CFDictionary
-        )
+        let status = delete(key, shared: userIndependent)
         recordSourceStatus(.keychainRemove, key: key, status: status, shared: userIndependent)
         if userIndependent, fallbackToPerUser {
             // Also clear any legacy per-user copy so a removed secret can't be
             // resurrected by the read-time recovery path in `string(for:)`.
-            let perUser = SecItemDelete(baseQuery(for: key, userIndependent: false) as CFDictionary)
+            let perUser = delete(key, shared: false)
             recordSourceStatus(.keychainRemove, key: key, status: perUser, shared: false)
             let sharedSucceeded = status == errSecSuccess
                 || status == errSecItemNotFound
@@ -345,34 +346,24 @@ public struct KeychainStore: SecureStore {
                 KeychainReadCache.shared.invalidate(service: service)
             }
         }
-        func serviceQuery(useUserIndependent: Bool) -> [String: Any] {
-            var query: [String: Any] = [
-                kSecClass as String: kSecClassGenericPassword,
-                kSecAttrService as String: service
-            ]
-            if synchronizable {
-                query[kSecAttrSynchronizable as String] = kCFBooleanTrue
-            }
-            #if os(tvOS)
-            if useUserIndependent {
-                query[kSecUseUserIndependentKeychain as String] = kCFBooleanTrue
-            }
-            #endif
-            return query
-        }
-        let status = SecItemDelete(serviceQuery(useUserIndependent: userIndependent) as CFDictionary)
+        let status = delete(nil, shared: userIndependent)
         recordSourceStatus(.sourceErase, status: status, shared: userIndependent)
         let sharedOK = status == errSecSuccess || status == errSecItemNotFound
             || status == errSecMissingEntitlement || status == errSecParam
         guard sharedOK else { throw KeychainError.unexpectedStatus(status) }
         if userIndependent, fallbackToPerUser {
-            let perUser = SecItemDelete(serviceQuery(useUserIndependent: false) as CFDictionary)
+            let perUser = delete(nil, shared: false)
             recordSourceStatus(.sourceErase, status: perUser, shared: false)
             guard perUser == errSecSuccess || perUser == errSecItemNotFound else {
                 throw KeychainError.unexpectedStatus(perUser)
             }
         }
 
+    }
+
+    private func delete(_ key: String?, shared: Bool) -> OSStatus {
+        let query = baseQuery(for: key, userIndependent: shared)
+        return SecItemDelete(query as CFDictionary)
     }
 
     private func recordSourceStatus(

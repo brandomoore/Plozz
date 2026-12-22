@@ -399,6 +399,8 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryCatalogCandida
 
     private struct ContinueWatchingSeriesMetadata {
         let lastPlayedAt: Date?
+        let posterURL: URL?
+        let backdropURL: URL?
         let logoURL: URL?
         let providerIDs: [String: String]
     }
@@ -454,6 +456,8 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryCatalogCandida
                 }
                 result[ratingKey] = ContinueWatchingSeriesMetadata(
                     lastPlayedAt: show.lastViewedAt.map { Date(timeIntervalSince1970: TimeInterval($0)) },
+                    posterURL: client.imageURL(path: Self.posterPath(for: show, kind: .series), maxWidth: 500),
+                    backdropURL: client.imageURL(path: show.art, maxWidth: 1280),
                     logoURL: logoURL(from: show),
                     providerIDs: Self.providerIDs(from: show)
                 )
@@ -464,7 +468,7 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryCatalogCandida
 
     /// Uses the newer of an episode's own activity and its exact series' activity
     /// to order Plex's chosen Continue Watching card. The same already-fetched
-    /// parent supplies missing logos and series-scoped external IDs; playable
+    /// parent supplies missing artwork and series-scoped external IDs; playable
     /// episode identity and watched/resume state remain unchanged.
     private func stampingSeriesMetadata(
         _ item: MediaItem, using seriesMetadata: [String: ContinueWatchingSeriesMetadata]
@@ -476,6 +480,8 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryCatalogCandida
         if let date = series.lastPlayedAt, copy.lastPlayedAt.map({ date > $0 }) ?? true {
             copy.lastPlayedAt = date
         }
+        if copy.seriesPosterURL == nil { copy.seriesPosterURL = series.posterURL }
+        if copy.fallbackArtworkURL == nil { copy.fallbackArtworkURL = series.backdropURL }
         if copy.logoURL == nil { copy.logoURL = series.logoURL }
         copy.providerIDs.mergeSeriesProviderIDs(from: series.providerIDs)
         return copy

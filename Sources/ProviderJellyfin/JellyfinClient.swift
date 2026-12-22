@@ -780,9 +780,10 @@ public struct JellyfinClient: Sendable {
 
     /// The single-item Jellyfin route ignores Fields. The viewer-scoped list route
     /// honors it; never fall back to the full DTO when an ID is absent or invalid.
-    func presentationItem(userID: String, id: String) async throws -> BaseItemDto {
+    func presentationItem(userID: String, id: String, forPlayback: Bool = false) async throws -> BaseItemDto {
         if providerKind == .emby { return try await item(userID: userID, id: id) }
-        return try await projectedItem(userID: userID, id: id, fields: "\(Self.presentationFields),Path,MediaSourceCount")
+        let fields = "\(Self.presentationFields),Path,MediaSourceCount"
+        return try await projectedItem(userID: userID, id: id, fields: forPlayback ? fields + ",Chapters,Trickplay" : fields)
     }
 
     func primaryFileStreams(userID: String, item: BaseItemDto) async throws -> [MediaStreamDto] {
@@ -831,8 +832,8 @@ public struct JellyfinClient: Sendable {
         return items
     }
 
-    func item(userID: String, id: String) async throws -> BaseItemDto {
-        let endpoint = Endpoint(
+    func item(userID: String, id: String, forPlayback: Bool = false) async throws -> BaseItemDto {
+        var endpoint = Endpoint(
             path: "/Users/\(userID)/Items/\(id)",
             queryItems: [
                 URLQueryItem(name: "Fields", value: "Overview,OriginalTitle,MediaStreams,MediaSources,ProviderIds,Trickplay,Chapters,Genres,People,Studios,Tags,Taglines"),
@@ -851,6 +852,7 @@ public struct JellyfinClient: Sendable {
             // Reset arbitration also uses this read; it must not join an older response.
             allowsRequestCoalescing: false
         )
+        endpoint.usesPlaybackTimeout = forPlayback && providerKind == .jellyfin
         return try await HTTPResponseDiagnostics.$route.withValue(.itemDetail) {
             try await interactiveHTTP.decode(BaseItemDto.self, from: endpoint, baseURL: baseURL)
         }
@@ -1433,13 +1435,14 @@ public struct JellyfinClient: Sendable {
 
     /// Explicit source discovery can trigger server-side probing. Its PlaySessionId is not an encoding lease.
     func playbackSourceInventory(userID: String, itemID: String) async throws -> PlaybackInfoResponse {
-        let endpoint = Endpoint(
+        var endpoint = Endpoint(
             method: providerKind == .emby ? .post : .get,
             path: "/Items/\(itemID)/PlaybackInfo",
             queryItems: [URLQueryItem(name: "UserId", value: userID)],
             headers: authHeaders,
             allowsAutomaticAddressRetry: false
         )
+        endpoint.usesPlaybackTimeout = providerKind == .jellyfin
         // Emby 4.11 treats a bodyless request as playback negotiation, not inventory.
         let request = providerKind == .emby
             ? try endpoint.jsonBody(["IsPlayback": false, "AutoOpenLiveStream": false])
@@ -1535,6 +1538,7 @@ public struct JellyfinClient: Sendable {
             queryItems: queryItems,
             headers: authHeaders
         )
+        endpoint.usesPlaybackTimeout = providerKind == .jellyfin
         endpoint = try endpoint.jsonBody(PlaybackInfoBody(
             UserId: userID,
             MaxStreamingBitrate: capabilityProfile.maxStreamingBitrate,

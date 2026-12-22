@@ -293,8 +293,9 @@ guide. Back uses leading navigation placement before the category menu; a native
 fixed spacer gives it a separate floating surface. Picker cancellation retains
 its cancellation placement. Guide,
 filters, Multiviews, source management and the existing **Settings** destination
-are contextual actions in **More**; Live TV has no separate profile button.
-Other pages' profile shortcuts are unchanged. Category tiles use
+are contextual actions in **More**. On vertical toolbars, **Search** and
+**More** sit below the pinned profile. Horizontal toolbars have no separate
+profile button. Category tiles use
 shorter minimum heights while retaining channel counts and Dynamic Type growth.
 On Apple TV, the categories sidebar places the same source menu above
 **Search**, with icon-only **Multiviews** and **Manage channels** buttons beside
@@ -548,6 +549,9 @@ server/username/password. On iPhone and iPad, **Playlist file (M3U)** imports
 through Files into the same disk-backed catalogue. File catalogues remain on
 the importing device; they are not copied by account sync. Use a playlist URL
 for a source that should refresh independently on multiple devices.
+
+Xtream episodes retain the series backdrop separately from the episode still
+so Continue Watching can show spoiler-safe artwork.
 
 Selecting **Playlist URL** does not require knowing the provider's protocol.
 An Xtream `player_api.php` link containing a username and password is recognized

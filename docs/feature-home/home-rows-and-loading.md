@@ -596,7 +596,10 @@ failure does not replace a successful history response with that failure.
 
 In tracker-only mode, `TrackerHistoryFeed` verifies playable matches against
 the viewer's libraries. A failed title batch or show lookup does not discard
-other verified matches. Only complete episode rosters can supply a show.
+other verified matches. If the bulk episode lookup times out, the feed discards
+partial pages and tries individual shows within the same failure budget.
+Only complete episode rosters can supply a show. Verified parents fill missing
+series posters, backdrops and logos without replacing episode stills.
 The scan stops issuing reads on a rate limit or a second recoverable failure.
 If the requested shelf has no usable matches after a failure, it reports the
 error rather than showing an empty shelf. Cancellation and access denials

@@ -2277,10 +2277,26 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
 
     private var backgroundAudioEnabled = false
 
+    #if os(iOS)
+    private var externalDisplayActive = false
+
+    public func setExternalDisplayActive(_ active: Bool) {
+        externalDisplayActive = active
+        engine.softwarePiPSource?.layer.preventsDisplaySleepDuringVideoPlayback = !active
+        if let player = engine.currentAVPlayer { applyDisplayPolicy(to: player) }
+    }
+
+    private func applyDisplayPolicy(to player: AVPlayer) {
+        player.preventsDisplaySleepDuringVideoPlayback = !externalDisplayActive
+        player.audiovisualBackgroundPlaybackPolicy =
+            backgroundAudioEnabled || externalDisplayActive ? .continuesIfPossible : .automatic
+    }
+    #endif
+
     public func setBackgroundAudioEnabled(_ enabled: Bool) {
         #if os(iOS)
         backgroundAudioEnabled = enabled
-        engine.currentAVPlayer?.audiovisualBackgroundPlaybackPolicy = enabled ? .continuesIfPossible : .automatic
+        if let player = engine.currentAVPlayer { applyDisplayPolicy(to: player) }
         // Leave Aether's PiP/background master enabled. The host pauses ordinary
         // video by default; the engine keeps native or software audio alive only
         // when the host intentionally leaves it playing.
@@ -2692,6 +2708,15 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
                 self?.restoreVolumeBoostIfReady()
             }
             .store(in: &cancellables)
+        #if os(iOS)
+        engine.$softwarePiPSource
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] source in
+                guard let self, let source else { return }
+                source.layer.preventsDisplaySleepDuringVideoPlayback = !self.externalDisplayActive
+            }
+            .store(in: &cancellables)
+        #endif
         // AirPlay: opt the engine's AVPlayer into external playback as it is
         // (re)created. The engine republishes `currentAVPlayer` on every audio
         // track reload, so a one-shot assignment at load would go stale and the
@@ -2705,11 +2730,12 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
             .sink { [weak self] player in
                 guard let player else { return }
                 #if os(iOS)
-                player.audiovisualBackgroundPlaybackPolicy =
-                    self?.backgroundAudioEnabled == true ? .continuesIfPossible : .automatic
+                self?.applyDisplayPolicy(to: player)
                 #endif
                 player.allowsExternalPlayback = true
+                #if !os(iOS)
                 player.usesExternalPlaybackWhileExternalScreenIsActive = true
+                #endif
                 self?.applyAVPlayerSubtitleStyle(to: player)
                 // A new player means a new layer. Announce it on the next turn so
                 // the engine has finished attaching the layer to the bound view

@@ -37,7 +37,7 @@ struct MacSettingsCatalog {
     let pages: [String: Page]
     let entries: [SettingsSearchEntry]
 
-    init(session: MacSession) {
+    init(session: MacSession, hasUpdates: Bool = false) {
         guard let viewer = session.viewer, viewer.profileID == session.profileID, !session.switchingProfile,
               let profile = session.roster.first(where: { $0.id == viewer.profileID }) else {
             pages = [:]
@@ -50,6 +50,15 @@ struct MacSettingsCatalog {
         var nativeEntries: [SettingsSearchEntry] = []
         func add(_ page: Page, _ ids: [String]) {
             for id in ids { routes[id] = page }
+        }
+        if hasUpdates && !profile.isKids {
+            let updateEntries: [SettingsSearchEntry] = [
+                .init("mac-update-checks", page: .releaseNotes, title: MacSoftwareUpdateSettings.automaticTitle, keywords: "Software Updates"),
+                .init("mac-update-install", page: .releaseNotes, title: MacSoftwareUpdateSettings.installTitle, keywords: "Software Updates"),
+                .init("mac-update-now", page: .releaseNotes, title: MacSoftwareUpdateSettings.checkTitle, keywords: "Software Updates")
+            ]
+            add(.general, updateEntries.map(\.id))
+            nativeEntries += updateEntries
         }
         if session.canManageSync { add(.sync, ["icloud-sync"]) }
         add(.language, ["language"])
@@ -78,6 +87,11 @@ struct MacSettingsCatalog {
             }
             if viewer.downloadSettings.policy.maximumBytesPerSecond != nil { add(.downloads, ["downloads-custom-speed"]) }
         }
+        if canManage, session.store != nil {
+            add(.libraries, ["sources-add-source"])
+            nativeEntries.append(.init("sources-add-source", page: .accountLibraries, title: SettingsCopy.addSource,
+                                       keywords: "Account", preferredQueries: ["Connect a server"]))
+        }
         if canManage && !profile.isKids {
             add(.support, MacSupportSettings.searchEntries.map(\.id))
             add(.support, ["release-notes-startup"])
@@ -103,7 +117,7 @@ struct MacSettingsCatalog {
             }
         }
         add(.appearance, ["theme", "plozz-logo", "gradient-backgrounds", "progress-bars", "card-labels"])
-        add(.detail, ["detail-ratings", "detail-logo-size", "detail-text-size", "detail-age"])
+        add(.detail, ["detail-ratings", "detail-logo-size", "detail-text-size", "detail-age", "detail-seasons"])
         add(.ratingsAndSpoilers, ["content-ratings", "hide-ratings", "spoilers"])
         if viewer.detailPage.settings.showsHeaderRatings { addRatings(.detail, prefix: "detail", section: .detail) }
         if viewer.spoilers.settings.isEnabled { add(.ratingsAndSpoilers, ["spoiler-treatment"]) }
@@ -212,7 +226,7 @@ struct MacSettingsCatalog {
         entries = (SettingsSearchCatalog.entries + nativeEntries).compactMap { entry in
             guard let route = routes[entry.id], canManage || (route != .editHome && route != .libraries),
                   entry.platform == nil || route == .trackers || route == .downloads || entry.page == .artwork ||
-                      entry.id == "circadian-schedule-mobile" || entry.id.hasPrefix("quality-"),
+                      entry.id == "circadian-schedule-mobile" || entry.id == "detail-seasons" || entry.id.hasPrefix("quality-"),
                   !(profile.isKids && entry.requiresAdultProfile),
                   !entry.page.requiresParentalAuthorization || (!profile.isKids && !session.needsUnlock) else { return nil }
             guard let title = titles[entry.id] else { return entry }
@@ -303,7 +317,7 @@ struct MacSettingsNavigation<Destination: View>: View {
     }
 
     var body: some View {
-        let catalog = searching ? MacSettingsCatalog(session: session) : nil
+        let catalog = searching ? MacSettingsCatalog(session: session, hasUpdates: pages.contains(.general)) : nil
         let entries = catalog.map { catalog in
             let availablePages = Set(pages)
             return catalog.entries.filter { catalog.pages[$0.id].map(availablePages.contains) == true }
@@ -323,7 +337,7 @@ struct MacSettingsNavigation<Destination: View>: View {
         HStack(spacing: 0) {
             VStack(spacing: 0) {
                 if canSearch {
-                    MacSettingsField(query: $query, focusRequest: focusRequest, move: { step in
+                    MacSearchField(query: $query, focusRequest: focusRequest, move: { step in
                         guard let active, let index = results.firstIndex(of: active) else { return }
                         opened = nil
                         selected = results[min(max(0, index + step), results.count - 1)].id
@@ -342,7 +356,6 @@ struct MacSettingsNavigation<Destination: View>: View {
                 }
             }
             .frame(width: 200)
-            .background(.bar, ignoresSafeAreaEdges: .all)
             Divider()
             VStack(spacing: 0) {
                 MacSettingsHeader(page: visible?.page, account: visible?.tracker?.trackerAccount?.name,
@@ -372,8 +385,10 @@ struct MacSettingsNavigation<Destination: View>: View {
         .onChange(of: canSearch) { if !canSearch { clearSearch() } }
         .onChange(of: pages) { pruneHistory() }
         .onChange(of: trackers) { pruneHistory() }
-        .onKeyPress(.escape) {
-            guard searching else { return .ignored }
+        .onKeyPress(.escape, phases: .down) { press in
+            guard searching || !path.isEmpty,
+                  press.modifiers.intersection([.command, .control, .option, .shift]).isEmpty,
+                  let window = NSApp.keyWindow, MacBrowseEscape.acceptsEscape(in: window) else { return .ignored }
             goBack()
             return .handled
         }
@@ -444,7 +459,7 @@ struct MacSettingsNavigation<Destination: View>: View {
     }
 
     private func reveal(_ entry: SettingsSearchEntry) {
-        guard MacSettingsCatalog(session: session).entries.contains(entry) else { return }
+        guard MacSettingsCatalog(session: session, hasUpdates: pages.contains(.general)).entries.contains(entry) else { return }
         selected = entry.id
         opened = entry.id
     }
@@ -456,7 +471,7 @@ private struct MacSettingsIdentity: View {
 
     var body: some View {
         let identity = HStack(spacing: 8) {
-            MacProfileAvatar(profile: profile, size: 28)
+            MacProfileAvatar(profile: profile, size: 28, photo: session.portraits[profile])
             Text(verbatim: profile.name).font(.headline).lineLimit(1)
             Spacer(minLength: 0)
         }
@@ -573,14 +588,29 @@ private struct MacSettingsMatches: View {
     }
 }
 
-private struct MacSettingsField: NSViewRepresentable {
+struct MacSearchField: NSViewRepresentable {
     @Binding var query: String
     let focusRequest: Int
-    let move: (Int) -> Void
-    let open: () -> Void
-    let close: () -> Void
+    var prompt: LocalizedStringResource = "Search settings"
+    var size: NSControl.ControlSize = .regular
+    var focusOnMount = false
+    var move: ((Int) -> Void)?
+    var open: (() -> Void)?
+    var close: (() -> Void)?
 
     final class Field: NSSearchField {
+        var focusOnMount = false
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            guard window != nil, focusOnMount else { return }
+            Task { @MainActor [weak self] in
+                guard let self, let window, focusOnMount else { return }
+                focusOnMount = false
+                window.makeFirstResponder(self)
+            }
+        }
+
         override func performKeyEquivalent(with event: NSEvent) -> Bool {
             if event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
                event.charactersIgnoringModifiers == "f" {
@@ -592,8 +622,8 @@ private struct MacSettingsField: NSViewRepresentable {
     }
 
     final class Coordinator: NSObject, NSSearchFieldDelegate {
-        var parent: MacSettingsField
-        init(_ parent: MacSettingsField) { self.parent = parent }
+        var parent: MacSearchField
+        init(_ parent: MacSearchField) { self.parent = parent }
 
         func controlTextDidChange(_ notification: Notification) {
             if let field = notification.object as? NSSearchField { parent.query = field.stringValue }
@@ -602,13 +632,16 @@ private struct MacSettingsField: NSViewRepresentable {
         func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
             guard !textView.hasMarkedText() else { return false }
             switch selector {
-            case #selector(NSResponder.moveDown(_:)): parent.move(1)
-            case #selector(NSResponder.moveUp(_:)): parent.move(-1)
+            case #selector(NSResponder.moveDown(_:)), #selector(NSResponder.moveUp(_:)):
+                guard let move = parent.move else { return false }
+                move(selector == #selector(NSResponder.moveDown(_:)) ? 1 : -1)
             case #selector(NSResponder.insertNewline(_:)):
-                parent.open()
+                guard let open = parent.open else { return false }
+                open()
                 control.window?.makeFirstResponder(nil)
             case #selector(NSResponder.cancelOperation(_:)):
-                parent.close()
+                guard let close = parent.close else { return false }
+                close()
                 control.window?.makeFirstResponder(nil)
             default: return false
             }
@@ -620,6 +653,13 @@ private struct MacSettingsField: NSViewRepresentable {
 
     func makeNSView(context: Context) -> Field {
         let field = Field()
+        field.focusOnMount = focusOnMount
+        field.controlSize = size
+        if size == .large {
+            field.font = .systemFont(ofSize: NSFont.systemFontSize(for: size))
+            field.isBezeled = false
+            field.drawsBackground = false
+        }
         field.delegate = context.coordinator
         field.recentsAutosaveName = nil
         field.maximumRecents = 0
@@ -628,7 +668,7 @@ private struct MacSettingsField: NSViewRepresentable {
     }
 
     func updateNSView(_ field: Field, context: Context) {
-        let placeholder = LocalizedStringResource("Search settings").macString(locale: context.environment.locale)
+        let placeholder = prompt.macString(locale: context.environment.locale)
         if field.placeholderString != placeholder {
             field.placeholderString = placeholder
             field.setAccessibilityLabel(placeholder)

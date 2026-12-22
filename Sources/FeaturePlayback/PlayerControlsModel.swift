@@ -7,6 +7,12 @@ import CoreModels
 import CoreUI
 
 @MainActor @Observable
+final class PlayerPresentationState {
+    var externalDisplayActive = false
+    var systemPresentationActive = false
+}
+
+@MainActor @Observable
 final class PlayerAudioEffects {
     var volumeBoost: PlayerVolumeBoost = .off
     private(set) var spatialBoostPrompt: SpatialBoostPrompt?
@@ -489,6 +495,8 @@ public final class PlayerControlsModel {
     // MARK: Track menus
     public let versions = PlayerVersionMenuModel()
     public let videoZoom = PlayerVideoZoomModel()
+    let presentation = PlayerPresentationState()
+    public var externalDisplayActive: Bool { presentation.externalDisplayActive }
     public var circadian: NightShiftSettingsModel?
     public var audioOptions: [PlayerTrackOption] = []
     public var subtitleOptions: [PlayerTrackOption] = []

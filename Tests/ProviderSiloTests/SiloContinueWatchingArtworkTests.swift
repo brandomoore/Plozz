@@ -12,6 +12,7 @@ extension SiloProviderTests {
         let series = """
         {"content_id":"series-tmdb-42","type":"series","title":"The Show",
          "tmdb_id":"42","imdb_id":"ttShow","logo_url":"https://silo.test/base/show-logo.png",
+         "poster_url":"https://silo.test/base/poster.jpg","backdrop_url":"https://silo.test/base/wide.jpg",
          "play_content_id":"\(episodeID)"}
         """
         return [
@@ -44,6 +45,8 @@ extension SiloProviderTests {
         XCTAssertEqual(episode.providerID(.seriesTmdb), "42")
         XCTAssertEqual(episode.providerID(.seriesImdb), "ttShow")
         XCTAssertEqual(episode.logoURL?.path, "/base/show-logo.png")
+        XCTAssertEqual(episode.seriesPosterURL?.path, "/base/poster.jpg")
+        XCTAssertEqual(episode.fallbackArtworkURL?.path, "/base/wide.jpg")
         XCTAssertEqual(provider.imageURL(itemID: episode.id, kind: .logo, maxWidth: nil), episode.logoURL)
         let requests = await http.requests
         XCTAssertEqual(requests.map(\.path), [
@@ -76,6 +79,8 @@ extension SiloProviderTests {
         XCTAssertEqual(episode.providerID(.seriesTmdb), "99")
         XCTAssertNil(episode.providerID(.seriesImdb))
         XCTAssertNil(episode.logoURL)
+        XCTAssertNil(episode.seriesPosterURL)
+        XCTAssertNil(episode.fallbackArtworkURL)
     }
 
     func testExistingEpisodeLogoIsNotReplacedByHomeSeriesArtwork() async throws {

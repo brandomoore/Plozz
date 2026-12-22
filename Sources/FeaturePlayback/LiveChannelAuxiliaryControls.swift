@@ -20,7 +20,7 @@ struct LiveChannelSubtitleSurface: View {
                 ),
                 activePictureRect: viewport?.activePictureRect,
                 sourceVideoAspectRatio: zoom.mode == .stretch ? model.videoAspectRatio : nil,
-                controlsFrames: model.subtitles.controlsLayout.frames
+                controlsFrames: model.externalDisplayActive ? [] : model.subtitles.controlsLayout.frames
             )
         }
         .background {

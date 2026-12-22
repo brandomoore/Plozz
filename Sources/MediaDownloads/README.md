@@ -93,6 +93,10 @@ episode changes. The network-loss notice has no mode action.
 
 The active-transfer summary on the Downloads tab uses the same themed card
 surface as Settings → Downloads, for both running and paused transfers.
+Foreground HTTP downloads on Mac and speed-limited iOS transfers read ordered
+blocks with bounded read-ahead. The shared rate limiter runs before each write.
+Uncapped iOS downloads continue to use the system background session.
+
 Download settings use short control labels. Background-speed and converted-quality
 limitations remain beside the relevant choices, without an About Downloads section.
 Download selection shows quality-specific track guidance and automatic text-subtitle

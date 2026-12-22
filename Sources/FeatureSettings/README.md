@@ -27,6 +27,13 @@ registers the service handles, supported history readers, playback receivers
 and Watchlist destinations for all three shells. Settings and search use
 `SettingsSearchPage.trackerPages` for availability and order. Keep platform
 browser callbacks separate from service capability and credential policy.
+
+Tracker QR codes and device-flow browser buttons carry the displayed user
+code, never the polling credential. `TrackerPairingLink` uses `user_code` for
+Trakt, `code` for WeTrakr and `/pin/<code>` for Simkl. MDBList supplies its
+own complete `user_code` link. Keep the manual address and code available
+as a fallback. Prefilling a code does not grant approval.
+
 **Trackers → MDBList** appears only for an authorized adult profile with a usable
 device-code registration. Apple TV and Mac show a QR code and manual code. iPhone and
 iPad use the same approval layout as Plex: **Open MDBList** opens the prefilled
@@ -674,6 +681,12 @@ Movie & show details exposes episodes, related titles, and extras. Central prese
 replace all overrides; contextual edits preserve other views. Screen-specific
 sizing stays with its screen, while overall display size stays in Appearance.
 
+On iPhone, iPad and Mac, Movie & show details also stores the profile's
+**Season picker** in `DetailPageSettings`: scrolling **Tabs** (default),
+**Menu**, or **Adaptive** based on the actual width of the season names.
+Changing presentation does not change the selected season or resume target.
+Apple TV keeps its focus-driven season bar.
+
 Collection-cover layout is a presentation setting, not a browse filter.
 Libraries lists collection directories alongside video libraries and
 owns each library's Auto/Posters/Landscape choice. Collection-only directories
@@ -758,12 +771,23 @@ profiles on that device, not synced to other audio setups. Off selects the
 ordinary compatibility-surround bridge. Height-channel conversion is disabled.
 
 On Apple TV, **HDMI audio passthrough** uses the same Experimental badge as
-tracker sync. This device-local choice defaults to **Off**. Select a format to
-toggle it, or press Right to reach **Test** for the focused format. Play/Pause
-also opens its test. Start requires a separate press. Enabling a format requires
-confirmation, and backing out of a test keeps the previous choice. The setting
-applies to the next on-demand playback. **LPCM** and **Height speakers** are
-standalone tests, not toggles. The latter requests DTS-HD MA passthrough for
+tracker sync. This device-local choice defaults to **Off**. A short hint under
+the speaker diagram follows the focused format, Test button or speaker test.
+Match the soundtrack:
+Dolby Digital Plus (E-AC-3) and Dolby TrueHD can carry Dolby Atmos; DTS-HD can
+carry DTS:X. All switches are independent. With both DTS options on, Plozz
+prefers DTS-HD for compatible tracks and can fall back to the DTS core.
+The 5.1 samples test the formats, not Atmos or DTS:X. Check
+the receiver's input signal, not its listening mode, as well as the sound.
+Select a format to toggle it, or press Right to reach **Test** even when the format
+is off. Play/Pause also opens its test. Confirming **Enable** saves the format
+and offers a test. **Not now** or Back leaves the saved choice intact.
+Only **Start test** pauses Music and stops theme audio. Music keeps its queue
+and stays paused until you resume it. The setting applies to the next on-demand
+playback. In **Speaker tests**, **Surround speakers** plays a 7.1 LPCM track
+through normal Apple TV audio, even with all formats off. Listen for each cue
+at the highlighted speaker. The system may combine channels, and hearing the
+track does not confirm passthrough. **Height speakers** requests DTS-HD MA passthrough for
 a discrete 5.1.4 track. Neither changes the saved formats or decoded fallback.
 The preview and full-screen test inherit the app theme. The dome shows the
 source layout, with a separate upper ring only for height tracks. The speaker
@@ -775,8 +799,9 @@ or reflections.
 The controls stay editable on all outputs. Passthrough requires HDMI as the only audio output.
 In Apple TV Settings → Video and Audio, turn off Enhance Dialogue and Reduce Loud Sounds.
 Under Audio Format, turn off Continuous Audio Connection and turn on Dolby Atmos if available.
-**Troubleshooting** beside Test and before starting an encoded test explains
-how to check the format on the receiver. The LPCM reference does not test passthrough.
+**Troubleshooting** explains how to check the receiver's input. If passthrough
+can't start, Plozz doesn't play a decoded substitute. **Try again** returns to
+the start prompt without changing any switches or starting audio.
 Returning to HDMI alone lets a reloadable title retry the selected format.
 See [receiver requirements and limitations](../../docs/playback-engines.md#experimental-hdmi-audio-passthrough).
 
@@ -1108,8 +1133,10 @@ watch history and planning-list behavior are documented in
   entry focus, followed by **Shuffle rows** and the current rows. **Home settings**
   groups Hero, Row style, Card labels, Filtering, and the row preset below them.
   On mobile, Settings and Home open the same visual **Edit Home** editor.
-  Home's native profile menu shows only Edit Home and Settings. It accepts
-  actions once the menu opens so a rapid second press does not start editing.
+  Home and pinned libraries use the avatar as the native menu button's
+  image, not a separate view behind the menu. Home shows only Edit Home
+  and Settings. A repeated tap on the avatar leaves the menu open; a new
+  selection works even during the opening animation.
   The menu starts closing before the editor lays out. Only the content
   crossfades and scales; the
   toolbar replaces the scrolling controls without animating the avatar into

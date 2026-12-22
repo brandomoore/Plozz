@@ -23,13 +23,13 @@ final class ServerPhotoRefreshTests: XCTestCase {
         }
         let avatar = base.appendingPathComponent("users/child/avatar")
         let selected = Profile(name: "Viewer", avatarImageURL: avatar.absoluteString, avatarPhotoSource: source)
-        XCTAssertEqual(ServerPhotoRefresh.savedPlexPhotos(account: account, profiles: [selected]), [source: avatar])
-        XCTAssertEqual(ServerPhotoRefresh.savedPlexPhotos(account: account, profiles: [linked(avatar.absoluteString)]), [source: avatar])
+        XCTAssertEqual(PlexProfilePhotos.saved(account: account, profiles: [selected]), [source: avatar])
+        XCTAssertEqual(PlexProfilePhotos.saved(account: account, profiles: [linked(avatar.absoluteString)]), [source: avatar])
         for invalid in ["https://plex.tv/users/other/avatar", "https://outside.test/users/child/avatar",
                         "https://plex.tv/users/child/avatar?X-Plex-Token=fixture"] {
-            XCTAssertTrue(ServerPhotoRefresh.savedPlexPhotos(account: account, profiles: [linked(invalid)]).isEmpty)
+            XCTAssertTrue(PlexProfilePhotos.saved(account: account, profiles: [linked(invalid)]).isEmpty)
         }
-        XCTAssertTrue(ServerPhotoRefresh.savedPlexPhotos(account: account, profiles: [
+        XCTAssertTrue(PlexProfilePhotos.saved(account: account, profiles: [
             linked(avatar.absoluteString), linked(avatar.absoluteString + "?v=2")
         ]).isEmpty)
     }

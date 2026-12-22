@@ -52,12 +52,25 @@ final class MacCloudSync {
         // Even an existing Mac Preview has never opted into the household database.
         flag.prepareForLaunch(hasExistingInstallation: false)
         available = CloudTraktRefreshTransport.isAvailable(containerIdentifier: Self.container)
+        if available {
+            Self.prepareCredentialRestore(defaults: defaults, installation: MacKeychainScope.current.installation)
+        }
         needsChoice = available && flag.needsOnboardingChoice
         enabled = available && flag.isEnabled
         restoration = InitialSetupRestoration(flag: flag)
         aliases = MediaAliasLedgerModel(storageDirectory: directory?.appendingPathComponent("Aliases", isDirectory: true))
         watchlist = WatchlistModel(storageDirectory: directory?.appendingPathComponent("Watchlist", isDirectory: true))
         if available { TraktSharedRefreshBootstrap.install(containerIdentifier: Self.container) }
+    }
+
+    static func prepareCredentialRestore(defaults: UserDefaults, installation: UUID) {
+        let key = "com.plozz.mac.sync.keychainScope"
+        guard defaults.string(forKey: key) != installation.uuidString else { return }
+        let flag = SyncSetupFeatureFlag(defaults: defaults)
+        if flag.allowsAutomaticSync && !flag.needsLaunchPreparation {
+            flag.isInitialRestorationPending = true
+        }
+        defaults.set(installation.uuidString, forKey: key)
     }
 
     func attach(to session: MacSession, store: AccountStore, profiles: ProfileStore) throws {
@@ -93,7 +106,10 @@ final class MacCloudSync {
             return
         }
         problem = nil
+        // An old cursor would skip unchanged server records, and its sealed
+        // ledgers belong to the previous Keychain. Keep the same cloud zones.
         let sync = base.appendingPathComponent("PlozzSync", isDirectory: true)
+            .appendingPathComponent(MacKeychainScope.current.installation.uuidString, isDirectory: true)
         let credentials = ProviderCredentialSync(
             accounts: store, defaults: defaults,
             enabled: { [flag] in flag.allowsAutomaticSync && !OfflineMode.shared.isEnabled },
@@ -125,6 +141,15 @@ final class MacCloudSync {
         let channels = [
             media, trackers,
             credentials.channel(stateFileURL: sync.appendingPathComponent("cloud-provider-credentials-v1.sealed")),
+            credentials.seerChannel(SeerCredentialSync(enabled: { [flag] in flag.allowsAutomaticSync && !OfflineMode.shared.isEnabled },
+                roster: { [weak self] in
+                    guard let self, canRestoreSignIns() else { return [] }
+                    return try model.confirmedSourceRoster()
+                }, restored: { [weak session] ids in
+                    guard let session, ids.contains(session.profileID),
+                          let discovery = session.viewer?.discovery, discovery.authorized else { return }
+                    discovery.retryStorage()
+                }), in: sync),
             LiveTVSyncChannels.makeLiveTVSyncChannel(bridge: bridge,
                 stateFileURL: sync.appendingPathComponent("cloud-live-tv-state-v1.json")),
             LiveTVSyncChannels.makeLiveTVSourceSyncChannel(bridge: bridge.sourceSync,
@@ -231,6 +256,7 @@ final class MacCloudSync {
 
     private func accountsChanged() {
         guard let profiles, let session else { return }
+        session.portraits.invalidate()
         do {
             try profiles.refreshPersistedHousehold()
             try session.reconcileCloudHousehold(profiles, changedSettings: [])

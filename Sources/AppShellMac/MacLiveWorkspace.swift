@@ -274,6 +274,7 @@ private struct MacMultiviewPicker: View {
             }
         }
         .frame(minWidth: 680, minHeight: 400)
+        .macSheetSurface()
         .task(id: restoring) {
             guard let restoring else { return }
             await playback.restore(restoring)

@@ -42,6 +42,7 @@ package final class LiveVoiceCommand {
 
 public struct NowPlayingTransport: Equatable, Sendable {
     public var canPlay: Bool
+    public var canPause: Bool
     public var canSeek: Bool
     public var hasNext: Bool
     public var hasPrevious: Bool
@@ -50,6 +51,7 @@ public struct NowPlayingTransport: Equatable, Sendable {
 
     public init(
         canPlay: Bool = true,
+        canPause: Bool = true,
         canSeek: Bool = false,
         hasNext: Bool = false,
         hasPrevious: Bool = false,
@@ -57,6 +59,7 @@ public struct NowPlayingTransport: Equatable, Sendable {
         skipForward: TimeInterval? = nil
     ) {
         self.canPlay = canPlay
+        self.canPause = canPause
         self.canSeek = canSeek
         self.hasNext = hasNext
         self.hasPrevious = hasPrevious
@@ -130,7 +133,10 @@ public final class NowPlayingSession: NowPlayingPublishing {
             guard transport.canSeek, time.isFinite, time >= 0 else { throw AppError.accessRestricted }
         case .skip(let seconds):
             guard transport.canSeek, seconds.isFinite else { throw AppError.accessRestricted }
-        case .stop, .pause: break
+        case .pause:
+            // A spoken Pause is explicit, even if the remote button is a toggle.
+            guard transport.canPause else { return }
+        case .stop: break
         }
         handle(command)
     }
@@ -311,7 +317,7 @@ private final class MediaPlayerNowPlayingBackend: NowPlayingBackend {
         transport: NowPlayingTransport
     ) {
         commands.playCommand.isEnabled = transport.canPlay
-        commands.pauseCommand.isEnabled = true
+        commands.pauseCommand.isEnabled = transport.canPause
         commands.togglePlayPauseCommand.isEnabled = transport.canPlay
         commands.stopCommand.isEnabled = true
         commands.nextTrackCommand.isEnabled = transport.hasNext

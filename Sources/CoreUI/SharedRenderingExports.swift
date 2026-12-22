@@ -1,5 +1,9 @@
 @_exported import SharedRendering
 
+#if canImport(SwiftUI)
+public typealias LinkCodeExpiryCountdown = SharedRendering.LinkCodeExpiryCountdown
+#endif
+
 #if os(iOS)
 import CoreModels
 import SwiftUI

@@ -65,7 +65,7 @@ extension XCTestCase {
         }
     }
 
-    func renderedPoint(_ label: String, in host: NSView, capture name: String? = nil) async throws -> CGPoint {
+    func renderedPoint(_ label: String, in host: NSView, capture name: String? = nil, wordOnly: Bool = false) async throws -> CGPoint {
         var labels: [String] = []
         let deadline = ContinuousClock.now + .seconds(4)
         repeat {
@@ -79,7 +79,10 @@ extension XCTestCase {
             let exact = rows.last { $0.topCandidates(1).first?.string == label }
             if let row = exact ?? rows.last(where: { $0.topCandidates(1).first?.string.localizedCaseInsensitiveContains(label) == true }) {
                 if let name { try captureControl(bitmap, name: name) }
-                let box = row.boundingBox
+                var box = row.boundingBox
+                if wordOnly, let text = row.topCandidates(1).first, let range = text.string.range(of: label) {
+                    box = try XCTUnwrap(text.boundingBox(for: range)).boundingBox
+                }
                 let point = CGPoint(x: box.midX * host.bounds.width,
                                     y: (host.isFlipped ? 1 - box.midY : box.midY) * host.bounds.height)
                 return host.convert(point, to: nil)
@@ -111,6 +114,17 @@ extension XCTestCase {
         let edge = NSScreen.screens.map(\.frame.maxX).max() ?? 0
         panel.setFrameOrigin(.init(x: edge + 100, y: 0))
         return panel
+    }
+
+    /// SwiftUI keyboard focus needs a key window. An ordinary window can become
+    /// key within the test app without a nonactivating panel taking desktop focus.
+    func keyboardFixtureWindow(size: CGSize) -> NSWindow {
+        let window = NSWindow(contentRect: .init(origin: .zero, size: size), styleMask: .titled, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.animationBehavior = .none
+        window.alphaValue = 0
+        window.setFrameOrigin(.init(x: (NSScreen.screens.map(\.frame.maxX).max() ?? 0) + 100, y: 0))
+        return window
     }
 
     func queueClick(_ window: NSWindow, at point: CGPoint) throws {
@@ -212,6 +226,7 @@ final class MacSetupPresentationTests: XCTestCase {
             MacPageBackground()
                 .onAppear { report(palette, scheme, gradient) }
                 .onChange(of: palette) { report(palette, scheme, gradient) }
+                .onChange(of: scheme) { report(palette, scheme, gradient) }
                 .onChange(of: gradient) { report(palette, scheme, gradient) }
         }
     }
@@ -222,22 +237,303 @@ final class MacSetupPresentationTests: XCTestCase {
         defer { defaults.removePersistentDomain(forName: suite) }
         let model = ThemeSettingsModel(store: ThemeSettingsStore(defaults: defaults))
         var observed: (ThemePalette, ColorScheme, Bool)?
-        let host = NSHostingView(rootView: ThemeProbe { observed = ($0, $1, $2) }
-            .macAppearance(model).environment(\.colorScheme, .light))
+        let host = NSHostingView(rootView: ThemeProbe { observed = ($0, $1, $2) }.macAppearance(model))
         let window = offscreenWindow(size: .init(width: 300, height: 180))
+        let systemScheme: ColorScheme = window.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .aqua ? .light : .dark
         window.contentView = host
         window.orderBack(nil)
         defer { window.close() }
-        for theme in [AppTheme.pureBlack, .dark, .system, .light] {
+        for theme in [AppTheme.light, .pureBlack, .dark, .system, .light, .system] {
             model.theme = theme
             for gradient in [true, false] {
                 model.gradientEnabled = gradient
-                let expected = ThemePalette.palette(for: theme, systemColorScheme: .light)
+                let expected = ThemePalette.palette(for: theme, systemColorScheme: systemScheme)
                 try await waitFor("Incorrect Mac palette for \(theme), gradient: \(gradient)") {
                     observed?.0 == expected && observed?.1 == (expected.isLight ? .light : .dark) && observed?.2 == gradient
+                        && window.appearance?.name == theme.preferredColorScheme.map { $0 == .light ? .aqua : .darkAqua }
                 }
             }
         }
+    }
+
+    func testBlackAndLightStayInSyncAcrossProfileAndSettingsChanges() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let session = MacSession(defaults: defaults, initialVolume: 0)
+        session.restore { AccountStore(secureStore: InMemorySecureStore()) }
+        let original = try XCTUnwrap(session.viewer)
+        original.appearance.theme = .pureBlack
+        session.addProfile(named: "Guest")
+        let guest = try XCTUnwrap(session.viewer)
+        XCTAssertNotEqual(guest.profileID, original.profileID)
+        guest.appearance.theme = .light
+
+        // Keep both hosts alive, with opposite inherited schemes, so a stale scene
+        // value cannot accidentally agree with the palette on both transitions.
+        let main = offscreenWindow(size: .init(width: 900, height: 620))
+        let settings = offscreenWindow(size: .init(width: 800, height: 650))
+        defer { settings.close(); main.close() }
+        let root = NSHostingView(rootView: MacRootView(session: session)
+            .defaultAppStorage(defaults).environment(\.colorScheme, .light))
+        let controls = NSHostingView(rootView: MacPlaybackSettings(session: session)
+            .defaultAppStorage(defaults).environment(\.locale, Locale(identifier: "en_US"))
+            .environment(\.colorScheme, .dark).environment(\._accessibilityReduceMotion, true))
+        root.sizingOptions = []
+        controls.sizingOptions = []
+        main.contentView = root
+        settings.contentView = controls
+        main.orderBack(nil)
+        settings.orderBack(nil)
+
+        func check(_ theme: AppTheme, route: String) async throws {
+            let appearance: NSAppearance.Name = theme == .light ? .aqua : .darkAqua
+            try await waitFor("Window appearance did not follow \(route) to \(theme)") {
+                session.appearance?.theme == theme && main.appearance?.name == appearance
+                    && settings.appearance?.name == appearance
+            }
+            _ = try await renderedPoint("Gradient Backgrounds", in: controls, capture: "\(route)-\(theme.rawValue)")
+            try captureControl(renderedShelf(root), name: "Main-\(route)-\(theme.rawValue)")
+        }
+
+        try await waitFor("Initial Light appearance did not reach both windows") {
+            main.appearance?.name == .aqua && settings.appearance?.name == .aqua
+        }
+        session.select(profile: original.profileID)
+        try await check(.pureBlack, route: "Profile")
+        session.select(profile: guest.profileID)
+        try await check(.light, route: "Profile")
+        try click(settings, at: await renderedPoint("Black", in: controls))
+        try await check(.pureBlack, route: "Settings")
+        try click(settings, at: await renderedPoint("Light", in: controls))
+        try await check(.light, route: "Settings")
+    }
+
+    func testCompactBackgroundUsesTheSameMeshScaleAsHome() throws {
+        func renderBackground(_ size: CGSize) throws -> NSBitmapImageRep {
+            let host = NSHostingView(rootView: MacPageBackground()
+                .environment(\.themePalette, .dark).environment(\.gradientBackgroundsEnabled, true))
+            host.sizingOptions = []
+            let window = offscreenWindow(size: size)
+            window.contentView = host
+            window.orderBack(nil)
+            defer { window.close() }
+            return try renderedShelf(host)
+        }
+        let home = try renderBackground(MacRootView.defaultWindowSize)
+        let sheet = try renderBackground(.init(width: 360, height: 276))
+        let dx = (home.pixelsWide - sheet.pixelsWide) / 2
+        let dy = (home.pixelsHigh - sheet.pixelsHigh) / 2
+        for x in [12, sheet.pixelsWide - 12] {
+            for y in [12, sheet.pixelsHigh - 12] {
+                let actual = try XCTUnwrap(sheet.colorAt(x: x, y: y)?.usingColorSpace(.sRGB))
+                let expected = try XCTUnwrap(home.colorAt(x: x + dx, y: y + dy)?.usingColorSpace(.sRGB))
+                XCTAssertEqual(actual.redComponent, expected.redComponent, accuracy: 0.01)
+                XCTAssertEqual(actual.greenComponent, expected.greenComponent, accuracy: 0.01)
+                XCTAssertEqual(actual.blueComponent, expected.blueComponent, accuracy: 0.01)
+            }
+        }
+    }
+
+    func testProfileNavigationCirclesMatchHeroHeight() throws {
+        for back in [true, false] {
+            let host = NSHostingView(rootView: MacSheetNavigationButton(back: back) {}
+                .frame(width: 100, height: 100).background(Color.black)
+                .environment(\.themePalette, .dark).environment(\.colorScheme, .dark))
+            let window = offscreenWindow(size: .init(width: 100, height: 100))
+            window.contentView = host
+            window.orderBack(nil)
+            defer { window.close() }
+            let image = try renderedShelf(host)
+            let scale = CGFloat(image.pixelsWide) / host.bounds.width
+            let bezel = try (0..<image.pixelsWide).filter { x in
+                let pixel = try XCTUnwrap(image.colorAt(x: x, y: image.pixelsHigh / 2)?.usingColorSpace(.sRGB))
+                return pixel.brightnessComponent > 0.04
+            }
+            XCTAssertEqual(CGFloat(bezel.count) / scale, MacPageLayout.headerHeight, accuracy: 1)
+        }
+    }
+
+    func testProfileChooserKeepsRoundAvatarsAndPINWithoutOnboardingBranding() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let profiles = ProfileStore(defaults: defaults)
+        var locked = Profile(name: "Morgan", avatarSymbol: "moon.stars.fill", colorIndex: 23,
+                             lock: try XCTUnwrap(ProfileLock.make(pin: "1234", iterations: 10)))
+        let portrait = LinearGradient(colors: [.indigo, .pink], startPoint: .topLeading, endPoint: .bottomTrailing)
+            .frame(width: 240, height: 240)
+            .overlay { Text(verbatim: "🧑🏽‍🚀").font(.system(size: 166)) }
+        let bytes = try XCTUnwrap(ImageRenderer(content: portrait).nsImage?.tiffRepresentation)
+        let server = try LoopbackHTTPServer { request in
+            guard request.target.hasPrefix("/Users/viewer/Images/Primary") else { return .init(status: 404) }
+            return .init(headers: ["Content-Type": "image/tiff"], body: bytes)
+        }
+        addTeardownBlock { await server.stop() }
+        let store = AccountStore(secureStore: InMemorySecureStore())
+        let source = MediaServer(id: suite, name: "Cinema", baseURL: try await server.start(), provider: .emby)
+        let account = try store.registerAuthenticatedSession(.init(server: source, userID: "viewer", userName: "Morgan",
+                                                                   deviceID: "test", accessToken: "fixture")).account
+        let identity = ProfilePhotoSource(accountID: account.id)
+        let missing = try await ProfilePhotoCache.shared.prepare(.bytes(bytes), source: identity)
+        locked.setAvatarPhoto(missing.url.absoluteString, source: identity)
+        XCTAssertNil(MacProfileAvatar.cachedImage(locked))
+        let household = [Profile(id: ProfileStore.defaultProfileID, name: "Alex", avatarSymbol: "film.fill", colorIndex: 5),
+                         locked, Profile(name: "Sam", avatarEmoji: "🍿", avatarEmojiColorIndex: 13)]
+        profiles.saveProfiles(household)
+        profiles.setFirstRunProfileSetupComplete(true)
+        for profile in household { profiles.setActiveAccountIDs([], forProfile: profile.id) }
+        profiles.setActiveAccountIDs([account.id], forProfile: locked.id)
+        let session = MacSession(defaults: defaults, initialVolume: 0)
+        session.restore { store }
+        await session.portraits.load(session)
+        XCTAssertNotNil(session.portraits[locked])
+        XCTAssertNil(session.library)
+        XCTAssertNil(session.viewer)
+        let model = ThemeSettingsModel(store: ThemeSettingsStore(defaults: defaults))
+        model.gradientEnabled = true
+        let host = NSHostingView(rootView: MacWelcome().environment(session).defaultAppStorage(defaults)
+            .environment(\.locale, Locale(identifier: "en_US")).macAppearance(model))
+        host.sizingOptions = []
+        let window = offscreenWindow(size: .init(width: 760, height: 480))
+        window.contentView = host
+        window.orderBack(nil)
+        defer { window.close() }
+        for theme in [AppTheme.light, .dark, .pureBlack] {
+            model.theme = theme
+            try await waitFor("Chooser appearance did not change") {
+                window.appearance?.name == (theme == .light ? .aqua : .darkAqua)
+            }
+            let heading = try await renderedPoint("watching", in: host, capture: "Chooser-\(theme.rawValue)")
+            let name = try await renderedPoint(locked.name, in: host)
+            XCTAssertEqual(heading.x, host.bounds.midX, accuracy: 20)
+            XCTAssertEqual(heading.y - name.y, 168, accuracy: 15)
+            XCTAssertEqual((heading.y + name.y) / 2, host.bounds.midY, accuracy: 15)
+            if theme == .pureBlack {
+                try click(window, at: .init(x: name.x, y: name.y + 68))
+                try await waitFor("Locked avatar bypassed the PIN prompt") { session.unlockRequest?.profile.id == locked.id }
+                XCTAssertNil(session.viewer)
+                let request = try XCTUnwrap(session.unlockRequest)
+                try await render("Chooser-PIN", size: .init(width: 460, height: 380), scheme: .dark) {
+                    MacProfilePIN(request: request).environment(session)
+                }
+            }
+        }
+    }
+
+    @Observable fileprivate final class PINEntryFixture { var value = "" }
+
+    func testPINSlotsKeepOneSecureEditorThroughPasteAndDeletion() async throws {
+        @Bindable var entry = PINEntryFixture()
+        let host = NSHostingView(rootView: MacPINField("PIN", pin: $entry.value, variableLength: true)
+            .padding(24).macSheetSurface().frame(width: 460, height: 200)
+            .environment(\.themePalette, .dark).environment(\.colorScheme, .dark))
+        host.sizingOptions = []
+        let window = keyboardFixtureWindow(size: .init(width: 460, height: 200))
+        window.contentView = host
+        window.orderBack(nil)
+        window.makeKey()
+        defer { window.close() }
+        await Task.yield()
+        host.layoutSubtreeIfNeeded()
+        try click(window, at: .init(x: 161, y: 90))
+        await Task.yield()
+        try await waitFor("Clicking a PIN slot should focus the editor") { window.firstResponder is NSTextView }
+        let editor = try XCTUnwrap(window.firstResponder as? NSTextView)
+        func slotCaret(in view: NSView) -> NSTextInsertionIndicator? {
+            guard view !== editor else { return nil }
+            if let caret = view as? NSTextInsertionIndicator { return caret }
+            for child in view.subviews {
+                if let caret = slotCaret(in: child) { return caret }
+            }
+            return nil
+        }
+        func captureCaret(_ name: String, expectedX: CGFloat) async throws {
+            try await waitFor("PIN caret did not follow the focused slot: \(name)") {
+                host.layoutSubtreeIfNeeded()
+                guard let caret = slotCaret(in: host) else { return false }
+                return abs(caret.convert(caret.bounds, to: host).midX - expectedX) < 1
+            }
+            let caret = try XCTUnwrap(slotCaret(in: host))
+            // Capture the visible phase without racing the system blink interval.
+            caret.displayMode = .visible
+            defer { caret.displayMode = .automatic }
+            try attach(renderedShelf(host), name: name)
+        }
+        try await captureCaret("PIN-empty", expectedX: 161)
+        let initialWidth = editor.bounds.width
+        editor.insertText("012345", replacementRange: editor.selectedRange())
+        try await waitFor("A longer Silo PIN should expand the row") {
+            entry.value == "012345" && editor.bounds.width > initialWidth
+        }
+        try await captureCaret("PIN-six", expectedX: 355)
+        editor.deleteBackward(nil)
+        try await waitFor("Delete should remove one digit") { entry.value == "01234" }
+        editor.insertText("6789", replacementRange: editor.selectedRange())
+        try await waitFor("Long server PIN was truncated") { entry.value == "012346789" }
+        XCTAssertTrue(window.firstResponder === editor)
+        try await waitFor("Standard secure entry should use only its own caret") { slotCaret(in: host) == nil }
+        editor.selectAll(nil)
+        editor.insertText("02", replacementRange: editor.selectedRange())
+        try await waitFor("Replacement must return to four slots") { entry.value == "02" && editor.bounds.width == initialWidth }
+        try await captureCaret("PIN-partial", expectedX: 253)
+        editor.deleteBackward(nil)
+        try await waitFor("Delete did not move the PIN back one slot") { entry.value == "0" }
+        try await captureCaret("PIN-after-delete", expectedX: 207)
+    }
+
+    func testFixedPINRejectsInvalidPasteWithoutTruncatingToAnAcceptedCode() async throws {
+        @Bindable var entry = PINEntryFixture()
+        let host = NSHostingView(rootView: MacPINField("4-digit PIN", pin: $entry.value)
+            .frame(width: 360, height: 160))
+        host.sizingOptions = []
+        let window = keyboardFixtureWindow(size: .init(width: 360, height: 160))
+        window.contentView = host
+        window.orderBack(nil)
+        window.makeKey()
+        defer { window.close() }
+        await Task.yield()
+        host.layoutSubtreeIfNeeded()
+        try click(window, at: .init(x: 111, y: 70))
+        try await waitFor("Missing PIN editor") { window.firstResponder is NSTextView }
+        let editor = try XCTUnwrap(window.firstResponder as? NSTextView)
+        for value in ["12345", "12a4"] {
+            editor.insertText(value, replacementRange: editor.selectedRange())
+            try await waitFor("Invalid paste must be rejected as a whole") { editor.string.isEmpty && entry.value.isEmpty }
+        }
+        editor.insertText("0123", replacementRange: editor.selectedRange())
+        try await waitFor("Valid PIN with a leading zero was rejected") { entry.value == "0123" }
+    }
+
+    func testPlexChooserShowsTheHomeUsersOwnPhotoAndSelectsTheRightIdentity() async throws {
+        let suite = UUID().uuidString
+        let account = Account(server: .init(id: suite, name: "Cinema", baseURL: try XCTUnwrap(URL(string: "https://example.invalid")),
+                                            provider: .plex), userID: "owner", userName: "Owner", deviceID: "test")
+        let portrait = Color.cyan.frame(width: 128, height: 128).overlay { Text(verbatim: "🐳").font(.system(size: 84)) }
+        let bytes = try XCTUnwrap(ImageRenderer(content: portrait).nsImage?.tiffRepresentation)
+        let server = try LoopbackHTTPServer { _ in .init(headers: ["Content-Type": "image/tiff"], body: bytes) }
+        addTeardownBlock { await server.stop() }
+        let photo = try await server.start()
+        let choices = [PlexHomeUser(id: "owner", name: "Alex", requiresPIN: true, isAdmin: true),
+                       PlexHomeUser(id: "family", name: "Morgan", requiresPIN: true, avatarURL: photo),
+                       PlexHomeUser(id: "child", name: "Sam", requiresPIN: false, isRestricted: true)]
+        var selected: String?
+        let host = NSHostingView(rootView: MacPlexUserChoices(account: account, users: choices) { selected = $0.id }
+            .padding(16).frame(width: 416, height: 272).macSheetSurface()
+            .environment(\.themePalette, .dark).environment(\.colorScheme, .dark))
+        host.sizingOptions = []
+        let window = offscreenWindow(size: .init(width: 416, height: 272))
+        window.contentView = host
+        window.orderBack(nil)
+        defer { window.close() }
+        try await waitFor("Member photo did not replace the initial") {
+            let image = try renderedShelf(host)
+            let pixel = try XCTUnwrap(image.colorAt(x: image.pixelsWide * 56 / 416, y: image.pixelsHigh * 118 / 272)?.usingColorSpace(.sRGB))
+            return pixel.blueComponent > pixel.redComponent + 0.25
+        }
+        let name = try await renderedPoint("Morgan", in: host, capture: "Plex-chooser")
+        try click(window, at: name)
+        XCTAssertEqual(selected, "family")
     }
 
     private struct Discovery: ServerDiscovering {
@@ -276,7 +572,7 @@ final class MacSetupPresentationTests: XCTestCase {
         model.start()
         try await waitFor("Missing Emby approval") { if case .waiting = model.phase { true } else { false } }
         try await render("EmbyCode-dark-760", size: CGSize(width: 760, height: 480), scheme: .dark,
-                         qr: EmbyConnectService.approvalURL) {
+                         qr: EmbyConnectService.approvalURL, hasHeaderBack: true) {
             MacEmbyConnect(model: model).environment(\.macSignInBack, model.cancel)
         }
         try await waitFor("Missing approved servers") { if case .servers = model.phase { true } else { false } }
@@ -345,7 +641,7 @@ final class MacSetupPresentationTests: XCTestCase {
         let before = await listener.requests
         XCTAssertEqual(before.map(\.target), ["/api/v2/system/info", "/api/v2/auth/device/capability"])
         try click(window, at: row)
-        _ = try await renderedPoint("Link your Silo account", in: host)
+        let heading = try await renderedPoint("Link your Silo account", in: host)
         XCTAssertEqual(model.phase, .idle)
         XCTAssertEqual(model.manualURLText, address.absoluteString)
         let deadline = ContinuousClock.now + .seconds(5)
@@ -363,8 +659,7 @@ final class MacSetupPresentationTests: XCTestCase {
         XCTAssertEqual(poll.headers["x-silo-device-name"], "Plozz for Mac")
         XCTAssertEqual(poll.headers["x-silo-device-platform"], "macOS")
         XCTAssertEqual(poll.headers["x-silo-device-id"], "test")
-        let back = try await renderedPoint("Back", in: host)
-        try click(window, at: back)
+        try click(window, at: .init(x: host.bounds.midX - 552 / 2 + 34, y: heading.y))
         _ = try await renderedPoint("Scan Again", in: host)
         let returned = await listener.requests
         XCTAssertEqual(returned.dropFirst(pairing.count).map(\.target), before.map(\.target))
@@ -471,8 +766,25 @@ final class MacSetupPresentationTests: XCTestCase {
         try await render("SiloPIN-light-760", size: CGSize(width: 760, height: 480), scheme: .light) {
             MacSiloForm(model: model).environment(\.macSignInBack, model.cancel)
         }
-        model.chooseAnotherProfile()
+        var returnedToServer = false
+        let host = NSHostingView(rootView: MacSiloForm(model: model)
+            .environment(\.macSignInBack, { returnedToServer = true })
+            .environment(\.locale, Locale(identifier: "en_US")))
+        let window = offscreenWindow(size: host.fittingSize)
+        window.contentView = host
+        window.orderBack(nil)
+        defer { window.close() }
+        let unlock = try await renderedPoint("Unlock", in: host)
+        XCTAssertEqual(unlock.x, host.bounds.midX, accuracy: 12)
+        try click(window, at: .init(x: 32, y: host.bounds.height - 32))
+        try await waitFor("Back should return to the Silo chooser") {
+            if case .profiles = model.phase { true } else { false }
+        }
         XCTAssertNil(model.pinError)
+        XCTAssertFalse(returnedToServer)
+        let chooser = try await renderedPoint("Choose a profile", in: host)
+        try click(window, at: .init(x: 34, y: chooser.y))
+        XCTAssertTrue(returnedToServer)
         model.select(profile)
         model.submitPIN("0246", for: profile)
         try await waitFor("Correct PIN failed") { !completed.isEmpty }
@@ -2635,6 +2947,178 @@ final class MacSetupPresentationTests: XCTestCase {
         XCTAssertFalse(requests.contains { $0.target.hasPrefix("/Audio/") })
     }
 
+    private func sidebarPanel(_ size: CGSize) -> NSPanel {
+        let window = backgroundFixturePanel(size: size)
+        window.styleMask.insert(.fullSizeContentView)
+        window.titleVisibility = .hidden
+        window.titlebarAppearsTransparent = true
+        window.setContentSize(size)
+        return window
+    }
+
+    func testSidebarArtworkAndSettingsBackground() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let session = MacSession(defaults: defaults, initialVolume: 0)
+        session.restore { AccountStore(secureStore: InMemorySecureStore()) }
+        session.choosingServer = true
+        let server = MediaServer(id: "home", name: "Cinema", baseURL: try XCTUnwrap(URL(string: "https://example.invalid")), provider: .plex)
+        try session.connect(.init(server: server, userID: "u", userName: "Viewer", deviceID: "test", accessToken: "fixture"))
+        session.choosingServer = false
+        let library = try XCTUnwrap(session.library)
+        defer { library.deactivate() }
+        let viewer = library.viewer
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(suite + ".tiff")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let art = LinearGradient(colors: [.orange, .yellow, .pink], startPoint: .leading, endPoint: .trailing)
+            .overlay(alignment: .trailing) {
+                Image(systemName: "mountain.2.fill").resizable().scaledToFit()
+                    .foregroundStyle(.white.opacity(0.4)).padding(60)
+            }.frame(width: 1280, height: 720)
+        try XCTUnwrap(ImageRenderer(content: art).nsImage?.tiffRepresentation).write(to: url)
+        let second = url.deletingPathExtension().appendingPathExtension("second.tiff")
+        defer { try? FileManager.default.removeItem(at: second) }
+        let blue = LinearGradient(colors: [.blue, .indigo], startPoint: .leading, endPoint: .trailing)
+            .frame(width: 1280, height: 720)
+        try XCTUnwrap(ImageRenderer(content: blue).nsImage?.tiffRepresentation).write(to: second)
+        viewer.hero.settings.sources = [.continueWatching]
+        viewer.hero.settings.autoAdvance = false
+        viewer.heroBackground.settings.homeTrailerEnabled = false
+        library.loaded = true
+        library.home.setGlobalRowEnabled(false, for: .watchlist)
+        library.continuing = (1...10).map { index in
+            MediaItem(id: "\(index)", title: "Daybreak \(index)", kind: .movie,
+                      overview: "A journey through the mountains to the ocean.", productionYear: 2026,
+                      genres: ["Adventure"], runtime: 5400, resumePosition: 1200,
+                      backdropURL: index == 2 ? second : url).taggingSource(library.account.id)
+        }
+        viewer.appearance.theme = .dark
+        // Mount before the first bitmap is cached, as on a cold launch.
+        let home = sidebarPanel(.init(width: 1560, height: 1000))
+        defer { home.close() }
+        home.toolbarStyle = .unified
+        func content() -> some View {
+            MacBrowser(library: library)
+                .environment(session).defaultAppStorage(defaults).macAppearance(viewer.appearance)
+                .macAppearancePreferences(viewer).environment(\._accessibilityReduceMotion, false)
+                .environment(\.appearsActive, true)
+        }
+        let browser = NSHostingView(rootView: content())
+        browser.sizingOptions = []
+        home.contentView = browser
+        home.orderBack(nil)
+        _ = try await renderedPoint("Continue Watching", in: browser)
+        let scale = Int(home.backingScaleFactor)
+        func warmth(_ image: NSBitmapImageRep, x: Int, y: Int) throws -> CGFloat {
+            let pixel = try XCTUnwrap(image.colorAt(x: x * scale, y: y * scale)?.usingColorSpace(.sRGB))
+            return pixel.redComponent - pixel.blueComponent
+        }
+        func settled(_ warm: Bool, name: String) async throws -> NSBitmapImageRep {
+            let deadline = ContinuousClock.now + .seconds(5)
+            repeat {
+                let image = try await compositedFixture(home)
+                let sample = try warmth(image, x: 310, y: 200)
+                if warm ? sample > 0.4 : sample < -0.4 {
+                    try attach(image, name: name)
+                    return image
+                }
+                try await Task.sleep(for: .milliseconds(40))
+            } while ContinuousClock.now < deadline
+            XCTFail("Expected artwork did not appear for \(name)")
+            throw AppError.invalidResponse
+        }
+        let hero = try await settled(true, name: "Sidebar-Hero")
+        if #available(macOS 26, *), !NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency {
+            for x in [30, 100, 170] {
+                XCTAssertGreaterThan(try warmth(hero, x: x, y: 200), 0.12)
+            }
+            try click(home, at: .init(x: 1530, y: 590))
+            let slide = try await settled(false, name: "Sidebar-Slide")
+            XCTAssertLessThan(try warmth(slide, x: 100, y: 200), -0.12)
+            try click(home, at: .init(x: 236, y: 590))
+            _ = try await settled(true, name: "Sidebar-SlideBack")
+        }
+        viewer.transparency.preference = .off
+        browser.rootView = content()
+        _ = try await renderedPoint("Continue Watching", in: browser)
+        let opaque = try await settled(true, name: "Sidebar-Reduced")
+        XCTAssertLessThan(try warmth(opaque, x: 100, y: 200), 0.08)
+        viewer.transparency.preference = .system
+        home.orderOut(nil)
+        try await checkPosterPaging(session: session, library: library, url: url)
+        try await checkSettingsBackground(session: session, viewer: viewer, defaults: defaults)
+    }
+
+    private func checkPosterPaging(session: MacSession, library: MacLibrary, url: URL) async throws {
+        let posters = (0..<20).map { index in
+            let item = library.continuing[index % library.continuing.count]
+            var poster = item
+            poster.id = "poster-\(index)"
+            poster.title = "Daybreak \(index + 1)"
+            poster.posterURL = url
+            return poster
+        }
+        let row = NSHostingView(rootView: MacCardRail(title: Text("Watchlist"), customTitle: nil, hovered: true) { width in
+            ForEach(posters, id: \.stablePresentationID) { item in
+                MacPoster(item: item, captionView: .watchlist, open: { _ in XCTFail("Arrow opened a poster") })
+                    .frame(width: width)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background { MacPageBackground() }
+        .environment(session).macAppearance(library.viewer.appearance).environment(\._accessibilityReduceMotion, true))
+        row.sizingOptions = []
+        let railWindow = backgroundFixturePanel(size: .init(width: 1357, height: 305))
+        defer { railWindow.close() }
+        railWindow.contentView = row
+        railWindow.orderBack(nil)
+        _ = try await renderedPoint("Daybreak 1", in: row)
+        let rail = try XCTUnwrap(firstView(NSScrollView.self, in: row))
+        let firstX = rail.contentView.bounds.minX
+        let midpoint = rail.convert(rail.bounds, to: nil).maxY - 105
+        try click(railWindow, at: .init(x: 1357 - 18, y: midpoint + 18))
+        try await waitFor("Poster arrow did not advance a page") { rail.contentView.bounds.minX - firstX > 1270 }
+        _ = try await renderedPoint("Daybreak 10", in: row)
+        try attach(await compositedFixture(railWindow), name: "Sidebar-Posters")
+        try click(railWindow, at: .init(x: 18, y: midpoint + 18))
+        try await waitFor("Poster arrow did not restore the first card") { abs(rail.contentView.bounds.minX - firstX) < 1 }
+        try attach(await compositedFixture(railWindow), name: "Sidebar-Watchlist")
+        for width in [555, 1035, 1523] {
+            railWindow.setContentSize(.init(width: width, height: 305))
+            let layout = MacRailLayout(width: CGFloat(width) - MacRailLayout.inset, scale: 1)
+            try await waitFor("Poster layout did not settle after resize") {
+                guard let document = rail.documentView else { return false }
+                return abs(document.bounds.width - (CGFloat(posters.count) * layout.pitch - layout.spacing + layout.trailingInset)) < 1
+            }
+            _ = try await renderedPoint("Daybreak 1", in: row)
+            try attach(await compositedFixture(railWindow), name: "Sidebar-Watchlist-\(width)")
+        }
+    }
+
+    private func checkSettingsBackground(session: MacSession, viewer: MacViewer, defaults: UserDefaults) async throws {
+        for theme in [AppTheme.dark, .light, .pureBlack] {
+            viewer.appearance.theme = theme
+            viewer.appearance.gradientEnabled = theme != .pureBlack
+            let settings = sidebarPanel(.init(width: 800, height: 650))
+            defer { settings.close() }
+            let host = NSHostingView(rootView: MacPlaybackSettings(session: session).defaultAppStorage(defaults)
+                .environment(\.locale, Locale(identifier: "en_US")).environment(\._accessibilityReduceMotion, true))
+            host.sizingOptions = []
+            settings.contentView = host
+            settings.orderBack(nil)
+            _ = try await renderedPoint("Gradient Backgrounds", in: host)
+            let image = try await compositedFixture(settings)
+            try attach(image, name: "Settings-\(theme.rawValue)")
+            let factor = image.pixelsWide / 800
+            for y in [30, 620] {
+                let left = try XCTUnwrap(image.colorAt(x: 193 * factor, y: y * factor)?.usingColorSpace(.sRGB))
+                let right = try XCTUnwrap(image.colorAt(x: 208 * factor, y: y * factor)?.usingColorSpace(.sRGB))
+                XCTAssertEqual(left.blueComponent, right.blueComponent, accuracy: 0.015, "Settings sidebar obscures the background")
+            }
+        }
+    }
+
     func testConnectedLibraryAppearanceAndProfileSteps() async throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -2753,7 +3237,7 @@ final class MacSetupPresentationTests: XCTestCase {
                 MacNewProfile(session: session).macAppearance(viewer.appearance)
             }
             try await render("ManageProfiles-\(scheme == .dark ? "dark" : "light")",
-                             size: CGSize(width: 510, height: 480), scheme: scheme) {
+                             size: CGSize(width: 510, height: 560), scheme: scheme) {
                 MacProfileManagement(session: session) { _, _ in XCTFail("Unexpected Plex selection") }
                     .macAppearance(viewer.appearance)
             }
@@ -2819,15 +3303,17 @@ final class MacSetupPresentationTests: XCTestCase {
                         .environment(session).padding(24)
                 }
                 try await render("Plex-\(label)", size: size, scheme: scheme, qr: link) {
-                    MacAccountPairing(code: "ABCD", url: link, expiresAt: Date().addingTimeInterval(180), method: .plex)
+                    MacAccountPairing(code: "ABCD", url: link, countdown: (Date().addingTimeInterval(180), 300), method: .plex)
                 }
-                try await render("EmbyPairing-\(label)", size: size, scheme: scheme, qr: EmbyConnectService.approvalURL) {
-                    MacAccountPairing(code: "EXAMPLE", url: EmbyConnectService.approvalURL, expiresAt: nil, method: .emby)
+                try await render("EmbyPairing-\(label)", size: size, scheme: scheme, qr: EmbyConnectService.approvalURL,
+                                 hasHeaderBack: true) {
+                    MacAccountPairing(code: "EXAMPLE", url: EmbyConnectService.approvalURL, countdown: nil, method: .emby)
                         .environment(\.macSignInBack, {})
                 }
-                try await render("SiloPairing-\(label)", size: size, scheme: scheme, qr: link) {
-                    MacAccountPairing(code: "EXAMPLE", url: link, expiresAt: Date().addingTimeInterval(300),
+                try await render("SiloPairing-\(label)", size: size, scheme: scheme, qr: link, hasHeaderBack: true) {
+                    MacAccountPairing(code: "EXAMPLE", url: link, countdown: (Date().addingTimeInterval(300), 600),
                                       method: .silo(address: URL(string: "https://example.invalid/activate"), match: "Cinema"))
+                        .environment(\.macSignInBack, {})
                 }
                 try await render("Servers-\(label)", size: size, scheme: scheme) {
                     MacPlexServers(servers: [
@@ -2863,6 +3349,16 @@ final class MacSetupPresentationTests: XCTestCase {
         let poster = try art([.orange, .red], "sun.max.fill")
         let savedArt = try art([.purple, .pink], "moon.stars.fill")
         let backdrop = try art([.blue, .indigo], "water.waves")
+        let credits = (0..<14).map { index in
+            let kind = index < 9 ? "Producer" : "Writer"
+            return #"{"Id":"credit\#(index)","Name":"Coast \#(index)","Type":"Movie","ImageTags":{"Primary":"art"},"People":[{"Id":"p","Name":"Avery Hill","Type":"\#(kind)"}]}"#
+        }.joined(separator: ",")
+        let portrait = try XCTUnwrap(ImageRenderer(content:
+            LinearGradient(colors: [.teal, .indigo], startPoint: .topLeading, endPoint: .bottomTrailing)
+                .frame(width: 480, height: 480).overlay {
+                    Image(systemName: "person.fill").font(.system(size: 240)).foregroundStyle(.white)
+                }).nsImage?.tiffRepresentation)
+        let covers = [libraryArt, poster, savedArt, backdrop]
         let movie = """
         {"Id":"sun","Name":"The Midnight Sun","Type":"Movie","ImageTags":{"Primary":"one"},
          "OfficialRating":"PG","CommunityRating":8.3,"CriticRating":95,
@@ -2871,11 +3367,17 @@ final class MacSetupPresentationTests: XCTestCase {
          {"Type":"Audio","Index":1,"Channels":6,"Codec":"eac3"}]}],
          "BackdropImageTags":["wide"],"ProductionYear":2026,"Genres":["Documentary"],"RunTimeTicks":54000000000,
          "Overview":"A summer voyage along the Arctic coast.","LocalTrailerCount":0,"SpecialFeatureCount":1,
-         "People":[{"Id":"p","Name":"Avery Hill","Role":"Narrator","Type":"Actor"}],"UserData":{"IsFavorite":true}}
+         "People":[{"Id":"p","Name":"Avery Hill","Role":"Narrator","Type":"Actor","PrimaryImageTag":"portrait"}],"UserData":{"IsFavorite":true}}
         """
         let listener = try LoopbackHTTPServer { request in
             let path = request.target.split(separator: "?").first
             if path == "/cover" { return .init(headers: ["Content-Type": "image/tiff"], body: libraryArt) }
+            if path?.contains("/Items/p/Images/") == true {
+                return .init(headers: ["Content-Type": "image/tiff"], body: portrait)
+            }
+            if let path, path.contains("/Items/credit"), let id = Int(path.split(separator: "/")[1].dropFirst(6)) {
+                return .init(headers: ["Content-Type": "image/tiff"], body: covers[id % covers.count])
+            }
             if path?.contains("/Items/violet/Images/") == true {
                 return .init(headers: ["Content-Type": "image/tiff"], body: savedArt)
             }
@@ -2884,6 +3386,12 @@ final class MacSetupPresentationTests: XCTestCase {
             }
             switch path {
             case "/Users/u1/Items", "/Users/u2/Items", "/Items":
+                if request.target.contains("?Ids=p") || request.target.contains("&Ids=p") {
+                    return .json(#"{"Items":[{"Id":"p","Name":"Avery Hill","Type":"Person","Overview":"Avery Hill is a writer and producer based on the Pacific coast. After a decade filming wildlife at sea, Hill turned to stories about the people who live and work along the shoreline. The first of these projects, The Midnight Sun, follows a small crew on a summer voyage through the Arctic. The production spent two years on the water."}],"TotalRecordCount":1}"#)
+                }
+                if request.target.contains("PersonIds=p") {
+                    return .json(#"{"Items":[\#(credits)],"TotalRecordCount":14}"#)
+                }
                 if request.target.contains("IsFavorite") {
                     if path == "/Users/u2/Items" { return .json(#"{"Items":[],"TotalRecordCount":0}"#) }
                     return .json(#"{"Items":[{"Id":"violet","Name":"The Violet Hour","Type":"Series","ImageTags":{"Primary":"violet"}}],"TotalRecordCount":1}"#)
@@ -2929,8 +3437,7 @@ final class MacSetupPresentationTests: XCTestCase {
             viewer.appearance.theme = scheme == .dark ? .dark : .light
             for size in [CGSize(width: 760, height: 480), CGSize(width: 1240, height: 800)] {
                 let label = "\(scheme == .dark ? "dark" : "light")-\(Int(size.width))"
-                let window = NSWindow(contentRect: .init(origin: .zero, size: size), styleMask: [.titled], backing: .buffered, defer: false)
-                window.isReleasedWhenClosed = false
+                let window = backgroundFixturePanel(size: size)
                 window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
                 let opaque = await useOpaqueFixtureSurface(window)
                 let host = NSHostingView(rootView: MacBrowser(library: library).environment(session)
@@ -2938,7 +3445,7 @@ final class MacSetupPresentationTests: XCTestCase {
                     .environment(\._accessibilityReduceTransparency, opaque))
                 host.sizingOptions = []
                 window.contentView = host
-                window.makeKeyAndOrderFront(nil)
+                window.orderBack(nil)
                 defer { window.close() }
                 func capture(_ area: CGRect? = nil) -> NSBitmapImageRep? {
                     host.layoutSubtreeIfNeeded()
@@ -2986,16 +3493,21 @@ final class MacSetupPresentationTests: XCTestCase {
                     $0.redComponent > $0.greenComponent + 0.36 && $0.blueComponent > $0.greenComponent + 0.23
                 }
                 try await waitFor("Library cover had not reached the last card") {
-                    guard let image = capture(), let edge = image.colorAt(x: image.pixelsWide - Int(70 * window.backingScaleFactor),
+                    guard let image = capture(), let edge = image.colorAt(x: image.pixelsWide - Int(25 * window.backingScaleFactor),
                         y: Int(77 * window.backingScaleFactor))?.usingColorSpace(.sRGB) else { return false }
                     return edge.greenComponent > edge.redComponent + 0.3
                 }
-                let home = try await rendered("Shelves", x: 278, y: 350, matches: violet)
+                let home = try await rendered("Shelves", x: 278, y: 380, matches: violet)
                 let scale = home.pixelsWide / Int(size.width)
                 let cardWidth = try assertWholeCards(home, scale: scale) { $0.greenComponent > $0.redComponent + 0.3 }
+                let posterPixels = try (210 * scale ..< home.pixelsWide).filter { x in
+                    violet(try XCTUnwrap(home.colorAt(x: x, y: 380 * scale)?.usingColorSpace(.sRGB)))
+                }
+                let posterWidth = CGFloat(try XCTUnwrap(posterPixels.last) - XCTUnwrap(posterPixels.first) + 1) / CGFloat(scale)
+                XCTAssertGreaterThan(cardWidth, posterWidth * 1.5, "Libraries should use landscape slots, not poster slots.")
                 let user = scheme == .dark ? "u2" : "u1"
                 let beforeGrid = await listener.requests.count
-                let secondOffset = cardWidth + 16
+                let secondOffset = cardWidth + 20
                 try click(window, at: .init(x: 265 + (user == "u2" ? secondOffset : 0), y: size.height - 90))
                 _ = try await rendered("Grid", x: 256, y: 120, matches: orange)
                 let gridRequests = await listener.requests.dropFirst(beforeGrid)
@@ -3018,6 +3530,61 @@ final class MacSetupPresentationTests: XCTestCase {
                 try assertHeroBlendsIntoPage(detail, size: size, detail: true)
                 let background = try XCTUnwrap(detail.colorAt(x: detail.pixelsWide - 20, y: detail.pixelsHigh - 20))
                 XCTAssertGreaterThan(background.alphaComponent, 0.99)
+                if size.width == 1240 {
+                    let credit = try await renderedPoint("Avery Hill", in: host, capture: "Library-Cast-\(label)")
+                    viewer.cards.captions.setOverride(scheme == .dark ? .hide : .show, for: .filmography)
+                    window.toolbarStyle = .unified
+                    window.titleVisibility = .hidden
+                    let beforePerson = await listener.requests.count
+                    try click(window, at: credit)
+                    window.styleMask.insert(.fullSizeContentView)
+                    window.titlebarAppearsTransparent = true
+                    window.setContentSize(.init(width: 1728, height: 1092))
+                    _ = try await renderedPoint("Producer", in: host)
+                    let heading = try await renderedPoint("Known for", in: host)
+                    let more = try await renderedPoint("More", in: host, wordOnly: true)
+                    try await waitFor("First and last credits did not paint") {
+                        guard let image = capture() else { return false }
+                        let y = Int((host.bounds.height - heading.y + 64) * window.backingScaleFactor)
+                        return [278, 1710].allSatisfy { point in
+                            guard let color = image.colorAt(x: Int(CGFloat(point) * window.backingScaleFactor), y: y)?
+                                .usingColorSpace(.sRGB) else { return false }
+                            return point == 278 ? color.greenComponent > color.redComponent + 0.3
+                                : color.redComponent > color.blueComponent + 0.3
+                        }
+                    }
+                    let actor = try await compositedFixture(window)
+                    try captureControl(actor, name: "Library-Person-\(scheme)-1728")
+                    try assertContinuousBrowseBackground(actor, scale: scale)
+                    try click(window, at: more)
+                    let less = try await renderedPoint("Less", in: host, capture: "Biography-\(scheme)-1728", wordOnly: true)
+                    try click(window, at: less)
+                    if scheme == .dark {
+                        window.setContentSize(.init(width: 760, height: 564))
+                        _ = try await renderedPoint("Known for", in: host)
+                        let compact = try await compositedFixture(window)
+                        try captureControl(compact, name: "Library-Person-dark-760")
+                        try assertContinuousBrowseBackground(compact, scale: scale)
+                        viewer.appearance.gradientEnabled = false
+                        try await waitFor("Solid background did not reach the actor page") {
+                            guard let image = capture(),
+                                  let top = image.colorAt(x: 240 * scale, y: 100 * scale)?.usingColorSpace(.sRGB),
+                                  let bottom = image.colorAt(x: 240 * scale, y: 515 * scale)?.usingColorSpace(.sRGB)
+                            else { return false }
+                            return abs(top.blueComponent - bottom.blueComponent) < 0.01
+                        }
+                        try captureControl(await compositedFixture(window), name: "Library-Person-solid-760")
+                        viewer.appearance.gradientEnabled = true
+                        window.setContentSize(.init(width: 1728, height: 1092))
+                    }
+                    try click(window, at: await renderedPoint("Known for", in: host))
+                    _ = try await renderedPoint("Known for 14", in: host, capture: "Library-Credits-\(scheme)-1728")
+                    window.styleMask.remove(.fullSizeContentView)
+                    window.setContentSize(size)
+                    let lookups = await listener.requests.dropFirst(beforePerson).filter { $0.target.contains("PersonIds=p") }
+                    XCTAssertFalse(lookups.isEmpty)
+                    XCTAssertTrue(lookups.allSatisfy { $0.target.hasPrefix("/Users/\(user)/Items?") })
+                }
                 let sidebar = try XCTUnwrap(firstView(NSTableView.self, in: host))
                 XCTAssertEqual(sidebar.selectedRowIndexes.count, 1)
                 sidebar.selectRowIndexes(IndexSet(integer: 2), byExtendingSelection: false)
@@ -3117,13 +3684,12 @@ final class MacSetupPresentationTests: XCTestCase {
                 .environment(session).macAppearance(viewer.appearance).environment(\.appearsActive, true)
                 .environment(\._accessibilityReduceTransparency, true).environment(\._accessibilityReduceMotion, true))
             host.sizingOptions = []
-            let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 980, height: 570),
-                                  styleMask: [.titled, .resizable], backing: .buffered, defer: false)
-            window.isReleasedWhenClosed = false
+            let window = backgroundFixturePanel(size: .init(width: 980, height: 570))
+            window.styleMask.insert(.resizable)
             window.appearance = NSAppearance(named: .darkAqua)
             window.contentView = host
             window.setContentSize(.init(width: 980, height: 570))
-            window.makeKeyAndOrderFront(nil)
+            window.orderBack(nil)
             defer { window.close() }
             try await waitFor("Missing Watchlist destination") {
                 (firstView(NSTableView.self, in: host)?.numberOfRows ?? 0) >= 3
@@ -3366,11 +3932,10 @@ final class MacSetupPresentationTests: XCTestCase {
                 .modifier(MacLiveGuideLifecycle(library: root))
                 .environment(session).macAppearance(viewer.appearance))
             host.sizingOptions = []
-            let window = NSWindow(contentRect: .init(origin: .zero, size: size), styleMask: [.titled], backing: .buffered, defer: false)
-            window.isReleasedWhenClosed = false
-            window.animationBehavior = .none
+            let window = keyboardFixtureWindow(size: size)
             window.contentView = host
-            window.makeKeyAndOrderFront(nil)
+            window.orderBack(nil)
+            window.makeKey()
             defer {
                 window.contentView = nil
                 window.close()
@@ -3485,6 +4050,7 @@ final class MacSetupPresentationTests: XCTestCase {
             XCTAssertFalse(browsing.contains {
                 $0.target.contains("PlaybackInfo") || $0.target.contains(".ts") || $0.target.contains(".m3u8") || $0.target.hasPrefix("/opaque")
             })
+            _ = try await renderedPoint(name, in: host)
             window.displayIfNeeded()
             let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
             host.cacheDisplay(in: host.bounds, to: bitmap)
@@ -3493,7 +4059,7 @@ final class MacSetupPresentationTests: XCTestCase {
             let channel = table.rect(ofRow: 1)
             if owner === family {
                 XCTAssertTrue(model.recentChannelIDs.isEmpty)
-                let star = CGPoint(x: host.bounds.width - 59, y: table.convert(channel, to: nil).midY)
+                let star = CGPoint(x: host.bounds.width - MacPageLayout.inset - 38, y: table.convert(channel, to: nil).midY)
                 try click(window, at: star)
                 try await waitFor("Star did not remove the favorite") { !model.favoriteIDs.contains(station.id) }
                 XCTAssertNil(session.player)
@@ -3531,7 +4097,7 @@ final class MacSetupPresentationTests: XCTestCase {
                 try attach(bitmap, name: "LiveHidden-\(label)")
                 let hiddenRequests = await listener.requests.dropFirst(hiddenStart)
                 XCTAssertFalse(hiddenRequests.contains { $0.target.hasPrefix("/LiveTv/Programs?") })
-                try clickChannelControl(table, inset: 70)
+                try clickChannelControl(table, inset: MacPageLayout.inset + 42)
                 try await waitFor("Show Channel did not restore the station") { !model.hiddenChannelIDs.contains(station.id) }
                 try await selectFilter("All channels", rows: 3)
                 let edited = await listener.requests.dropFirst(before)
@@ -3599,7 +4165,7 @@ final class MacSetupPresentationTests: XCTestCase {
                 host.cacheDisplay(in: host.bounds, to: bitmap)
                 try attach(bitmap, name: "LiveWatched-\(label)")
                 let start = await listener.requests.count
-                try clickChannelControl(recent, inset: 86)
+                try clickChannelControl(recent, inset: MacPageLayout.inset + 68)
                 try await waitFor("Recent did not reopen the managed channel") { session.player != nil || session.failure != nil }
                 let reopened = try XCTUnwrap(session.player)
                 XCTAssertEqual(reopened.engine.volume, 0)
@@ -4708,13 +5274,17 @@ final class MacSetupPresentationTests: XCTestCase {
             XCTAssertTrue(path.contains("UserId=\(expected.0)"))
             XCTAssertTrue(path.contains("MediaSourceId=\(expected.1)"))
         }
+        // Profile creation is unavailable while playback preparation owns the version sheet.
+        let household = try session.managementModel()
+        let secondViewer = household.add(name: "Second viewer", activeAccountIDs: [library.account.id])
+        try session.finishProfileEdit(household, reactivate: false)
         viewer.playback.settings.versionSelectionMode = .askEveryTime
         session.play(item)
         try await waitFor("Remembered version was not offered") { session.versionChoice.prompt != nil }
         let stale = try XCTUnwrap(session.versionChoice.prompt)
         XCTAssertEqual(stale.selectedVersionID, "first")
-        session.addProfile(named: "Second viewer")
-        XCTAssertNotEqual(session.viewer?.profileID, viewer.profileID)
+        session.select(profile: secondViewer.id)
+        XCTAssertEqual(session.viewer?.profileID, secondViewer.id)
         session.versionChoice.chooseVersion("second", promptID: stale.id)
         XCTAssertNil(session.versionChoice.prompt)
         XCTAssertNil(session.viewer?.playback.settings.versionSelectionMode)
@@ -5525,8 +6095,109 @@ final class MacSetupPresentationTests: XCTestCase {
     }
 
     @Observable fileprivate final class HeroSelection {
-        var id: String? { didSet { changes += 1 } }
-        var changes = 0
+        var id: String? { didSet { if let id { history.append(id) } } }
+        var history: [String] = []
+        var changes: Int { history.count }
+    }
+
+    func testRapidHeroReversalFinishesEachManualMoveBeforeAutoAdvance() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let gate = AsyncStream.makeStream(of: Void.self)
+        defer { gate.continuation.finish() }
+        func art(_ color: Color) throws -> Data {
+            let image = color.frame(width: 760, height: 384).overlay { Color.white.frame(width: 18, height: 100) }
+            return try XCTUnwrap(ImageRenderer(content: image).nsImage?.tiffRepresentation)
+        }
+        let orange = try art(.orange), blue = try art(.blue)
+        let server = try LoopbackHTTPServer { request in
+            if request.target == "/missing" { return .init(status: 404) }
+            if request.target == "/blue" {
+                for await _ in gate.stream { break }
+                return .init(headers: ["Content-Type": "image/tiff"], body: blue)
+            }
+            if request.target == "/orange" { return .init(headers: ["Content-Type": "image/tiff"], body: orange) }
+            return .json(#"{"Items":[],"TotalRecordCount":0}"#)
+        }
+        addTeardownBlock { await server.stop() }
+        let url = try await server.start()
+        let session = MacSession(defaults: defaults, initialVolume: 0)
+        session.restore { AccountStore(secureStore: InMemorySecureStore()) }
+        session.choosingServer = true
+        try session.connect(.init(server: .init(id: "s", name: "Cinema", baseURL: url, provider: .jellyfin),
+                                  userID: "u", userName: "Viewer", deviceID: "test", accessToken: "fixture"))
+        session.choosingServer = false
+        let library = try XCTUnwrap(session.library)
+        defer { library.deactivate() }
+        var titles = ["Golden hour", "Ocean currents", "Coastline"].enumerated().map { index, name in
+            MediaItem(id: name, title: name, kind: .movie, backdropURL: url.appendingPathComponent(index == 1 ? "blue" : "orange"))
+                .taggingSource(library.account.id)
+        }
+        titles[1].artworkSelections = [.init(placement: .homeHero, references: [
+            .remote(url.appendingPathComponent("missing")), .remote(url.appendingPathComponent("blue"))
+        ])]
+        _ = try await library.artwork.image(url: url.appendingPathComponent("orange"), maxPixels: 2560, library: library)
+        var settings = HeroSettings.default
+        settings.autoAdvance = true
+        settings.autoAdvanceSeconds = 4
+        @Bindable var selected = HeroSelection()
+        let host = NSHostingView(rootView: ScrollView {
+            MacHomeCarousel(titles: titles, settings: settings, obscured: false, reduceMotion: false, selectedID: $selected.id)
+        }.environment(session).environment(\.appearsActive, true).environment(\.macTransparencyPreference, .off)
+            .environment(\.themePalette, .dark).environment(\.colorScheme, .dark).background(Color.black))
+        host.sizingOptions = []
+        let window = heroActionPanel(size: .init(width: 760, height: 480))
+        window.appearance = NSAppearance(named: .darkAqua)
+        window.contentView = host
+        window.makeKeyAndOrderFront(nil)
+        defer { window.close() }
+        try await waitFor("Inactive carousel") {
+            selected.id == titles[0].stablePresentationID && firstView(MacHeroTrackingArea.Surface.self, in: host)?.page != nil
+        }
+        let y = host.bounds.height - DesktopHomeHero.height(in: host.bounds.height) / 2
+        try click(window, at: .init(x: 730, y: y))
+        let deadline = ContinuousClock.now + .seconds(3)
+        while await !server.requests.contains(where: { $0.target == "/blue" }) {
+            guard ContinuousClock.now < deadline else { return XCTFail("First move did not request artwork") }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(selected.id, titles[0].stablePresentationID, "Wait for the actual fallback before sliding")
+        let left = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+            characters: "\u{f702}", charactersIgnoringModifiers: "\u{f702}", isARepeat: false, keyCode: 123))
+        NSApp.sendEvent(left)
+        let repeated = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+            characters: "\u{f702}", charactersIgnoringModifiers: "\u{f702}", isARepeat: true, keyCode: 123))
+        for _ in 0..<8 { NSApp.sendEvent(repeated) }
+        gate.continuation.finish()
+        let completion = ContinuousClock.now + .seconds(3)
+        var sawBlue = false
+        var blends = 0
+        while selected.changes < 3, ContinuousClock.now < completion {
+            let frame = try await compositedFixture(window)
+            let color = try XCTUnwrap(frame.colorAt(x: frame.pixelsWide / 4, y: frame.pixelsHigh / 4)?.usingColorSpace(.sRGB))
+            let difference = color.blueComponent - color.redComponent
+            if difference > 0.5 { sawBlue = true }
+            if abs(difference) < 0.45, blends == (sawBlue ? 1 : 0) {
+                try captureControl(frame, name: sawBlue ? "Hero-return" : "Hero-outbound")
+                blends += 1
+            }
+        }
+        _ = try await renderedPoint("Golden hour", in: host)
+        XCTAssertTrue(sawBlue, "A rapid reversal must first reach the incoming artwork")
+        XCTAssertEqual(blends, 2, "Both changes should animate, not jump")
+        XCTAssertEqual(selected.history, [titles[0], titles[1], titles[0]].map(\.stablePresentationID))
+        try click(window, at: .init(x: 730, y: y))
+        try await waitFor("Held key repeats displaced the next deliberate input") { selected.changes >= 4 }
+        XCTAssertEqual(selected.history.last, titles[1].stablePresentationID)
+        let landed = try await compositedFixture(window)
+        let pixel = try XCTUnwrap(landed.colorAt(x: landed.pixelsWide / 4, y: landed.pixelsHigh / 4)?.usingColorSpace(.sRGB))
+        XCTAssertGreaterThan(pixel.blueComponent - pixel.redComponent, 0.5)
+        try captureControl(landed, name: "Hero-landed")
+        let paths = await server.requests.map(\.target)
+        XCTAssertEqual(paths.filter { $0 == "/missing" }.count, 1, "Landing must not restart artwork selection")
     }
 
     func testPendingHeroArtworkCannotReplaceASupersedingSelection() async throws {
@@ -5953,7 +6624,7 @@ final class MacSetupPresentationTests: XCTestCase {
         window.title = "Plozz"
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
-        window.toolbarStyle = .unifiedCompact
+        window.toolbarStyle = .unified
         window.setContentSize(.init(width: 1240, height: 800))
         window.makeKeyAndOrderFront(nil)
         defer { window.close() }
@@ -5978,8 +6649,8 @@ final class MacSetupPresentationTests: XCTestCase {
             try attach(image, name: name)
             XCTAssertEqual(CGFloat(image.pixelsHigh) / scale, window.frame.height, accuracy: 1)
         }
-        try await waitFor("The native toolbar did not load") {
-            window.toolbar?.isVisible == true && window.toolbar?.visibleItems?.contains { $0.label == "Toggle Sidebar" } == true
+        try await waitFor("The sidebar did not take over window controls") {
+            window.standardWindowButton(.closeButton)?.isHidden == true
         }
         try await waitFor("The app root did not display the fixture artwork") {
             library.loaded && library.continuing.count == 3 && library.continuing.contains {
@@ -5988,17 +6659,12 @@ final class MacSetupPresentationTests: XCTestCase {
             }
         }
         let split = try XCTUnwrap(firstView(NSSplitView.self, in: controller.view))
-        func pressToolbar(_ title: String) throws {
-            let items = try XCTUnwrap(window.toolbar?.visibleItems)
-            let item = try XCTUnwrap(items.first { $0.label == title }, "Visible toolbar: \(items.map(\.label))")
-            XCTAssertTrue(item.isEnabled)
-            if let action = item.action {
-                XCTAssertTrue(NSApp.sendAction(action, to: item.target, from: item))
-            } else {
-                let view = try XCTUnwrap(item.view)
-                let rect = view.convert(view.bounds, to: nil)
-                try queueClick(window, at: CGPoint(x: rect.midX, y: rect.midY))
-            }
+        func toggleSidebar() throws {
+            let shortcut = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero,
+                modifierFlags: [.control, .command], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber, context: nil, characters: "\u{13}",
+                charactersIgnoringModifiers: "s", isARepeat: false, keyCode: 1))
+            XCTAssertTrue(window.performKeyEquivalent(with: shortcut))
         }
         let sidebar = try XCTUnwrap(split.arrangedSubviews.first)
         let table = try XCTUnwrap(firstView(NSTableView.self, in: sidebar))
@@ -6032,8 +6698,8 @@ final class MacSetupPresentationTests: XCTestCase {
                 window.setContentSize(.init(width: width, height: width == 760 ? 480 : 800))
                 await Task.yield()
                 try await waitFor("Sidebar did not settle after resizing", until: sidebarExpanded)
-                let labels = try XCTUnwrap(window.toolbar?.items.map(\.label))
-                XCTAssertTrue(Set(labels).isDisjoint(with: ["Upcoming", "Customize Home", "Refresh"]))
+                let labels = window.toolbar?.items.map(\.label) ?? []
+                XCTAssertTrue(Set(labels).isDisjoint(with: ["Toggle Sidebar", "Upcoming", "Customize Home", "Refresh"]))
                 try await capture("WindowHome-\(mode)-\(width)", in: window)
                 // The window bitmap omits AppKit's separately composited glass sidebar.
                 let rows = table.visibleRect
@@ -6052,26 +6718,24 @@ final class MacSetupPresentationTests: XCTestCase {
                     let endX = try XCTUnwrap(rail.documentView).bounds.width - rail.contentView.bounds.width
                     XCTAssertGreaterThan(endX, initialX + 100)
                     let rect = rail.convert(rail.bounds, to: nil)
-                    let point = CGPoint(x: rect.maxX + 18, y: rect.midY)
+                    let point = CGPoint(x: rect.maxX - 30, y: rect.midY)
                     await Task.yield()
                     try click(window, at: point)
                     try await waitFor("Next did not reveal the whole last card") { rail.contentView.bounds.minX >= endX - 1 }
                     try await attach(compositedFixture(window), name: "Paged-\(mode)-760")
                     let pagedRect = rail.convert(rail.bounds, to: nil)
-                    try click(window, at: .init(x: pagedRect.minX - 18, y: pagedRect.midY))
+                    // The scroll view extends behind the pinned sidebar; its leading arrow does not.
+                    let sidebarEdge = sidebar.convert(sidebar.bounds, to: nil).maxX
+                    try click(window, at: .init(x: max(pagedRect.minX, sidebarEdge) + 30, y: pagedRect.midY))
                     try await waitFor("Previous did not restore the first card") { abs(rail.contentView.bounds.minX - initialX) < 1 }
                     XCTAssertNil(session.player)
                     page.documentView?.scroll(top)
                     try await waitFor("Home did not return to the hero") { abs(page.contentView.bounds.minY - top.y) < 1 }
                 }
-                if scheme == .light && width == 760 {
-                    let shortcut = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero,
-                        modifierFlags: [.control, .command], timestamp: ProcessInfo.processInfo.systemUptime,
-                        windowNumber: window.windowNumber, context: nil, characters: "\u{13}",
-                        charactersIgnoringModifiers: "s", isARepeat: false, keyCode: 1))
-                    XCTAssertTrue(window.performKeyEquivalent(with: shortcut))
+                if width == 1240 {
+                    try queueClick(window, at: .init(x: 111, y: window.frame.height - 26))
                 } else {
-                    try pressToolbar("Toggle Sidebar")
+                    try toggleSidebar()
                 }
                 try await waitFor("Sidebar didn't collapse") { split.isSubviewCollapsed(sidebar) }
                 try await capture("WindowWide-\(mode)-\(width)", in: window)
@@ -6088,7 +6752,7 @@ final class MacSetupPresentationTests: XCTestCase {
                     try await waitFor("Home didn't scroll back") { abs(scroll.contentView.bounds.minY - initial.y) < 1 }
                     try await capture("WindowRestored-dark-760", in: window)
                 }
-                try pressToolbar("Toggle Sidebar")
+                try toggleSidebar()
                 try await waitFor("Sidebar didn't reopen", until: sidebarExpanded)
             }
             try await moveToDestination(1)
@@ -6351,6 +7015,7 @@ final class MacSetupPresentationTests: XCTestCase {
     }
 
     private func render<Content: View>(_ name: String, size: CGSize, scheme: ColorScheme, qr: URL? = nil,
+                                      hasHeaderBack: Bool = false,
                                       scrollToEnd: Bool = false, composited: Bool = false,
                                       inspect: (NSBitmapImageRep) throws -> Void = { _ in },
                                       beforeCapture: () async throws -> Void = {},
@@ -6416,12 +7081,39 @@ final class MacSetupPresentationTests: XCTestCase {
                 try await Task.sleep(for: .milliseconds(40))
                 bitmap = try capture()
             }
-            try assertCenteredActions(bitmap, size: size, name: name)
+            try assertCenteredActions(bitmap, size: size, name: name, hasHeaderBack: hasHeaderBack)
         }
         XCTAssertEqual(host.bounds.size, size, name)
         try attach(bitmap, name: composited && opaque ? "\(name)-opaque" : name)
         try inspect(bitmap)
         try await beforeClose()
+    }
+
+    private func assertContinuousBrowseBackground(_ image: NSBitmapImageRep, scale: Int) throws {
+        func rgb(_ x: Int, _ y: Int) throws -> [CGFloat] {
+            let color = try XCTUnwrap(image.colorAt(x: x * scale, y: y * scale)?.usingColorSpace(.sRGB))
+            XCTAssertGreaterThan(color.alphaComponent, 0.99)
+            return [color.redComponent, color.greenComponent, color.blueComponent]
+        }
+        // The native sidebar material tints the mesh. Neither column should restart
+        // it at the toolbar or the profile footer.
+        let height = image.pixelsHigh / scale
+        for x in [124, 400] {
+            for (toolbar, page) in zip(try rgb(x, 26), try rgb(x, 60)) {
+                XCTAssertEqual(toolbar, page, accuracy: 0.012, "Toolbar must not have a separate fill")
+            }
+        }
+        let sidebar = try rgb(124, height - 56)
+        let divider = try rgb(124, height - 49)
+        XCTAssertGreaterThan(abs(sidebar[0] - divider[0]), 0.025, "Missing divider above the profile")
+        for y in [height - 51, height - 45, height - 24] {
+            for (above, below) in zip(sidebar, try rgb(124, y)) {
+                XCTAssertEqual(above, below, accuracy: 0.012, "Profile footer seam at y=\(y)")
+            }
+        }
+        let top = try rgb(224, 100)
+        let bottom = try rgb(224, height - 24)
+        XCTAssertGreaterThan(top[2] - bottom[2], 0.04, "The theme gradient must remain visible")
     }
 
     private func assertWholeCards(_ image: NSBitmapImageRep, scale: Int, matches: (NSColor) -> Bool) throws -> CGFloat {
@@ -6432,9 +7124,9 @@ final class MacSetupPresentationTests: XCTestCase {
             if matches(pixel) { width += 1 }
             else if width > 0 { runs.append(width); width = 0 }
         }
-        XCTAssertGreaterThanOrEqual(runs.count, 2)
+        XCTAssertGreaterThanOrEqual(runs.count, 1)
         let first = try XCTUnwrap(runs.first)
-        XCTAssertEqual(width, 0)
+        XCTAssertEqual(width * 4, first, accuracy: 6 * scale)
         XCTAssertEqual(try XCTUnwrap(runs.last), first, accuracy: 2 * scale)
         return CGFloat(first) / CGFloat(scale)
     }
@@ -6466,9 +7158,8 @@ final class MacSetupPresentationTests: XCTestCase {
         add(attachment)
     }
 
-    private func assertCenteredActions(_ bitmap: NSBitmapImageRep, size: CGSize, name: String) throws {
-        // Compare the button midline to the empty gradient just below it. Both
-        // capsules must contribute pixels, not just the high-contrast primary.
+    private func assertCenteredActions(_ bitmap: NSBitmapImageRep, size: CGSize, name: String, hasHeaderBack: Bool) throws {
+        // Nested pairing has one centered action; standalone pairing also has Cancel.
         let scale = CGFloat(bitmap.pixelsWide) / size.width
         func brightness(_ x: Int, _ y: Int) throws -> CGFloat {
             try XCTUnwrap(bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB)).brightnessComponent
@@ -6485,7 +7176,13 @@ final class MacSetupPresentationTests: XCTestCase {
         }
         let left = try XCTUnwrap(buttons.first)
         let right = try XCTUnwrap(buttons.last)
-        XCTAssertGreaterThan(CGFloat(right - left) / scale, 190, name)
+        let width = CGFloat(right - left) / scale
+        if hasHeaderBack {
+            XCTAssertGreaterThan(width, 100, name)
+            XCTAssertLessThan(width, 220, name)
+        } else {
+            XCTAssertGreaterThan(width, 190, name)
+        }
         XCTAssertEqual(CGFloat(left + right) / 2, CGFloat(center), accuracy: scale * 3, name)
     }
 }

@@ -121,7 +121,7 @@ configure_plozz_build_concurrency() {
     if [[ "${CI:-}" == "true" || "${GITHUB_ACTIONS:-}" == "true" ]]; then
       jobs=0
     else
-      jobs=8
+      jobs=5
     fi
   fi
   if [[ "$jobs" == "0" ]]; then

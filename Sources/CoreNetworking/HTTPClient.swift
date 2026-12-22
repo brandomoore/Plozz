@@ -204,11 +204,15 @@ enum HTTPDecodeDiagnostics {
 /// `URLSession`-backed `HTTPClient`.
 public struct URLSessionHTTPClient: HTTPClient {
     private let session: URLSession
-    private let lane: String
 
     public init(session: URLSession = .plozzDefault) {
         self.session = session
-        self.lane = String(UInt(bitPattern: ObjectIdentifier(session)))
+    }
+
+    func session(for endpoint: Endpoint) -> URLSession {
+        guard endpoint.usesPlaybackTimeout, session === URLSession.plozzInteractive || session === URLSession.plozzDefault
+        else { return session }
+        return .plozzPlaybackResolution
     }
 
     public func send(_ endpoint: Endpoint, baseURL: URL) async throws -> (Data, HTTPURLResponse) {
@@ -222,6 +226,7 @@ public struct URLSessionHTTPClient: HTTPClient {
     /// throw), so callers that need the error body/status can inspect them.
     public func sendRaw(_ endpoint: Endpoint, baseURL: URL) async throws -> (Data, HTTPURLResponse) {
         try OfflineMode.shared.requireNetworkAccess()
+        let session = session(for: endpoint)
         var request = try Self.makeRequest(endpoint, baseURL: baseURL)
         let started = HTTPResponseDiagnostics.isCapturing ? ProcessInfo.processInfo.systemUptime : nil
         let ledgerStarted = NetworkLedger.isEnabled ? ProcessInfo.processInfo.systemUptime : nil
@@ -297,11 +302,10 @@ public struct URLSessionHTTPClient: HTTPClient {
                 let key = HTTPRequestCoalescer.Key(
                     method: endpoint.method.rawValue, url: url.absoluteString,
                     headers: Self.coalescingHeaderFingerprint(request.allHTTPHeaderFields ?? [:]),
-                    lane: lane, redirectPolicy: endpoint.redirectPolicy
+                    lane: String(UInt(bitPattern: ObjectIdentifier(session))), redirectPolicy: endpoint.redirectPolicy
                 )
                 let boxedDelegate = UncheckedSendableDelegate(delegate: delegate)
                 let boxedRequest = request
-                let session = self.session
                 let shared = try await HTTPRequestCoalescer.shared.perform(key: key) {
                     let (data, response) = try await session.data(
                         for: boxedRequest, delegate: boxedDelegate.delegate
@@ -496,6 +500,16 @@ public extension URLSession {
         config.timeoutIntervalForRequest = 10
         config.timeoutIntervalForResource = 12
         config.httpMaximumConnectionsPerHost = 6
+        config.requestCachePolicy = .reloadIgnoringLocalCacheData
+        config.waitsForConnectivity = false
+        return OfflineNetworkSession.make(configuration: config)
+    }()
+
+    /// A cold media lookup must neither occupy a browsing connection nor inherit its short deadline.
+    static let plozzPlaybackResolution: URLSession = {
+        let config = URLSessionConfiguration.default
+        config.timeoutIntervalForRequest = 60
+        config.timeoutIntervalForResource = 60
         config.requestCachePolicy = .reloadIgnoringLocalCacheData
         config.waitsForConnectivity = false
         return OfflineNetworkSession.make(configuration: config)

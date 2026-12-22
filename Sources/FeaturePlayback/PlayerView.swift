@@ -371,6 +371,15 @@ public struct PlayerView: View {
             )
         } else {
             ordinaryPhaseContent
+                #if os(iOS)
+                .externalVideoDisplay(
+                    eligible: !showsSharedControls && !viewModel.isDiscMenuPlayback
+                        && !viewModel.controls.presentation.systemPresentationActive
+                        && (viewModel.phase == .ready ||
+                            (viewModel.phase == .loading && viewModel.controls.externalDisplayActive)),
+                    changed: viewModel.setExternalDisplayActive
+                )
+                #endif
         }
         #else
         ordinaryPhaseContent
@@ -414,6 +423,7 @@ public struct PlayerView: View {
                     report: viewModel.playbackFailureReport,
                     showsForcedTranscodingHint: viewModel.showsForcedTranscodingFailureHint,
                     onRetryOriginal: viewModel.canRetryOriginalQuality ? { viewModel.retryOriginalQuality() } : nil,
+                    versions: viewModel.controls.versions,
                     onRetry: { viewModel.retryPlayback() },
                     onDismiss: { dismissPlayer() }
                 )

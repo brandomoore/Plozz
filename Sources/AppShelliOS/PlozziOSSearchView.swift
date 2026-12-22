@@ -229,6 +229,12 @@ private struct PlozziOSSearchPage: View {
         .toolbarTitleDisplayMode(.inline)
         .toolbar {
             if usesVerticalToolbar {
+                if audience.allowsDiscovery, !isEditing, let browse {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        SearchDiscoverFilter(model: browse).labelStyle(.iconOnly)
+                    }
+                    .plozziOSPageActions()
+                }
                 PlozziOSSettingsToolbarItem(action: onShowSettings)
             }
         }
@@ -576,7 +582,7 @@ private struct PlozziOSSearchTitle: View {
 
     var body: some View {
         PlozziOSPageHeader(navigationTitles(NavigationLibraryLayout.searchKey, default: Text("Search"))) {
-            if let filterModel {
+            if !usesVerticalToolbar, let filterModel {
                 SearchDiscoverFilter(model: filterModel).plozziOSPageAction()
             }
             if !usesVerticalToolbar && !hasVisibleSettingsNavigationEntry {
@@ -638,7 +644,7 @@ private struct PlozziOSSearchResultRow: View {
         let hidesStatus = spoilers.shouldHideThumbnail(for: item)
         let libraryMark = playback.visibleLibraryMark(hidesStatus: hidesStatus, seerConnected: seerConnected)
         let countLabel = playback.episodeCountAccessibilityLabel(enabled: showsEpisodeCount, hidesStatus: hidesStatus)
-        let width = regular ? (metrics.posterWidth * 0.8).rounded() : (56 * metrics.scale).rounded()
+        let width = regular ? CardGeometry.searchPosterWidth(for: metrics.posterWidth) : (56 * metrics.scale).rounded()
         let posterMetrics = metrics.fittingPosterIndicators(toWidth: width)
         let markLayout = posterMetrics.posterLibraryMarkLayout(badgeInset: metrics.cardInset)
         let cornerRadius = regular ? metrics.posterArtworkCornerRadius : markLayout.diameter / 2 + markLayout.inset

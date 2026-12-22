@@ -1,6 +1,9 @@
 # Native Mac app
 
-`PlozzMac` is the native target for Apple silicon on macOS 15 and later. Generate the project with
+`PlozzMac` targets macOS 15 and later. Store, TestFlight and Preview builds
+use Apple silicon. [Direct DMGs](../../docs/release-versioning.md#direct-mac-downloads)
+support Apple silicon and Intel with their own sandbox and Sparkle updates.
+Generate the standard project with
 `tools/generate-project.sh`, select **PlozzMac** and run on **My Mac**. It has
 its own sandbox. Sign in locally, pair another device, or opt into iCloud Sync.
 For a standalone **Plozz Mac Preview**, use `tools/build-mac-preview.sh`.
@@ -11,6 +14,12 @@ can load a later build's playback engine instead of the bundled copy.
 Normal Release builds use `com.thatcube.Plozz` for the existing App Store Connect record.
 Use the [Mac-only TestFlight path](../../docs/release-versioning.md#native-mac-testflight)
 for the native app. The standard iOS/tvOS lanes do not distribute this target.
+
+Direct builds check for updates without a startup prompt. **Settings > General >
+Software Updates** shows the last check and lets you turn on automatic downloads
+and installation when Plozz quits. Turning off checks disables installation
+without forgetting your choice. **Plozz > Check for Updates…** remains available.
+Sparkle stores these preferences for the installation, not the viewer.
 
 `AppShellMac` owns the sidebar, navigation paths, media presentation and native
 menus. It uses the shared sign-in models, account store, provider APIs and
@@ -25,18 +34,34 @@ On a fresh installation with CloudKit, onboarding offers **iCloud Sync** before
 the server chooser. **Not now** keeps setup local. Existing Mac installations
 stay local until you enable **Settings > iCloud Sync**.
 
+Each Mac installation uses its own Keychain namespace. Setup never probes
+unscoped items from older Mac builds, even if they use the same profile ID.
+When an existing iCloud-enabled installation switches namespaces it fetches
+the household and supported sign-ins before publishing, with a fresh local
+sync cursor. If a remembered PIN-protected Plex Home profile is waiting for
+its server sign-in, the profile picker stays available without opening the
+owner's libraries. Previously unsynced credentials may need to be reconnected or
+transferred using **Import Setup**. Production Direct builds use the same
+CloudKit container and opt-in flow as TestFlight, but retain separate local
+storage and Sparkle updates. The original 80 and 80.1 DMGs and unsigned
+development configurations have no CloudKit access.
+
 The first released build sets a baseline without interrupting setup. Later
 updates show unseen Mac changes after setup and unlock. A pending setup request
 or playback takes priority. **Don’t Show Again** turns off startup notes on
 this Mac after confirmation. Re-enable them in **Settings > Help & Diagnostics**,
 where **Release Notes** keeps the Mac, iPhone & iPad and Apple TV history.
 
+The launch picker uses the same round profile grid and lock labels as iPad.
+The onboarding logo is shown during setup, not when choosing a profile.
 The server chooser starts with a default profile created silently.
 Use **Add Profile** to choose which accounts to share. New selections start
 empty. **Manage Profiles** controls server and library access, Kids profiles,
-the household PIN and adding Plex Home viewers. **Save** (Command-S) applies
-the draft even when edited rows are out of view. Escape or choosing a different
-profile discards unsaved changes.
+the household PIN and adding Plex Home viewers. Pick the profile beside the
+title. Click the picture to change it or click the name below it to rename
+the profile. **Save** (Command-S) applies the draft even when edited rows
+are out of view. Close, Escape or choosing a different profile discards
+unsaved changes.
 
 Connect a server and choose libraries, or choose **Not Now** to use local files, then select an appearance
 and optionally set a profile PIN. Local files and all connected servers share
@@ -64,6 +89,21 @@ and inset preview use the same `CardGeometry` as mobile Settings. Artwork
 clips, player rollovers and selection borders use the same continuous shape.
 Profile pictures can use categorized symbols, emoji, colors or photos from
 eligible connected accounts. Account photos are stored as local thumbnails.
+The profile chooser restores local thumbnails and refreshes server photos
+at launch and on foreground return without switching viewers. A
+Plex Home member uses their own portrait, not the server owner's. Profile
+photos carry through to the PIN prompt; a missing picture never blocks selection.
+Mac profile, parental and Plex Home PINs use four masked slots in one secure
+field. The insertion point blinks inside the active slot. Silo doesn't
+report a PIN length, so its field expands as you type and
+switches to standard secure entry beyond eight characters.
+Nested sign-in screens use the top-left Back button. From a PIN prompt it
+returns to the server profile picker; from the picker it returns to server
+selection. Close cancels a standalone unlock. Escape follows the same path. Return
+submits the PIN. Creating or changing a PIN keeps an explicit Cancel button.
+
+On Continue Watching cards, **Details** opens the episode's series, just like
+**Go to Show**. **Play** and **Start Over** still target the episode.
 
 Add **Continue Watching** or **Upcoming** from **Edit Widgets** after opening
 Home. The widgets use the same layouts and card rules as iPad. Continue Watching
@@ -84,8 +124,13 @@ can add several owned or shared servers from one sign-in. Choosing Jellyfin,
 Emby or Silo automatically looks for nearby servers. Select a result to
 continue, or enter an address while discovery runs. [Silo discovery](../ProviderSilo/README.md)
 uses port 8090; enter a custom port or reverse proxy path manually.
-Jellyfin offers Quick Connect or a password. Emby Connect opens the PIN
+Jellyfin offers Quick Connect or a password. Quick Connect, Plex and Silo
+show the time left in a ring beside the sign-in code. Emby Connect opens the PIN
 page in a browser or by QR; enter the code there, then choose a linked server.
+
+Home uses the shared Home row loading state. Pending rails reserve the same
+card widths and artwork shapes as loaded rails. Refreshes keep existing cards
+visible, and confirmed empty rows do not leave placeholders behind.
 
 Home and Details use the same Play or Resume button, with native Liquid
 Glass on macOS 26 and later. For a catalog-only Watchlist slide, Mac checks
@@ -133,6 +178,21 @@ series pages use public catalog IDs for TMDB (when configured) and AniList
 library matches appear. Mac uses the shared bounded search fallback, not
 a background library index. Disabling a library removes its matches.
 
+Browse pages use `MacPageHeader` inside their scroll view. `MacPageLayout`
+aligns titles, grids, lists and rail artwork to the same 48-point inset,
+leaving room for the previous-page arrow. Use `macPageControl()` for main
+actions and navigation, including setup, sign-in and profile prompts. They
+share the hero's 36-point control size; inline controls and Settings rows
+can stay compact. The header keeps actions together and moves them below
+the title when space is tight. Use `macRailHeading()` for
+sections within a page. Full-bleed heroes keep their artwork edge to edge.
+Hero facts and badges use the available width independently of the synopsis.
+Wide detail heroes place cast and director credits beside the actions, with
+studio and source information for anime. Narrow windows keep the actions and
+let badges wrap rather than shrinking them.
+
+Press Escape to go back in the current stack. An open prompt or editor
+handles Escape first. Media details animate both on entry and on return.
 Sidebar and Settings selections crossfade the content pane. Each sidebar
 destination keeps its own navigation history. You can leave an album or a
 See All grid and return to it without pressing Back first. Reduce Motion
@@ -317,6 +377,11 @@ sign-ins need permission to upload. Local files, downloads, device preferences,
 and generated SSH private keys stay on the Mac. Plex Home grants are resolved
 locally. Turning sync off does not erase the household.
 
+To restore Seerr, enable iCloud Sync on both devices and approve the
+Seerr sign-in on the source device. Both devices need a build that supports
+Seerr sync. API keys follow the matching non-Kids profile. Browser sessions
+stay on the device where you signed in.
+
 In **Device Setup**, choose **Import Setup** or **Send Setup** and scan the
 displayed QR code on the other device. Nearby devices and manual codes also
 work. On Mac, **Open Setup Invitation** accepts a pasted Plozz link or a saved
@@ -337,7 +402,10 @@ hosted tests never construct a CloudKit container.
 per profile. **Metadata Providers** controls household provider order, the
 optional Keychain-backed TMDB key and cache budgets. Library artwork remains
 the fallback when an online lookup fails. **App Navigation** changes sidebar
-visibility and order without granting library access.
+visibility and order without granting library access. Drag a shortcut by
+its handle to reorder it, or choose **Move Up** or **Move Down** from its
+context menu. Library rows show the server and user only when more than
+one account contributes libraries.
 
 Libraries open in Browse unless a saved tab order selects another mode.
 Recommended uses the same library-scoped history, recommendations and recent
@@ -372,7 +440,9 @@ setup remains blocked. Downloads remain unavailable to Kids and restricted Plex
 Home viewers. Other Plex Home viewers need a fresh verified server grant on
 activation, including after relaunch. A saved file cannot bypass a PIN or
 authorize opening an arbitrary local file.
-Server libraries are grouped by account, not merged into one paged catalog.
+**All Libraries** uses the same combined catalog as iPad and Apple TV. Matching
+titles share one card with their available sources. Individual library
+shortcuts stay separate, even when two servers both call a library Movies.
 Provider and format support must be checked independently.
 
 Incoming `plozz://` title links use the shared exact-copy and catalog resolver.
@@ -422,6 +492,8 @@ history in memory; an empty response or lost access cannot.
 At launch the Mac can restore library tiles and Recently Added from a
 credential-free snapshot for the same profile, authorized accounts and
 library selection. Continue Watching always starts from live history.
+During refresh, each server's existing titles stay visible until that
+server responds, unless access is revoked.
 Use the heading chevron on longer rows to browse, sort or filter the row.
 Settings > Edit Home controls featured titles separately from the rows below.
 Choose specific libraries for Random, or select one or more collections.
@@ -461,7 +533,8 @@ Customize Home can reorder or hide shared, server and per-library rows, includin
 Recently Added, Next Up and provider recommendations. Edit a row to rename it
 or preview Posters, Landscape (with optional logo) or Featured using loaded
 items. Save applies the draft to this profile; clear the name and choose
-Default to restore the original presentation. Drag the handle or use the arrows
+Default to restore the original presentation. Libraries uses landscape-width
+tiles by default, with the same 5:3 artwork shape as iPad. Drag the handle or use the arrows
 to move a row. **Undo hide** (Command-Z) restores the last hidden row to its
 previous position. **Shuffle rows** changes the displayed order each day without
 changing the saved arrangement. Pin a row to keep its slot. Continue Watching has its own
@@ -501,13 +574,18 @@ Display Size. Choose a colored check for watched titles, a corner flag for
 unwatched titles, or neither. Series and seasons can show an attached or
 floating unwatched count instead. Hiding watch marks leaves counts and progress
 independent. Display Size changes card widths, spacing and grid columns for
-this profile on this Mac. Browse rows fit whole cards at every size.
+this profile on this Mac. Grids fit whole cards. Horizontal rows show a
+quarter of the next card when more titles are available.
 Settings > Libraries edits Browse and supported Playlist labels.
-Settings > Sources lists connected accounts and their included libraries.
+In **Settings > Sources**, choose **Add Source** to connect a server or
+**Manage Profiles** to change which accounts a profile can use. Expand a
+source to rename it or choose its included libraries. Hiding a sidebar
+shortcut does not disable its library.
 **Rename source** changes the name for the current profile, even before
 libraries load. It doesn't rename the server, change access or override a
 custom sidebar shortcut. Profiles and iCloud Sync have separate pages.
-Click anywhere on **Card labels** to show or hide the individual pickers.
+Settings rows with a leading chevron expand in place. Click anywhere on
+**Card labels** to show or hide the individual pickers.
 These preferences belong to the current profile.
 
 Continue Watching opens details by default, or plays directly if selected.
@@ -524,22 +602,46 @@ and never hides age classifications.
 Mac uses the shared HeroKit selection, watch-history and identity rules for
 Continue Watching, Recently Added, Watchlist and random picks from enabled
 libraries. The selected title stays in place while it remains in the lineup.
-Use **Toggle Sidebar** or Control-Command-S to hide or show the sidebar.
+Home resolves the preferred backdrop or its fallback before sliding and keeps
+the same image when the slide lands.
+Close, minimize and fullscreen stay in the top-left corner and show their
+colors on hover. Use **Toggle Sidebar** beside them or Control-Command-S
+to hide or pin the sidebar.
+When hidden, move the pointer to the left edge of the window to reveal
+the sidebar over the current page at its last pinned width. Move away to
+dismiss it without resizing the page, or pin it in place. The panel stays
+visible as the page moves aside, unless Reduce Motion skips the transition.
+Search stays centered in the window as the sidebar opens and closes.
+The window buttons show their colors on hover. Use Filter to the right
+of Search to narrow Discover.
+Drag shortcuts in the sidebar to change their order for the current profile.
 In fullscreen, move the pointer to the top edge to reveal the toolbar.
-The sidebar gear opens Settings (Command-comma). The profile picture opens
-profile and server actions.
-Page backgrounds extend behind compact native window controls. Home and detail
-artwork reaches the top edge; other pages keep interactive rows clear of the controls.
+Below the sidebar divider, the gear opens Settings (Command-comma) and
+the profile picture opens profile and server actions.
+The sidebar, profile footer and content share one window background that
+extends behind the native window controls. **Gradient Backgrounds** uses
+the theme mesh across the whole window. Smaller windows and sheets show
+the center of the same Home-sized mesh. Pushed pages inherit the window
+background instead of drawing a new one. Turn it off for a solid color.
+On macOS 26 and later, Home and detail artwork extends behind the
+translucent sidebar as each image loads. Reducing transparency turns off
+the reflection.
+Other pages keep interactive rows clear of the window controls.
 Home shares the iPad-on-Mac top alignment, responsive height and mirrored
 slide motion, leaving the first row visible. Reduce Motion switches titles
 without sliding. The artwork and shading dissolve together into the page.
 Use the arrow keys, click either edge arrow or click a dot to jump directly;
-smaller edge dots reveal more titles. Automatic paging uses
+smaller edge dots reveal more titles. Each manual slide and its title reveal
+finish before the next move starts. Automatic paging waits for the last
+manual move to finish before starting a fresh countdown. It uses
 the shared Core Animation fill. Pointer movement pauses progress; playback,
 inactive windows, keyboard focus, Reduce Motion and VoiceOver stop rotation.
-Hover over a browse row to reveal arrows just inside the scrollbar.
+Click a row title or its chevron to open the full row when available.
+Hover over a browse row to reveal paging arrows centered on the artwork,
+not the captions. Poster rows fit around a 144-point preferred width at
+the default display size, with 20 points between posters.
 Click an arrow to move one page, or scroll horizontally with the trackpad.
-Cards fade into the margins as they scroll and settle fully in view. Movie
+Rows snap to the leading card after scrolling. Movie
 and episode cards in Continue Watching reserve the same artwork and caption
 space. Select a Live TV channel and press Return to watch it. Right-click
 a download for the actions available at its current stage.
@@ -560,8 +662,15 @@ you can request it, and a clock means it's already requested. The card
 announces the same status. Rendering a row doesn't make per-title permission
 requests; Seerr checks permissions again before submission.
 
-With Seerr connected, open **My Requests** or an individual result to check
-status, request a movie or missing seasons, or manage the title in Seerr.
+With Seerr connected, open an individual result to check
+status or request a title. In the top-right toolbar, **Season Requests**
+opens a list of missing, requested and available seasons. Open a library
+season to check for missing episodes. **Downloads** opens a separate list
+of seasons you can save on this Mac. Choose **Download All** for the show,
+or open a season to download that season or individual episodes.
+Both sheets use the top-left button or Escape to return from a season
+to the list, then close the sheet. Refresh stays at the top right of Requests.
+The request icon disappears when there’s nothing left to request or track.
 Expand an account in Settings to sign in again, remove it or choose available
 movie and TV defaults. Server permissions determine the choices. Multiple
 accounts prompt for a destination unless you select a default.
@@ -581,19 +690,34 @@ visible Recently Added and Continue Watching titles as hints, not a full library
 dictionary can also suggest a spelling. Only server-confirmed matches appear.
 Filter mixed results by media type or **Cast & Crew**
 without repeating the search. Select a portrait in Search or on a detail page to see
-**Known for** and any biography the server supplies. Credits use each
-server's own person IDs, not a name-only match across accounts.
+**Known for** and any biography the server supplies. Select **More** to read
+a long biography. Library credits also appear in role rows, such as Writer
+or Producer, when the server identifies a distinct set of titles. Credits use each
+server's own person IDs, not a name-only match across accounts. Credits
+without a person link keep the same portrait and text contrast but aren't
+buttons.
 A series opens on the season from Continue Watching
-when available. Choose a season in place, open episode details, or click the
-thumbnail to play. Right-click an episode for **Mark Watched Up to Here**.
-This updates unwatched episodes through that row on the selected server only.
+when available. Click an episode to play or resume it. Use its ellipsis menu
+for **Start Over**, episode and season details, and download actions.
+Right-click a season tab to download that season without switching tabs.
+For eligible movies and episodes, right-click a card to start, pause,
+resume or remove the selected download.
+In **Movie & show details > Season picker**, **Tabs**
+scroll across the page by default. **Menu** lists all seasons, and **Adaptive**
+switches to the menu when the tabs don't fit.
+Season tabs match the hero Play button's height and font. The season
+menu shares the media row heading style and spacing. Detail
+content starts at the rail inset.
+Right-click an episode for **Mark Watched Up to Here**.
+This updates unwatched episodes through that card on the selected server only.
 It isn't available with tracker-only history. **Refresh Metadata** queues a
 server refresh from the context menu of a supported library title or episode.
 
 The Watchlist remembers its sort order and media filter
 for each profile. Renaming the Watchlist row in Customize Home also changes
 the sidebar label and page heading. Clear the row name to restore Watchlist.
-Settings shows the active profile below search. Use its menu to switch profiles.
+Settings shares one background across its sidebar and controls. The
+active profile appears below search. Use its menu to switch profiles.
 Watching, Personalization and Connections follow the shared category order.
 Manage Plozz groups Profiles, iCloud Sync and Metadata Providers. Only available
 pages appear. Playback follows the same section order as iPad and Apple TV:
@@ -655,9 +779,9 @@ playlist item** is independent of both episode autoplay and tab visibility.
 Cancelling a version choice when switching titles keeps the current video,
 playlist position and open drawer intact.
 
-Auto-hide delay applies on playback start and resume, and on pause if
-enabled. With zero delay and auto-hide enabled, video starts without
-laying out the transport. Reopening or using the controls gives at least
+With auto-hide enabled, video starts with the controls hidden. Move the
+pointer to show them. The delay applies on resume and, if enabled, on
+pause. Reopening or using the controls gives at least
 four seconds after the last interaction. An open drawer or menu keeps
 the controls visible.
 
@@ -766,14 +890,32 @@ write does not confirm delivery. Autoplay from a download stays in the same
 account's downloaded episodes, skips missing files and alternative versions,
 and never falls back to streaming.
 
+In Downloads, click a show once to see all its saved episodes under season
+headings. **Edit** on that page selects files across seasons of that show.
+Click a movie or episode to open its details. **Play** uses the selected
+saved copy when complete, including in Offline Mode. The **…** menu and
+right-click offer playback and transfer actions without opening the title.
+Back returns to the previous page. Opening a page and going back use the
+same short zoom and fade as title pages, skipped with Reduce Motion.
+
+The gear opens **Download Settings**, even when the library is empty.
+The transfer summary uses the iPad group surface over the page background.
+It shows the speed limit, measured speed and estimated time remaining when
+known. Use **Pause All** or **Resume All** there.
+The page’s **More actions** menu contains **Cancel Active** and **Remove All**. The download
+picker groups episodes by season and initially selects one version per
+episode. Use the checkbox to include or skip an episode, or open its row
+to choose individual versions. Each selected version is a separate file.
+The picker shows the file count, estimated size and available space when known.
+
 **Settings → Downloads** controls confirmation, quality, metered connections,
 Low Data Mode, speed and notifications for the current profile. Speed limits
 apply per account. Mac file transfers can continue while the window is inactive.
 On a movie or episode page, open the completed download's checkmark menu
 and choose **Remove Download** to remove just that version after confirmation.
-Opening Downloads rechecks saved images. When online and allowed by the
-download network policy, Plozz repairs missing or damaged artwork without
-downloading the media again.
+Artwork can appear while a transfer is queued or running. Opening Downloads
+rechecks saved images. When online and allowed by the download network policy,
+Plozz repairs missing or damaged artwork without downloading the media again.
 Clicking a completion notification opens the saved item, season or show in
 Downloads, even in Offline Mode or when the sidebar shortcut is hidden.
 It uses the normal profile unlock flow and never starts playback.
@@ -822,8 +964,8 @@ managed adapters against fixture responses without contacting a server.
 `MacSetupPresentationTests` captures AppKit-hosted onboarding, Home, library
 grids, details, Watchlist and search at 760×480 and 1240×800 in both appearances,
 plus the native Settings window. It opens identically named libraries from
-two accounts, types into native search, measures whole cards at both edges
-of each rail style and checks the hero fade, pointer pause and automatic paging. Inspect the
+two accounts, types into native search, measures card widths and the trailing
+preview in each rail style and checks the hero fade, pointer pause and automatic paging. Inspect the
 XCTest image attachments for layout and contrast. The tests decode the
 fixture QR and measure the combined action bounds. Never use genuine pairing
 data, server addresses or account details in these attachments.

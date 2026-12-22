@@ -27,10 +27,20 @@ struct MacPosterArtwork: View {
 }
 
 struct MacPosterSkeleton: View {
+    enum Layout {
+        case poster
+        case resume(ContinueWatchingArtworkStyle)
+        case library(aspect: CGFloat)
+        case artwork(aspect: CGFloat)
+        case episode
+        case music(artist: Bool)
+    }
+
     var style: CollectionSection.CardStyle = .poster
     var captionView: CardCaptionView = .home
     var titleLogo: LandscapeTitleLogo = .off
     var showsSubtitle = false
+    var layout: Layout = .poster
     @Environment(MacSession.self) private var session
     @Environment(\.themePalette) private var palette
     @Environment(\.scenePhase) private var phase
@@ -38,19 +48,61 @@ struct MacPosterSkeleton: View {
     var body: some View {
         let cards = session.viewer?.cards
         let captions = cards?.captions ?? .default
-        VStack(alignment: .leading, spacing: 8) {
-            MediaArtworkSkeleton(cornerRadius: CardGeometry.radius)
-                .aspectRatio(style.macAspect, contentMode: .fit)
-            if style != .featured, captions.showsLabels(in: captionView, hasArtworkTitle: style == .landscape && titleLogo == .on) {
-                line(.headline, fraction: 0.7)
-                if showsSubtitle { line(.body, fraction: 0.45) }
+        Group {
+            switch layout {
+            case .poster:
+                VStack(alignment: .leading, spacing: 8) {
+                    artwork(style.macAspect)
+                    if style != .featured, captions.showsLabels(in: captionView, hasArtworkTitle: style == .landscape && titleLogo == .on) {
+                        line(.headline, fraction: 0.7)
+                        if showsSubtitle { line(.body, fraction: 0.45) }
+                    }
+                }
+                .macCardPresentation(cards?.style ?? .default)
+            case .resume(let resume):
+                VStack(alignment: .leading, spacing: 7) {
+                    artwork(resume.macCardAspect)
+                    if resume.showsCaptions(settings: captions) {
+                        VStack(alignment: .leading, spacing: 3) {
+                            line(.headline, fraction: 0.7)
+                            line(.body, fraction: 0.45)
+                        }
+                    }
+                }
+            case .library(let aspect):
+                VStack(alignment: .leading, spacing: 8) {
+                    artwork(aspect)
+                    if style != .featured, captions.showsLabels(in: .homeLibraries) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            line(.headline, fraction: 0.7)
+                            if showsSubtitle { line(.body, fraction: 0.45) }
+                        }
+                    }
+                }
+            case .artwork(let aspect):
+                artwork(aspect)
+            case .episode:
+                artwork(MacEpisodeLayout.aspect(showsLabels: captions.showsLabels(in: .episodes)))
+                    .macCardPresentation(cards?.style ?? .default)
+            case .music(let artist):
+                VStack(alignment: .leading, spacing: MusicLayout.rowInset) {
+                    if artist { artwork(1).clipShape(Circle()) }
+                    else { artwork(1) }
+                    VStack(alignment: .leading, spacing: MusicLayout.captionSpacing) {
+                        line(.headline, fraction: 0.7)
+                        line(.subheadline, fraction: 0.45)
+                    }
+                }
             }
         }
         .shimmering(active: phase == .active)
-        .macCardPresentation(cards?.style ?? .default)
         .fixedSize(horizontal: false, vertical: true)
         .accessibilityHidden(true)
         .allowsHitTesting(false)
+    }
+
+    private func artwork(_ aspect: CGFloat) -> some View {
+        MediaArtworkSkeleton(cornerRadius: CardGeometry.radius).aspectRatio(aspect, contentMode: .fit)
     }
 
     private func line(_ font: Font, fraction: CGFloat) -> some View {
@@ -92,7 +144,7 @@ struct MacPosterGridLoading: View {
 struct MacGridLayout {
     let landscape: Bool
     let scale: CGFloat
-    let inset: CGFloat = 28
+    let inset = MacPageLayout.inset
     var minimum: CGFloat { (landscape ? 220 : 135) * scale }
     var maximum: CGFloat { (landscape ? 340 : 210) * scale }
     var spacing: CGFloat { 16 * scale }

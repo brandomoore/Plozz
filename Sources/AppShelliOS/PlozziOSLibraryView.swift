@@ -404,11 +404,13 @@ struct PlozziOSLibraryGridView: View {
                             .accessibilityIdentifier("library-edit")
                     }
                 }
+                .plozziOSPageActions()
                 if let profileAction {
                     PlozziOSSettingsToolbarItem(onEditLibrary: editLibraryAction, action: profileAction)
                 }
                 if let library = viewModel.fileBrowserLibrary {
                     ToolbarItem(placement: .primaryAction) { fileBrowserLink(library) }
+                        .plozziOSPageActions()
                 }
             }
         }

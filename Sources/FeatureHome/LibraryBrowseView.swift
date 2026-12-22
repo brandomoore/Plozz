@@ -96,6 +96,9 @@ public struct LibraryBrowseView: View {
     @FocusState private var focusedGridIndex: Int?
     #if os(tvOS)
     @State private var nativeScrollTarget = NativeLibraryScrollTarget()
+    @Environment(LibraryPresentationSettingsModel.self) private var profilePresentation: LibraryPresentationSettingsModel?
+    private var layout: LibraryPresentationSettingsModel { profilePresentation ?? viewModel.presentation }
+    @State private var previewIndex = 0
     #endif
     /// Pre-built so a synthesized library name ("Movies" on a file share) is
     /// our translated copy while a server's own name stays verbatim.
@@ -207,7 +210,9 @@ public struct LibraryBrowseView: View {
                     }
                 ) { total in
                     #if os(tvOS)
-                    if focusStyle.usesSystemEffect {
+                    if layout.settings.usesTVList {
+                        mediaList(total: total, generation: generation)
+                    } else if focusStyle.usesSystemEffect {
                         nativeGrid(total: total, generation: generation)
                     } else {
                         swiftUIGrid(total: total, generation: generation, columns: columns)
@@ -321,6 +326,12 @@ public struct LibraryBrowseView: View {
         }
         #if os(tvOS)
         .onDisappear { isFrontmost = false }
+        .onChange(of: layout.settings.usesTVList) { _, _ in
+            previewIndex = 0
+            railHasRevealed = false
+            nativeScrollTarget.moveHeader(with: 0)
+        }
+        .onChange(of: viewModel.contentGeneration) { _, _ in previewIndex = 0 }
         #endif
         .background {
             if viewModel.isMediaShare {
@@ -506,6 +517,65 @@ public struct LibraryBrowseView: View {
     #endif
 
     #if os(tvOS)
+    private func mediaList(total: Int, generation: Int) -> some View {
+        ScrollViewReader { proxy in
+            TVMediaList(
+                item: viewModel.slot(at: previewIndex < total ? previewIndex : 0)?.item,
+                spoilers: spoilerSettings, leading: contentLeadingPadding, trailing: HomeLayout.horizontalPadding
+            ) {
+                scanBanner
+            } rows: {
+                ForEach(0..<total, id: \.self) { index in
+                    VStack {
+                        if let item = viewModel.slot(at: index)?.item {
+                            TVMediaListRow(item: item, spoilers: spoilerSettings) { select(item, at: index) }
+                                .focused($focusedGridIndex, equals: index)
+                                .onAppear {
+                                    if let target = viewModel.alphabet.destination, target.focusesItem, target.index == index {
+                                        focusedGridIndex = index
+                                    }
+                                }
+                        } else {
+                            ProgressView().frame(height: 54)
+                        }
+                    }
+                    .id(index)
+                    .task(id: generation) { await viewModel.itemAppeared(at: index, generation: generation) }
+                    .onDisappear { viewModel.itemDisappeared(at: index, generation: generation) }
+                }
+            } footer: {
+                EmptyView()
+            }
+            .scrollsTopNavigation()
+            .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, offset in
+                nativeScrollTarget.moveHeader(with: offset)
+            }
+            .onChange(of: focusedGridIndex) { _, index in
+                guard let index else { return }
+                previewIndex = index
+                if let target = viewModel.alphabet.destination, target.index == index {
+                    viewModel.alphabet.completeDestination(target.id)
+                }
+            }
+            .onChange(of: viewModel.alphabet.destination) { _, target in
+                guard let target else { return }
+                proxy.scrollTo(target.index, anchor: .top)
+                previewIndex = target.index
+                if target.focusesItem { focusedGridIndex = target.index }
+            }
+        }
+        .id(viewModel.contentMode)
+        .overlay(alignment: .trailing) {
+            LibraryRailLayer(
+                viewModel: viewModel, railFocusedLetter: $railFocusedLetter,
+                railHasRevealed: $railHasRevealed, revealThreshold: railRevealThreshold
+            )
+        }
+        .overlay {
+            if let letter = railFocusedLetter { LetterJumpBubble(letter: letter).allowsHitTesting(false) }
+        }
+    }
+
     private func nativeGrid(total: Int, generation: Int) -> some View {
         NativeLibraryGrid(
             viewModel: viewModel, total: total, generation: generation,
@@ -676,6 +746,9 @@ public struct LibraryBrowseView: View {
             }
             Spacer(minLength: PlozzTheme.Spacing.large)
             if viewModel.contentMode != .recommended {
+                #if os(tvOS)
+                TVBrowseLayoutButton(presentation: layout)
+                #endif
                 if let library = viewModel.fileBrowserLibrary {
                     LibraryFileBrowseButton(library: library, onSelect: onSelect)
                 }
