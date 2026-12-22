@@ -52,23 +52,13 @@ public struct PlayerTouchCardStrip: View {
     private let availableSize: CGSize
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    private static let tabTravel = 0.24
     private var cardCurve: Animation? {
-        tabletop && reduceMotion ? nil : .easeInOut(duration: Self.tabTravel)
-    }
-
-    /// Clear the outgoing row before the tabs pass through it; reveal the new row once they land.
-    public static func tabletopTransition(reduceMotion: Bool) -> AnyTransition {
-        guard !reduceMotion else { return .identity }
-        return .asymmetric(
-            insertion: .opacity.animation(.easeOut(duration: 0.14).delay(Self.tabTravel)),
-            removal: .opacity.animation(.easeOut(duration: 0.08))
-        )
+        if tabletop { return reduceMotion ? nil : .smooth(duration: 0.32) }
+        return .easeInOut(duration: 0.24)
     }
 
     private func setPanel(_ panel: PlayerControls.Category?) {
-        // Update the host in the same transaction so the outgoing rows never
-        // share a layout pass with the incoming card.
+        // Resize the playback tiles in the same transaction as the tab row.
         withAnimation(cardCurve) {
             openPanel = panel
             if tabletop { isCardOpen = panel != nil }
@@ -77,7 +67,8 @@ public struct PlayerTouchCardStrip: View {
 
     private var metrics: PlayerCardMetrics {
         let pairWidth = openPanel == .info && model.songRecognition.isAvailable ? stripWidth : nil
-        return .resolved(forWidth: availableSize.width, height: availableSize.height, infoPairWidth: pairWidth)
+        return .resolved(forWidth: availableSize.width, height: availableSize.height,
+                         infoPairWidth: pairWidth, tabletop: tabletop)
     }
 
     public init(
@@ -99,23 +90,26 @@ public struct PlayerTouchCardStrip: View {
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: PlayerTouchLayout.cardSpacing) {
+        VStack(alignment: .leading, spacing: tabletop ? 0 : PlayerTouchLayout.cardSpacing) {
             tabRow
                 #if os(iOS)
                 .playerCameraSafeRow()
                 #endif
-            if let openPanel, !tabletop || isCardOpen {
-                card(for: openPanel)
-                    .reportSubtitleControlsFrame(in: model.subtitleLayout, region: .card)
-                    #if os(iOS)
-                    .playerCameraSafeRow()
-                    #endif
-                    .frame(maxHeight: tabletop ? .infinity : nil, alignment: .top)
-                    .transition(tabletop ? Self.tabletopTransition(reduceMotion: reduceMotion)
-                                : .scale(scale: 0.94, anchor: .bottom).combined(with: .opacity))
+            if tabletop {
+                // Reveal the full-size card from the moving tab edge without reflowing its content.
+                Color.clear
+                    .frame(height: isCardOpen ? metrics.cardHeight + 8 : 0)
+                    .overlay(alignment: .top) {
+                        if let openPanel, isCardOpen {
+                            panel(openPanel).padding(.top, 8).transition(.opacity)
+                        }
+                    }
+                    .mask(Rectangle().padding(.horizontal, -PlayerTouchLayout.horizontalInset))
+            } else if let openPanel {
+                panel(openPanel)
+                    .transition(.scale(scale: 0.94, anchor: .bottom).combined(with: .opacity))
             }
         }
-        .padding(.top, tabletop && isCardOpen ? 8 : 0)
         // NO `.animation(_:value: openPanel)` here, and that is the fix rather
         // than an omission.
         //
@@ -237,6 +231,14 @@ public struct PlayerTouchCardStrip: View {
         // same failure is documented on `playerTransportGlyph` in the iOS
         // overlay; a capsule here because that is the shape the style draws.
         .contentShape(Capsule(style: .continuous))
+    }
+
+    private func panel(_ category: PlayerControls.Category) -> some View {
+        card(for: category)
+            .reportSubtitleControlsFrame(in: model.subtitleLayout, region: .card)
+            #if os(iOS)
+            .playerCameraSafeRow()
+            #endif
     }
 
     @ViewBuilder

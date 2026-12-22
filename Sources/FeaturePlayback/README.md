@@ -452,8 +452,9 @@ Buttons and level sliders share the same native press lift, limited to
 3 points into the 8-point gap between tiles.
 Scrubbing expands the timeline into the rows above and below while keeping
 its center steady. Tap the empty strip below the tabs to hide the controls.
-On-demand tabs rise beneath the fixed header, then the selected panel fades
-in below them. Switching panels keeps the tabs in place.
+Opening an on-demand panel shortens the playback tiles and raises the timeline
+and tabs together, revealing the panel below. Playback, seeking and level
+controls stay available. Switching panels keeps the rows in place.
 Opening a menu blocks input without removing the level tiles.
 The lower pane mirrors a small copy of the current decoder frame without
 adding a material tint or boosting saturation. The blurred

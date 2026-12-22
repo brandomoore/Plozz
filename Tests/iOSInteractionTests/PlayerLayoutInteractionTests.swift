@@ -76,8 +76,19 @@ final class PlayerLayoutInteractionTests: XCTestCase {
         let frames = anchors.map(\.frame)
         let original = play.frame
         info.tap()
-        XCTAssertTrue(play.waitForNonExistence(timeout: 3))
-        XCTAssertFalse(app.descendants(matching: .any)["player-timeline"].firstMatch.exists)
+        let timeline = app.descendants(matching: .any)["player-timeline-scrubber"].firstMatch
+        XCTAssertTrue(timeline.isHittable)
+        XCTAssertTrue(play.isHittable)
+        XCTAssertLessThan(play.frame.height, original.height)
+        XCTAssertGreaterThanOrEqual(play.frame.height, 44)
+        XCTAssertLessThan(play.frame.maxY, timeline.frame.minY)
+        XCTAssertLessThan(timeline.frame.maxY, info.frame.minY)
+        let compact = play.frame
+        for id in ["tabletop-brightness", "tabletop-volume"] {
+            let level = app.descendants(matching: .any)[id].firstMatch
+            XCTAssertTrue(level.isHittable)
+            XCTAssertEqual(level.frame.height, compact.height, accuracy: 1)
+        }
         let raised = anchors.map(\.frame)
         XCTAssertEqual(raised.prefix(2), frames.prefix(2))
         XCTAssertLessThan(info.frame.minY, frames[2].minY)
@@ -88,15 +99,20 @@ final class PlayerLayoutInteractionTests: XCTestCase {
         XCTAssertTrue(face.waitForExistence(timeout: 3))
         XCTAssertGreaterThan(face.frame.minY, cast.frame.maxY)
         XCTAssertEqual(anchors.map(\.frame), raised)
+        XCTAssertEqual(play.frame, compact)
+        timeline.coordinate(withNormalizedOffset: .init(dx: 0.4, dy: 0.5)).press(
+            forDuration: 0.2, thenDragTo: timeline.coordinate(withNormalizedOffset: .init(dx: 0.7, dy: 0.5))
+        )
+        XCTAssertTrue(face.isHittable)
+        XCTAssertEqual(play.frame, compact)
         cast.tap()
-        XCTAssertTrue(play.waitForExistence(timeout: 3))
-        XCTAssertEqual(play.frame, original)
+        XCTAssertTrue(play.wait(for: \.frame, toEqual: original, timeout: 3))
         XCTAssertEqual(anchors.map(\.frame), frames)
         info.tap()
         XCTAssertTrue(info.wait(for: \.frame, toEqual: raised[2], timeout: 3))
         info.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 1))
             .withOffset(.init(dx: 0, dy: frames[2].maxY - raised[2].maxY + 22)).tap()
-        XCTAssertTrue(play.waitForExistence(timeout: 3))
+        XCTAssertTrue(play.wait(for: \.frame, toEqual: original, timeout: 3))
         XCTAssertEqual(anchors.map(\.frame), frames)
     }
 

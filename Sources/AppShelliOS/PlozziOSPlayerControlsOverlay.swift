@@ -199,7 +199,7 @@ struct PlozziOSPlayerControlsOverlay: View {
                         viewModel: viewModel,
                         showsTransport: controlsVisible || touchGestures.skip != nil,
                         showsUpNext: showsUpNext,
-                        playbackControls: primaryPlaybackControls(compact: !tiled, tiled: tiled),
+                        playbackControls: primaryPlaybackControls(compact: !tiled || isCardOpen, tiled: tiled),
                         timelineOnly: !controlsVisible || (isScrubbing && !tiled),
                         displayedSeconds: isScrubbing
                             ? scrubSeconds
@@ -255,7 +255,7 @@ struct PlozziOSPlayerControlsOverlay: View {
                         availableSize: availableSize,
                         tiled: tiled, onClose: onClose,
                         showsLevels: viewModel.volumeBrightnessGesturesEnabled && !isPlayingElsewhere,
-                        allowsTransportInput: keyboardShortcutsEnabled
+                        allowsTransportInput: transportInputEnabled
                     )
                     .disabled(viewModel.cinemaSession?.isInteracting == true)
                 }
@@ -471,7 +471,7 @@ struct PlozziOSPlayerControlsOverlay: View {
             } label: {
                 PlozziOSSkipGlyph(
                     seconds: viewModel.controls.skipGesture.backwardInterval.rawValue,
-                    direction: .backward, size: tiled ? 38 : compact ? 24 : 34, turns: backwardSpins
+                    direction: .backward, size: compact ? 24 : tiled ? 38 : 34, turns: backwardSpins
                 )
             }
             .playerTransportButton(diameter: compact ? 44 : PlayerTouchLayout.skipDiameter, tiled: tiled)
@@ -493,7 +493,7 @@ struct PlozziOSPlayerControlsOverlay: View {
             } label: {
                 PlozziOSSkipGlyph(
                     seconds: viewModel.controls.skipGesture.forwardInterval.rawValue,
-                    direction: .forward, size: tiled ? 38 : compact ? 24 : 34, turns: forwardSpins
+                    direction: .forward, size: compact ? 24 : tiled ? 38 : 34, turns: forwardSpins
                 )
             }
             .playerTransportButton(diameter: compact ? 44 : PlayerTouchLayout.skipDiameter, tiled: tiled)
@@ -547,8 +547,12 @@ struct PlozziOSPlayerControlsOverlay: View {
     }
 
     private var keyboardShortcutsEnabled: Bool {
+        transportInputEnabled && !isCardOpen
+    }
+
+    private var transportInputEnabled: Bool {
         !isPlayingElsewhere && presentedSheet == nil && !nativeMenuPresented
-            && !versionsPresented && !isCardOpen && !isScrubbing
+            && !versionsPresented && !isScrubbing
             && scenePhase == .active
     }
 
@@ -581,7 +585,7 @@ struct PlozziOSPlayerControlsOverlay: View {
         guard !isScrubbing else { return }
         touchGestures.clearSkip()
         if isCardOpen {
-            withAnimation(usesTiles && !reduceMotion ? .easeInOut(duration: 0.24) : nil) {
+            withAnimation(usesTiles && !reduceMotion ? .smooth(duration: 0.32) : nil) {
                 isCardOpen = false
             }
             noteInteraction()
@@ -961,7 +965,6 @@ struct PlozziOSPlayerTransport<PlaybackControls: View>: View {
     var showsLevels = false
     var allowsTransportInput = true
     @Environment(\.playerTabletopControls) private var tabletop
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(alignment: .trailing, spacing: 16) {
@@ -1048,18 +1051,14 @@ struct PlozziOSPlayerTransport<PlaybackControls: View>: View {
             .playerCameraSafeRow()
             .playerTouchChromeHidden(!showsHeader)
 
-            if !tiled || !isCardOpen {
-                let transition = tiled ? PlayerTouchCardStrip.tabletopTransition(reduceMotion: reduceMotion) : .opacity
-                if tiled {
-                    playbackControls
-                        .tabletopLevels(enabled: showsLevels)
-                        .allowsHitTesting(allowsTransportInput)
-                        .reportSubtitleControlsFrame(in: viewModel.controls.subtitleLayout, region: .centerTransport)
-                        .padding(.top, 8)
-                        .transition(transition)
-                }
-                timeline.transition(transition)
+            if tiled {
+                playbackControls
+                    .tabletopLevels(enabled: showsLevels)
+                    .allowsHitTesting(allowsTransportInput)
+                    .reportSubtitleControlsFrame(in: viewModel.controls.subtitleLayout, region: .centerTransport)
+                    .padding(.top, 8)
             }
+            timeline
 
             PlayerTouchCardStrip(
                 model: viewModel.controls,
@@ -1077,26 +1076,27 @@ struct PlozziOSPlayerTransport<PlaybackControls: View>: View {
             .playerTouchChromeHidden(timelineOnly)
         }
         .reportSubtitleControlsFrame(
-            in: viewModel.controls.subtitleLayout, region: .transport, isVisible: !isCardOpen && !timelineOnly
+            in: viewModel.controls.subtitleLayout, region: .transport, isVisible: showsHeader
         )
     }
 
     private var timeline: some View {
-        PlozziOSPlayerTimeline(
+        let visible = showsTransport && (tiled || !isCardOpen)
+        return PlozziOSPlayerTimeline(
             model: viewModel.controls, displayedSeconds: displayedSeconds, isScrubbing: isScrubbing,
             onScrubChanged: onScrubChanged, onScrubEditingChanged: onScrubEditingChanged,
             onInteraction: onInteraction
         )
-            .playerTimelineTile(tabletop: tabletop, scrubbing: tiled && isScrubbing)
+            .playerTimelineTile(tabletop: tabletop, scrubbing: tiled && isScrubbing, compact: tiled && isCardOpen)
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("player-timeline")
             .reportSubtitleControlsFrame(
                 in: viewModel.controls.subtitleLayout, region: .timeline,
-                isVisible: !isCardOpen && showsTransport
+                isVisible: visible
             )
-            .opacity(isCardOpen ? 0 : 1)
-            .allowsHitTesting(!isCardOpen && showsTransport)
-            .accessibilityHidden(isCardOpen || !showsTransport)
+            .opacity(visible ? 1 : 0)
+            .allowsHitTesting(visible)
+            .accessibilityHidden(!visible)
             .overlay(alignment: .bottom) {
                 if isScrubbing, showsScrubPreview {
                     PlayerTouchScrubPreview(image: scrubPreviewImage, availableSize: availableSize)

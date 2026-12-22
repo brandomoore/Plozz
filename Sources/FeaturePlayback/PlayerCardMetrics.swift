@@ -301,7 +301,9 @@ struct PlayerCardMetrics: Equatable {
     /// anyway, as a tablet in portrait is. This is the split Apple's own player
     /// makes, and it is why a phone on its side should look like an iPad rather
     /// than like a phone.
-    static func resolved(forWidth width: CGFloat, height: CGFloat, infoPairWidth: CGFloat? = nil) -> PlayerCardMetrics {
+    static func resolved(
+        forWidth width: CGFloat, height: CGFloat, infoPairWidth: CGFloat? = nil, tabletop: Bool = false
+    ) -> PlayerCardMetrics {
         #if os(tvOS)
         return .tv
         #else
@@ -311,17 +313,17 @@ struct PlayerCardMetrics: Equatable {
         // every iPad open with a visible re-layout.
         guard width > 0, height > 0 else { return .horizontalWide }
 
-        if width > height || width >= horizontalBlend.upperBound {
+        if tabletop || width > height || width >= horizontalBlend.upperBound {
             var metrics = interpolate(
                 from: horizontalNarrow,
                 to: horizontalWide,
-                at: progress(infoPairWidth.map { $0 / 2 } ?? width, in: horizontalBlend)
+                at: tabletop ? 0 : progress(infoPairWidth.map { $0 / 2 } ?? width, in: horizontalBlend)
             )
             // Height has the final say. The blend answers "how big should this
             // card be for its width", which on a short landscape screen can still
             // be more than there is room for.
             let ceiling = height * horizontalHeightShare - metrics.contentPadding * 2
-            metrics.contentHeight = max(min(metrics.contentHeight, ceiling), 96).rounded()
+            metrics.contentHeight = tabletop ? 96 : max(min(metrics.contentHeight, ceiling), 96).rounded()
             if let infoPairWidth {
                 // Size for a possible match, not its arrival or expiry. Keep both
                 // pieces of art only if the Info card also has room for text and actions.
