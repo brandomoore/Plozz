@@ -743,10 +743,21 @@ final class MacDiscoveryTests: XCTestCase {
         let sheet = try XCTUnwrap(window.attachedSheet)
         let content = try XCTUnwrap(sheet.contentView)
         _ = try await renderedPoint("Seasons: 2", in: content)
+        let heading = try await renderedPoint("Downloads", in: content)
+        XCTAssertEqual(heading.x, content.bounds.midX, accuracy: 6)
         try await captureRequestSheet(sheet, name: "Mac-Series-Downloads", minimumArtworkHeight: 165)
         try click(sheet, at: await renderedPoint("Season 1", in: content))
         _ = try await renderedPoint("High Tide", in: content)
         try await captureRequestSheet(sheet, name: "Mac-Series-Download-Episodes", minimumArtworkHeight: 135)
+        let escape = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: sheet.windowNumber, context: nil,
+            characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53))
+        try await wait("Missing season navigation") { self.controlFrame("sheet-back", in: content) != nil }
+        XCTAssertTrue(sheet.performKeyEquivalent(with: escape))
+        _ = try await renderedPoint("Seasons: 2", in: content)
+        XCTAssertTrue(window.attachedSheet === sheet)
+        try click(sheet, at: await renderedPoint("Season 1", in: content))
+        _ = try await renderedPoint("High Tide", in: content)
         try click(sheet, at: await renderedPoint("Download All", in: content))
         try await waitForSheet(sheet, open: true)
         let picker = try XCTUnwrap(sheet.attachedSheet)
@@ -754,7 +765,9 @@ final class MacDiscoveryTests: XCTestCase {
         _ = try await renderedPoint("Selected: 2", in: choices)
         try click(picker, at: await renderedPoint("Cancel", in: choices))
         try await waitForSheet(sheet, open: false)
-        try click(sheet, at: await renderedPoint("Close", in: content))
+        try await clickRequestControl("sheet-back", in: sheet)
+        _ = try await renderedPoint("Seasons: 2", in: content)
+        XCTAssertTrue(sheet.performKeyEquivalent(with: escape))
         try await waitForSheet(window, open: false)
         let records = await downloads.registry.all()
         XCTAssertTrue(records.isEmpty)
@@ -836,7 +849,7 @@ final class MacDiscoveryTests: XCTestCase {
         try await wait { seer.personalRequestsRevision != firstRevision }
         XCTAssertEqual(http.lastSent(pathSuffix: "/request")?.json?["seasons"] as? [Int], [1])
         _ = try await renderedPoint("Requested", in: content)
-        try await clickRequestControl("requests-back", in: sheet)
+        try await clickRequestControl("sheet-back", in: sheet)
         let revision = seer.personalRequestsRevision
         try click(sheet, at: await renderedPoint("Request All Missing (2)", in: content))
         try await wait { seer.personalRequestsRevision != revision }
@@ -848,7 +861,7 @@ final class MacDiscoveryTests: XCTestCase {
             """)
         try await clickRequestControl("requests-refresh", in: sheet)
         _ = try await renderedPoint("Available on Server", in: content)
-        try click(sheet, at: await renderedPoint("Close", in: content))
+        try await clickRequestControl("sheet-close", in: sheet)
         try await waitForSheet(window, open: false)
         try await wait("Complete series kept an empty request sheet trigger") { toolbarFrame("detail-season-requests", in: window) == nil }
         XCTAssertEqual(try XCTUnwrap(toolbarFrame("detail-season-download", in: window)).midX, download.midX, accuracy: 1)
@@ -908,7 +921,7 @@ final class MacDiscoveryTests: XCTestCase {
         http.stub(pathSuffix: "/tv/42", json: #"{"mediaInfo":{"status":5}}"#)
         try click(sheet, at: retry)
         _ = try await renderedPoint("Available on Server", in: content)
-        try click(sheet, at: await renderedPoint("Close", in: content))
+        try await clickRequestControl("sheet-close", in: sheet)
         try await waitForSheet(window, open: false)
         try await rendered("Available on Server", in: host)
         XCTAssertNil(http.lastSent(pathSuffix: "/request"))

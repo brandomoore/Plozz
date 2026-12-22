@@ -440,7 +440,8 @@ struct MacProviderSheet<Content: View, Actions: View>: View {
         .frame(width: width)
         .overlay(alignment: .topLeading) {
             if let back {
-                MacProfileNavigationButton(back: true, action: onCancel ?? back)
+                MacSheetNavigationButton(back: true, action: onCancel ?? back)
+                    .padding(16)
                     .accessibilityIdentifier("provider-cancel")
             }
         }

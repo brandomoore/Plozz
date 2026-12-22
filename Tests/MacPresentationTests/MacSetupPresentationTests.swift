@@ -284,7 +284,7 @@ final class MacSetupPresentationTests: XCTestCase {
 
     func testProfileNavigationCirclesMatchHeroHeight() throws {
         for back in [true, false] {
-            let host = NSHostingView(rootView: MacProfileNavigationButton(back: back) {}
+            let host = NSHostingView(rootView: MacSheetNavigationButton(back: back) {}
                 .frame(width: 100, height: 100).background(Color.black)
                 .environment(\.themePalette, .dark).environment(\.colorScheme, .dark))
             let window = offscreenWindow(size: .init(width: 100, height: 100))

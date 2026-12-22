@@ -633,6 +633,8 @@ opens a list of missing, requested and available seasons. Open a library
 season to check for missing episodes. **Downloads** opens a separate list
 of seasons you can save on this Mac. Choose **Download All** for the show,
 or open a season to download that season or individual episodes.
+Both sheets use the top-left button or Escape to return from a season
+to the list, then close the sheet. Refresh stays at the top right of Requests.
 The request icon disappears when there’s nothing left to request or track.
 Expand an account in Settings to sign in again, remove it or choose available
 movie and TV defaults. Server permissions determine the choices. Multiple

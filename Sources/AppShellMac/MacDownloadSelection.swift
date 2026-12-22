@@ -386,18 +386,9 @@ struct MacSeriesDownloadsSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            HStack(spacing: 12) {
-                if selected != nil {
-                    Button("Back", systemImage: "chevron.backward") { selected = nil }
-                        .labelStyle(.iconOnly).help("Back")
-                }
-                (selected?.macTitle ?? Text("Downloads"))
-                    .font(.title2.bold()).lineLimit(1).accessibilityAddTraits(.isHeader)
-                Spacer()
+            MacSheetHeader(title: selected?.macTitle ?? Text("Downloads"), back: selected == nil ? nil : { selected = nil }) {
                 if request != nil { ProgressView().controlSize(.small) }
-                Button("Close", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
             }
-            .macPageControl()
             if authorized {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {

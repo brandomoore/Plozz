@@ -182,14 +182,14 @@ struct MacPlexUnlock: View {
         .padding(24).frame(width: 416)
         .overlay(alignment: .topLeading) {
             if !running, let challenge, request.selections[challenge.id] != nil {
-                MacProfileNavigationButton(back: true) {
+                MacSheetNavigationButton(back: true) {
                     pin = ""
                     request.selections[challenge.id] = nil
                     request.pinUser = nil
                     running = true
-                }
+                }.padding(16)
             } else {
-                MacProfileNavigationButton(back: false) { session.cancelPlexSwitch() }
+                MacSheetNavigationButton(back: false) { session.cancelPlexSwitch() }.padding(16)
             }
         }
         .macSheetSurface()

@@ -495,7 +495,7 @@ private struct MacPlexProfilePicker: View {
         }
         .padding(20).frame(width: 416)
         .overlay(alignment: .topLeading) {
-            MacProfileNavigationButton(back: true) { dismiss() }
+            MacSheetNavigationButton(back: true) { dismiss() }.padding(16)
         }
         .macSheetSurface()
         .task(id: retry) {

@@ -3040,26 +3040,6 @@ struct MacVersionChoice: View {
     }
 }
 
-struct MacProfileNavigationButton: View {
-    let back: Bool
-    let action: () -> Void
-
-    var body: some View {
-        Button(role: .cancel, action: action) {
-            Image(systemName: back ? "chevron.backward" : "xmark")
-                .frame(width: 16, height: 16)
-        }
-        .accessibilityLabel(back ? "Back" : "Close")
-        .help(back ? "Back" : "Close")
-        .buttonStyle(.bordered)
-        .buttonBorderShape(.circle)
-        .imageScale(.large)
-        .macPageControl()
-        .keyboardShortcut(.cancelAction)
-        .padding(16)
-    }
-}
-
 struct MacPINField: View {
     let label: LocalizedStringResource
     @Binding var pin: String
@@ -3173,7 +3153,7 @@ struct MacProfilePIN: View {
         .padding(24).frame(width: 360)
         .overlay(alignment: .topLeading) {
             if request != nil {
-                MacProfileNavigationButton(back: false) { dismiss() }.disabled(submitting)
+                MacSheetNavigationButton(back: false) { dismiss() }.padding(16).disabled(submitting)
             }
         }
         .macSheetSurface()
