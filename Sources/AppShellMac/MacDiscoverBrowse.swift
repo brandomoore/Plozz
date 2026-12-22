@@ -43,6 +43,7 @@ extension MacLibrary {
 struct MacDiscoverBrowse: View {
     let discovery: MacDiscovery
     let scope: MacDiscovery.Audience
+    @Environment(\.macBrowserPath) private var path
     @Environment(\.locale) private var locale
     @State private var model: DiscoverBrowseModel?
     @State private var loadedLanguage: String?
@@ -84,12 +85,17 @@ struct MacDiscoverBrowse: View {
             }
             .toolbar {
                 ToolbarItemGroup(placement: .primaryAction) {
-                    if discovery.seer.isConfigured {
-                        NavigationLink("My Requests", value: MacDiscoverRoute(scope: scope, content: .requests))
-                    }
                     if let model { MacDiscoverFilters(model: model) }
-                    Button("Refresh", systemImage: "arrow.clockwise", action: reload)
-                        .accessibilityIdentifier("discover-refresh")
+                    Menu("More actions", systemImage: "ellipsis") {
+                        if discovery.seer.isConfigured, let path {
+                            Button("My Requests") {
+                                guard discovery.permits(scope), discovery.seer.isConfigured else { return }
+                                path.wrappedValue.append(MacDiscoverRoute(scope: scope, content: .requests))
+                            }
+                        }
+                        Button("Refresh", systemImage: "arrow.clockwise", action: reload)
+                    }
+                    .menuIndicator(.hidden).labelStyle(.iconOnly)
                 }
             }
             .onAppear {
@@ -115,18 +121,15 @@ private struct MacDiscoverFilters: View {
 
     var body: some View {
         Menu {
-            Picker("Library", selection: $model.filters.library) {
-                Text("All").tag(DiscoverFilters.Library.all)
-                Text("Available Now").tag(DiscoverFilters.Library.available)
-                Text("Not in Your Library").tag(DiscoverFilters.Library.missing)
-            }
-            Toggle("Hide Watched", isOn: $model.filters.hideWatched)
+            Toggle("Available now", isOn: $model.filters.availableNow)
+            Toggle("Not in Your Library", isOn: $model.filters.notInLibrary)
+            Toggle("Hide watched", isOn: $model.filters.hideWatched)
             if model.filters.activeCount > 0 {
                 Button("Clear Filters") { model.filters = .init() }
             }
         } label: {
             Label("Filter", systemImage: "line.3.horizontal.decrease")
-        }.fixedSize()
+        }.menuIndicator(.hidden).labelStyle(.iconOnly).fixedSize()
         .accessibilityIdentifier("discover-filter")
     }
 }

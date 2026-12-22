@@ -197,6 +197,18 @@ struct MacSidebarWindowButton: NSViewRepresentable {
     }
 }
 
+private struct MacToolbarSearch: View {
+    let field: MacSearchField
+
+    var body: some View {
+        if #available(macOS 26, *) {
+            field.padding(.horizontal, 6).frame(maxHeight: .infinity).glassEffect(.regular, in: Capsule())
+        } else {
+            field.padding(.horizontal, 6).frame(maxHeight: .infinity).background(.regularMaterial, in: Capsule())
+        }
+    }
+}
+
 // Reserve titlebar space without covering the sidebar's own window buttons.
 private struct MacSidebarToolbarInset: NSViewRepresentable {
     let width: CGFloat
@@ -204,7 +216,7 @@ private struct MacSidebarToolbarInset: NSViewRepresentable {
     let fieldWidth: CGFloat
 
     final class SpacerView: NSView {
-        var field: NSHostingView<MacSearchField>?
+        var field: NSHostingView<MacToolbarSearch>?
         var fieldWidth: CGFloat = 0
 
         override func layout() {
@@ -212,7 +224,9 @@ private struct MacSidebarToolbarInset: NSViewRepresentable {
             guard let field, let window else { return }
             // AppKit offsets leading accessories differently for each toolbar style.
             let center = convert(NSPoint(x: window.frame.width / 2, y: 0), from: nil)
-            field.frame = CGRect(x: center.x - fieldWidth / 2, y: 0, width: fieldWidth, height: MacSidebarHeader.height)
+            let height: CGFloat = 36
+            field.frame = CGRect(x: center.x - fieldWidth / 2, y: (MacSidebarHeader.height - height) / 2,
+                                 width: fieldWidth, height: height)
         }
 
         override func hitTest(_ point: NSPoint) -> NSView? {
@@ -273,13 +287,15 @@ private struct MacSidebarToolbarInset: NSViewRepresentable {
         }
         let spacer = view.spacer
         if let search {
-            let field = spacer.field ?? NSHostingView(rootView: search)
+            let root = MacToolbarSearch(field: search)
+            let field = spacer.field ?? NSHostingView(rootView: root)
             if spacer.field == nil {
                 field.sizingOptions = []
+                field.identifier = .init("browser-search-capsule")
                 spacer.addSubview(field)
                 spacer.field = field
             }
-            field.rootView = search
+            field.rootView = root
             spacer.fieldWidth = fieldWidth
             spacer.needsLayout = true
         } else {
