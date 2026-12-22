@@ -45,10 +45,10 @@ Availability varies by device and release. Mobile music and Navidrome/Subsonic o
 ### Media servers
 
 <p>
-  <a href="https://jellyfin.org"><img src="docs/assets/integrations/jellyfin.png" height="40" alt="Jellyfin" /></a>
-  <a href="https://www.plex.tv"><img src="docs/assets/integrations/plex.png" height="40" alt="Plex" /></a>
-  <a href="https://emby.media"><img src="docs/assets/integrations/emby.png" height="40" alt="Emby" /></a>
-  <a href="https://plozz.app/silo/"><img src="docs/assets/integrations/silo.png" height="40" alt="Silo" /></a>
+  <a href="https://jellyfin.org"><picture><source media="(prefers-color-scheme: light)" srcset="docs/assets/integrations/jellyfin-light.png" /><img src="docs/assets/integrations/jellyfin.png" height="40" alt="Jellyfin" /></picture></a>
+  <a href="https://www.plex.tv"><picture><source media="(prefers-color-scheme: light)" srcset="docs/assets/integrations/plex-light.png" /><img src="docs/assets/integrations/plex.png" height="40" alt="Plex" /></picture></a>
+  <a href="https://emby.media"><picture><source media="(prefers-color-scheme: light)" srcset="docs/assets/integrations/emby-light.png" /><img src="docs/assets/integrations/emby.png" height="40" alt="Emby" /></picture></a>
+  <a href="https://plozz.app/silo/"><picture><source media="(prefers-color-scheme: light)" srcset="docs/assets/integrations/silo-light.png" /><img src="docs/assets/integrations/silo.png" height="40" alt="Silo" /></picture></a>
 </p>
 
 Search Jellyfin, Plex, Emby, Silo and network shares together, or browse each
@@ -62,11 +62,11 @@ see [supported sources](.github/CONTRIBUTING.md#supported-sources) and
 ### Network shares
 
 <p>
-  <a href="https://plozz.app/network-shares/"><img src="docs/assets/integrations/smb.png" height="40" alt="SMB" /></a>
-  <a href="https://plozz.app/network-shares/"><img src="docs/assets/integrations/webdav.png" height="40" alt="WebDAV" /></a>
-  <a href="https://plozz.app/network-shares/"><img src="docs/assets/integrations/nfs.png" height="40" alt="NFS" /></a>
-  <a href="https://plozz.app/network-shares/"><img src="docs/assets/integrations/sftp.png" height="40" alt="SFTP" /></a>
-  <a href="https://plozz.app/network-shares/"><img src="docs/assets/integrations/ftp.png" height="40" alt="FTP" /></a>
+  <a href="https://plozz.app/network-shares/"><picture><source media="(prefers-color-scheme: light)" srcset="docs/assets/integrations/smb-light.png" /><img src="docs/assets/integrations/smb.png" height="40" alt="SMB" /></picture></a>
+  <a href="https://plozz.app/network-shares/"><picture><source media="(prefers-color-scheme: light)" srcset="docs/assets/integrations/webdav-light.png" /><img src="docs/assets/integrations/webdav.png" height="40" alt="WebDAV" /></picture></a>
+  <a href="https://plozz.app/network-shares/"><picture><source media="(prefers-color-scheme: light)" srcset="docs/assets/integrations/nfs-light.png" /><img src="docs/assets/integrations/nfs.png" height="40" alt="NFS" /></picture></a>
+  <a href="https://plozz.app/network-shares/"><picture><source media="(prefers-color-scheme: light)" srcset="docs/assets/integrations/sftp-light.png" /><img src="docs/assets/integrations/sftp.png" height="40" alt="SFTP" /></picture></a>
+  <a href="https://plozz.app/network-shares/"><picture><source media="(prefers-color-scheme: light)" srcset="docs/assets/integrations/ftp-light.png" /><img src="docs/assets/integrations/ftp.png" height="40" alt="FTP" /></picture></a>
 </p>
 
 Play directly from your NAS or file server over **SMB, WebDAV, NFS, SFTP or FTP/FTPS**.
@@ -80,9 +80,9 @@ See [local artwork and metadata](https://docs.plozz.app/metadata-and-ratings/#us
 ### Live TV and IPTV
 
 <p>
-  <a href="https://plozz.app/live-tv/"><img src="docs/assets/integrations/m3u.png" height="40" alt="M3U playlists" /></a>
-  <a href="https://plozz.app/live-tv/"><img src="docs/assets/integrations/xtream.png" height="40" alt="Xtream accounts" /></a>
-  <a href="https://plozz.app/live-tv/"><img src="docs/assets/integrations/xmltv.png" height="40" alt="XMLTV guides" /></a>
+  <a href="https://plozz.app/live-tv/"><picture><source media="(prefers-color-scheme: light)" srcset="docs/assets/integrations/m3u-light.png" /><img src="docs/assets/integrations/m3u.png" height="40" alt="M3U playlists" /></picture></a>
+  <a href="https://plozz.app/live-tv/"><picture><source media="(prefers-color-scheme: light)" srcset="docs/assets/integrations/xtream-light.png" /><img src="docs/assets/integrations/xtream.png" height="40" alt="Xtream accounts" /></picture></a>
+  <a href="https://plozz.app/live-tv/"><picture><source media="(prefers-color-scheme: light)" srcset="docs/assets/integrations/xmltv-light.png" /><img src="docs/assets/integrations/xmltv.png" height="40" alt="XMLTV guides" /></picture></a>
 </p>
 
 Bring your M3U playlists, Xtream accounts, or Plex, Jellyfin and Emby channels
@@ -160,7 +160,7 @@ and sound quality. [Format details and limits](https://plozz.app/formats/).
 ## Profiles and sync
 
 <p>
-  <a href="https://docs.plozz.app/profiles-and-sync/"><img src="docs/assets/integrations/icloud.png" height="40" alt="iCloud sync" /></a>
+  <a href="https://docs.plozz.app/profiles-and-sync/"><picture><source media="(prefers-color-scheme: light)" srcset="docs/assets/integrations/icloud-light.png" /><img src="docs/assets/integrations/icloud.png" height="40" alt="iCloud sync" /></picture></a>
 </p>
 
 **iCloud sync across Apple TV, iPhone and iPad** keeps profiles, settings,
@@ -174,12 +174,12 @@ sign in again, depending on the service; Silo needs approval on each device.
 ## Trackers and requests
 
 <p>
-  <a href="https://trakt.tv"><img src="docs/assets/integrations/trakt.png" height="40" alt="Trakt" /></a>
-  <a href="https://simkl.com"><img src="docs/assets/integrations/simkl.png" height="40" alt="Simkl" /></a>
-  <a href="https://wetrakr.com"><img src="docs/assets/integrations/wetrakr.png" height="40" alt="WeTrakr" /></a>
-  <a href="https://anilist.co"><img src="docs/assets/integrations/anilist.png" height="40" alt="AniList" /></a>
-  <a href="https://myanimelist.net"><img src="docs/assets/integrations/myanimelist.png" height="40" alt="MyAnimeList" /></a>
-  <a href="https://www.last.fm"><img src="docs/assets/integrations/lastfm.png" height="40" alt="Last.fm" /></a>
+  <a href="https://trakt.tv"><picture><source media="(prefers-color-scheme: light)" srcset="docs/assets/integrations/trakt-light.png" /><img src="docs/assets/integrations/trakt.png" height="40" alt="Trakt" /></picture></a>
+  <a href="https://simkl.com"><picture><source media="(prefers-color-scheme: light)" srcset="docs/assets/integrations/simkl-light.png" /><img src="docs/assets/integrations/simkl.png" height="40" alt="Simkl" /></picture></a>
+  <a href="https://wetrakr.com"><picture><source media="(prefers-color-scheme: light)" srcset="docs/assets/integrations/wetrakr-light.png" /><img src="docs/assets/integrations/wetrakr.png" height="40" alt="WeTrakr" /></picture></a>
+  <a href="https://anilist.co"><picture><source media="(prefers-color-scheme: light)" srcset="docs/assets/integrations/anilist-light.png" /><img src="docs/assets/integrations/anilist.png" height="40" alt="AniList" /></picture></a>
+  <a href="https://myanimelist.net"><picture><source media="(prefers-color-scheme: light)" srcset="docs/assets/integrations/myanimelist-light.png" /><img src="docs/assets/integrations/myanimelist.png" height="40" alt="MyAnimeList" /></picture></a>
+  <a href="https://www.last.fm"><picture><source media="(prefers-color-scheme: light)" srcset="docs/assets/integrations/lastfm-light.png" /><img src="docs/assets/integrations/lastfm.png" height="40" alt="Last.fm" /></picture></a>
 </p>
 
 Connect **Trakt, Simkl, WeTrakr or [MDBList](https://mdblist.com)** for movies and TV, **AniList and
@@ -192,7 +192,7 @@ one of your lists, a liked list or a public list link on Home. Playback
 tracking and watchlist sync are separate, optional settings.
 
 <p>
-  <a href="https://seerr.dev"><img src="docs/assets/integrations/seerr.png" height="40" alt="Seerr" /></a>
+  <a href="https://seerr.dev"><picture><source media="(prefers-color-scheme: light)" srcset="docs/assets/integrations/seerr-light.png" /><img src="docs/assets/integrations/seerr.png" height="40" alt="Seerr" /></picture></a>
 </p>
 
 **Request missing movies and shows with Seerr**, including individual seasons,
@@ -220,7 +220,7 @@ without leaving Plozz.
 ## Diagnostics, with your permission
 
 <p>
-  <a href="https://sentry.io"><img src="docs/assets/integrations/sentry.png" height="40" alt="Sentry diagnostics" /></a>
+  <a href="https://sentry.io"><picture><source media="(prefers-color-scheme: light)" srcset="docs/assets/integrations/sentry-light.png" /><img src="docs/assets/integrations/sentry.png" height="40" alt="Sentry diagnostics" /></picture></a>
 </p>
 
 **Optional diagnostics powered by Sentry** help us troubleshoot crashes,

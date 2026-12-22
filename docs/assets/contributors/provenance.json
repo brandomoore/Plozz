@@ -1,5 +1,5 @@
 {
-  "purpose": "Source portraits for the README contributor links. The profiles/ tiles center each portrait above its GitHub username on a flat #12171e background with a #30363d border and a one-pixel wordmark-color ring at 25% opacity. The -light variants use #f6f8fa with inverted borders, rings and text, preserving portrait colors.",
+  "purpose": "Source portraits for the README contributor links. The profiles/ tiles use a 3% white tint and 15% white border over the page, with a one-pixel wordmark-color ring at 25% strength. The -light variants use black for the tint and border and invert the rings and text, preserving portrait colors.",
   "treatment": "Centered circular crops with transparent, antialiased edges; no other artwork changes.",
   "rights": "Profile images belong to their respective owners. Plozz's license does not relicense these images.",
   "retrievedOn": "2026-11-16",
