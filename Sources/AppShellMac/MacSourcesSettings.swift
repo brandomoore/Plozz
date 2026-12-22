@@ -54,12 +54,11 @@ private struct MacSourceAction: View {
     let symbol: String
 
     var body: some View {
-        HStack(spacing: 12) {
-            Image(systemName: symbol).frame(width: 20).accessibilityHidden(true)
+        MacSettingsRowLabel {
+            Image(systemName: symbol)
+        } title: {
             Text(title)
         }
-        .frame(maxWidth: .infinity, minHeight: 24, alignment: .leading)
-        .contentShape(.rect)
     }
 }
 
@@ -83,7 +82,7 @@ private struct MacSourceRow: View {
         DisclosureGroup(isExpanded: $expanded) {
             MacSourceLibraries(library: library, owner: owner)
                 .toggleStyle(MacSettingsSwitchStyle())
-                .padding(.leading, 40)
+                .padding(.leading, 52)
             Button {
                 do {
                     guard session.library === library, library.source(owner.account.id) === owner else {
@@ -97,7 +96,7 @@ private struct MacSourceRow: View {
                 MacSourceAction(title: "Rename source", symbol: "pencil")
             }
             .buttonStyle(.plain)
-            .padding(.leading, 40)
+            .padding(.leading, 52)
             .accessibilityHint(Text(verbatim: owner.sourceLabel))
             if failed { Text("Couldn’t update this source. Reopen Sources and try again.") }
         } label: {

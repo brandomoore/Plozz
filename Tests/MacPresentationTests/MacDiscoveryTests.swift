@@ -1024,6 +1024,7 @@ final class MacDiscoveryTests: XCTestCase {
         http.stub(pathSuffix: "/user", json: #"{"results":[{"id":10,"displayName":"Taylor"}]}"#)
         let host = NSHostingView(rootView: MacSeerSettings(discovery: discovery)
             .formStyle(.grouped).environment(\.locale, Locale(identifier: "en_US"))
+            .environment(\._accessibilityReduceMotion, true)
             .transaction { $0.disablesAnimations = true })
         host.sizingOptions = []
         let window = offscreenWindow(size: .init(width: 600, height: 600))

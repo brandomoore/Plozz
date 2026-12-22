@@ -3472,34 +3472,48 @@ struct MacSettingsSwitchStyle: ToggleStyle {
     }
 }
 
+struct MacSettingsRowLabel<Icon: View, Title: View>: View {
+    @ViewBuilder let icon: Icon
+    @ViewBuilder let title: Title
+
+    var body: some View {
+        HStack(spacing: 12) {
+            icon.frame(width: 20).accessibilityHidden(true)
+            title
+        }
+        .frame(maxWidth: .infinity, minHeight: 24, alignment: .leading)
+        .contentShape(.rect)
+    }
+}
+
 struct MacSettingsDisclosureStyle: DisclosureGroupStyle {
     func makeBody(configuration: Configuration) -> some View {
-        Button { configuration.isExpanded.toggle() } label: {
-            HStack(spacing: 8) {
-                Indicator(expanded: configuration.isExpanded)
-                configuration.label
-            }
-            .frame(maxWidth: .infinity, minHeight: 24, alignment: .leading)
-            .contentShape(.rect)
-        }
-        .buttonStyle(.plain)
-        .accessibilityValue(configuration.isExpanded ? Text("Expanded") : Text("Collapsed"))
+        Header(configuration: configuration)
         if configuration.isExpanded { configuration.content }
     }
 
-    private struct Indicator: View {
-        let expanded: Bool
+    private struct Header: View {
+        let configuration: DisclosureGroupStyleConfiguration
         @Environment(\.layoutDirection) private var direction
         @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
         var body: some View {
-            Image(systemName: "chevron.forward")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
-                .frame(width: 12, height: 12)
-                .rotationEffect(.degrees(expanded ? (direction == .rightToLeft ? -90 : 90) : 0))
-                .animation(reduceMotion ? nil : .easeInOut(duration: 0.16), value: expanded)
-                .accessibilityHidden(true)
+            Button {
+                withAnimation(reduceMotion ? nil : .smooth(duration: 0.22)) {
+                    configuration.isExpanded.toggle()
+                }
+            } label: {
+                MacSettingsRowLabel {
+                    Image(systemName: "chevron.down")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .rotationEffect(.degrees(configuration.isExpanded ? 0 : (direction == .rightToLeft ? 90 : -90)))
+                } title: {
+                    configuration.label
+                }
+            }
+            .buttonStyle(.plain)
+            .accessibilityValue(configuration.isExpanded ? Text("Expanded") : Text("Collapsed"))
         }
     }
 }
