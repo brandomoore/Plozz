@@ -14,27 +14,49 @@ struct JellyfinCompatibleDiscovery: ServerDiscovering {
 
     static func jellyfin() -> Self {
         Self(
-            sources: [UDPServerDiscovery(), remuxDiscovery()],
+            sources: [UDPServerDiscovery(), standardPorts(for: .jellyfin)],
             browse: { LocalServerBrowser.browse(type: "_jellyfin._tcp.", timeout: $0) },
             validator: ServerValidator(provider: .jellyfin)
         )
     }
 
-    // Remux's default Docker install exposes HTTP but does not answer UDP.
-    // Allow eight batches of 32 addresses within the picker's six seconds.
-    static func remuxDiscovery(
+    static func standardPorts(
+        for provider: ProviderKind,
         interfaces: @escaping @Sendable () -> [LANIPv4Interface] = { LANIPv4Interface.active() },
-        http: HTTPClient = LocalHTTPDiscovery.client(requestTimeout: 0.5, resourceTimeout: 0.7)
+        http: HTTPClient = LocalHTTPDiscovery.client(requestTimeout: 0.3, resourceTimeout: 0.35)
     ) -> LocalHTTPDiscovery {
-        let validator = ServerValidator(provider: .jellyfin, http: http)
+        let validator = ServerValidator(provider: provider, http: http)
+        // Check both native ports and, for Jellyfin, Remux's Docker and Compose mappings.
+        // Group by host so a silent port can't starve another port at the end of the subnet.
+        let ports: [UInt16] = provider == .jellyfin ? [8920, 8096, 3000, 3001] : [8920, 8096]
         return LocalHTTPDiscovery(candidates: {
-            interfaces().flatMap { $0.httpCandidates(port: 3000) }
-        }) { try await validator.validateDiscoveredServer($0) }
+            interfaces().flatMap { $0.httpCandidates(port: 8096) }
+        }, concurrentHosts: 64 / ports.count) { baseURL in
+            await withTaskGroup(of: MediaServer?.self) { group in
+                for port in ports {
+                    _ = group.addTaskUnlessCancelled {
+                        guard var address = URLComponents(url: baseURL, resolvingAgainstBaseURL: false) else { return nil }
+                        address.scheme = port == 8920 ? "https" : "http"
+                        address.port = Int(port)
+                        guard let url = address.url else { return nil }
+                        return try? await validator.validateDiscoveredServer(url)
+                    }
+                }
+                // Emit a verified HTTPS route first when the same ID also answers over HTTP.
+                var servers: [MediaServer] = []
+                for await server in group {
+                    guard let server else { continue }
+                    if server.baseURL.scheme == "https" { servers.insert(server, at: 0) }
+                    else { servers.append(server) }
+                }
+                return servers
+            }
+        }
     }
 
     static func emby() -> Self {
         Self(
-            sources: [UDPServerDiscovery(provider: .emby)],
+            sources: [UDPServerDiscovery(provider: .emby), standardPorts(for: .emby)],
             browse: { LocalServerBrowser.browse(type: "_emby._tcp.", timeout: $0) },
             validator: ServerValidator(provider: .emby)
         )

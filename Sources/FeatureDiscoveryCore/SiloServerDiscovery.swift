@@ -21,7 +21,7 @@ public struct SiloServerDiscovery: ServerDiscovering {
     }
 
     init(candidates: @escaping @Sendable () -> [URL], validator: ServerValidator) {
-        discovery = LocalHTTPDiscovery(candidates: candidates) { try await validator.validate(rawURL: $0.absoluteString) }
+        discovery = LocalHTTPDiscovery(candidates: candidates) { [try await validator.validate(rawURL: $0.absoluteString)] }
     }
 
     public func discover(timeout: TimeInterval) -> AsyncStream<MediaServer> {
@@ -29,15 +29,21 @@ public struct SiloServerDiscovery: ServerDiscovering {
     }
 }
 
-/// Credential-free public identity checks on a service's documented default port.
+/// Credential-free public identity checks on a service's documented ports.
 struct LocalHTTPDiscovery: ServerDiscovering {
     static let maximumConcurrentProbes = 32
     static let maximumCandidates = 512
     private let candidates: @Sendable () -> [URL]
-    private let validate: @Sendable (URL) async throws -> MediaServer
+    private let concurrentHosts: Int
+    private let validate: @Sendable (URL) async throws -> [MediaServer]
 
-    init(candidates: @escaping @Sendable () -> [URL], validate: @escaping @Sendable (URL) async throws -> MediaServer) {
+    init(
+        candidates: @escaping @Sendable () -> [URL],
+        concurrentHosts: Int = maximumConcurrentProbes,
+        validate: @escaping @Sendable (URL) async throws -> [MediaServer]
+    ) {
         self.candidates = candidates
+        self.concurrentHosts = concurrentHosts
         self.validate = validate
     }
 
@@ -81,26 +87,26 @@ struct LocalHTTPDiscovery: ServerDiscovering {
     }
 
     private func probe(_ urls: [URL], continuation: AsyncStream<MediaServer>.Continuation) async {
-        await withTaskGroup(of: MediaServer?.self) { group in
+        await withTaskGroup(of: [MediaServer].self) { group in
             var next = 0
             func enqueue(_ url: URL) {
                 group.addTask {
-                    guard !Task.isCancelled else { return nil }
+                    guard !Task.isCancelled else { return [] }
                     do {
                         return try await validate(url)
                     } catch {
                         // Most LAN hosts do not run this service.
-                        return nil
+                        return []
                     }
                 }
             }
-            while next < min(urls.count, Self.maximumConcurrentProbes), !Task.isCancelled {
+            while next < min(urls.count, concurrentHosts), !Task.isCancelled {
                 enqueue(urls[next])
                 next += 1
             }
-            while let server = await group.next() {
+            while let servers = await group.next() {
                 guard !Task.isCancelled else { group.cancelAll(); break }
-                if let server { continuation.yield(server) }
+                for server in servers { continuation.yield(server) }
                 if next < urls.count {
                     enqueue(urls[next])
                     next += 1

@@ -3,7 +3,7 @@
 LAN auto-discovery of Jellyfin and Emby servers (Plozz's "drop the box on the
 network and Plozz finds it" experience) plus the server-picker UI and
 last-server persistence. Plex relies on `plex.tv` for server enumeration
-in `ProviderPlex`, not LAN UDP.
+in `ProviderPlex`, including advertised port 32400 connections, not LAN UDP.
 
 ## Responsibility
 
@@ -17,12 +17,18 @@ in `ProviderPlex`, not LAN UDP.
 - On Apple platforms, native discovery sends the provider's UDP probe on port
   7359 using bounded subnet unicast and best-effort broadcast. The same scan
   browses `_jellyfin._tcp` or `_emby._tcp` in the local Bonjour domain.
-- Jellyfin setup also checks `/System/Info/Public` on HTTP port 3000, the
-  [Remux Docker default](https://github.com/lostb1t/remux#docker). This uses
-  the same bounded private IPv4 discovery as Silo (at most the local /24 per
-  interface, 512 candidates total, 32 concurrent requests). It sends no
-  credentials, follows no redirects and requires a Jellyfin product, server
-  ID and name. Results stream alongside UDP without extending the scan.
+- Jellyfin and Emby setup also check `/System/Info/Public` on HTTP 8096 and
+  HTTPS 8920. Jellyfin additionally checks HTTP 3000 and 3001 for the Remux
+  [Docker](https://github.com/lostb1t/remux#docker) and
+  [Compose](https://github.com/lostb1t/remux/blob/main/docker/compose.yml)
+  configurations. Only the selected provider's verified identities appear.
+  On one host, a verified HTTPS result takes precedence over a matching HTTP
+  result from these checks. Different server IDs can share a host.
+- Default-port checks use private IPv4 addresses within the local /24 per
+  interface (512 hosts total). Jellyfin and Emby share a six-second scan
+  deadline with UDP and Bonjour and allow up to 64 simultaneous default-port
+  requests. These checks send no credentials and follow no redirects. Silo
+  checks its native API on 8090 with its own 32-request limit.
 - `ServerPickerView` + `ServerPickerViewModel` — the focusable tvOS UI
   that streams discovered servers, supports manual URL entry, validates
   the URL via the appropriate provider, and surfaces clear loading /
@@ -50,6 +56,9 @@ To exercise the real iPhone picker, set `PLOZZ_LIVE_EMBY_DISCOVERY_ID` in the
 test runner environment to the advertised test server's public ID and run
 `LiveMobileServerOnboardingTests/testLiveEmbyDiscoveryOpensCredentialEntry`.
 It taps the discovered row and stops at the username field without signing in.
+`ServerPickerViewModelTests/testLiveJellyfinBonjourPicker` accepts
+`PLOZZ_LIVE_JELLYFIN_DISCOVERY_ID` to verify the Bonjour-only path through
+selection of a live server without signing in.
 
 ## Invariants
 
