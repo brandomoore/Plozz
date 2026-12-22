@@ -222,7 +222,7 @@ private struct PlaybackVersionChoiceList: View {
 
 #if os(tvOS)
 private struct VersionChoiceHeader: View {
-    let title: String
+    let title: String // l10n:content — provider-supplied media title
     @Environment(\.themePalette) private var palette
 
     var body: some View {
