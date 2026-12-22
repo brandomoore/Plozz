@@ -165,9 +165,8 @@ struct PlayerLayoutFixture: View {
                         viewModel: model, keyboardActions: PlozziOSPlayerKeyboardActions(),
                         hasVersions: Self.populated, versionsPresented: showsVersions,
                         onShowVersions: { showsVersions = true }, onClose: {},
-                        tabletop: originalControls ? PlayerTabletop() : layout, overlaysVideo: !layout.isActive
+                        tabletop: layout, classicTabletopControls: originalControls
                     )
-                    .padding(.top, originalControls ? layout.controlsInset : 0)
                     .plozzSheet(isPresented: $showsVersions) {
                         PlozziOSPlayerVersionSheet(item: Self.sample, mediaSourceID: version) { version = $0 }
                     }

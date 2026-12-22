@@ -3,6 +3,37 @@ import XCTest
 
 @MainActor
 final class PlayerLayoutInteractionTests: XCTestCase {
+    private func playbackOptions(in app: XCUIApplication) -> XCUIElement {
+        app.buttons.matching(NSPredicate(
+            format: "identifier IN %@", ["player-playback-options", "player-settings"]
+        )).firstMatch
+    }
+
+    func testClassicTabletopUsesTileInsetAndCentersTransportBetweenRows() {
+        continueAfterFailure = false
+        let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.PresentationHost")
+        defer { app.terminate() }
+        var headerPositions: [CGFloat] = []
+        for classic in [true, false] {
+            app.launchArguments = ["--player-layout-fixture", "--tabletop-menu", "--populated-player",
+                                   "-AppleLanguages", "(en)"]
+            if classic { app.launchArguments.append("--tabletop-original-controls") }
+            app.launch()
+            let close = app.buttons["Close player"]
+            XCTAssertTrue(close.waitForExistence(timeout: 10))
+            headerPositions.append(close.frame.minY)
+            if classic {
+                let options = playbackOptions(in: app)
+                let center = (close.frame.maxY + options.frame.minY) / 2
+                for label in ["Jump back", "Play", "Jump forward"] {
+                    XCTAssertEqual(app.buttons[label].frame.midY, center, accuracy: 2)
+                }
+            }
+            app.terminate()
+        }
+        XCTAssertEqual(headerPositions[0], headerPositions[1], accuracy: 1)
+    }
+
     func testTabletopMoreMenuKeepsThePlaybackRowInPlace() throws {
         let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.PresentationHost")
         defer { app.terminate() }
@@ -18,7 +49,7 @@ final class PlayerLayoutInteractionTests: XCTestCase {
         let row = [brightness, app.buttons["Jump back"], app.buttons["Jump forward"], volume]
         let frames = row.map(\.frame)
         XCTAssertTrue(frames.allSatisfy { !$0.isEmpty })
-        app.buttons["player-settings"].tap()
+        playbackOptions(in: app).tap()
         XCTAssertTrue(app.buttons["Zoom"].waitForExistence(timeout: 5))
         XCTAssertEqual(row.map(\.frame), frames)
     }
@@ -119,9 +150,7 @@ final class PlayerLayoutInteractionTests: XCTestCase {
                                "--circadian-schedule", "--circadian-always-on",
                                "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
-        let more = app.buttons.matching(NSPredicate(
-            format: "identifier IN %@", ["player-playback-options", "player-settings"]
-        )).firstMatch
+        let more = playbackOptions(in: app)
         XCTAssertTrue(more.waitForExistence(timeout: 10))
         more.tap()
         app.buttons["Circadian Mode"].tap()

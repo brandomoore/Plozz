@@ -44,7 +44,7 @@ struct PlozziOSPlayerControlsOverlay: View {
     let onShowVersions: () -> Void
     let onClose: (() -> Void)?
     let tabletop: PlayerTabletop
-    let overlaysVideo: Bool
+    private let usesTiles: Bool
 
     @State private var controlsVisible: Bool
     @State private var scrubPreviewCoordinator: ScrubPreviewCoordinator?
@@ -79,7 +79,7 @@ struct PlozziOSPlayerControlsOverlay: View {
     init(
         viewModel: PlayerViewModel, keyboardActions: PlozziOSPlayerKeyboardActions,
         hasVersions: Bool, versionsPresented: Bool, onShowVersions: @escaping () -> Void,
-        onClose: (() -> Void)? = nil, tabletop: PlayerTabletop = PlayerTabletop(), overlaysVideo: Bool = true
+        onClose: (() -> Void)? = nil, tabletop: PlayerTabletop = PlayerTabletop(), classicTabletopControls: Bool = false
     ) {
         self.viewModel = viewModel
         self.keyboardActions = keyboardActions
@@ -88,7 +88,7 @@ struct PlozziOSPlayerControlsOverlay: View {
         self.onShowVersions = onShowVersions
         self.onClose = onClose
         self.tabletop = tabletop
-        self.overlaysVideo = overlaysVideo
+        self.usesTiles = tabletop.isActive && !classicTabletopControls
         // A paused or scrubbing handoff is already interactive. Fresh playback
         // must not mount the transport even for a single frame.
         _controlsVisible = State(initialValue: !viewModel.isDiscMenuPlayback
@@ -151,7 +151,7 @@ struct PlozziOSPlayerControlsOverlay: View {
                 )
             }
 
-            if overlaysVideo && !tabletop.isActive && (controlsVisible || touchGestures.skip != nil) {
+            if !tabletop.isActive && (controlsVisible || touchGestures.skip != nil) {
                 LinearGradient(
                     colors: [
                         .black.opacity(controlsVisible ? 0.65 : 0),
@@ -165,9 +165,10 @@ struct PlozziOSPlayerControlsOverlay: View {
                 .allowsHitTesting(false)
             }
 
+            let showsPrimaryControls = controlsVisible && !isScrubbing && !isCardOpen && !showsUpNext
             if controlsVisible || touchGestures.skip != nil || showsUpNext {
                 VStack(spacing: 0) {
-                    let tiled = tabletop.isActive && controlsVisible && !isScrubbing && !isCardOpen && !showsUpNext
+                    let tiled = usesTiles && showsPrimaryControls
                     if controlsVisible && !isScrubbing && !tiled {
                         PlozziOSPlayerTopBar(
                             subtitleLayout: viewModel.controls.subtitleLayout,
@@ -183,6 +184,12 @@ struct PlozziOSPlayerControlsOverlay: View {
                     }
                     if !tiled {
                         Spacer(minLength: 0)
+                            .frame(maxWidth: .infinity)
+                            .overlay {
+                                if tabletop.isActive && showsPrimaryControls {
+                                    centeredPlaybackControls
+                                }
+                            }
                     }
                     if showsUpNext && showsSegmentSkip {
                         segmentSkipButton.frame(maxWidth: .infinity, alignment: .trailing)
@@ -252,15 +259,13 @@ struct PlozziOSPlayerControlsOverlay: View {
                     )
                     .disabled(viewModel.cinemaSession?.isInteracting == true)
                 }
+                .environment(\.playerTabletopControls, usesTiles)
                 .modifier(PlayerTouchChromePadding(clearsCameraByRow: true))
                 .environment(\.playerWaitsForWindowInsets, true)
             }
 
-            if !tabletop.isActive && controlsVisible && !isScrubbing && !isCardOpen && !showsUpNext {
-                primaryPlaybackControls(compact: PlayerTouchLayout.usesCompactTransport(in: availableSize))
-                    .disabled(viewModel.cinemaSession?.isInteracting == true)
-                    .reportSubtitleControlsFrame(in: viewModel.controls.subtitleLayout, region: .centerTransport)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            if !tabletop.isActive && showsPrimaryControls {
+                centeredPlaybackControls
             }
 
             if !isScrubbing {
@@ -447,6 +452,13 @@ struct PlozziOSPlayerControlsOverlay: View {
         case .multiview:
             PlozzLog.playback.error("VOD menu requested unavailable multiview destination.")
         }
+    }
+
+    private var centeredPlaybackControls: some View {
+        primaryPlaybackControls(compact: PlayerTouchLayout.usesCompactTransport(in: availableSize))
+            .disabled(viewModel.cinemaSession?.isInteracting == true)
+            .reportSubtitleControlsFrame(in: viewModel.controls.subtitleLayout, region: .centerTransport)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private func primaryPlaybackControls(compact: Bool, tiled: Bool = false) -> some View {
