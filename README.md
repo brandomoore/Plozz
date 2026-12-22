@@ -251,26 +251,20 @@ It's free either way.
 
 Thank you to the people helping improve Plozz.
 
-<table>
-  <tr>
-    <td align="center" width="150"><a href="https://github.com/tresby"><img src="docs/assets/contributors/tresby.png" width="64" height="64" alt="" /><br /><sub>tresby</sub></a></td>
-    <td align="center" width="150"><a href="https://github.com/moofone"><img src="docs/assets/contributors/moofone.png" width="64" height="64" alt="" /><br /><sub>moofone</sub></a></td>
-    <td align="center" width="150"><a href="https://github.com/kristofferR"><img src="docs/assets/contributors/kristofferR.png" width="64" height="64" alt="" /><br /><sub>kristofferR</sub></a></td>
-    <td align="center" width="150"><a href="https://github.com/mossline"><img src="docs/assets/contributors/mossline.png" width="64" height="64" alt="" /><br /><sub>mossline</sub></a></td>
-  </tr>
-  <tr>
-    <td align="center" width="150"><a href="https://github.com/MargeyShah"><img src="docs/assets/contributors/MargeyShah.png" width="64" height="64" alt="" /><br /><sub>MargeyShah</sub></a></td>
-    <td align="center" width="150"><a href="https://github.com/lenisko"><img src="docs/assets/contributors/lenisko.png" width="64" height="64" alt="" /><br /><sub>lenisko</sub></a></td>
-    <td align="center" width="150"><a href="https://github.com/Fletcher-Alderton"><img src="docs/assets/contributors/Fletcher-Alderton.png" width="64" height="64" alt="" /><br /><sub>Fletcher-Alderton</sub></a></td>
-    <td align="center" width="150"><a href="https://github.com/gbballpack"><img src="docs/assets/contributors/gbballpack.png" width="64" height="64" alt="" /><br /><sub>gbballpack</sub></a></td>
-  </tr>
-  <tr>
-    <td align="center" width="150"><a href="https://github.com/pkajaba"><img src="docs/assets/contributors/pkajaba.png" width="64" height="64" alt="" /><br /><sub>pkajaba</sub></a></td>
-    <td align="center" width="150"><a href="https://github.com/sumps71"><img src="docs/assets/contributors/sumps71.png" width="64" height="64" alt="" /><br /><sub>sumps71</sub></a></td>
-    <td align="center" width="150"><a href="https://github.com/teymourb"><img src="docs/assets/contributors/teymourb.png" width="64" height="64" alt="" /><br /><sub>teymourb</sub></a></td>
-    <td align="center" width="150"><a href="https://github.com/tobiasosDev"><img src="docs/assets/contributors/tobiasosDev.png" width="64" height="64" alt="" /><br /><sub>tobiasosDev</sub></a></td>
-  </tr>
-</table>
+<p>
+  <a href="https://github.com/tresby"><img src="docs/assets/contributors/profiles/tresby.png" width="146" alt="tresby" /></a>
+  <a href="https://github.com/moofone"><img src="docs/assets/contributors/profiles/moofone.png" width="146" alt="moofone" /></a>
+  <a href="https://github.com/kristofferR"><img src="docs/assets/contributors/profiles/kristofferR.png" width="146" alt="kristofferR" /></a>
+  <a href="https://github.com/mossline"><img src="docs/assets/contributors/profiles/mossline.png" width="146" alt="mossline" /></a>
+  <a href="https://github.com/MargeyShah"><img src="docs/assets/contributors/profiles/MargeyShah.png" width="146" alt="MargeyShah" /></a>
+  <a href="https://github.com/lenisko"><img src="docs/assets/contributors/profiles/lenisko.png" width="146" alt="lenisko" /></a>
+  <a href="https://github.com/Fletcher-Alderton"><img src="docs/assets/contributors/profiles/Fletcher-Alderton.png" width="146" alt="Fletcher-Alderton" /></a>
+  <a href="https://github.com/gbballpack"><img src="docs/assets/contributors/profiles/gbballpack.png" width="146" alt="gbballpack" /></a>
+  <a href="https://github.com/pkajaba"><img src="docs/assets/contributors/profiles/pkajaba.png" width="146" alt="pkajaba" /></a>
+  <a href="https://github.com/sumps71"><img src="docs/assets/contributors/profiles/sumps71.png" width="146" alt="sumps71" /></a>
+  <a href="https://github.com/teymourb"><img src="docs/assets/contributors/profiles/teymourb.png" width="146" alt="teymourb" /></a>
+  <a href="https://github.com/tobiasosDev"><img src="docs/assets/contributors/profiles/tobiasosDev.png" width="146" alt="tobiasosDev" /></a>
+</p>
 
 [Contributions and original references](CONTRIBUTORS.md) ·
 [Commit contributors](https://github.com/brandomoore/Plozz/graphs/contributors)
