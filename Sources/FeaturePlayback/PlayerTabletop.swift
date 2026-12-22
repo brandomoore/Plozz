@@ -150,11 +150,11 @@ extension View {
         }
     }
 
-    @ViewBuilder func tabletopSurface(nativeGlass: Bool, interactive: Bool) -> some View {
+    @ViewBuilder func tabletopSurface(nativeGlass: Bool) -> some View {
         if nativeGlass, #available(iOS 26, *) {
             let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
-            glassEffect(.clear.interactive(interactive), in: shape)
-                .tabletopPressBounds(cornerRadius: 14, enabled: interactive)
+            glassEffect(.clear.interactive(), in: shape)
+                .tabletopPressBounds(cornerRadius: 14)
         } else {
             playerPanelBackground(cornerRadius: 14)
         }
@@ -168,7 +168,7 @@ private struct PlayerUtilityTile: ViewModifier {
     func body(content: Content) -> some View {
         if tabletop {
             content.frame(width: 64, height: 54)
-                .tabletopSurface(nativeGlass: nativeGlass, interactive: true)
+                .tabletopSurface(nativeGlass: nativeGlass)
         } else {
             content.frame(width: 44, height: 44)
         }
