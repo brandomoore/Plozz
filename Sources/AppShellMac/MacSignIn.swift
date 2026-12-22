@@ -343,12 +343,11 @@ struct MacQuickConnect: View {
     let showPassword: () -> Void
 
     var body: some View {
-        MacProviderSheet(title: Text("Quick Connect"), height: 112, provider: .jellyfin) {
+        MacProviderSheet(title: Text("Quick Connect"), height: 80, provider: .jellyfin) {
             switch model.phase {
             case .awaitingApproval(let code, let expiresAt):
-                MacPairingCode(code: code, countdown: (expiresAt, model.codeLifetime)) {
-                    Text("Enter this code in Jellyfin.")
-                }
+                MacPairingCode(code: code, countdown: (expiresAt, model.codeLifetime))
+                    .accessibilityHint("Enter this code in Jellyfin’s Quick Connect.")
             case .error(let message): MacSetupIssue(message: Text(message))
             default: ProgressView()
             }
@@ -513,25 +512,34 @@ struct MacAccountPairing: View {
     @State private var browserFailed = false
 
     var body: some View {
-        MacProviderSheet(title: Text(method.title), height: browserFailed || method.provider == .silo ? 264 : 220,
+        MacProviderSheet(title: Text(method.title), height: browserFailed ? 264 : 220,
                          width: 552, provider: method.provider) {
             HStack(alignment: .top, spacing: 20) {
                 VStack(spacing: 12) {
-                    Text("Scan with your phone").font(.headline)
+                    if method.provider != .silo {
+                        Text("Scan with your phone").font(.headline)
+                    }
                     QRCodeView(url.absoluteString)
                         .frame(width: 144, height: 144)
                         .padding(12)
                         .background(.white, in: .rect(cornerRadius: 14))
                 }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Scan with your phone")
                 VStack(spacing: 12) {
-                    Text(method.provider == .emby ? "Enter this code at" : method.address == nil ? "Sign-in code" : "Or enter a code at")
-                        .font(.headline)
-                    MacPairingCode(code: code, countdown: countdown) {
+                    if method.provider != .silo {
+                        Text(method.provider == .emby ? "Enter this code at" : "Or enter a code at").font(.headline)
+                    }
+                    VStack(spacing: 16) {
                         if let address = method.address {
                             Text(verbatim: address)
                                 .font(method.provider == .silo ? .headline : .title2.bold())
+                                .multilineTextAlignment(.center)
                                 .textSelection(.enabled)
+                        } else {
+                            Text("Sign-in code").font(.headline)
                         }
+                        MacPairingCode(code: code, countdown: countdown)
                     }
                     .frame(minHeight: 168)
                 }.frame(maxWidth: .infinity)
@@ -553,15 +561,13 @@ struct MacAccountPairing: View {
     }
 }
 
-private struct MacPairingCode<Instruction: View>: View {
+private struct MacPairingCode: View {
     let code: String
     let countdown: (expiresAt: Date, lifetime: TimeInterval)?
-    @ViewBuilder let instruction: Instruction
     @Environment(\.themePalette) private var palette
 
     var body: some View {
         VStack(spacing: 16) {
-            instruction
             HStack(spacing: 16) {
                 Text(verbatim: code)
                     .font(.largeTitle.bold().monospaced())
