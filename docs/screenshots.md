@@ -1,8 +1,8 @@
 # Screenshots and media credits
 
 The README hero uses a crop of [the Mac detail view](assets/readme/mac-detail.webp)
-with the Plozz wordmark and animated pixel art outside the app. The app itself
-is stationary. Both the hero and the Apple TV playback GIF have still alternatives
+with the gradient wordmark from plozz.app. Only the wordmark animates.
+Both the hero and the Apple TV playback GIF have still alternatives
 for reduced motion. See the [film credits](../README.md#license-and-credits).
 
 The README also uses published App Store artwork for offline downloads on iPhone

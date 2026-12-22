@@ -1,12 +1,12 @@
 <p align="center">
   <a href="https://plozz.app"><picture>
     <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/readme/hero-still.webp" />
-    <img src="docs/assets/readme/hero.png" width="100%" alt="Plozz — Your media. One library. Movies, shows, music and live TV across your Apple devices. Sprite Fright in Plozz for Mac." />
+    <img src="docs/assets/readme/hero.png" width="100%" alt="Plozz — Your media. One library. A free, open-source media player for Apple TV, Mac, iPhone and iPad. Sprite Fright in Plozz for Mac." />
   </picture></a>
 </p>
 
 <p align="center">
-  <strong>Free and open source. No ads or paywalls.</strong>
+  <strong>Movies, shows, music and live TV. No ads or paywalls.</strong>
 </p>
 
 <p align="center">
