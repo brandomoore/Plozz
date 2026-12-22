@@ -75,7 +75,7 @@ final class MacSettingsPolishTests: XCTestCase {
         window.contentView = host
         window.orderBack(nil)
         defer { window.close() }
-        for x in [35, 245, 473] {
+        for x in [6, 35, 245, 473] {
             await Task.yield()
             host.layoutSubtreeIfNeeded()
             try click(window, at: CGPoint(x: x, y: 468))

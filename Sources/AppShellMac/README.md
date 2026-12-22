@@ -565,7 +565,8 @@ shortcut does not disable its library.
 **Rename source** changes the name for the current profile, even before
 libraries load. It doesn't rename the server, change access or override a
 custom sidebar shortcut. Profiles and iCloud Sync have separate pages.
-Click anywhere on **Card labels** to show or hide the individual pickers.
+Settings rows with a leading chevron expand in place. Click anywhere on
+**Card labels** to show or hide the individual pickers.
 These preferences belong to the current profile.
 
 Continue Watching opens details by default, or plays directly if selected.

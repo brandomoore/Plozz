@@ -83,7 +83,7 @@ private struct MacSourceRow: View {
         DisclosureGroup(isExpanded: $expanded) {
             MacSourceLibraries(library: library, owner: owner)
                 .toggleStyle(MacSettingsSwitchStyle())
-                .padding(.leading, 52)
+                .padding(.leading, 40)
             Button {
                 do {
                     guard session.library === library, library.source(owner.account.id) === owner else {
@@ -97,7 +97,7 @@ private struct MacSourceRow: View {
                 MacSourceAction(title: "Rename source", symbol: "pencil")
             }
             .buttonStyle(.plain)
-            .padding(.leading, 52)
+            .padding(.leading, 40)
             .accessibilityHint(Text(verbatim: owner.sourceLabel))
             if failed { Text("Couldn’t update this source. Reopen Sources and try again.") }
         } label: {

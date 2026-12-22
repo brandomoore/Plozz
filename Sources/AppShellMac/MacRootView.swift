@@ -3370,6 +3370,7 @@ public struct MacPlaybackSettings: View {
         .id(session.viewer.map(ObjectIdentifier.init))
         .macServerSheet(session, in: .settings)
         .formStyle(.grouped)
+        .disclosureGroupStyle(MacSettingsDisclosureStyle())
         .frame(minWidth: 760, idealWidth: 800, minHeight: session.viewer == nil ? 320 : 480,
                idealHeight: session.viewer == nil ? 360 : 620)
         .environment(session)
@@ -3474,19 +3475,32 @@ struct MacSettingsSwitchStyle: ToggleStyle {
 struct MacSettingsDisclosureStyle: DisclosureGroupStyle {
     func makeBody(configuration: Configuration) -> some View {
         Button { configuration.isExpanded.toggle() } label: {
-            HStack {
+            HStack(spacing: 8) {
+                Indicator(expanded: configuration.isExpanded)
                 configuration.label
-                Spacer()
-                Image(systemName: configuration.isExpanded ? "chevron.down" : "chevron.forward")
-                    .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                    .accessibilityHidden(true)
             }
-            .frame(minHeight: 24)
+            .frame(maxWidth: .infinity, minHeight: 24, alignment: .leading)
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
         .accessibilityValue(configuration.isExpanded ? Text("Expanded") : Text("Collapsed"))
         if configuration.isExpanded { configuration.content }
+    }
+
+    private struct Indicator: View {
+        let expanded: Bool
+        @Environment(\.layoutDirection) private var direction
+        @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+        var body: some View {
+            Image(systemName: "chevron.forward")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .frame(width: 12, height: 12)
+                .rotationEffect(.degrees(expanded ? (direction == .rightToLeft ? -90 : 90) : 0))
+                .animation(reduceMotion ? nil : .easeInOut(duration: 0.16), value: expanded)
+                .accessibilityHidden(true)
+        }
     }
 }
 
