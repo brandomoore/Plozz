@@ -6733,7 +6733,7 @@ final class MacSetupPresentationTests: XCTestCase {
                     try await waitFor("Home did not return to the hero") { abs(page.contentView.bounds.minY - top.y) < 1 }
                 }
                 if width == 1240 {
-                    try queueClick(window, at: .init(x: 100, y: window.frame.height - 21))
+                    try queueClick(window, at: .init(x: 111, y: window.frame.height - 26))
                 } else {
                     try toggleSidebar()
                 }

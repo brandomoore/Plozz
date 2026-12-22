@@ -214,7 +214,7 @@ final class MacNavigationSettingsTests: XCTestCase {
         XCTAssertEqual(buttons.count, 3)
         XCTAssertTrue(buttons.allSatisfy { $0.isEnabled })
         try captureControl(renderedShelf(host), name: "Sidebar-Controls")
-        try click(window, at: CGPoint(x: 100, y: host.bounds.midY))
+        try click(window, at: CGPoint(x: 111, y: host.bounds.midY))
         XCTAssertTrue(toggled)
         let close = try XCTUnwrap(buttons.first)
         let frame = close.convert(close.bounds, to: nil)
@@ -249,10 +249,19 @@ final class MacNavigationSettingsTests: XCTestCase {
             .environment(session).defaultAppStorage(defaults).macAppearance(root.viewer.appearance)
             .environment(\.macTransparencyPreference, .off)
             .environment(\._accessibilityReduceMotion, false))
-        let window = offscreenWindow(size: .init(width: 1040, height: 680))
+        let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 1040, height: 680),
+                              styleMask: [.titled, .fullSizeContentView, .resizable], backing: .buffered, defer: false)
+        window.titleVisibility = .hidden
+        window.titlebarAppearsTransparent = true
+        window.isReleasedWhenClosed = false
+        window.alphaValue = 0
+        window.setFrameOrigin(.init(x: (NSScreen.screens.map(\.frame.maxX).max() ?? 0) + 100, y: 0))
         host.sizingOptions = []
         window.contentView = host
         window.orderBack(nil)
+        for kind in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
+            window.standardWindowButton(kind)?.isHidden = true
+        }
         defer { window.close() }
 
         func find<T: NSView>(_ type: T.Type, in view: NSView, excluding excluded: NSView? = nil) -> T? {
@@ -277,6 +286,9 @@ final class MacNavigationSettingsTests: XCTestCase {
         // macOS extends the detail container under the pinned column. Measure the
         // rendered second title instead: it stays clear of the overlay in both states.
         let pinned = try await renderedPoint("The Crossing", in: host, capture: "Sidebar-Pinned")
+        let pinnedTable = try XCTUnwrap(find(NSTableView.self, in: split))
+        let pinnedWidth = pinnedTable.bounds.width
+        let pinnedRow = pinnedTable.convert(pinnedTable.rect(ofRow: 0), to: nil)
         var frames: [NSBitmapImageRep] = []
         func sample() async throws {
             let start = ContinuousClock.now
@@ -285,7 +297,7 @@ final class MacNavigationSettingsTests: XCTestCase {
                 try await Task.sleep(for: .milliseconds(24))
             } while ContinuousClock.now - start < .milliseconds(360)
         }
-        withAnimation(.snappy(duration: 0.22)) { sidebar.toggle() }
+        sidebar.toggle()
         try await sample()
         let full = try await renderedPoint("The Crossing", in: host)
         XCTAssertLessThan(full.x, pinned.x - 50)
@@ -299,6 +311,10 @@ final class MacNavigationSettingsTests: XCTestCase {
         XCTAssertEqual(floating.selectedRow, 0)
         XCTAssertEqual(floating.numberOfRows, 5)
         XCTAssertEqual(floating.selectionHighlightStyle, .none)
+        XCTAssertEqual(floating.bounds.width, pinnedWidth, accuracy: 1)
+        let floatingRow = floating.convert(floating.rect(ofRow: 0), to: nil)
+        XCTAssertEqual(floatingRow.minX - pinnedRow.minX, MacSidebarPresentation.inset, accuracy: 1)
+        XCTAssertEqual(pinnedRow.maxY - floatingRow.maxY, MacSidebarPresentation.inset, accuracy: 1)
         let peek = try await renderedPoint("The Crossing", in: host, capture: "Sidebar-Floating")
         XCTAssertEqual(peek.x, full.x, accuracy: 2)
         XCTAssertEqual(peek.y, full.y, accuracy: 2)
@@ -316,7 +332,7 @@ final class MacNavigationSettingsTests: XCTestCase {
         XCTAssertFalse(sidebar.isPeeking)
         try await waitForLayout { find(NSTableView.self, in: host, excluding: split) == nil }
         frames.append(try renderedShelf(host))
-        XCTAssertTrue(positions.contains(where: { (12...218).contains($0) }), "Missing slide-out frames: \(positions)")
+        XCTAssertTrue(positions.contains(where: { (12...(pinnedWidth - 12)).contains($0) }), "Missing slide-out frames: \(positions)")
         let center = host.convert(full, from: nil)
         func titlePixels(_ image: NSBitmapImageRep) throws -> IndexSet {
             let scale = CGFloat(image.pixelsWide) / host.bounds.width
@@ -339,6 +355,19 @@ final class MacNavigationSettingsTests: XCTestCase {
                 XCTAssertTrue(try titlePixels(bitmap) == baseline, "Detail moved during frame \(index)")
             }
         }
+
+        sidebar.hover(.active(.init(x: 3, y: 200)))
+        try await waitForLayout {
+            guard let table = find(NSTableView.self, in: host, excluding: split),
+                  let layer = table.layer?.presentation(), let parent = host.layer?.presentation() else { return false }
+            return layer.convert(layer.bounds, to: parent).maxX >= pinnedWidth
+        }
+        try queueClick(window, at: .init(x: 111 + MacSidebarPresentation.inset, y: host.bounds.height - 26 - MacSidebarPresentation.inset))
+        let column = try XCTUnwrap(split.arrangedSubviews.first)
+        try await waitForLayout { sidebar.columns == .all && !split.isSubviewCollapsed(column) }
+        XCTAssertNil(find(NSTableView.self, in: host, excluding: split))
+        let layer = try XCTUnwrap(column.layer)
+        XCTAssertEqual((layer.presentation() ?? layer).frame.minX, column.frame.minX, accuracy: 1)
     }
 
     func testMountedSidebarKeepsSelectionThroughReorderAndRecoversWhenHidden() async throws {

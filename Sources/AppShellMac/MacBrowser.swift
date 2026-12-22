@@ -101,10 +101,9 @@ struct MacBrowser: View {
                 selection = next
             }
         }).macPageSelection(reduceMotion: reduceMotion)
-        let toggleSidebar = {
-            withAnimation(reduceMotion ? nil : .snappy(duration: 0.22)) { sidebar.toggle() }
-        }
-        let navigation = sidebarRows(plan: plan, page: page)
+        let rows = sidebarRows(plan: plan, page: page)
+            .listStyle(.plain)
+            .contentMargins(.top, 0, for: .scrollContent)
             .foregroundStyle(palette.primaryText)
             .tint(palette.accent)
             .macBrowseSidebar {
@@ -204,13 +203,19 @@ struct MacBrowser: View {
                 .padding(.trailing, 10)
                 .padding(.vertical, 6)
             }
-            .safeAreaInset(edge: .top, spacing: 0) { MacSidebarHeader(toggle: toggleSidebar) }
-            .ignoresSafeArea(.container, edges: .top)
-            .macContentScheme()
+        let navigation = VStack(spacing: 0) {
+            MacSidebarHeader { sidebar.toggle(reduceMotion: reduceMotion) }
+            rows
+        }
+        .macContentScheme()
         let browser = NavigationSplitView(columnVisibility: $sidebar.columns) {
             navigation
+                .ignoresSafeArea(.container, edges: .top)
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
+                    if sidebar.columns != .detailOnly, width >= 160 { sidebar.width = width }
+                }
                 .toolbar(removing: .sidebarToggle)
-                .navigationSplitViewColumnWidth(min: 160, ideal: 205, max: 300)
+                .navigationSplitViewColumnWidth(min: 160, ideal: MacSidebarPresentation.defaultWidth, max: 300)
         } detail: {
             let path = Binding(get: { paths[current] ?? NavigationPath() }, set: { path in
                 // An outgoing stack can still publish an empty path after a rapid return to the same tab.
@@ -317,7 +322,7 @@ struct MacBrowser: View {
         }
         .background {
             MacPageBackground()
-            Button("Toggle Sidebar", action: toggleSidebar)
+            Button("Toggle Sidebar") { sidebar.toggle(reduceMotion: reduceMotion) }
                 .keyboardShortcut("s", modifiers: [.control, .command])
                 .frame(width: 0, height: 0).clipped().accessibilityHidden(true).allowsHitTesting(false)
         }
@@ -500,6 +505,7 @@ private struct MacSidebarRow: View {
                 if selected { MacSidebarSelectionStyle() }
             }
             .onHover { hovered = $0 }
+            .listRowInsets(.init(top: 4, leading: 8, bottom: 4, trailing: 8))
             .listRowSeparator(.hidden)
             .help(row.title ?? item.title)
     }

@@ -1,12 +1,14 @@
 #if os(macOS)
 import AppKit
+import SharedRendering
 import SwiftUI
 
 @MainActor
 @Observable
 final class MacSidebarPresentation {
     static let inset: CGFloat = 8
-    static let width: CGFloat = 248
+    static let defaultWidth: CGFloat = 205
+    var width = defaultWidth
 
     var columns: NavigationSplitViewVisibility = .automatic {
         didSet {
@@ -16,8 +18,16 @@ final class MacSidebarPresentation {
     private(set) var isPeeking = false
     @ObservationIgnored private var atEdge = false
 
-    func toggle() {
-        columns = columns == .detailOnly ? .all : .detailOnly
+    func toggle(reduceMotion: Bool = false) {
+        // A visible peek is already at the destination. Swap columns without replaying the entrance.
+        var transaction = Transaction(animation: .snappy(duration: 0.22))
+        if isPeeking || reduceMotion {
+            transaction.animation = nil
+            transaction.disablesAnimations = true
+        }
+        withTransaction(transaction) {
+            columns = columns == .detailOnly ? .all : .detailOnly
+        }
     }
 
     func hover(_ phase: HoverPhase) {
@@ -29,7 +39,7 @@ final class MacSidebarPresentation {
         let insideEdge = point.x <= Self.inset
         if columns == .detailOnly, insideEdge, !atEdge {
             isPeeking = true
-        } else if point.x > Self.width + Self.inset {
+        } else if point.x > width + Self.inset {
             dismissPeek()
         }
         // Escape at the edge must not reopen the panel on the next vertical move.
@@ -71,8 +81,8 @@ struct MacSidebarHeader: View {
     @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
-        HStack(spacing: 6) {
-            HStack(spacing: 8) {
+        HStack(spacing: 10) {
+            HStack(spacing: 10) {
                 ForEach([NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton], id: \.rawValue) { kind in
                     let tinted = hovering || differentiate || contrast == .increased
                     MacSidebarWindowButton(kind: kind)
@@ -106,8 +116,8 @@ struct MacSidebarHeader: View {
             .help("Toggle Sidebar")
             Spacer(minLength: 0)
         }
-        .padding(.horizontal, 10)
-        .frame(height: 42)
+        .padding(.horizontal, 14)
+        .frame(height: 52)
     }
 
     private func color(_ kind: NSWindow.ButtonType) -> Color {
@@ -169,17 +179,19 @@ struct MacSidebarPeek<Sidebar: View>: ViewModifier {
     let sidebar: Sidebar
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.layoutDirection) private var direction
+    @Environment(\.macReduceTransparency) private var opaque
+    @Environment(\.themePalette) private var palette
     @State private var mounted = false
     @State private var revealed = false
 
     func body(content: Content) -> some View {
-        let width = MacSidebarPresentation.width + 2 * MacSidebarPresentation.inset
+        let width = presentation.width + 2 * MacSidebarPresentation.inset
         content
             .overlay(alignment: direction == .leftToRight ? .leading : .trailing) {
-                if mounted {
+                if mounted && presentation.columns == .detailOnly {
                     sidebar
-                        .macCardPresentation(.framed)
-                        .frame(width: MacSidebarPresentation.width)
+                        .frame(width: presentation.width)
+                        .background { surface }
                         .shadow(color: .black.opacity(0.22), radius: 12, y: 4)
                         .padding(MacSidebarPresentation.inset)
                         .ignoresSafeArea(.container, edges: .top)
@@ -190,11 +202,30 @@ struct MacSidebarPeek<Sidebar: View>: ViewModifier {
                 }
             }
             .onChange(of: presentation.isPeeking, initial: true) { _, peeking in
-                if peeking && !mounted { mounted = true }
+                if presentation.columns != .detailOnly {
+                    mounted = false
+                    revealed = false
+                } else if peeking && !mounted { mounted = true }
                 else if mounted { reveal(peeking) }
             }
             .onContinuousHover(perform: presentation.hover)
             .onDisappear { presentation.hover(.ended) }
+    }
+
+    @ViewBuilder private var surface: some View {
+        if #available(macOS 26, *) {
+            let shape = ConcentricRectangle(corners: .concentric(minimum: .fixed(8)), isUniform: true)
+            if opaque {
+                shape.fill(palette.opaqueGradientSurface.fill).overlay { shape.stroke(palette.cardBorder) }
+            } else {
+                Color.clear.glassEffect(.regular, in: shape)
+            }
+        } else if opaque {
+            RoundedRectangle(cornerRadius: 8).fill(palette.opaqueGradientSurface.fill)
+                .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(palette.cardBorder) }
+        } else {
+            RoundedRectangle(cornerRadius: 8).fill(.regularMaterial)
+        }
     }
 
     private func reveal(_ visible: Bool) {
