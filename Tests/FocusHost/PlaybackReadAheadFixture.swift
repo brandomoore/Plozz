@@ -8,6 +8,9 @@ import SwiftUI
 @MainActor
 private final class SilentHDMIPlayback: HDMIAudioTestPlaying {
     func play(_ sample: HDMIAudioSample, progress: @escaping @MainActor (TimeInterval) -> Void) async throws {
+        if ProcessInfo.processInfo.environment["PLOZZ_HDMI_UNAVAILABLE"] == sample.name {
+            throw HDMIAudioTestError.unavailable
+        }
         let start = ProcessInfo.processInfo.systemUptime
         let position = ProcessInfo.processInfo.environment["PLOZZ_HDMI_POSITION"].flatMap(Double.init)
         while !Task.isCancelled {
@@ -86,7 +89,10 @@ struct PlaybackReadAheadFixture: View {
             .environment(\.settingsInWorkspace, inWorkspace)
             .frame(maxWidth: inWorkspace ? SettingsFormMetrics.pageWidth : .infinity)
         }
-        .environment(\.makeHDMIAudioTestPlayer, { HDMIAudioTestPlayer() })
+        .environment(\.makeHDMIAudioTestPlayer, {
+            if arguments.contains("--hdmi-silent-tests") { return SilentHDMIPlayback() }
+            return HDMIAudioTestPlayer()
+        })
         .environment(models.uiDensityModel)
         .environment(models.transparencyModel)
         .environment(\.themePalette, palette)

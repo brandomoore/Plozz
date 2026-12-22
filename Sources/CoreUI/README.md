@@ -60,8 +60,10 @@ bordered button/menu padding differences. Profile photos have a two-point surrou
 items may use their 48-point size based on the actual toolbar orientation,
 not the OS version; horizontal headers remain 44 points.
 Home places its horizontal mute/profile group inside one native toolbar item,
-so toolbar item padding cannot change the shared action gap. Native vertical
-toolbar placement and iPad tab/sidebar integration stay with the system.
+so toolbar item padding cannot change the shared action gap. Apply
+`plozziOSPageActions()` to companion toolbar items and groups so custom menu
+labels prefer the same vertical rail as the pinned profile. The system owns
+rail placement and iPad tab/sidebar integration.
 
 `HomeEditCardSurfaces` shares one page-aligned texture of Home's artwork gradient
 across the editor. `homeEditCardSurface()` uses it for an opaque card, so text

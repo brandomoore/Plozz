@@ -613,6 +613,7 @@ struct PlozziOSHomeView: View {
                         onToggle: toggleTrailerMute
                     )
                 }
+                .plozziOSPageActions()
             }
             // Reinsert the pinned profile item when playback ends. UIKit can
             // otherwise drop it when restoring the vertical bar after rotation.

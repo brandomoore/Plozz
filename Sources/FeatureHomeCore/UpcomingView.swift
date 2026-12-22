@@ -240,6 +240,7 @@
                         calendarButton
                         UpcomingFilterMenu(model: model)
                     }
+                    .plozziOSPageActions()
                     trailingToolbar
                 }
                 .onGeometryChange(for: CGSize.self) { $0.size } action: { availableSize = $0 }

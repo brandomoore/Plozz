@@ -6,14 +6,16 @@ navigation and the regular-width sidebar toggle retain their native bar.
 Profiles, the Downloads gear and Discover filter share
 [CoreUI's page-action geometry](../CoreUI/README.md). Header owners do not add
 separate page-specific top or horizontal padding.
-When the system provides a vertical toolbar (including iPhone Duo), the
-profile action stays pinned to the rail instead of appearing in the scrolling
-header. The toolbar edge, not the device name or screen width, selects this layout.
+When the system provides a vertical toolbar (including iPhone Duo), the profile
+stays pinned to the rail. Its companion actions, such as Sort, Filter and
+Download Settings, sit below it instead of beside the scrolling title.
+The toolbar edge, not the device name or screen width, selects this layout.
 
 Search uses the same header and action geometry, including its editing Cancel
 button. Its field, section headings, and artwork share the header's horizontal
-inset. In Discover, the title and actions scroll away; the same field stays
-at the top while posters scroll behind it. Editing also collapses the title.
+inset. In Discover, the title and any inline actions scroll away; the same field
+stays at the top while posters scroll behind it. Editing hides the title and
+Discover filter, including when the filter is on the rail.
 
 On iOS, tapping the selected navigation item returns the current page's vertical
 scroller to the top, including with the opaque tab bar. Switching destinations

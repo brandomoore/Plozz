@@ -94,6 +94,10 @@ struct PlozziOSDownloadsView: View {
                 PlozziOSOverflowBackToolbarItem(action: overflowNavigation.returnToMore)
             }
             if usesVerticalToolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    downloadSettingsButton.labelStyle(.iconOnly)
+                }
+                .plozziOSPageActions()
                 PlozziOSSettingsToolbarItem(action: onShowSettings)
             }
         }
@@ -129,8 +133,8 @@ struct PlozziOSDownloadsView: View {
 
     private var pageHeading: some View {
         PlozziOSPageHeader(navigationTitles(NavigationLibraryLayout.downloadsKey, default: Text("Downloads"))) {
-            downloadSettingsButton
             if !usesVerticalToolbar {
+                downloadSettingsButton.plozziOSPageAction()
                 PlozziOSSettingsAvatarButton(action: onShowSettings)
                     .accessibilityIdentifier("downloads-settings-avatar")
             }
@@ -141,7 +145,6 @@ struct PlozziOSDownloadsView: View {
         Button { showsDownloadSettings = true } label: {
             Label("Download Settings", systemImage: "gearshape")
         }
-        .plozziOSPageAction()
     }
 
     private func unavailableContent<Content: View>(@ViewBuilder content: @escaping () -> Content) -> some View {

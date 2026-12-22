@@ -293,8 +293,9 @@ guide. Back uses leading navigation placement before the category menu; a native
 fixed spacer gives it a separate floating surface. Picker cancellation retains
 its cancellation placement. Guide,
 filters, Multiviews, source management and the existing **Settings** destination
-are contextual actions in **More**; Live TV has no separate profile button.
-Other pages' profile shortcuts are unchanged. Category tiles use
+are contextual actions in **More**. On vertical toolbars, **Search** and
+**More** sit below the pinned profile. Horizontal toolbars have no separate
+profile button. Category tiles use
 shorter minimum heights while retaining channel counts and Dynamic Type growth.
 On Apple TV, the categories sidebar places the same source menu above
 **Search**, with icon-only **Multiviews** and **Manage channels** buttons beside

@@ -339,6 +339,7 @@ struct PrototypeTouchBrowseToolbar: ToolbarContent {
                 .disabled(isDisabled)
             }
         }
+        .plozziOSPageActions()
     }
 
     private var categoryLabel: Text {

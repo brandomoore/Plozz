@@ -14,7 +14,6 @@ final class HomeScrollGestureTests: XCTestCase {
         profile.doubleTap()
         let edit = app.buttons["home-profile-edit"]
         XCTAssertFalse(app.buttons["home-edit-done"].exists)
-        if !edit.exists { profile.tap() }
         XCTAssertTrue(edit.wait(for: \.isHittable, toEqual: true, timeout: 5))
         XCTAssertFalse(app.staticTexts["Dense Home"].exists)
         XCTAssertTrue(app.buttons["home-profile-settings"].exists)

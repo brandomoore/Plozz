@@ -217,7 +217,7 @@ final class ContinueWatchingDetailsInteractionTests: XCTestCase {
         let position = tag.frame.midY
         capture("tag-list")
         tag.tap()
-        XCTAssertTrue(app.navigationBars["Space travel"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.scrollViews["home-row-browser"].staticTexts["Space travel"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.buttons["home-row-sort-menu"].wait(for: \.isHittable, toEqual: true, timeout: 10))
         XCTAssertTrue(app.buttons["home-row-filter-menu"].wait(for: \.isHittable, toEqual: true, timeout: 10))
         let first = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Browse movie 1")).firstMatch
@@ -265,7 +265,7 @@ final class ContinueWatchingDetailsInteractionTests: XCTestCase {
         XCTAssertLessThanOrEqual(longTag.frame.maxX, app.frame.maxX)
         capture("large-type-series-tags")
         tag.tap()
-        XCTAssertTrue(app.navigationBars["Space travel"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.scrollViews["home-row-browser"].staticTexts["Space travel"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Browse movie 401"))
             .firstMatch.waitForExistence(timeout: 10))
         app.navigationBars.buttons.firstMatch.tap()
@@ -295,16 +295,30 @@ final class ContinueWatchingDetailsInteractionTests: XCTestCase {
     private func assertMovieRowNavigation(title: String) {
         let heading = app.buttons.matching(identifier: "home-row-see-all")
             .matching(NSPredicate(format: "label == %@", title)).firstMatch
-        for _ in 0..<4 {
+        for visit in 0..<4 {
             for _ in 0..<4 where !heading.exists { app.swipeUp() }
             XCTAssertTrue(heading.waitForExistence(timeout: 10), app.debugDescription)
             for _ in 0..<3 where !heading.isHittable { app.swipeUp() }
             heading.tap()
             // The same movie is also present on Home. Wait for the destination toolbar first.
-            XCTAssertTrue(app.buttons["home-row-sort-menu"].wait(for: \.isHittable, toEqual: true, timeout: 10))
+            let sort = app.buttons["home-row-sort-menu"]
+            XCTAssertTrue(sort.wait(for: \.isHittable, toEqual: true, timeout: 10))
             XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Browse movie 0"))
                 .firstMatch.waitForExistence(timeout: 10), app.debugDescription)
-            app.navigationBars.buttons.firstMatch.tap()
+            if visit == 0 {
+                let browser = app.scrollViews["home-row-browser"]
+                let pageTitle = browser.staticTexts[title]
+                let filter = app.buttons["home-row-filter-menu"]
+                XCTAssertTrue(pageTitle.isHittable)
+                XCTAssertTrue(filter.isHittable)
+                capture("home-row-\(title)")
+                browser.swipeUp()
+                XCTAssertTrue(pageTitle.wait(for: \.isHittable, toEqual: false, timeout: 5))
+                XCTAssertTrue(filter.isHittable)
+                XCTAssertTrue(sort.isHittable)
+            }
+            let back = app.buttons["BackButton"]
+            (back.exists ? back : app.navigationBars.buttons.firstMatch).tap()
             XCTAssertTrue(heading.wait(for: \.isHittable, toEqual: true, timeout: 10))
         }
     }
