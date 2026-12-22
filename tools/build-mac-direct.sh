@@ -142,7 +142,7 @@ fi
     tools/generate-project.sh --mac-direct
     python3 tools/run-bounded.py 2400 'Direct Mac Release build' -- xcodebuild -quiet "${settings[@]}" build
 )
-app="$derived/Build/Products/Release/PlozzMac.app"
+app="$derived/Build/Products/Release/Plozz.app"
 if [[ "$identity" != - ]]; then
     for helper in Autoupdate Updater.app XPCServices/Installer.xpc XPCServices/Downloader.xpc; do
         codesign --verify --strict -R "=anchor apple generic and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate leaf[subject.OU] = \"$team\"" \

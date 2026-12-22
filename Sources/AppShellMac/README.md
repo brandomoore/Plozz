@@ -34,6 +34,14 @@ On a fresh installation with CloudKit, onboarding offers **iCloud Sync** before
 the server chooser. **Not now** keeps setup local. Existing Mac installations
 stay local until you enable **Settings > iCloud Sync**.
 
+Each Mac installation uses its own Keychain namespace. Setup never probes
+unscoped items from older Mac builds, even if they use the same profile ID.
+When an existing iCloud-enabled installation switches namespaces it fetches
+the household and supported sign-ins before publishing, with a fresh local
+sync cursor. Previously unsynced credentials may need to be reconnected or
+transferred using **Import Setup**. Direct downloads support that transfer
+but do not have CloudKit access.
+
 The first released build sets a baseline without interrupting setup. Later
 updates show unseen Mac changes after setup and unlock. A pending setup request
 or playback takes priority. **Don’t Show Again** turns off startup notes on

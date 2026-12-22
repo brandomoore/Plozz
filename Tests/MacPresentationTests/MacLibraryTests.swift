@@ -1,4 +1,5 @@
-import CoreModels
+@testable import CoreModels
+import Security
 import FeatureAuthCore
 import FeatureLiveTVCore
 import MediaTransportCore
@@ -12,6 +13,78 @@ import SwiftUI
 
 @MainActor
 final class MacLibraryTests: XCTestCase {
+    func testMacAppNameAndKeychainIsolationFromLegacyItems() throws {
+        XCTAssertEqual(Bundle.main.bundleURL.lastPathComponent, "Plozz.app")
+        XCTAssertEqual(Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String, "Plozz")
+        let service = "com.plozz.fixture.\(UUID().uuidString)"
+        let key = UUID().uuidString
+        let legacy: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: key
+        ]
+        var item = legacy
+        item[kSecValueData as String] = Data("legacy-fixture".utf8)
+        guard SecItemAdd(item as CFDictionary, nil) == errSecSuccess else { return XCTFail("Fixture setup failed") }
+        defer { XCTAssertEqual(SecItemDelete(legacy as CFDictionary), errSecSuccess) }
+        let store = KeychainStore(service: service)
+        defer { XCTAssertNoThrow(try store.removeAll()) }
+        XCTAssertNil(try store.readString(for: key))
+        XCTAssertTrue(try store.insertStringIfAbsent("new-fixture", for: key))
+        try store.setString("updated-fixture", for: key)
+        XCTAssertEqual(try KeychainStore(service: service).readString(for: key), "updated-fixture")
+        try store.removeAll()
+        XCTAssertNil(try store.readString(for: key))
+        var read = legacy
+        read[kSecReturnData as String] = true
+        var result: CFTypeRef?
+        XCTAssertEqual(SecItemCopyMatching(read as CFDictionary, &result), errSecSuccess)
+        XCTAssertEqual(result as? Data, Data("legacy-fixture".utf8))
+    }
+
+    func testFreshMacKeychainDoesNotProbeAnotherBuildOrSwitchAfterSetup() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let apple = "com.thatcube.Plozz"
+        let service = "com.plozz.app.tokens"
+        func query(_ bundle: String) throws -> String {
+            var query: [String: Any] = [:]
+            MacKeychainScope(bundle: bundle, defaults: defaults).apply(to: &query, service: service)
+            return try XCTUnwrap(query[kSecAttrService as String] as? String)
+        }
+        let first = try query(apple)
+        XCTAssertNotEqual(first, service)
+        ProfileStore(defaults: defaults).saveProfiles([Profile(name: "Viewer")])
+        XCTAssertEqual(try query(apple), first)
+        XCTAssertNotEqual(try query(apple + ".Mac"), first)
+        XCTAssertNotEqual(try query(apple + ".Direct"), first)
+        defaults.removePersistentDomain(forName: suite)
+        ProfileStore(defaults: defaults).saveProfiles([Profile(name: "Existing")])
+        let upgraded = try query(apple)
+        XCTAssertNotEqual(upgraded, service)
+        XCTAssertNotEqual(upgraded, first)
+    }
+
+    func testAccountWithoutLocalProfilesNeverOpensOrBlamesAProvider() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = AccountStore(secureStore: InMemorySecureStore())
+        let server = MediaServer(id: "s", name: "Test", baseURL: try XCTUnwrap(URL(string: "https://example.invalid")),
+                                 provider: .jellyfin)
+        _ = try store.registerAuthenticatedSession(.init(server: server, userID: "u", userName: "Viewer",
+                                                         deviceID: "test", accessToken: "fixture"))
+        let session = MacSession(defaults: defaults, initialVolume: 0)
+        session.restore { store }
+        XCTAssertNil(session.store)
+        XCTAssertNil(session.viewer)
+        XCTAssertNil(session.library)
+        XCTAssertEqual(session.failure, "Couldn’t open your accounts.")
+        XCTAssertEqual(store.loadAccounts().count, 1)
+        XCTAssertFalse(try session.profiles.hasPersistedProfiles())
+    }
+
     func testFeaturedTitlesRespectProfileSourcesWatchHistoryAndLibraryScope() async throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
