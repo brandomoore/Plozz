@@ -4,7 +4,7 @@ import CoreUI
 import SwiftUI
 
 extension EnvironmentValues {
-    @Entry var tabletopLevelsEnabled = false
+    @Entry public var tabletopLevelsEnabled = false
 }
 
 public struct PlayerTabletopLevelActive: PreferenceKey {
@@ -26,20 +26,19 @@ public extension View {
 
 private struct TabletopLevels: ViewModifier {
     @Environment(\.playerTouchLevelControl) private var control
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.layoutDirection) private var direction
     @Environment(\.scenePhase) private var phase
     @State private var anchor = UIView()
     @State private var selection: PlayerTouchLevel?
     @State private var value: Double?
     @State private var drag: PlayerTouchLevelDrag?
     @State private var originY: CGFloat?
-    @State private var overshoot = 0.0
     @GestureState private var touching = false
 
     func body(content: Content) -> some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 8) {
             side(.brightness)
-            content
+            content.environment(\.layoutDirection, direction)
             side(.volume)
         }
         .environment(\.layoutDirection, .leftToRight)
@@ -61,7 +60,6 @@ private struct TabletopLevels: ViewModifier {
             if !active {
                 drag = nil
                 originY = nil
-                overshoot = 0
                 control?.endVolume()
             }
         }
@@ -72,22 +70,20 @@ private struct TabletopLevels: ViewModifier {
     private func side(_ kind: PlayerTouchLevel) -> some View {
         GeometryReader { proxy in
             let height = proxy.size.height
-            ZStack {
-                if selection == kind, let value {
-                    PlayerTouchLevelMeter(
-                        kind: kind, value: value, overshoot: overshoot, isDragging: touching,
-                        isDirectInteraction: true, reduceMotion: reduceMotion, onFrameChange: { _ in },
-                        trackHeight: height
-                    )
-                } else {
-                    Image(systemName: kind.systemImage(at: 1))
-                        .font(.title2)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .playerPanelBackground(cornerRadius: 18)
+            let fill = selection == kind ? (value ?? 0) * height : 0
+            let icon = Image(systemName: kind.systemImage(at: 1)).font(.title2)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            ZStack(alignment: .bottom) {
+                PlayerTouchProgressFill(isActive: true).frame(height: fill)
+                icon.foregroundStyle(.white)
+                icon.foregroundStyle(.black).mask(alignment: .bottom) {
+                    Rectangle().frame(height: fill)
                 }
             }
             .frame(width: proxy.size.width, height: height)
-            .contentShape(Rectangle())
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .playerPanelBackground(cornerRadius: 14)
+            .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
             .gesture(
                 DragGesture(minimumDistance: 0)
                     .updating($touching) { _, active, _ in active = true }
@@ -112,7 +108,6 @@ private struct TabletopLevels: ViewModifier {
                             }
                             drag = current
                         }
-                        overshoot = adjustment.overshoot
                     }
             )
             .accessibilityElement(children: .ignore)
@@ -125,7 +120,7 @@ private struct TabletopLevels: ViewModifier {
                 control?.endVolume()
             }
         }
-        .frame(width: 60)
+        .frame(width: 80, height: 54)
     }
 
     private func accessibleValue(for kind: PlayerTouchLevel) -> Text {

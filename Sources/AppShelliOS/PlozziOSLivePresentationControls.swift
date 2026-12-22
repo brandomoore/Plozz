@@ -29,7 +29,7 @@ struct PlozziOSLivePresentationControls: View {
                 }
                 if nativePlayerAvailable {
                     LiveAirPlayRoutePicker()
-                        .frame(width: 44, height: 44)
+                        .playerUtilityTile()
                         .accessibilityLabel(Text(verbatim: "AirPlay"))
                         .accessibilityValue(pictureInPicture.isAirPlayActive ? "Connected" : "Not connected")
                         .accessibilityIdentifier("live-channel-airplay")

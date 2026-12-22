@@ -134,6 +134,7 @@ struct LiveChannelOverlay: View {
     @State private var audioScreen: PlayerControls.AudioScreen = .options
     #if os(iOS)
     @Environment(\.tabletopLevelsEnabled) private var tabletopLevelsEnabled
+    @Environment(\.tabletopRoutesWidth) private var tabletopRoutesWidth
     private enum MobileSheet: String, Identifiable {
         case zoom, subtitles, audioSync
         var id: Self { self }
@@ -412,7 +413,7 @@ struct LiveChannelOverlay: View {
     /// Only what has nowhere better to live: the library title shortcut, and on
     /// touch the close control a remote's Menu button provides.
     private var topBar: some View {
-        HStack(spacing: 18) {
+        HStack(spacing: tabletop ? 8 : 18) {
             #if os(iOS)
             Button(action: onClose) {
                 Label("Close", systemImage: "xmark")
@@ -425,8 +426,16 @@ struct LiveChannelOverlay: View {
             .reportSubtitleControlsFrame(
                 in: tracks.subtitles.controlsLayout, region: .topControls, isVisible: !touchChromeHidden
             )
+            if tabletop && !cardOpen {
+                touchTitleBlock
+                    .padding(.horizontal, 12)
+                    .frame(minHeight: 54)
+                    .playerPanelBackground(cornerRadius: 16)
+                    .padding(.leading, tabletopRoutesWidth > 0 ? tabletopRoutesWidth + 8 : 0)
+                touchBadges
+            }
             #endif
-            Spacer(minLength: 0)
+            if !tabletop || cardOpen { Spacer(minLength: 0) }
             #if os(iOS)
             if !isTouchPortrait {
                 libraryButton
@@ -555,7 +564,7 @@ struct LiveChannelOverlay: View {
     @ViewBuilder
     private func libraryTitleButton(_ button: some View) -> some View {
         #if os(iOS)
-        if isCompactWidth {
+        if isCompactWidth || tabletop {
             // A stood-up phone has no width for the title beside the host's
             // presentation controls; the glyph says what it opens.
             button
@@ -1494,10 +1503,9 @@ extension LiveChannelOverlay {
                         .playerTouchChromeHidden(touchChromeHidden)
                     if tabletop && !cardOpen && openMenu == nil && !touchChromeHidden {
                         centerTransport
-                            .tabletopLevels(enabled: tabletopLevelsEnabled)
                             .padding(.horizontal, Self.horizontalMargin)
                             .reportSubtitleControlsFrame(in: tracks.subtitles.controlsLayout, region: .centerTransport)
-                            .padding(.vertical, 10)
+                            .padding(.top, 8)
                     } else {
                         Spacer(minLength: 0)
                     }
@@ -1592,7 +1600,7 @@ extension LiveChannelOverlay {
 
     /// VOD's skip · play · skip, as channel down · play / pause · channel up.
     private var centerTransport: some View {
-        HStack(spacing: tabletop ? 10 : compactTransport ? 20 : PlayerTouchLayout.transportSpacing(in: touchViewportSize)) {
+        HStack(spacing: tabletop ? 8 : compactTransport ? 20 : PlayerTouchLayout.transportSpacing(in: touchViewportSize)) {
             touchStepButton(forward: false)
 
             playPauseButton
@@ -1676,7 +1684,9 @@ extension LiveChannelOverlay {
         VStack(alignment: .leading, spacing: 0) {
             if !cardOpen {
                 Group {
-                    if isTouchPortrait {
+                    if tabletop {
+                        EmptyView()
+                    } else if isTouchPortrait {
                         VStack(alignment: .leading, spacing: touchViewportSize.height < 600 ? 0 : 8) {
                             HStack(alignment: .center, spacing: 12) {
                                 touchTitleBlock
@@ -1702,7 +1712,7 @@ extension LiveChannelOverlay {
                 .playerTouchChromeHidden(touchChromeHidden)
                 .transition(.opacity)
                 timeline
-                    .frame(height: PlayerTouchLayout.timelineRowHeight)
+                    .playerTimelineTile(tabletop: tabletop)
                     .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("live-channel-timeline")
                     .reportSubtitleControlsFrame(in: tracks.subtitles.controlsLayout, region: .timeline)
@@ -1722,6 +1732,7 @@ extension LiveChannelOverlay {
             }
             .playerCameraSafeRow()
             .playerTouchChromeHidden(touchChromeHidden)
+            .tabletopLevels(enabled: tabletopLevelsEnabled && !cardOpen && !touchChromeHidden)
             if cardOpen {
                 card
                     .reportSubtitleControlsFrame(in: tracks.subtitles.controlsLayout, region: .card)
@@ -1957,6 +1968,7 @@ extension LiveChannelOverlay {
 /// anywhere else pass `isEnabled: false`, which keeps the modifier (and so the
 /// view's identity) in place while padding by nothing.
 struct WindowSafeAreaPadding: ViewModifier {
+    @Environment(\.playerTabletopControls) private var tabletop
     var isEnabled = true
     var minimumInset: CGFloat = 0
     var minimumHorizontalInset: CGFloat = 0
@@ -1970,8 +1982,8 @@ struct WindowSafeAreaPadding: ViewModifier {
 
     func body(content: Content) -> some View {
         let insets = isEnabled ? window.insets(forCenteredControlHeight: centeredControlHeight) : .zero
-        let minimum = isEnabled ? minimumInset : 0
-        let horizontal = isEnabled ? minimumHorizontalInset : 0
+        let minimum = isEnabled ? (tabletop ? min(10, minimumInset) : minimumInset) : 0
+        let horizontal = isEnabled ? (tabletop ? min(10, minimumHorizontalInset) : minimumHorizontalInset) : 0
         let rtl = layoutDirection == .rightToLeft
         let balance = isEnabled && balancesLandscapeMargins && window.size.width > window.size.height
         let corners = balance && clearsCameraByRow ? window.cameraCorners : []
@@ -1994,7 +2006,7 @@ struct WindowSafeAreaPadding: ViewModifier {
                 bottom: cornerMargin - bottomMargin, trailing: cornerMargin - trailingMargin
             ))
             .padding(EdgeInsets(
-                top: max(minimum, insets.top), leading: max(horizontal, leading),
+                top: tabletop ? minimum : max(minimum, insets.top), leading: max(horizontal, leading),
                 bottom: bottomMargin, trailing: trailingMargin
             ))
             .ignoresSafeArea()

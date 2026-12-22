@@ -22,9 +22,25 @@ public struct PlayerTabletop: Equatable {
 
 extension EnvironmentValues {
     @Entry var playerTabletopReflection: CGFloat = 0
+    @Entry var tabletopRoutesWidth: CGFloat = 0
 }
 
 public extension View {
+    func playerUtilityTile() -> some View {
+        modifier(PlayerUtilityTile())
+    }
+
+    @ViewBuilder func playerTimelineTile(tabletop: Bool) -> some View {
+        if tabletop {
+            padding(.horizontal, 16)
+                .frame(height: 52)
+                .playerPanelBackground(cornerRadius: 14)
+                .padding(.vertical, 8)
+        } else {
+            frame(height: PlayerTouchLayout.timelineRowHeight)
+        }
+    }
+
     func tabletopPicture(_ layout: PlayerTabletop) -> some View {
         environment(\.playerTabletopReflection, layout.reflectionHeight)
             .padding(.bottom, layout.reflectionHeight)
@@ -67,6 +83,19 @@ public extension View {
     }
 }
 
+private struct PlayerUtilityTile: ViewModifier {
+    @Environment(\.playerTabletopControls) private var tabletop
+
+    func body(content: Content) -> some View {
+        if tabletop {
+            content.frame(width: 64, height: 54)
+                .playerPanelBackground(cornerRadius: 14)
+        } else {
+            content.frame(width: 44, height: 44)
+        }
+    }
+}
+
 public struct PlayerTabletopButtonStyle: ButtonStyle {
     @Environment(\.playerControlForeground) private var foreground
     @Environment(\.playerUsesNativeGlass) private var nativeGlass
@@ -74,13 +103,13 @@ public struct PlayerTabletopButtonStyle: ButtonStyle {
     public init() {}
 
     public func makeBody(configuration: Configuration) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
         let label = configuration.label
             .foregroundStyle(foreground)
             .frame(maxWidth: .infinity, minHeight: 44, maxHeight: .infinity)
             .contentShape(shape)
         if nativeGlass, #available(iOS 26, *) {
-            label.glassEffect(.regular.interactive(), in: shape)
+            label.glassEffect(.clear.interactive(), in: shape)
         } else {
             label.plozzFrostedBackground(shape).plozzFrostedBorder(shape)
                 .opacity(configuration.isPressed ? 0.65 : 1)

@@ -152,6 +152,8 @@ struct PlayerLayoutFixture: View {
                 }
                 if ProcessInfo.processInfo.arguments.contains("--live-player") {
                     LivePlayerLayoutFixture()
+                        .tabletopControls(tabletop)
+                        .environment(\.tabletopLevelsEnabled, tabletop.isActive)
                 } else {
                     PlozziOSPlayerControlsOverlay(
                         viewModel: model, keyboardActions: PlozziOSPlayerKeyboardActions(),

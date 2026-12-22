@@ -408,6 +408,7 @@ public struct LiveChannelPlayerView: View {
 
     #if os(iOS)
     @State private var tabletop = PlayerTabletop()
+    @State private var tabletopRoutesWidth: CGFloat = 0
 
     private var playerLayout: PlayerTabletop {
         guard isExpanded, !isMultiview, !isCornerPreview, let model,
@@ -577,6 +578,7 @@ public struct LiveChannelPlayerView: View {
                         transportOverlay(model, sourceMatches: sourceMatches)
                             #if os(iOS)
                             .tabletopControls(playerLayout)
+                            .environment(\.tabletopRoutesWidth, tabletopRoutesWidth)
                             .environment(\.tabletopLevelsEnabled, playerLayout.isActive && canAdjustLevels(model))
                             #endif
                             .opacity(displayTransition.hidesControls ? 0 : 1)
@@ -632,13 +634,14 @@ public struct LiveChannelPlayerView: View {
                         }
                     ))
                     #if os(iOS)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { tabletopRoutesWidth = $0 }
                     .reportSubtitleControlsFrame(
                         in: model.subtitles.controlsLayout, region: .topControls,
                         isVisible: controlsVisible && isExpanded && !touchScrubbing
                     )
                     // Beside the overlay's close button, as VOD's top bar.
                     .padding(.top, LiveChannelOverlay.touchTopBarInset)
-                    .padding(.leading, LiveChannelOverlay.touchPresentationLeadingInset)
+                    .padding(.leading, playerLayout.isActive ? 72 : LiveChannelOverlay.touchPresentationLeadingInset)
                     .playerCameraSafeRow(minimumHitHeight: 44)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                     .modifier(PlayerTouchChromePadding(isEnabled: isExpanded, clearsCameraByRow: true))

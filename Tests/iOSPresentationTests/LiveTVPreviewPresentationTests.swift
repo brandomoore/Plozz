@@ -24,7 +24,7 @@ final class LiveTVPreviewPresentationTests: XCTestCase {
         XCTAssertEqual(PlayerTabletop(size: size, division: fold.offsetBy(dx: 0, dy: 500)), PlayerTabletop())
     }
 
-    func testTabletopMirrorsThePaneNotTheLetterboxEdge() throws {
+    func testTabletopReflectionFillsLowerPaneWithoutLetterboxing() throws {
         let reflection = VideoPresentationView.VideoPreviewReflectionView(frame: CGRect(x: 0, y: 0, width: 660, height: 940))
         reflection.videoSize = CGSize(width: 660, height: 470)
         reflection.insets.bottom = 470
@@ -37,8 +37,12 @@ final class LiveTVPreviewPresentationTests: XCTestCase {
             let source = reflection.source
             let bottom = try XCTUnwrap(source.superview?.superview?.superview?.layer as? CAReplicatorLayer)
             XCTAssertEqual(bottom.instanceCount, 2)
-            XCTAssertEqual(bottom.instanceTransform.m22, -1)
-            XCTAssertEqual(bottom.instanceTransform.m42, 470)
+            let transform = bottom.instanceTransform
+            func reflectedY(_ y: CGFloat) -> CGFloat {
+                (y - 235) * transform.m22 + 235 + transform.m42
+            }
+            XCTAssertEqual(reflectedY(reflection.picture.maxY), 470, accuracy: 0.01)
+            XCTAssertEqual(reflectedY(reflection.picture.minY), 940, accuracy: 0.01)
             XCTAssertEqual((source.superview?.layer as? CAReplicatorLayer)?.instanceCount, 1)
             let visibility = try XCTUnwrap(reflection.layer.mask?.mask?.mask)
             let fade = try XCTUnwrap(visibility.sublayers?.first?.mask as? CAGradientLayer)

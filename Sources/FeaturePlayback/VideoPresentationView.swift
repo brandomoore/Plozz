@@ -669,8 +669,8 @@ final class VideoPresentationView: UIView {
         private let surroundingVisibility = CALayer()
         private lazy var tabletopFade: CAGradientLayer = {
             let fade = CAGradientLayer()
-            fade.locations = [0, 0.26, 0.48, 0.8, 1]
-            fade.colors = [CGFloat(0), 0.62, 0.5, 0.08, 0].map { UIColor.white.withAlphaComponent($0).cgColor }
+            fade.locations = [0, 0.14, 0.48, 0.82, 1]
+            fade.colors = [CGFloat(0), 0.62, 0.55, 0.24, 0].map { UIColor.white.withAlphaComponent($0).cgColor }
             return fade
         }()
         private let pictureVisibility = CAShapeLayer()
@@ -732,7 +732,7 @@ final class VideoPresentationView: UIView {
             source.frame = rightReplicas.bounds
             let reflects = insets != .zero
             let decorates = reflects || previewCornerRadius > 0
-            // Mirror the entire upper pane across the hinge, including its black bars.
+            // Keep the whole upper pane sharp, but fill the reflection with picture, not black bars.
             let visiblePicture = decorates && !tabletop ? picture : source.bounds
             isHidden = visiblePicture.isEmpty || visiblePicture.isNull || visiblePicture.isInfinite
             guard !isHidden else { return }
@@ -743,14 +743,16 @@ final class VideoPresentationView: UIView {
             let bottom = max(0, bounds.height - translatedPicture.maxY)
             let radius = left > 1 && right > 1 ? previewCornerRadius : 0
             pictureCrop.frame = source.bounds
-            pictureCrop.path = UIBezierPath(roundedRect: visiblePicture, cornerRadius: radius).cgPath
+            let sample = tabletop && !picture.isEmpty ? picture : visiblePicture
+            pictureCrop.path = UIBezierPath(roundedRect: sample, cornerRadius: radius).cgPath
             source.layer.mask = decorates ? pictureCrop : nil
             configureReplica(rightReplicas, horizontal: true, edge: visiblePicture.maxX,
                              extent: right, pictureLength: visiblePicture.width, enabled: reflects && !lightAppearance)
             configureReplica(leftReplicas, horizontal: true, edge: visiblePicture.minX,
                              extent: left, pictureLength: visiblePicture.width, enabled: reflects && !lightAppearance)
-            configureReplica(replicas, horizontal: false, edge: visiblePicture.maxY,
-                             extent: bottom, pictureLength: visiblePicture.height, enabled: reflects && !lightAppearance)
+            configureReplica(replicas, horizontal: false, edge: sample.maxY,
+                             extent: bottom, pictureLength: sample.height, enabled: reflects && !lightAppearance,
+                             offset: visiblePicture.maxY - sample.maxY)
             configureReplica(topReplicas, horizontal: false, edge: visiblePicture.minY,
                              extent: top, pictureLength: visiblePicture.height, enabled: reflects && !lightAppearance)
             blur.isHidden = !reflects || lightAppearance
@@ -786,14 +788,14 @@ final class VideoPresentationView: UIView {
 
         private func configureReplica(
             _ view: VideoPreviewReplicaView, horizontal: Bool, edge: CGFloat,
-            extent: CGFloat, pictureLength: CGFloat, enabled: Bool
+            extent: CGFloat, pictureLength: CGFloat, enabled: Bool, offset: CGFloat = 0
         ) {
             view.replicaLayer.instanceCount = enabled && extent > 0 ? 2 : 1
             view.replicaLayer.instanceAlphaOffset = 0
             // Stretch only the reflected tile when a narrow picture has wider gutters.
             let scale = max(1, extent / max(1, pictureLength))
             let anchor = (horizontal ? videoSize.width : videoSize.height) / 2
-            let translation = (1 + scale) * (edge - anchor)
+            let translation = (1 + scale) * (edge - anchor) + offset
             view.replicaLayer.instanceTransform = CATransform3DConcat(
                 CATransform3DMakeScale(horizontal ? -scale : 1, horizontal ? 1 : -scale, 1),
                 CATransform3DMakeTranslation(horizontal ? translation : 0, horizontal ? 0 : translation, 0)

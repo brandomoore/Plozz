@@ -19,6 +19,9 @@ import CoreUI
 /// taps drive everything.
 @available(tvOS, unavailable, message: "tvOS drives this from PlayerControls, which owns the focus choreography")
 public struct PlayerTouchCardStrip: View {
+    #if os(iOS)
+    @Environment(\.tabletopLevelsEnabled) private var showsLevels
+    #endif
     @Environment(\.playerTabletopControls) private var tabletop
     private let model: PlayerControlsModel
     private let player: PlayerViewModel?
@@ -82,6 +85,7 @@ public struct PlayerTouchCardStrip: View {
         VStack(alignment: .leading, spacing: PlayerTouchLayout.cardSpacing) {
             tabRow
                 #if os(iOS)
+                .tabletopLevels(enabled: showsLevels)
                 .playerCameraSafeRow()
                 #endif
             if let openPanel {
@@ -190,15 +194,18 @@ public struct PlayerTouchCardStrip: View {
             HStack(spacing: 8) {
                 ForEach(visibleTabs, id: \.self) { category in
                     tab(category, title: Text(category.title))
-                        .frame(minWidth: tabletop ? max(88, (stripWidth + 8) / CGFloat(visibleTabs.count) - 8) : nil)
+                        .frame(minWidth: tabletop ? max(88, (tabWidth + 8) / CGFloat(visibleTabs.count) - 8) : nil)
                         .accessibilityIdentifier(category.tabAccessibilityID)
                 }
                 if !tabletop { Spacer(minLength: 20) }
             }
         }
         .fixedSize(horizontal: false, vertical: true)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { tabWidth = $0 }
         .scrollClipDisabled(model.cinemaSession == nil || isCardOpen)
     }
+
+    @State private var tabWidth: CGFloat = 0
 
     private func tab(_ category: PlayerControls.Category, title: Text) -> some View {
         Button {

@@ -165,7 +165,8 @@ struct PlozziOSPlayerControlsOverlay: View {
 
             if controlsVisible || touchGestures.skip != nil || showsUpNext {
                 VStack(spacing: 0) {
-                    if controlsVisible && !isScrubbing {
+                    let tiled = tabletop.isActive && controlsVisible && !isScrubbing && !isCardOpen && !showsUpNext
+                    if controlsVisible && !isScrubbing && !tiled {
                         PlozziOSPlayerTopBar(
                             subtitleLayout: viewModel.controls.subtitleLayout,
                             externalDisplayActive: viewModel.controls.externalDisplayActive,
@@ -178,13 +179,7 @@ struct PlozziOSPlayerControlsOverlay: View {
                         )
                         .playerCameraSafeRow()
                     }
-                    if tabletop.isActive && controlsVisible && !isScrubbing && !isCardOpen && !showsUpNext {
-                        primaryPlaybackControls(compact: false, tiled: true)
-                            .tabletopLevels(enabled: viewModel.volumeBrightnessGesturesEnabled && keyboardShortcutsEnabled)
-                            .disabled(viewModel.cinemaSession?.isInteracting == true)
-                            .reportSubtitleControlsFrame(in: viewModel.controls.subtitleLayout, region: .centerTransport)
-                            .padding(.vertical, 10)
-                    } else {
+                    if !tiled {
                         Spacer(minLength: 0)
                     }
                     if showsUpNext && showsSegmentSkip {
@@ -195,7 +190,7 @@ struct PlozziOSPlayerControlsOverlay: View {
                         viewModel: viewModel,
                         showsTransport: controlsVisible || touchGestures.skip != nil,
                         showsUpNext: showsUpNext,
-                        playbackControls: primaryPlaybackControls(compact: true),
+                        playbackControls: primaryPlaybackControls(compact: !tiled, tiled: tiled),
                         timelineOnly: !controlsVisible || isScrubbing,
                         displayedSeconds: isScrubbing
                             ? scrubSeconds
@@ -248,7 +243,9 @@ struct PlozziOSPlayerControlsOverlay: View {
                         menuPresentation: menuPresentation,
                         isCardOpen: $isCardOpen,
                         onInteraction: noteInteraction,
-                        availableSize: availableSize
+                        availableSize: availableSize,
+                        tiled: tiled, onClose: onClose,
+                        showsLevels: tiled && viewModel.volumeBrightnessGesturesEnabled && keyboardShortcutsEnabled
                     )
                     .disabled(viewModel.cinemaSession?.isInteracting == true)
                 }
@@ -450,14 +447,14 @@ struct PlozziOSPlayerControlsOverlay: View {
     }
 
     private func primaryPlaybackControls(compact: Bool, tiled: Bool = false) -> some View {
-        HStack(spacing: tiled ? 10 : compact ? 20 : PlayerTouchLayout.transportSpacing(in: availableSize)) {
+        HStack(spacing: tiled ? 8 : compact ? 20 : PlayerTouchLayout.transportSpacing(in: availableSize)) {
             Button {
                 seek(by: -viewModel.controls.skipGesture.backwardInterval.seconds)
                 backwardSpins -= 1
             } label: {
                 PlozziOSSkipGlyph(
                     seconds: viewModel.controls.skipGesture.backwardInterval.rawValue,
-                    direction: .backward, size: compact ? 24 : 34, turns: backwardSpins
+                    direction: .backward, size: tiled ? 38 : compact ? 24 : 34, turns: backwardSpins
                 )
             }
             .playerTransportButton(diameter: compact ? 44 : PlayerTouchLayout.skipDiameter, tiled: tiled)
@@ -479,7 +476,7 @@ struct PlozziOSPlayerControlsOverlay: View {
             } label: {
                 PlozziOSSkipGlyph(
                     seconds: viewModel.controls.skipGesture.forwardInterval.rawValue,
-                    direction: .forward, size: compact ? 24 : 34, turns: forwardSpins
+                    direction: .forward, size: tiled ? 38 : compact ? 24 : 34, turns: forwardSpins
                 )
             }
             .playerTransportButton(diameter: compact ? 44 : PlayerTouchLayout.skipDiameter, tiled: tiled)
@@ -832,6 +829,7 @@ struct PlozziOSPlayerCloseButton: View {
 /// corner. Route and PiP join it on the left because they are the same class of
 /// thing: WHERE this is playing, not what.
 private struct PlozziOSPlayerTopBar: View {
+    @Environment(\.playerTabletopControls) private var tabletop
     let subtitleLayout: SubtitleControlsLayout
     let externalDisplayActive: Bool
     let pictureInPictureAvailable: Bool
@@ -839,20 +837,20 @@ private struct PlozziOSPlayerTopBar: View {
     let onClose: (() -> Void)?
 
     var body: some View {
-        HStack(alignment: .top, spacing: 12) {
+        HStack(alignment: .top, spacing: tabletop ? 8 : 12) {
             Group {
                 if let onClose {
                     PlozziOSPlayerCloseButton(action: onClose)
                 } else {
                     // The fullscreen host keeps Close mounted across player changes.
-                    Color.clear.frame(width: 44, height: 44).allowsHitTesting(false)
+                    Color.clear.frame(width: tabletop ? 64 : 44, height: tabletop ? 54 : 44).allowsHitTesting(false)
                 }
             }
             .reportSubtitleControlsFrame(in: subtitleLayout, region: .topControls)
 
             PlayerGlassControlGroup {
                 PlozziOSAirPlayRouteButton()
-                    .frame(width: 44, height: 44)
+                    .playerUtilityTile()
                     .accessibilityLabel(Text(verbatim: "AirPlay"))
 
                 if pictureInPictureAvailable {
@@ -866,7 +864,7 @@ private struct PlozziOSPlayerTopBar: View {
             }
             .reportSubtitleControlsFrame(in: subtitleLayout, region: .topControls)
 
-            Spacer(minLength: 0)
+            if !tabletop { Spacer(minLength: 0) }
             if externalDisplayActive {
                 Label("External display", systemImage: "display")
                     .font(.headline)
@@ -874,7 +872,7 @@ private struct PlozziOSPlayerTopBar: View {
             }
         }
         .foregroundStyle(.white)
-        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .frame(maxWidth: tabletop ? nil : .infinity, alignment: .topLeading)
     }
 }
 
@@ -923,6 +921,10 @@ struct PlozziOSPlayerTransport<PlaybackControls: View>: View {
     let onInteraction: () -> Void
     /// The full player bounds, not this bottom cluster's intrinsic size.
     let availableSize: CGSize
+    var tiled = false
+    var onClose: (() -> Void)?
+    var showsLevels = false
+    @Environment(\.playerTabletopControls) private var tabletop
 
     var body: some View {
         VStack(alignment: .trailing, spacing: 16) {
@@ -953,7 +955,14 @@ struct PlozziOSPlayerTransport<PlaybackControls: View>: View {
 
     private var transportControls: some View {
         VStack(spacing: 0) {
-            HStack(alignment: .bottom, spacing: 16) {
+            HStack(alignment: tiled ? .center : .bottom, spacing: tiled ? 8 : 16) {
+                if tiled {
+                    PlozziOSPlayerTopBar(
+                        subtitleLayout: viewModel.controls.subtitleLayout,
+                        externalDisplayActive: false, pictureInPictureAvailable: pictureInPictureAvailable,
+                        onTogglePictureInPicture: onTogglePictureInPicture, onClose: onClose
+                    )
+                }
                 // Episode line ABOVE the title, matching `titleBlock` on tvOS:
                 // "S1, E2 · Episode Title" reads as a qualifier of the series
                 // name, so it belongs above the thing it qualifies. This had the
@@ -976,12 +985,17 @@ struct PlozziOSPlayerTransport<PlaybackControls: View>: View {
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
                 }
+                .padding(.horizontal, tiled ? 16 : 0)
+                .frame(maxWidth: tiled ? .infinity : nil, minHeight: tiled ? 54 : nil, alignment: .leading)
+                .background {
+                    if tiled { Color.clear.playerPanelBackground(cornerRadius: 16) }
+                }
                 .reportSubtitleControlsFrame(
                     in: viewModel.controls.subtitleLayout, region: .title,
                     isVisible: !isCardOpen && !timelineOnly
                 )
 
-                Spacer(minLength: 12)
+                if !tiled { Spacer(minLength: 12) }
 
                 trackControls
                     .reportSubtitleControlsFrame(
@@ -993,12 +1007,18 @@ struct PlozziOSPlayerTransport<PlaybackControls: View>: View {
             .playerCameraSafeRow()
             .playerTouchChromeHidden(isCardOpen || timelineOnly || !showsTransport)
 
+            if tiled {
+                playbackControls
+                    .reportSubtitleControlsFrame(in: viewModel.controls.subtitleLayout, region: .centerTransport)
+                    .padding(.top, 8)
+            }
+
             PlozziOSPlayerTimeline(
                 model: viewModel.controls, displayedSeconds: displayedSeconds, isScrubbing: isScrubbing,
                 onScrubChanged: onScrubChanged, onScrubEditingChanged: onScrubEditingChanged,
                 onInteraction: onInteraction
             )
-            .frame(height: PlayerTouchLayout.timelineRowHeight)
+            .playerTimelineTile(tabletop: tabletop)
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("player-timeline")
             .reportSubtitleControlsFrame(
@@ -1032,6 +1052,7 @@ struct PlozziOSPlayerTransport<PlaybackControls: View>: View {
                 }
             )
             .playerTouchChromeHidden(timelineOnly)
+            .environment(\.tabletopLevelsEnabled, showsLevels)
 
             // Deliberately no .font / .foregroundStyle / .buttonStyle here. Those
             // travel through the environment into a Menu's POPUP content, not just

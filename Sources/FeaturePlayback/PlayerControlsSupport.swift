@@ -454,6 +454,7 @@ public struct PlayerGlassCircleSurface: View {
 /// Mobile transport uses untinted clear glass over video; tvOS keeps regular
 /// glass. Both retain the theme-aware reduced-effects fallback.
 public struct PlayerGlassCircleButtonStyle: ButtonStyle {
+    @Environment(\.playerTabletopControls) private var tabletop
     /// The button's full circular size, which is also its touch target.
     public let diameter: CGFloat
     @Environment(\.playerControlsGrouped) private var grouped
@@ -466,7 +467,12 @@ public struct PlayerGlassCircleButtonStyle: ButtonStyle {
 
     public func makeBody(configuration: Configuration) -> some View {
         Group {
-            if grouped {
+            if tabletop && diameter == 44 {
+                configuration.label
+                    .foregroundStyle(foreground)
+                    .frame(width: 64, height: 54)
+                    .playerPanelBackground(cornerRadius: 14)
+            } else if grouped {
                 label(configuration)
             } else {
                 #if os(iOS)
@@ -485,7 +491,7 @@ public struct PlayerGlassCircleButtonStyle: ButtonStyle {
                 #endif
             }
         }
-        .contentShape(RoundedRectangle(cornerRadius: grouped ? 0 : diameter / 2))
+        .contentShape(RoundedRectangle(cornerRadius: tabletop ? 14 : grouped ? 0 : diameter / 2))
         .scaleEffect(configuration.isPressed ? 0.94 : 1)
         .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
     }

@@ -214,6 +214,7 @@ private struct PlayerCameraSafeRow: ViewModifier {
 #endif
 
 public struct PlayerGlassControlGroup<Content: View>: View {
+    @Environment(\.playerTabletopControls) private var tabletop
     private let content: Content
     @Environment(\.playerUsesNativeGlass) private var nativeGlass
 
@@ -223,7 +224,9 @@ public struct PlayerGlassControlGroup<Content: View>: View {
 
     public var body: some View {
         Group {
-            if nativeGlass, #available(iOS 26.0, tvOS 26.0, *) {
+            if tabletop {
+                HStack(spacing: 8) { content }
+            } else if nativeGlass, #available(iOS 26.0, tvOS 26.0, *) {
                 #if os(iOS)
                 controls.glassEffect(.clear, in: Capsule())
                 #else

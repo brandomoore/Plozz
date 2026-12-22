@@ -483,6 +483,7 @@ public enum PlayerMoreMenu {
 }
 
 public struct PlayerMoreMenuButton: View {
+    @Environment(\.playerTabletopControls) private var tabletop
     public let model: PlayerControlsModel
     public let availability: PlayerMoreMenuAvailability
     public let presentation: PlayerMenuPresentation
@@ -536,7 +537,7 @@ public struct PlayerMoreMenuButton: View {
     }
 
     private func controls(_ sections: [PlayerMenuSection], separateTracks: Bool) -> some View {
-        HStack(spacing: 0) {
+        HStack(spacing: tabletop ? 8 : 0) {
             if layout == .consolidated {
                 PlayerNativeSectionMenu(
                     model: model, availability: availability, presentation: presentation, section: nil,
@@ -619,7 +620,7 @@ private struct PlayerNativeSectionMenu: View {
             circadian: section == nil ? model.circadian?.settings : nil,
             audio: kind == .audio || kind == .playbackOptions ? model : nil
         )
-        .frame(width: 44, height: 44)
+        .playerUtilityTile()
         .id(presentation.generation)
     }
 }

@@ -13,20 +13,27 @@ final class PlayerLayoutInteractionTests: XCTestCase {
         let volume = app.descendants(matching: .any)["tabletop-volume"].firstMatch
         XCTAssertTrue(brightness.waitForExistence(timeout: 10))
         XCTAssertLessThan(brightness.frame.maxX, volume.frame.minX)
+        let originalFrame = brightness.frame
         func point(_ y: CGFloat) -> XCUICoordinate {
             brightness.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: y))
         }
         point(0.5).press(forDuration: 0.1, thenDragTo: point(-0.6))
+        XCTAssertEqual(brightness.frame, originalFrame)
         XCTAssertEqual(brightness.value as? String, "100%")
         let closed = NSPredicate { element, _ in
             ((element as? XCUIElement)?.value as? String ?? "").isEmpty
         }
         wait(for: [expectation(for: closed, evaluatedWith: brightness)], timeout: 5)
         brightness.tap()
+        XCTAssertEqual(brightness.frame, originalFrame)
         XCTAssertNotNil(brightness.value as? String)
         point(0.25).press(forDuration: 0.1, thenDragTo: point(0.75))
         let percent = try XCTUnwrap(brightness.value as? String)
+        XCTAssertEqual(brightness.frame, originalFrame)
         XCTAssertEqual(try XCTUnwrap(Int(percent.filter(\.isNumber))), 25, accuracy: 2)
+        let volumeFrame = volume.frame
+        volume.tap()
+        XCTAssertEqual(volume.frame, volumeFrame)
     }
 
     func testVolumeBoostStaysOpenAndChecksOnlyAppliedLevels() {
