@@ -27,11 +27,15 @@ extension MacLibrary {
         homeLibraries.filter { $0.library.kind == .movie || $0.library.kind == .series }
     }
 
-    var awaitingHeroFeeds: Bool {
+    var pendingHomeFeeds: Set<HomeRowKind> {
         var loading = feeds.loadingRows
-        if !loaded && feeds.loadingRows.isEmpty { loading.formUnion([.continueWatching, .recentlyAdded, .libraries]) }
+        if !loaded && !feeds.refreshing { loading.formUnion([.continueWatching, .recentlyAdded, .libraries]) }
         if hasWatchlist, feeds.watchlist == nil, !feeds.watchlistFailed { loading.insert(.watchlist) }
-        return HomeHeroLaunchPolicy.isAwaitingSources(settings: hero.effectiveSettings, loadingRows: loading)
+        return loading
+    }
+
+    var awaitingHeroFeeds: Bool {
+        HomeHeroLaunchPolicy.isAwaitingSources(settings: hero.effectiveSettings, loadingRows: pendingHomeFeeds)
     }
 
     var macFeaturedSources: [HeroSourceKind] {

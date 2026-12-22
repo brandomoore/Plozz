@@ -183,10 +183,6 @@ final class MacHomeFeeds {
         }
         let store = completeRoster && !root.playback.trackerWatchHistory.enabled
             ? launchStore(root, accounts: accounts, request: request) : nil
-        if root.hero.effectiveSettings.isActive, heroFreshness == nil {
-            await prepareExposureHistory(in: root)
-            guard isCurrent(id, root, request) else { return }
-        }
         root.failure = nil
         var rows: Set<HomeRowKind> = [.libraries]
         if request.history { rows.insert(.continueWatching) }
@@ -196,6 +192,10 @@ final class MacHomeFeeds {
         var loader = aggregator(rows, accounts: accounts, viewer: root.viewer)
         loadingRows = root.loaded ? [] : rows
         defer { if generation == id { loadingRows = [] } }
+        if root.hero.effectiveSettings.isActive, heroFreshness == nil {
+            await prepareExposureHistory(in: root)
+            guard isCurrent(id, root, request) else { return }
+        }
         if lastVisibility == visibility { loader.previousHistory = previousHistory }
         if !root.loaded, let store {
             let cached = await HomeContentPrewarmer.shared.rows(from: store)

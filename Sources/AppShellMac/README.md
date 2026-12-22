@@ -128,6 +128,10 @@ Jellyfin offers Quick Connect or a password. Quick Connect, Plex and Silo
 show the time left in a ring beside the sign-in code. Emby Connect opens the PIN
 page in a browser or by QR; enter the code there, then choose a linked server.
 
+Home uses the shared Home row loading state. Pending rails reserve the same
+card widths and artwork shapes as loaded rails. Refreshes keep existing cards
+visible, and confirmed empty rows do not leave placeholders behind.
+
 Home and Details use the same Play or Resume button, with native Liquid
 Glass on macOS 26 and later. For a catalog-only Watchlist slide, Mac checks
 the visible title against enabled libraries using the shared HeroKit resolver.

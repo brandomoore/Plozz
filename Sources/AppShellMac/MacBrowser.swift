@@ -1040,7 +1040,8 @@ struct MacHome: View {
             $0.id == .global(.continueWatching) || $0.id == .global(.recentlyAdded) || $0.id.isUpcoming
                 || ($0.id == .global(.watchlist) && library.hasWatchlist)
                 || ($0.id == .liveTV && !library.liveTVAccounts.isEmpty)
-                || ($0.id == .libraries && !libraries.isEmpty) || $0.id.libraryKey != nil || $0.collectionSection != nil
+                || ($0.id == .libraries && (!libraries.isEmpty || library.pendingHomeFeeds.contains(.libraries)))
+                || $0.id.libraryKey != nil || $0.collectionSection != nil
                 || $0.serverRow != nil
         }
         let known = Set(available.map(\.id))
@@ -1063,8 +1064,9 @@ struct MacHome: View {
             || (library.hasWatchlist && settings.isActive && settings.isEnabled(.watchlist))
         let saved = showsSaved ? library.feeds.watchlist : nil
         let savedFailed = showsSaved && library.feeds.watchlistFailed
-        let presentations = Dictionary(library.homePresentations(saved: saved ?? [], issues: issues).map { ($0.id, $0) },
-                                       uniquingKeysWith: { first, _ in first })
+        let feeds = library.pendingHomeFeeds
+        let homeRows = library.homePresentations(saved: saved ?? [], issues: issues, loadingRows: feeds)
+        let presentations = Dictionary(homeRows.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let heroRequest = MacHeroSourceRequest(library)
         let visible = !obscured && !customizing && phase == .active
         let refreshHero = settings.isActive && visible && session.player == nil
@@ -1093,23 +1095,21 @@ struct MacHome: View {
                         let section = library.presentedRow(saved)
                         MacCustomRowResults(library: library, section: section)
                             .id(MacCustomRowRequest(library: library, section: section))
-                    } else if let presentation = presentations[row], case .releases(let releases) = presentation.source {
-                        MacCardRail(title: Text("Upcoming"), customTitle: name,
-                                    preferredWidth: appearance.style?.macWidth ?? FeaturedArtwork.releaseDesktopWidth,
-                                    browse: .page(.upcoming)) { width in
-                            ForEach(releases) { release in
-                                MacUpcomingLink(release: release, library: library, appearance: appearance).frame(width: width)
-                            }
-                        }
+                    } else if row.isUpcoming {
+                        MacUpcomingRail(library: library, source: presentations[row]?.source, name: name, appearance: appearance)
                     } else if let presentation = presentations[row], case .library(let shelf) = presentation.source,
                               let issue = shelf.issue {
                         MacHomeIssueView(library: library, issue: issue).padding(.horizontal, MacPageLayout.inset)
                     } else if row == .liveTV {
                         MacLiveRail(catalog: library.liveCatalog, name: name, style: appearance.style ?? .landscape)
                     } else if row == .libraries {
+                        let entries = library.homeLibraries
                         MacCardRail(title: Text("Libraries"), customTitle: name,
-                                    preferredWidth: (appearance.style ?? .landscape).macWidth) { width in
-                            ForEach(library.homeLibraries) { entry in
+                                    preferredWidth: (appearance.style ?? .landscape).macWidth,
+                                    loadingCard: entries.isEmpty && feeds.contains(.libraries)
+                                        ? .init(style: appearance.style ?? .landscape, showsSubtitle: !library.additional.isEmpty,
+                                                layout: .library(aspect: appearance.style?.macAspect ?? 1 / 0.6)) : nil) { width in
+                            ForEach(entries) { entry in
                                 Button { openLibrary(entry) } label: {
                                     MacLibraryCard(entry: entry, width: width, showServer: !library.additional.isEmpty,
                                                    style: appearance.style)
@@ -1117,7 +1117,7 @@ struct MacHome: View {
                             }
                         }
                     } else if let presentation = presentations[row], case let .library(shelf) = presentation.source,
-                              !shelf.section.items.isEmpty {
+                              !shelf.section.items.isEmpty || shelf.isLoading {
                         let section = shelf.section
                         let choice = choices.first { $0.id == row } ?? presentation.choice
                         let title = name.map { Text(verbatim: $0) } ?? choice.macTitle
@@ -1130,14 +1130,15 @@ struct MacHome: View {
                         } else {
                             let layout = appearance.style == nil && landscape ? HomeRowAppearance(style: .landscape) : appearance
                             MacCardRail(title: title, customTitle: nil,
-                                        preferredWidth: (layout.style ?? .poster).macWidth, browse: browse) { width in
+                                        preferredWidth: (layout.style ?? .poster).macWidth, browse: browse,
+                                        loadingCard: shelf.isLoading ? .init(style: layout.style ?? .poster, titleLogo: layout.titleLogo) : nil) { width in
                                 ForEach(section.items, id: \.stablePresentationID) { item in
                                     MacPoster(item: item, appearance: layout).frame(width: width)
                                 }
                             }
                         }
                     } else if case .global(let kind) = row, let presentation = presentations[row],
-                              case let .home(shelf) = presentation.source, !shelf.items.isEmpty {
+                              case let .home(shelf) = presentation.source, !shelf.items.isEmpty || shelf.loadingPlaceholderCount > 0 {
                         let title = name.map { Text(verbatim: $0) } ?? Text(kind.title)
                         let browse = browseAction(for: presentation, title: title)
                         if kind == .continueWatching {
@@ -1183,7 +1184,9 @@ struct MacHome: View {
                 } else if heroSlot == .placeholder {
                     EmptyView()
                 } else if !library.loaded || (titles.isEmpty && (library.shelves.loading || library.shelves.loadingServerRows || pending)) {
-                    ProgressView().frame(maxWidth: .infinity, minHeight: 300)
+                    if presentations.isEmpty && !rows.contains(.libraries) {
+                        ProgressView().frame(maxWidth: .infinity, minHeight: 300)
+                    }
                 } else if titles.isEmpty && rows.isEmpty {
                     ContentUnavailableView("Home rows are hidden", systemImage: "eye.slash")
                 } else if titles.isEmpty && !savedFailed && !rows.contains(.libraries) && !rows.contains(.liveTV)
@@ -2290,7 +2293,7 @@ struct MacContinueWatchingRail: View {
         }
         MacCardRail(title: title, customTitle: customTitle,
                     preferredWidth: (style.layout == .portrait ? CollectionSection.CardStyle.poster : .landscape).macWidth,
-                    browse: browse) { width in
+                    browse: browse, loadingCard: items.isEmpty ? .init(layout: .resume(style)) : nil) { width in
             ForEach(items, id: \.stablePresentationID) { item in
                 MacContinueWatchingCard(item: item, style: style, details: details, action: action,
                                         openDetails: { openDetails(item) }, showsCaption: captions, reservesSubtitle: reservesSubtitle)
@@ -2345,7 +2348,8 @@ struct MacRail: View {
 
     var body: some View {
         MacCardRail(title: Text(title), customTitle: customTitle, preferredWidth: (appearance.style ?? .poster).macWidth,
-                    browse: browse) { width in
+                    browse: browse, loadingCard: items.isEmpty ? .init(style: appearance.style ?? .poster,
+                        captionView: captionView, titleLogo: appearance.titleLogo) : nil) { width in
             ForEach(items, id: \.stablePresentationID) { item in
                 MacPoster(item: item, appearance: appearance, captionView: captionView).frame(width: width)
             }
@@ -2438,8 +2442,9 @@ private struct MacLiveRail: View {
 
     var body: some View {
         let channels = catalog.snapshot.channels
-        if !channels.isEmpty {
-            MacCardRail(title: Text("Live TV"), customTitle: name, preferredWidth: style.macWidth) { width in
+        if !channels.isEmpty || catalog.loading {
+            MacCardRail(title: Text("Live TV"), customTitle: name, preferredWidth: style.macWidth,
+                        loadingCard: channels.isEmpty ? .init(layout: .artwork(aspect: style.macAspect)) : nil) { width in
                 ForEach(channels) { channel in
                     Button { session.tune(channel.route) } label: {
                         MacLiveCard(channel: channel, style: style, width: width)
