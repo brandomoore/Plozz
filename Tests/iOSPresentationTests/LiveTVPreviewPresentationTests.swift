@@ -80,6 +80,13 @@ final class LiveTVPreviewPresentationTests: XCTestCase {
         let mirror = try XCTUnwrap(view.source.superview?.superview?.superview?.layer as? CAReplicatorLayer)
         let fullDepth = fade.frame.height
         let initialBlur = blur.transform.a
+        let distant = try XCTUnwrap(view.subviews.compactMap { $0 as? UIVisualEffectView }.last)
+        let ramp = try XCTUnwrap(distant.layer.mask as? CAGradientLayer)
+        let alphas = try XCTUnwrap(ramp.colors as? [CGColor]).map(\.alpha)
+        XCTAssertEqual(alphas.first, 0)
+        XCTAssertEqual(alphas.last, 1)
+        XCTAssertEqual(alphas, alphas.sorted())
+        XCTAssertGreaterThan(distant.transform.a, initialBlur)
         let picture = view.source.convert(view.source.bounds, to: view)
         view.hingeAngle = .pi * 5 / 6
         view.layoutIfNeeded()
@@ -88,6 +95,8 @@ final class LiveTVPreviewPresentationTests: XCTestCase {
         XCTAssertGreaterThan(fade.opacity, 0)
         XCTAssertLessThan(fade.opacity, 1)
         XCTAssertGreaterThan(blur.transform.a, initialBlur)
+        XCTAssertEqual(distant.frame.minY, picture.maxY, accuracy: 0.01)
+        XCTAssertEqual(distant.frame.height, fade.frame.height * 0.8, accuracy: 0.01)
         XCTAssertEqual(-mirror.instanceTransform.m22 * view.picture.height, fade.frame.height * 0.8, accuracy: 0.01)
         XCTAssertEqual(view.source.convert(view.source.bounds, to: view), picture)
         view.hingeAngle = .pi
@@ -97,6 +106,9 @@ final class LiveTVPreviewPresentationTests: XCTestCase {
         view.layoutIfNeeded()
         XCTAssertEqual(fade.frame.height, fullDepth)
         XCTAssertEqual(fade.opacity, 1)
+        view.tabletop = false
+        view.layoutIfNeeded()
+        XCTAssertNil(distant.superview)
     }
 
     func testNativeToolbarSearchEditsAndClearsTheQueryWithoutTokens() async throws {

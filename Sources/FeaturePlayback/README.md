@@ -450,7 +450,8 @@ at full row height when level gestures are enabled. Each tile shows a faint
 level that brightens on touch. Drag vertically to adjust without resizing
 the tile. Opening a menu blocks input without removing the level tiles.
 The lower pane mirrors the fitted picture without its black bars. The blurred
-reflection peaks behind the transport and fades to black before the tabs.
+reflection keeps colors distinct near the fold, diffuses farther down the
+pane and fades to black before the tabs.
 As the hinge opens toward flat, the reflection contracts toward the fold,
 softens and dims. Only the display division controls the player layout.
 Reduce Transparency leaves the lower background black. Flat

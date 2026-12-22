@@ -633,6 +633,7 @@ final class VideoPresentationView: UIView {
         var tabletop = false {
             didSet {
                 guard oldValue != tabletop else { return }
+                if !tabletop { distantBlur.removeFromSuperview() }
                 #if canImport(SwiftUI, _version: 8.0.85)
                 if #available(iOS 27.1, *) {
                     if tabletop {
@@ -684,6 +685,14 @@ final class VideoPresentationView: UIView {
         private let pictureCrop = CAShapeLayer()
         private let blur = UIVisualEffectView(effect: UIBlurEffect(style: .systemUltraThinMaterialDark))
         private let blurMask = CAShapeLayer()
+        private lazy var distantBlur: UIVisualEffectView = {
+            let view = UIVisualEffectView(effect: UIBlurEffect(style: .systemUltraThinMaterialDark))
+            let ramp = CAGradientLayer()
+            ramp.locations = [0, 0.18, 0.45, 0.8, 1]
+            ramp.colors = [CGFloat(0), 0, 0.28, 1, 1].map { UIColor.white.withAlphaComponent($0).cgColor }
+            view.layer.mask = ramp
+            return view
+        }()
         private let fade = CAGradientLayer()
         private let horizontalFade = CAGradientLayer()
         private let glow = CAGradientLayer()
@@ -692,7 +701,7 @@ final class VideoPresentationView: UIView {
         private lazy var tabletopFade: CAGradientLayer = {
             let fade = CAGradientLayer()
             fade.locations = [0, 0.06, 0.17, 0.28, 0.38, 0.52, 0.65, 0.74, 0.8, 1]
-            fade.colors = [CGFloat(0), 0.05, 0.42, 0.62, 0.58, 0.35, 0.12, 0.025, 0, 0]
+            fade.colors = [CGFloat(0), 0.08, 0.54, 0.64, 0.61, 0.4, 0.14, 0.025, 0, 0]
                 .map { UIColor.white.withAlphaComponent($0).cgColor }
             return fade
         }()
@@ -776,8 +785,9 @@ final class VideoPresentationView: UIView {
             // Compress the mirror and its feather together as the two panes approach flat.
             let openness = min(1, max(0, (hingeAngle ?? .pi / 2) / (.pi / 2) - 1))
             let depth = 1 - openness * 0.65
+            let mirrorHeight = tabletop ? bottom * 0.8 * depth : bottom
             configureReplica(replicas, horizontal: false, edge: sample.maxY,
-                             extent: tabletop ? bottom * 0.8 * depth : bottom, pictureLength: sample.height,
+                             extent: mirrorHeight, pictureLength: sample.height,
                              enabled: reflects && !lightAppearance,
                              offset: visiblePicture.maxY - sample.maxY, fitExtent: tabletop)
             configureReplica(topReplicas, horizontal: false, edge: visiblePicture.minY,
@@ -785,7 +795,7 @@ final class VideoPresentationView: UIView {
             blur.isHidden = !reflects || lightAppearance
             glow.frame = bounds
             glow.isHidden = !reflects || !lightAppearance
-            let blurScale: CGFloat = tabletop ? 1.05 + openness * 0.55 : 4
+            let blurScale: CGFloat = tabletop ? 0.72 + openness * 0.55 : 4
             blur.bounds = CGRect(x: 0, y: 0, width: bounds.width / blurScale, height: bounds.height / blurScale)
             blur.center = CGPoint(x: bounds.midX, y: bounds.midY)
             blur.transform = CGAffineTransform(scaleX: blurScale, y: blurScale)
@@ -807,11 +817,26 @@ final class VideoPresentationView: UIView {
             if tabletop {
                 tabletopFade.frame = CGRect(x: 0, y: videoSize.height, width: bounds.width, height: bottom * depth)
                 tabletopFade.opacity = Float(1 - openness * openness)
+                layoutDistantBlur(height: mirrorHeight)
             }
             surroundingVisibility.mask = tabletop ? tabletopFade : nil
             configureFade(fade, before: top, pictureLength: visiblePicture.height, after: tabletop ? 0 : bottom)
             configureFade(horizontalFade, before: left, pictureLength: visiblePicture.width, after: right)
             layer.mask = reflects ? fade : nil
+        }
+
+        // Keep nearby colors distinct, then blend in a wider blur across the fading mirror.
+        private func layoutDistantBlur(height: CGFloat) {
+            guard !blur.isHidden, height > 0 else {
+                distantBlur.removeFromSuperview()
+                return
+            }
+            if distantBlur.superview == nil { addSubview(distantBlur) }
+            let scale: CGFloat = 1.8
+            distantBlur.bounds = CGRect(x: 0, y: 0, width: bounds.width / scale, height: height / scale)
+            distantBlur.center = CGPoint(x: bounds.midX, y: videoSize.height + height / 2)
+            distantBlur.transform = CGAffineTransform(scaleX: scale, y: scale)
+            distantBlur.layer.mask?.frame = distantBlur.bounds
         }
 
         private func configureReplica(
