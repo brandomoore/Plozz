@@ -120,7 +120,8 @@ can add several owned or shared servers from one sign-in. Choosing Jellyfin,
 Emby or Silo automatically looks for nearby servers. Select a result to
 continue, or enter an address while discovery runs. [Silo discovery](../ProviderSilo/README.md)
 uses port 8090; enter a custom port or reverse proxy path manually.
-Jellyfin offers Quick Connect or a password. Emby Connect opens the PIN
+Jellyfin offers Quick Connect or a password. Quick Connect, Plex and Silo
+show the time left in a ring beside the sign-in code. Emby Connect opens the PIN
 page in a browser or by QR; enter the code there, then choose a linked server.
 
 Home and Details use the same Play or Resume button, with native Liquid

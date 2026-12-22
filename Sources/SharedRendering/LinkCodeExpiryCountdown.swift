@@ -2,6 +2,7 @@
 import SwiftUI
 
 public struct LinkCodeExpiryCountdown: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let expiresAt: Date
     let lifetime: TimeInterval
     let size: CGFloat
@@ -22,7 +23,7 @@ public struct LinkCodeExpiryCountdown: View {
             let remaining = max(0, expiresAt.timeIntervalSince(context.date))
             let fraction = lifetime > 0 ? min(1, remaining / lifetime) : 0
             let tint: Color = remaining <= 30 ? .orange : self.tint
-            #if os(iOS)
+            #if os(iOS) || os(macOS)
             let lineWidth = min(8, size / 13)
             #else
             let lineWidth: CGFloat = 8
@@ -40,22 +41,22 @@ public struct LinkCodeExpiryCountdown: View {
                         Text(Int(remaining.rounded(.up)), format: .number)
                     }
                 }
-                .font(PlozzTypography.countdown(size: size * 0.327))
-                #if os(iOS)
+                .font(.system(size: size * 0.327, weight: .semibold).monospacedDigit())
+                #if os(iOS) || os(macOS)
                 .lineLimit(1)
                 .minimumScaleFactor(0.5)
                 .padding(size / 8)
                 #endif
                 .foregroundStyle(tint)
-                #if os(iOS)
+                #if os(iOS) || os(macOS)
                 .transaction { $0.animation = nil }
                 #else
                 .contentTransition(.numericText())
                 #endif
             }
             .frame(width: size, height: size)
-            .animation(.linear(duration: 1), value: fraction)
-            .animation(.easeOut(duration: 0.3), value: tint)
+            .animation(reduceMotion ? nil : .linear(duration: 1), value: fraction)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.3), value: tint)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Code expires in \(Int(remaining.rounded(.up))) seconds")
             .accessibilityIdentifier("connection-code-countdown")

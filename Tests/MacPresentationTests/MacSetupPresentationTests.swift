@@ -3222,15 +3222,15 @@ final class MacSetupPresentationTests: XCTestCase {
                         .environment(session).padding(24)
                 }
                 try await render("Plex-\(label)", size: size, scheme: scheme, qr: link) {
-                    MacAccountPairing(code: "ABCD", url: link, expiresAt: Date().addingTimeInterval(180), method: .plex)
+                    MacAccountPairing(code: "ABCD", url: link, countdown: (Date().addingTimeInterval(180), 300), method: .plex)
                 }
                 try await render("EmbyPairing-\(label)", size: size, scheme: scheme, qr: EmbyConnectService.approvalURL,
                                  hasHeaderBack: true) {
-                    MacAccountPairing(code: "EXAMPLE", url: EmbyConnectService.approvalURL, expiresAt: nil, method: .emby)
+                    MacAccountPairing(code: "EXAMPLE", url: EmbyConnectService.approvalURL, countdown: nil, method: .emby)
                         .environment(\.macSignInBack, {})
                 }
                 try await render("SiloPairing-\(label)", size: size, scheme: scheme, qr: link, hasHeaderBack: true) {
-                    MacAccountPairing(code: "EXAMPLE", url: link, expiresAt: Date().addingTimeInterval(300),
+                    MacAccountPairing(code: "EXAMPLE", url: link, countdown: (Date().addingTimeInterval(300), 600),
                                       method: .silo(address: URL(string: "https://example.invalid/activate"), match: "Cinema"))
                         .environment(\.macSignInBack, {})
                 }

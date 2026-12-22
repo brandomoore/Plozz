@@ -86,7 +86,7 @@ struct MacSignIn: View {
         } else if let plex {
             switch plex.phase {
             case .awaitingLink(let code, let url, let expiresAt):
-                MacAccountPairing(code: code, url: url, expiresAt: expiresAt, method: .plex)
+                MacAccountPairing(code: code, url: url, countdown: (expiresAt, plex.codeLifetime), method: .plex)
                     .id(expiresAt)
             case .selectingServer(let servers):
                 MacPlexServers(servers: servers, submit: plex.selectServers)
@@ -271,7 +271,7 @@ struct MacEmbyConnect: View {
     var body: some View {
         switch model.phase {
         case .waiting(let code):
-            MacAccountPairing(code: code, url: EmbyConnectService.approvalURL, expiresAt: nil, method: .emby)
+            MacAccountPairing(code: code, url: EmbyConnectService.approvalURL, countdown: nil, method: .emby)
         case .servers(let servers) where !servers.isEmpty:
             MacProviderSheet(title: Text("Choose a server"), height: 210, provider: .emby) {
                 ForEach(servers) { server in
@@ -343,11 +343,11 @@ struct MacQuickConnect: View {
     let showPassword: () -> Void
 
     var body: some View {
-        MacProviderSheet(title: Text("Quick Connect"), height: 150, provider: .jellyfin) {
+        MacProviderSheet(title: Text("Quick Connect"), height: 112, provider: .jellyfin) {
             switch model.phase {
             case .awaitingApproval(let code, let expiresAt):
-                MacPairingCode(code: code, expiresAt: expiresAt) {
-                    Text("Enter this code in Jellyfin’s Quick Connect.").font(.headline)
+                MacPairingCode(code: code, countdown: (expiresAt, model.codeLifetime)) {
+                    Text("Enter this code in Jellyfin.")
                 }
             case .error(let message): MacSetupIssue(message: Text(message))
             default: ProgressView()
@@ -507,7 +507,7 @@ struct MacAccountPairing: View {
 
     let code: String
     let url: URL
-    let expiresAt: Date?
+    let countdown: (expiresAt: Date, lifetime: TimeInterval)?
     let method: Method
     @Environment(\.openURL) private var openURL
     @State private var browserFailed = false
@@ -526,13 +526,14 @@ struct MacAccountPairing: View {
                 VStack(spacing: 12) {
                     Text(method.provider == .emby ? "Enter this code at" : method.address == nil ? "Sign-in code" : "Or enter a code at")
                         .font(.headline)
-                    MacPairingCode(code: code, expiresAt: expiresAt, minimumHeight: 168) {
+                    MacPairingCode(code: code, countdown: countdown) {
                         if let address = method.address {
                             Text(verbatim: address)
                                 .font(method.provider == .silo ? .headline : .title2.bold())
                                 .textSelection(.enabled)
                         }
                     }
+                    .frame(minHeight: 168)
                 }.frame(maxWidth: .infinity)
             }
             if case .silo(_, let match) = method, !match.isEmpty {
@@ -554,31 +555,32 @@ struct MacAccountPairing: View {
 
 private struct MacPairingCode<Instruction: View>: View {
     let code: String
-    let expiresAt: Date?
-    var minimumHeight: CGFloat = 128
+    let countdown: (expiresAt: Date, lifetime: TimeInterval)?
     @ViewBuilder let instruction: Instruction
     @Environment(\.themePalette) private var palette
 
     var body: some View {
-        VStack(spacing: 12) {
+        VStack(spacing: 16) {
             instruction
-            Text(verbatim: code)
-                .font(.largeTitle.bold().monospaced())
-                .tracking(5).lineLimit(1).minimumScaleFactor(0.6)
-                .textSelection(.enabled).speechSpellsOutCharacters()
-                .accessibilityIdentifier("provider-pairing-code")
-            if let expiresAt {
-                let now = Date()
-                let timer = Text(timerInterval: now...max(now, expiresAt), countsDown: true)
-                Text("Expires in \(timer)").monospacedDigit().foregroundStyle(palette.secondaryText)
-            } else {
+            HStack(spacing: 16) {
+                Text(verbatim: code)
+                    .font(.largeTitle.bold().monospaced())
+                    .tracking(5).lineLimit(1).minimumScaleFactor(0.6)
+                    .textSelection(.enabled).speechSpellsOutCharacters()
+                    .accessibilityIdentifier("provider-pairing-code")
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 8)
+                    .background(palette.fillSubtle, in: CardGeometry.content)
+                if let countdown {
+                    LinkCodeExpiryCountdown(expiresAt: countdown.expiresAt, lifetime: countdown.lifetime,
+                                            size: 44, showsMinutes: true, tint: palette.secondaryText)
+                }
+            }
+            if countdown == nil {
                 Text("Waiting for approval…").foregroundStyle(palette.secondaryText)
             }
         }
         .multilineTextAlignment(.center)
-        .padding()
-        .frame(maxWidth: .infinity, minHeight: minimumHeight)
-        .background(palette.cardSurface, in: CardGeometry.card)
     }
 }
 
@@ -727,7 +729,7 @@ struct MacSiloForm: View {
         let title = Text(verbatim: ProviderKind.silo.displayName)
         switch model.phase {
         case .pairing(let code, let match, let url, let expiresAt):
-            MacAccountPairing(code: code, url: url, expiresAt: expiresAt,
+            MacAccountPairing(code: code, url: url, countdown: (expiresAt, model.codeLifetime),
                               method: .silo(address: model.verificationURL, match: match))
                 .id(expiresAt)
         case .profiles(let profiles):
