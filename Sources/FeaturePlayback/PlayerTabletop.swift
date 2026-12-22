@@ -6,22 +6,25 @@ public struct PlayerTabletop: Equatable {
     public var isActive: Bool { reflectionHeight > 0 }
     public let controlsInset: CGFloat
     public let reflectionHeight: CGFloat
+    let horizontalFoldY: CGFloat?
 
-    public init(size: CGSize = .zero, division: CGRect? = nil) {
+    public init(size: CGSize = .zero, division: CGRect? = nil, isActive: Bool = true) {
         guard let division, division.width > division.height,
               division.minY > 0, division.maxY < size.height,
               division.minX <= 0, division.maxX >= size.width else {
             controlsInset = 0
             reflectionHeight = 0
+            horizontalFoldY = nil
             return
         }
-        controlsInset = division.maxY
-        reflectionHeight = size.height - division.midY
+        horizontalFoldY = division.midY
+        controlsInset = isActive ? division.maxY : 0
+        reflectionHeight = isActive ? size.height - division.midY : 0
     }
 }
 
 extension EnvironmentValues {
-    @Entry var playerTabletopReflection: CGFloat = 0
+    @Entry var playerTabletopLayout = PlayerTabletop()
     @Entry var tabletopRoutesWidth: CGFloat = 0
 }
 
@@ -42,7 +45,7 @@ public extension View {
     }
 
     func tabletopPicture(_ layout: PlayerTabletop) -> some View {
-        environment(\.playerTabletopReflection, layout.reflectionHeight)
+        environment(\.playerTabletopLayout, layout)
             .padding(.bottom, layout.reflectionHeight)
             .ignoresSafeArea(edges: layout.reflectionHeight > 0 ? .all : [])
     }
@@ -69,8 +72,10 @@ public extension View {
             self.background {
                 Color.clear
                     .onGeometryChange(for: PlayerTabletop.self) { geometry in
-                        // Only active divisions count. A flat display and a vertical book fold stay fullscreen.
-                        PlayerTabletop(size: geometry.size, division: geometry.reservedRegions(kind: .division).first?.frame)
+                        // Observe the hinge before activation, but only an active division moves controls.
+                        let division = geometry.reservedRegions(kind: .division, options: .includeInactive).first
+                        return PlayerTabletop(size: geometry.size, division: division?.frame,
+                                              isActive: division?.isActive == true)
                     } action: { layout.wrappedValue = $0 }
                     .ignoresSafeArea()
             }

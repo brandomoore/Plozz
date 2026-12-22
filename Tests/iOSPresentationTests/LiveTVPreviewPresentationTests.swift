@@ -19,9 +19,44 @@ final class LiveTVPreviewPresentationTests: XCTestCase {
         let layout = PlayerTabletop(size: size, division: fold)
         XCTAssertEqual(size.height - layout.reflectionHeight, fold.midY)
         XCTAssertEqual(layout.controlsInset, fold.maxY)
+        let flat = PlayerTabletop(size: size, division: CGRect(x: 0, y: 475, width: 669, height: 0), isActive: false)
+        XCTAssertEqual(flat.horizontalFoldY, 475)
+        XCTAssertFalse(flat.isActive)
+        XCTAssertEqual(flat.controlsInset, 0)
         XCTAssertEqual(PlayerTabletop(size: size), PlayerTabletop())
         XCTAssertEqual(PlayerTabletop(size: size, division: CGRect(x: 320, y: 0, width: 29, height: 951)), PlayerTabletop())
         XCTAssertEqual(PlayerTabletop(size: size, division: fold.offsetBy(dx: 0, dy: 500)), PlayerTabletop())
+    }
+
+    func testFoldingRevealsMirrorBeforeLayoutChangesWithoutCoveringVideo() throws {
+        let view = VideoPresentationView.VideoPreviewReflectionView(frame: CGRect(x: 0, y: 0, width: 660, height: 940))
+        view.videoSize = view.bounds.size
+        view.picture = CGRect(x: 0, y: 332, width: 660, height: 276)
+        view.horizontalFoldY = 470
+        view.hingeAngle = .pi
+        view.layoutIfNeeded()
+        XCTAssertNil(view.mirror.superlayer)
+        var activity: [Bool] = []
+        view.onMirrorActivityChange = { [weak view] in
+            guard let view else { return }
+            activity.append(view.showsMirror)
+            view.updateDarkReflection(isActive: view.showsMirror)
+        }
+        view.hingeAngle = 165 * .pi / 180
+        view.layoutIfNeeded()
+        let surroundings = try XCTUnwrap(view.layer.mask?.mask?.mask?.sublayers?.first)
+        XCTAssertNil(surroundings.animation(forKey: "visibility"))
+        XCTAssertEqual(surroundings.opacity, 1)
+        XCTAssertEqual(view.mirror.frame.minY, view.picture.maxY, accuracy: 0.01)
+        let firstHeight = view.mirror.frame.height
+        view.hingeAngle = 145 * .pi / 180
+        view.layoutIfNeeded()
+        XCTAssertGreaterThan(view.mirror.frame.height, firstHeight)
+        XCTAssertEqual(view.source.frame, view.bounds)
+        view.hingeAngle = .pi
+        view.layoutIfNeeded()
+        XCTAssertNil(view.mirror.superlayer)
+        XCTAssertEqual(activity, [true, false])
     }
 
     func testTabletopReflectionCoversTheGlowWithoutLetterboxingAndFadesBeforeTabs() throws {
@@ -79,12 +114,17 @@ final class LiveTVPreviewPresentationTests: XCTestCase {
         let fullDepth = fade.frame.height
         let ramp = try XCTUnwrap(mirror.sublayers?.first?.mask as? CAGradientLayer)
         let alphas = try XCTUnwrap(ramp.colors as? [CGColor]).map(\.alpha)
-        XCTAssertEqual(alphas.first, 0)
+        XCTAssertEqual(alphas.first, 1)
         XCTAssertEqual(alphas.last, 1)
-        XCTAssertEqual(alphas, alphas.sorted())
+        XCTAssertEqual(alphas.min(), 0)
         XCTAssertGreaterThan(ramp.startPoint.y, ramp.endPoint.y)
         let picture = view.source.convert(view.source.bounds, to: view)
         let uprightHeight = mirror.frame.height
+        view.hingeAngle = .pi / 3
+        view.layoutIfNeeded()
+        XCTAssertGreaterThan(mirror.frame.height, uprightHeight)
+        XCTAssertGreaterThan(fade.frame.height, fullDepth)
+        XCTAssertEqual(fade.opacity, 1)
         view.hingeAngle = 128 * .pi / 180
         view.layoutIfNeeded()
         XCTAssertGreaterThan(mirror.frame.height, fullDepth * 0.9)
@@ -96,7 +136,8 @@ final class LiveTVPreviewPresentationTests: XCTestCase {
         XCTAssertEqual(fade.frame.minY, 470)
         XCTAssertGreaterThan(fade.opacity, 0)
         XCTAssertLessThan(fade.opacity, 1)
-        XCTAssertGreaterThan(try XCTUnwrap((ramp.colors as? [CGColor])?.first).alpha, 0)
+        let flattenedBlur = try XCTUnwrap(ramp.colors as? [CGColor]).map(\.alpha)
+        XCTAssertGreaterThan(try XCTUnwrap(flattenedBlur.min()), 0)
         XCTAssertEqual(mirror.frame.minY, picture.maxY, accuracy: 0.01)
         XCTAssertLessThan(mirror.frame.height, partiallyOpenHeight)
         XCTAssertGreaterThan(mirror.frame.height, fade.frame.height * 0.8)

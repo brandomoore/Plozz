@@ -169,7 +169,7 @@ actor VideoPreviewColorWorker {
             context.createCGImage(small.applyingGaussianBlur(sigma: radius), from: bounds,
                                   format: .RGBA8, colorSpace: colorSpace)
         }
-        guard let near = blurred(3), !Task.isCancelled, let far = blurred(8) else { return nil }
+        guard let near = blurred(3), !Task.isCancelled, let far = blurred(10) else { return nil }
         return Mirror(near: near, far: far)
     }
 

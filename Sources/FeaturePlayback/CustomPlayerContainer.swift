@@ -132,8 +132,9 @@ struct CustomPlayerContainer: UIViewControllerRepresentable {
         if showsSharedControls { controller.autoHideMode = autoHideMode }
         controller.fitsInsideSafeArea = fitsInsideSafeArea
         #if os(iOS)
-        let height = context.environment.playerTabletopReflection
-        controller.videoPresentation.updateReflection(height: height, tabletop: height > 0)
+        let layout = context.environment.playerTabletopLayout
+        controller.videoPresentation.updateReflection(height: layout.reflectionHeight, tabletop: layout.isActive,
+                                                     horizontalFoldY: layout.horizontalFoldY)
         #endif
     }
 
@@ -147,7 +148,7 @@ struct CustomPlayerContainer: UIViewControllerRepresentable {
 /// can initialize before playback reaches `.ready`.
 struct VideoSurfaceContainer: UIViewRepresentable {
     #if os(iOS)
-    @Environment(\.playerTabletopReflection) private var tabletopHeight
+    @Environment(\.playerTabletopLayout) private var tabletop
     #endif
     @Environment(\.layoutDirection) private var layoutDirection
     @Environment(\.playbackReflectionColorScheme) private var reflectionColorScheme
@@ -168,8 +169,9 @@ struct VideoSurfaceContainer: UIViewRepresentable {
     private func updateReflection(_ view: VideoPresentationView) {
         view.ambientMode = ambientMode
         #if os(iOS)
-        if tabletopHeight > 0 {
-            view.updateReflection(height: tabletopHeight, isActive: reflectionIsActive, tabletop: true)
+        if tabletop.horizontalFoldY != nil {
+            view.updateReflection(height: tabletop.reflectionHeight, isActive: reflectionIsActive,
+                                  tabletop: tabletop.isActive, horizontalFoldY: tabletop.horizontalFoldY)
             return
         }
         #endif

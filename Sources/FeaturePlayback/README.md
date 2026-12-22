@@ -451,11 +451,13 @@ level that brightens on touch. Drag vertically to adjust without resizing
 the tile. Opening a menu blocks input without removing the level tiles.
 The lower pane mirrors a small copy of the current decoder frame without
 adding a material tint or boosting saturation. The blurred
-reflection keeps colors distinct near the fold, diffuses farther down the
-pane and fades to black before the tabs. The image extends past the fade
+reflection keeps colors distinct in the middle and diffuses at both edges
+as it fades into black. The image extends past the fade
 so the whole frame isn't compressed into the visible glow.
-As the hinge opens toward flat, the reflection contracts toward the fold,
-softens and dims. Only the display division controls the player layout.
+While folding, the mirror can appear in unused space below the picture
+before the horizontal division activates. It extends farther as the hinge
+closes past 90 degrees and contracts, softens and dims toward flat.
+Only the active display division moves the picture and controls.
 Reduce Transparency leaves the lower background black. Flat
 and book layouts, inline previews and external displays keep their usual layout.
 
