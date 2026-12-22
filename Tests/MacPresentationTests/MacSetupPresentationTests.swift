@@ -282,6 +282,25 @@ final class MacSetupPresentationTests: XCTestCase {
         }
     }
 
+    func testProfileNavigationCirclesMatchHeroHeight() throws {
+        for back in [true, false] {
+            let host = NSHostingView(rootView: MacProfileNavigationButton(back: back) {}
+                .frame(width: 100, height: 100).background(Color.black)
+                .environment(\.themePalette, .dark).environment(\.colorScheme, .dark))
+            let window = offscreenWindow(size: .init(width: 100, height: 100))
+            window.contentView = host
+            window.orderBack(nil)
+            defer { window.close() }
+            let image = try renderedShelf(host)
+            let scale = CGFloat(image.pixelsWide) / host.bounds.width
+            let bezel = try (0..<image.pixelsWide).filter { x in
+                let pixel = try XCTUnwrap(image.colorAt(x: x, y: image.pixelsHigh / 2)?.usingColorSpace(.sRGB))
+                return pixel.brightnessComponent > 0.04
+            }
+            XCTAssertEqual(CGFloat(bezel.count) / scale, MacPageLayout.headerHeight, accuracy: 1)
+        }
+    }
+
     func testProfileChooserKeepsRoundAvatarsAndPINWithoutOnboardingBranding() async throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

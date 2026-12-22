@@ -435,7 +435,7 @@ struct MacProviderSheet<Content: View, Actions: View>: View {
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .center)
-                .controlSize(.large)
+                .macPageControl()
             }
         }
         .controlSize(.regular)
@@ -455,8 +455,7 @@ private struct MacProviderPrimary: ViewModifier {
     func body(content: Content) -> some View {
         content.buttonStyle(.borderedProminent)
             .tint(palette.accent)
-            .controlSize(.large)
-            .font(.headline)
+            .macPageControl()
     }
 }
 

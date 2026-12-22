@@ -71,6 +71,7 @@ struct MacNewProfile: View {
                 .keyboardShortcut(.defaultAction)
                 .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
+            .macPageControl()
         }
         .padding(20).frame(width: 480, height: 400)
     }
@@ -176,6 +177,7 @@ struct MacProfileManagement: View {
                 if failed { Text("Couldn’t open your accounts.") }
                 else { ProgressView() }
                 Button("Close") { dismiss() }.keyboardShortcut(.cancelAction)
+                    .macPageControl()
             }
         }
         .padding(20).frame(width: 510, height: 560)
@@ -303,7 +305,7 @@ private struct MacProfileDraft<HouseholdActions: View>: View {
                                kids == edit.profile.isKids && libraryChanges.isEmpty))
             }
         }
-        .controlSize(.large).buttonBorderShape(.capsule)
+        .macPageControl()
     }
 
     private func save() {
@@ -479,7 +481,7 @@ private struct MacPlexProfilePicker: View {
             Text("Plex Home").font(.title2.bold())
             if failed {
                 Text("Couldn’t load profiles.")
-                Button("Retry") { retry += 1 }
+                Button("Retry") { retry += 1 }.macPageControl()
             } else if let users {
                 if users.isEmpty { Text("No other profiles.") }
                 else {
@@ -489,6 +491,7 @@ private struct MacPlexProfilePicker: View {
                 }
             } else { ProgressView() }
             Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                .macPageControl()
         }
         .padding(20).frame(width: 416)
         .macSheetSurface()

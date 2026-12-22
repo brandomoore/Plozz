@@ -170,8 +170,10 @@ a background library index. Disabling a library removes its matches.
 
 Browse pages use `MacPageHeader` inside their scroll view. `MacPageLayout`
 aligns titles, grids, lists and rail artwork to the same 48-point inset,
-leaving room for the previous-page arrow. Browse actions use the hero's
-control size. The header keeps actions together and moves them below
+leaving room for the previous-page arrow. Use `macPageControl()` for main
+actions and navigation, including setup, sign-in and profile prompts. They
+share the hero's 36-point control size; inline controls and Settings rows
+can stay compact. The header keeps actions together and moves them below
 the title when space is tight. Use `macRailHeading()` for
 sections within a page. Full-bleed heroes keep their artwork edge to edge.
 Hero facts and badges use the available width independently of the synopsis.

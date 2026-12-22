@@ -73,7 +73,7 @@ struct MacCloudOnboarding: View {
                 } else {
                     Button("Enable iCloud Sync") { cloud.setEnabled(true) }.macProviderPrimary()
                 }
-            }.controlSize(.large)
+            }.macPageControl()
             Text("You can change this in Settings.").foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -104,6 +104,7 @@ struct MacCloudRestoration: View {
                     Button("Set up manually", action: cloud.manualSetup)
                     if phase == .unavailable { Button("Retry", action: cloud.retryRestoration).macProviderPrimary() }
                 }
+                .macPageControl()
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)

@@ -247,7 +247,7 @@ struct MacOfflineDetail: View {
                     if (item.resumePosition ?? 0) > 0 {
                         Button("Start Over") { play(version, restart: true) }
                     }
-                }.controlSize(.large).buttonBorderShape(.capsule)
+                }.macPageControl()
                 if !session.spoilers.shouldHideText(for: item), let overview = item.overview {
                     Text(verbatim: overview)
                 }

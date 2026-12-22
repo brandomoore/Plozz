@@ -174,7 +174,7 @@ struct MacPlexUnlock: View {
             if !running && request.choices.isEmpty {
                 Button(challenge == nil ? "Retry" : "Unlock") { running = true }
                     .keyboardShortcut(.defaultAction)
-                    .controlSize(.large)
+                    .macPageControl()
                     .disabled(challenge != nil && !ProfileLock.isValidPIN(pin))
             }
         }

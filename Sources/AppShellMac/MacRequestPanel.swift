@@ -439,7 +439,7 @@ private struct MacSeasonRequestSheet: View {
                 .accessibilityIdentifier("requests-refresh")
                 Button("Close", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
             }
-            .controlSize(.large).buttonBorderShape(.capsule)
+            .macPageControl()
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     if state.refreshFailed {

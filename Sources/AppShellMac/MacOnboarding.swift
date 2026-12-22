@@ -181,6 +181,7 @@ struct MacWelcome: View {
             if session.store == nil {
                 MacWelcomeHeader(compact: compact)
                 Button("Retry", action: session.restore)
+                    .macPageControl()
             } else if session.viewer == nil {
                 MacSetupProfiles(width: width)
             } else {
@@ -198,6 +199,7 @@ struct MacWelcome: View {
                         Button("Add Profile") { addingProfile = true }
                         Button("Manage Profiles") { managingProfiles = true }
                     }
+                    .macPageControl()
                     MacPendingServers(session: session)
                     MacProviderChoices { provider in
                         session.initialProvider = provider
@@ -208,9 +210,10 @@ struct MacWelcome: View {
                             session.setupInvitations.present(.open, in: session, fromSettings: false)
                         }
                         .disabled(!session.canPresentDeviceSetup)
+                        .macPageControl()
                     }
                     Button("Open File", systemImage: "folder") { session.importing = true }
-                        .buttonBorderShape(.capsule)
+                        .macPageControl()
                 } else {
                     Text("No libraries available.")
                 }
@@ -571,6 +574,7 @@ struct MacFirstRun: View {
             if paused {
                 MacSetupProfiles(width: width)
                 Button("Open File", systemImage: "folder") { session.importing = true }
+                    .macPageControl()
             } else {
                 switch viewer.step {
                 case .details:
@@ -598,6 +602,7 @@ struct MacFirstRun: View {
                             Button("Not Now") { move(.theme) }
                         }
                     }
+                    .macPageControl()
                 case .libraries:
                     Text("Choose libraries").font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
                     if let library = session.library {
@@ -628,6 +633,7 @@ struct MacFirstRun: View {
                         Button("Back") { move(.source) }.keyboardShortcut("[")
                         Button("Continue") { move(.theme) }.macProviderPrimary()
                     }
+                    .macPageControl()
                 case .theme:
                     Text("Theme for this profile").font(.largeTitle.bold())
                         .multilineTextAlignment(.center).accessibilityAddTraits(.isHeader)
@@ -636,7 +642,7 @@ struct MacFirstRun: View {
                         Button("Back") { move(session.library == nil ? .source : .libraries) }.keyboardShortcut("[")
                         Button("Continue") { move(.lockOffer) }.macProviderPrimary()
                     }
-                    .buttonBorderShape(.roundedRectangle(radius: 12))
+                    .macPageControl()
                 case .lockOffer:
                     VStack(spacing: 12) {
                         MacProfileAvatar(profile: profile, size: 88, photo: session.portraits[profile])
@@ -657,6 +663,7 @@ struct MacFirstRun: View {
                             Button("Continue") { move(nil) }.macProviderPrimary()
                         }
                     }
+                    .macPageControl()
                 default: EmptyView()
                 }
                 if profile.lock != nil || profile.id != ProfileStore.defaultProfileID || session.selectableProfiles.count > 1 {
@@ -753,7 +760,7 @@ struct MacProfileEditor: View {
                 .macProviderPrimary()
                 .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 .accessibilityIdentifier("profile-save")
-            }.controlSize(.large)
+            }.macPageControl()
         }
         .defaultFocus($nameFocused, true)
         .tint(palette.accent)

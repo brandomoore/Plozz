@@ -3045,13 +3045,15 @@ struct MacProfileNavigationButton: View {
 
     var body: some View {
         Button(role: .cancel, action: action) {
-            Label(back ? "Back" : "Close", systemImage: back ? "chevron.backward" : "xmark")
+            Image(systemName: back ? "chevron.backward" : "xmark")
+                .frame(width: 16, height: 16)
         }
-        .labelStyle(.iconOnly)
+        .accessibilityLabel(back ? "Back" : "Close")
         .help(back ? "Back" : "Close")
         .buttonStyle(.bordered)
         .buttonBorderShape(.circle)
-        .controlSize(.large)
+        .imageScale(.large)
+        .macPageControl()
         .keyboardShortcut(.cancelAction)
         .padding(16)
     }
@@ -3164,7 +3166,7 @@ struct MacProfilePIN: View {
                     .disabled(submitting || (editing && !ProfileLock.isValidPIN(currentPIN)) ||
                               (!removing && (!ProfileLock.isValidPIN(pin) || (request == nil && pin != confirmation))))
             }
-            .controlSize(.large)
+            .macPageControl()
         }
         .textFieldStyle(.roundedBorder).controlSize(.regular)
         .padding(24).frame(width: 360)

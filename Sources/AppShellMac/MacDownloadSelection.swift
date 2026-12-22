@@ -394,7 +394,7 @@ struct MacSeriesDownloadsSheet: View {
                 if request != nil { ProgressView().controlSize(.small) }
                 Button("Close", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
             }
-            .controlSize(.large).buttonBorderShape(.capsule)
+            .macPageControl()
             if authorized {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
@@ -617,7 +617,7 @@ struct MacDownloadPicker: View {
                     }
                 }
             }
-            .controlSize(.large).buttonBorderShape(.capsule)
+            .macPageControl()
             if let focusedEpisode {
                 versions(focusedEpisode)
             } else {
@@ -667,7 +667,7 @@ struct MacDownloadPicker: View {
                         .disabled(selection.selectedIDs.isEmpty || session.switchingProfile)
                 }
             }
-            .controlSize(.large)
+            .macPageControl()
         }
         .padding(20)
         .frame(width: 540, height: isBulk || (selection.episodes.first?.options.count ?? 0) > 2 ? 500 : 372)
