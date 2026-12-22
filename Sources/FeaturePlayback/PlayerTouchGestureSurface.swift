@@ -488,7 +488,7 @@ struct PlayerTouchGestureFeedbackContent: View {
     }
 }
 
-private struct PlayerTouchLevelMeter: View {
+struct PlayerTouchLevelMeter: View {
     static let height: CGFloat = 156
     static let maximumStretch: CGFloat = 20
     let kind: PlayerTouchLevel
@@ -498,10 +498,11 @@ private struct PlayerTouchLevelMeter: View {
     let isDirectInteraction: Bool
     let reduceMotion: Bool
     let onFrameChange: (CGRect) -> Void
+    var trackHeight = Self.height
 
     var body: some View {
         let stretch = reduceMotion ? 0 : Self.maximumStretch * (overshoot / (abs(overshoot) + 80))
-        let height = Self.height + abs(stretch)
+        let height = trackHeight + abs(stretch)
         let width: Double = isDirectInteraction ? 44 : 32
         ZStack(alignment: .bottom) {
             PlayerScrubTrackSurface(height: height)
@@ -513,11 +514,11 @@ private struct PlayerTouchLevelMeter: View {
                     Rectangle().frame(height: height * value)
                 }
         }
-        .frame(width: width * Self.height / height, height: height)
+        .frame(width: width * trackHeight / height, height: height)
         .clipShape(Capsule())
         .offset(y: -stretch / 2)
-        .frame(width: width, height: Self.height)
-        .frame(width: 44, height: Self.height, alignment: kind == .brightness ? .leading : .trailing)
+        .frame(width: width, height: trackHeight)
+        .frame(width: 44, height: trackHeight, alignment: kind == .brightness ? .leading : .trailing)
         .animation(
             .spring(response: 0.35, dampingFraction: 0.72),
             value: animationPhase

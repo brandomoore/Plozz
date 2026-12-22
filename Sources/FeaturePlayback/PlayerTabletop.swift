@@ -1,0 +1,90 @@
+#if os(iOS)
+import SwiftUI
+import CoreUI
+
+public struct PlayerTabletop: Equatable {
+    public var isActive: Bool { reflectionHeight > 0 }
+    public let controlsInset: CGFloat
+    public let reflectionHeight: CGFloat
+
+    public init(size: CGSize = .zero, division: CGRect? = nil) {
+        guard let division, division.width > division.height,
+              division.minY > 0, division.maxY < size.height,
+              division.minX <= 0, division.maxX >= size.width else {
+            controlsInset = 0
+            reflectionHeight = 0
+            return
+        }
+        controlsInset = division.maxY
+        reflectionHeight = size.height - division.midY
+    }
+}
+
+extension EnvironmentValues {
+    @Entry var playerTabletopReflection: CGFloat = 0
+}
+
+public extension View {
+    func tabletopPicture(_ layout: PlayerTabletop) -> some View {
+        environment(\.playerTabletopReflection, layout.reflectionHeight)
+            .padding(.bottom, layout.reflectionHeight)
+            .ignoresSafeArea(edges: layout.reflectionHeight > 0 ? .all : [])
+    }
+
+    func tabletopControls(_ layout: PlayerTabletop) -> some View {
+        environment(\.playerTabletopControls, layout.isActive)
+            .padding(.top, layout.controlsInset)
+            .ignoresSafeArea(edges: layout.controlsInset > 0 ? .all : [])
+    }
+
+    @ViewBuilder
+    func playerTransportButton(diameter: CGFloat, tiled: Bool) -> some View {
+        if tiled {
+            buttonStyle(PlayerTabletopButtonStyle())
+        } else {
+            buttonStyle(PlayerGlassCircleButtonStyle(diameter: diameter))
+        }
+    }
+
+    @ViewBuilder
+    func observePlayerTabletop(_ layout: Binding<PlayerTabletop>) -> some View {
+        #if canImport(SwiftUI, _version: 8.0.85)
+        if #available(iOS 27.1, *) {
+            self.background {
+                Color.clear
+                    .onGeometryChange(for: PlayerTabletop.self) { geometry in
+                        // Only active divisions count. A flat display and a vertical book fold stay fullscreen.
+                        PlayerTabletop(size: geometry.size, division: geometry.reservedRegions(kind: .division).first?.frame)
+                    } action: { layout.wrappedValue = $0 }
+                    .ignoresSafeArea()
+            }
+        } else {
+            self
+        }
+        #else
+        self
+        #endif
+    }
+}
+
+public struct PlayerTabletopButtonStyle: ButtonStyle {
+    @Environment(\.playerControlForeground) private var foreground
+    @Environment(\.playerUsesNativeGlass) private var nativeGlass
+
+    public init() {}
+
+    public func makeBody(configuration: Configuration) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
+        let label = configuration.label
+            .foregroundStyle(foreground)
+            .frame(maxWidth: .infinity, minHeight: 44, maxHeight: .infinity)
+            .contentShape(shape)
+        if nativeGlass, #available(iOS 26, *) {
+            label.glassEffect(.regular.interactive(), in: shape)
+        } else {
+            label.plozzFrostedBackground(shape).plozzFrostedBorder(shape)
+                .opacity(configuration.isPressed ? 0.65 : 1)
+        }
+    }
+}
+#endif

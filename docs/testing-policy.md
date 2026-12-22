@@ -938,6 +938,12 @@ in the test host's `Documents/player-capture.mp4` and add `--capture-open-movie`
 to `--video`. Omit `--live-player` for the main player. Credit the film and
 its [CC BY 3.0 license](https://creativecommons.org/licenses/by/3.0/) with the captures.
 
+For tabletop playback, select Partially Open in Device Hub and rotate the
+inner display to portrait. Use `--player-layout-fixture --tabletop-player`
+with `--capture-open-movie` for a muted widescreen excerpt or without it for
+the bundled 4:3 clip. Capture `--display=3`. Check both with controls hidden
+and revealed, then unfold to verify the original fullscreen layout returns.
+
 The `PlozziOSPresentationTests` scheme supplies a separate iOS app scene for
 native Form/picker and sheet rendering. Run it on an explicitly owned iOS
 simulator under the shared build lease, with a lane-private package workspace

@@ -50,6 +50,7 @@ enum LiveChannelCardTab: Hashable, CaseIterable {
 /// card. Channels change on the remote's Channel Up / Down buttons, handled by
 /// the player rather than here.
 struct LiveChannelOverlay: View {
+    @Environment(\.playerTabletopControls) private var tabletop
     let title: String // l10n:content — provider-supplied channel name
     let logoURL: URL?
     let plozzChannelID: String?
@@ -132,6 +133,7 @@ struct LiveChannelOverlay: View {
     @State private var playbackScreen: PlayerControls.PlaybackScreen = .options
     @State private var audioScreen: PlayerControls.AudioScreen = .options
     #if os(iOS)
+    @Environment(\.tabletopLevelsEnabled) private var tabletopLevelsEnabled
     private enum MobileSheet: String, Identifiable {
         case zoom, subtitles, audioSync
         var id: Self { self }
@@ -1476,7 +1478,7 @@ extension LiveChannelOverlay {
                     .ignoresSafeArea()
                     .onTapGesture(perform: backgroundTapped)
             }
-            touchScrim
+            if !tabletop { touchScrim }
             ZStack(alignment: .top) {
                 // Measured as a sibling so it is the same box the menu layer is
                 // laid out in (VOD transport rule 1).
@@ -1490,13 +1492,21 @@ extension LiveChannelOverlay {
                     topBar
                         .playerCameraSafeRow()
                         .playerTouchChromeHidden(touchChromeHidden)
-                    Spacer(minLength: 0)
+                    if tabletop && !cardOpen && openMenu == nil && !touchChromeHidden {
+                        centerTransport
+                            .tabletopLevels(enabled: tabletopLevelsEnabled)
+                            .padding(.horizontal, Self.horizontalMargin)
+                            .reportSubtitleControlsFrame(in: tracks.subtitles.controlsLayout, region: .centerTransport)
+                            .padding(.vertical, 10)
+                    } else {
+                        Spacer(minLength: 0)
+                    }
                     touchBottomCluster
                 }
                 menuLayer
             }
             .modifier(PlayerTouchChromePadding(clearsCameraByRow: true))
-            if !cardOpen, openMenu == nil {
+            if !tabletop, !cardOpen, openMenu == nil {
                 centerTransport
                     .reportSubtitleControlsFrame(
                         in: tracks.subtitles.controlsLayout, region: .centerTransport, isVisible: !touchChromeHidden
@@ -1582,7 +1592,7 @@ extension LiveChannelOverlay {
 
     /// VOD's skip · play · skip, as channel down · play / pause · channel up.
     private var centerTransport: some View {
-        HStack(spacing: compactTransport ? 20 : PlayerTouchLayout.transportSpacing(in: touchViewportSize)) {
+        HStack(spacing: tabletop ? 10 : compactTransport ? 20 : PlayerTouchLayout.transportSpacing(in: touchViewportSize)) {
             touchStepButton(forward: false)
 
             playPauseButton
@@ -1612,7 +1622,7 @@ extension LiveChannelOverlay {
             .font(.system(size: compactTransport ? 24 : 34))
         }
         .disabled(input.isArchive && seekWindowSeconds == nil)
-        .buttonStyle(PlayerGlassCircleButtonStyle(diameter: compactTransport ? 44 : PlayerTouchLayout.skipDiameter))
+        .playerTransportButton(diameter: compactTransport ? 44 : PlayerTouchLayout.skipDiameter, tiled: tabletop)
         .accessibilityIdentifier(forward ? "live-channel-next" : "live-channel-previous")
     }
 
@@ -1645,7 +1655,7 @@ extension LiveChannelOverlay {
             .labelStyle(.iconOnly)
             .font(.system(size: onExpandPreview != nil ? playPauseDiameter / 2 : (compactTransport ? 24 : 44)))
         }
-        .buttonStyle(PlayerGlassCircleButtonStyle(diameter: playPauseDiameter))
+        .playerTransportButton(diameter: playPauseDiameter, tiled: tabletop)
         // A stream with no time-shift can't pause; the button stays put so the
         // row doesn't reflow, but says so.
         .disabled(isBusy || !(canPause || phase == .paused))
@@ -1667,7 +1677,7 @@ extension LiveChannelOverlay {
             if !cardOpen {
                 Group {
                     if isTouchPortrait {
-                        VStack(alignment: .leading, spacing: 8) {
+                        VStack(alignment: .leading, spacing: touchViewportSize.height < 600 ? 0 : 8) {
                             HStack(alignment: .center, spacing: 12) {
                                 touchTitleBlock
                                 touchGoLiveBadge

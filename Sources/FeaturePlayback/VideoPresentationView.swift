@@ -355,13 +355,15 @@ final class VideoPresentationView: UIView {
 
     func updateReflection(
         height: CGFloat, topHeight: CGFloat = 0, leftWidth: CGFloat = 0, rightWidth: CGFloat = 0,
-        previewCornerRadius: CGFloat = 0, lightAppearance: Bool = false, isActive: Bool = true
+        previewCornerRadius: CGFloat = 0, lightAppearance: Bool = false, isActive: Bool = true,
+        tabletop: Bool = false
     ) {
         #if os(iOS)
         let insets = UIEdgeInsets(top: topHeight, left: leftWidth, bottom: height, right: rightWidth)
-        guard reflection.insets != insets || reflection.previewCornerRadius != previewCornerRadius
+        guard reflection.tabletop != tabletop || reflection.insets != insets || reflection.previewCornerRadius != previewCornerRadius
             || reflection.lightAppearance != lightAppearance || reflectionIsActive != isActive else { return }
         reflectionIsActive = isActive
+        reflection.tabletop = tabletop
         reflection.insets = insets
         reflection.previewCornerRadius = previewCornerRadius
         reflection.lightAppearance = lightAppearance
@@ -628,6 +630,9 @@ final class VideoPresentationView: UIView {
     #if os(iOS)
     /// Replicates the existing compositor surface, not a second player or decoded frame.
     final class VideoPreviewReflectionView: UIView {
+        var tabletop = false {
+            didSet { if oldValue != tabletop { setNeedsLayout() } }
+        }
         let source = UIView()
         var videoSize: CGSize = .zero {
             didSet { if oldValue != videoSize { setNeedsLayout() } }
@@ -662,6 +667,12 @@ final class VideoPresentationView: UIView {
         private let glow = CAGradientLayer()
         private let reflectionVisibility = CALayer()
         private let surroundingVisibility = CALayer()
+        private lazy var tabletopFade: CAGradientLayer = {
+            let fade = CAGradientLayer()
+            fade.locations = [0, 0.26, 0.48, 0.8, 1]
+            fade.colors = [CGFloat(0), 0.62, 0.5, 0.08, 0].map { UIColor.white.withAlphaComponent($0).cgColor }
+            return fade
+        }()
         private let pictureVisibility = CAShapeLayer()
 
         override init(frame: CGRect) {
@@ -721,7 +732,8 @@ final class VideoPresentationView: UIView {
             source.frame = rightReplicas.bounds
             let reflects = insets != .zero
             let decorates = reflects || previewCornerRadius > 0
-            let visiblePicture = decorates ? picture : source.bounds
+            // Mirror the entire upper pane across the hinge, including its black bars.
+            let visiblePicture = decorates && !tabletop ? picture : source.bounds
             isHidden = visiblePicture.isEmpty || visiblePicture.isNull || visiblePicture.isInfinite
             guard !isHidden else { return }
             let translatedPicture = visiblePicture.offsetBy(dx: insets.left, dy: insets.top)
@@ -744,7 +756,7 @@ final class VideoPresentationView: UIView {
             blur.isHidden = !reflects || lightAppearance
             glow.frame = bounds
             glow.isHidden = !reflects || !lightAppearance
-            let blurScale: CGFloat = 4
+            let blurScale: CGFloat = tabletop ? 1.8 : 4
             blur.bounds = CGRect(x: 0, y: 0, width: bounds.width / blurScale, height: bounds.height / blurScale)
             blur.center = CGPoint(x: bounds.midX, y: bounds.midY)
             blur.transform = CGAffineTransform(scaleX: blurScale, y: blurScale)
@@ -762,7 +774,12 @@ final class VideoPresentationView: UIView {
             surroundingVisibility.frame = reflectionVisibility.bounds
             pictureVisibility.frame = reflectionVisibility.bounds
             pictureVisibility.path = UIBezierPath(roundedRect: translatedPicture, cornerRadius: radius).cgPath
-            configureFade(fade, before: top, pictureLength: visiblePicture.height, after: bottom)
+            // Feather only the reflection. The separate picture mask stays fully opaque.
+            if tabletop {
+                tabletopFade.frame = CGRect(x: 0, y: videoSize.height, width: bounds.width, height: bottom)
+            }
+            surroundingVisibility.mask = tabletop ? tabletopFade : nil
+            configureFade(fade, before: top, pictureLength: visiblePicture.height, after: tabletop ? 0 : bottom)
             configureFade(horizontalFade, before: left, pictureLength: visiblePicture.width, after: right)
             layer.mask = reflects ? fade : nil
         }

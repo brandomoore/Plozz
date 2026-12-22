@@ -406,6 +406,17 @@ public struct LiveChannelPlayerView: View {
         )
     }
 
+    #if os(iOS)
+    @State private var tabletop = PlayerTabletop()
+
+    private var playerLayout: PlayerTabletop {
+        guard isExpanded, !isMultiview, !isCornerPreview, let model,
+              !model.continuesExternally, !model.externalDisplayActive, !model.isPlayingAudioOnly
+        else { return PlayerTabletop() }
+        return tabletop
+    }
+    #endif
+
     private var playerSurface: some View {
         ZStack {
             (hasInlineControls || isMultiview ? Color.clear : Color.black)
@@ -470,6 +481,7 @@ public struct LiveChannelPlayerView: View {
                     }
                 }
                 #if os(iOS)
+                .tabletopPicture(playerLayout)
                 .externalVideoDisplay(
                     eligible: isExpanded && isActive && permitsExternalPresentation && !isCornerPreview
                         && sourceMatches && model.hasPresentedFrame && !model.continuesExternally
@@ -563,6 +575,10 @@ public struct LiveChannelPlayerView: View {
                     if controlsVisible || touchGestures.skip != nil,
                        hasInlineControls || !sourceMatches || model.interruption == nil {
                         transportOverlay(model, sourceMatches: sourceMatches)
+                            #if os(iOS)
+                            .tabletopControls(playerLayout)
+                            .environment(\.tabletopLevelsEnabled, playerLayout.isActive && canAdjustLevels(model))
+                            #endif
                             .opacity(displayTransition.hidesControls ? 0 : 1)
                             .onAppear(perform: focusPlaybackControlIfNeeded)
                             .transition(.opacity)
@@ -626,6 +642,7 @@ public struct LiveChannelPlayerView: View {
                     .playerCameraSafeRow(minimumHitHeight: 44)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                     .modifier(PlayerTouchChromePadding(isEnabled: isExpanded, clearsCameraByRow: true))
+                    .tabletopControls(playerLayout)
                     #else
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                     .padding(.top, 112)
@@ -678,6 +695,11 @@ public struct LiveChannelPlayerView: View {
         .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: controlsVisible)
         .animation(isMultiview && !reduceMotion ? MultiviewMotion.animation : nil, value: model == nil)
         #if os(iOS)
+        .observePlayerTabletop($tabletop)
+        .onPreferenceChange(PlayerTabletopLevelActive.self) { active in
+            touchGestures.isAdjustingTabletopLevel = active
+            if !active { noteControlNavigation() }
+        }
         .preference(
             key: LiveChannelSystemOverlaysHiddenKey.self,
             value: isActive && isAuthorized && isExpanded && !isMultiview && !controlsVisible
@@ -1513,6 +1535,13 @@ public struct LiveChannelPlayerView: View {
     }
 
     #if os(iOS)
+    private func canAdjustLevels(_ model: LiveChannelPlayerModel) -> Bool {
+        touchLevelsEnabled() && isExpanded && !isMultiview
+            && isActive && isAuthorized && sourceMatchesCurrentModel
+            && model.networkBlock == nil && model.hasPresentedFrame && !model.continuesExternally
+            && !tracksArePresented && !guidePresented && !diagnosticsEnabled && !touchScrubbing
+    }
+
     private func mobileGestureSurface(model: LiveChannelPlayerModel) -> some View {
         ZStack {
             PlayerTouchGestureSurface(
@@ -1521,10 +1550,7 @@ public struct LiveChannelPlayerView: View {
                     && model.networkBlock == nil && model.hasPresentedFrame && !model.continuesExternally
                     && !tracksArePresented && !guidePresented && !diagnosticsEnabled && !touchScrubbing
                     && scenePhase == .active,
-                levelsEnabled: touchLevelsEnabled() && isExpanded && !isMultiview
-                    && isActive && isAuthorized && sourceMatchesCurrentModel
-                    && model.networkBlock == nil && model.hasPresentedFrame && !model.continuesExternally
-                    && !tracksArePresented && !guidePresented && !diagnosticsEnabled && !touchScrubbing,
+                levelsEnabled: canAdjustLevels(model),
                 isActive: isActive && isAuthorized && isExpanded && !isMultiview
                     && !model.continuesExternally && scenePhase == .active,
                 canSeek: model.transportSeekRange != nil,

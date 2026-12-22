@@ -10,10 +10,20 @@ import SwiftUI
 
 struct PlayerLayoutFixture: View {
     fileprivate static let capturesFilm = ProcessInfo.processInfo.arguments.contains("--capture-open-movie")
+    fileprivate static var videoURL: URL {
+        let url = capturesFilm
+            ? URL.documentsDirectory.appendingPathComponent("player-capture.mp4")
+            : Bundle.main.url(forResource: "four-three", withExtension: "mp4")
+        guard let url, FileManager.default.fileExists(atPath: url.path) else {
+            preconditionFailure("Missing local player reference video.")
+        }
+        return url
+    }
     private static let populated = ProcessInfo.processInfo.arguments.contains("--populated-player")
     private static let sample = MediaItem(id: "sample", title: "Big Buck Bunny", kind: .movie, versions: [
         .init(id: "hd", width: 1920, height: 1080), .init(id: "sd", width: 854, height: 480)
     ])
+    @State private var tabletop = PlayerTabletop()
     @State private var showsVersions = false
     @State private var version = "hd"
     @State private var model: PlayerViewModel
@@ -124,14 +134,19 @@ struct PlayerLayoutFixture: View {
             (chapterScrollFixture ? Color(red: 0.25, green: 0.45, blue: 0.65)
                 : ProcessInfo.processInfo.arguments.contains("--white-video") ? Color.white : .black)
                 .ignoresSafeArea()
-            if ProcessInfo.processInfo.arguments.contains("--player-level-meters") {
+            if ProcessInfo.processInfo.arguments.contains("--tabletop-levels") {
+                Color.clear.tabletopLevels(enabled: true).frame(height: 160).padding()
+            } else if ProcessInfo.processInfo.arguments.contains("--player-level-meters") {
                 LevelMeterFixture()
             } else if ProcessInfo.processInfo.arguments.contains("--live-presentation-row") {
                 LivePresentationRowFixture()
             } else if ProcessInfo.processInfo.arguments.contains("--native-avkit") {
                 NativePlayerGlassFixture(showsControls: true).ignoresSafeArea()
             } else {
-                if ProcessInfo.processInfo.arguments.contains("--video") {
+                if ProcessInfo.processInfo.arguments.contains("--tabletop-player") {
+                    TabletopVideoFixture(model: model)
+                        .tabletopPicture(tabletop)
+                } else if ProcessInfo.processInfo.arguments.contains("--video") {
                     NativePlayerGlassFixture(showsControls: false).ignoresSafeArea()
                         .accessibilityIdentifier("fixture-video-surface")
                 }
@@ -141,7 +156,7 @@ struct PlayerLayoutFixture: View {
                     PlozziOSPlayerControlsOverlay(
                         viewModel: model, keyboardActions: PlozziOSPlayerKeyboardActions(),
                         hasVersions: Self.populated, versionsPresented: showsVersions,
-                        onShowVersions: { showsVersions = true }, onClose: {}
+                        onShowVersions: { showsVersions = true }, onClose: {}, tabletop: tabletop
                     )
                     .plozzSheet(isPresented: $showsVersions) {
                         PlozziOSPlayerVersionSheet(item: Self.sample, mediaSourceID: version) { version = $0 }
@@ -152,6 +167,8 @@ struct PlayerLayoutFixture: View {
                 }
             }
         }
+        .observePlayerTabletop($tabletop)
+        .playerTouchLevelSession()
         .statusBarHidden()
         .background {
             if let profile = model.controls.circadian {
@@ -427,18 +444,37 @@ struct PlayerLayoutFixture: View {
     private var light: Bool { ProcessInfo.processInfo.arguments.contains("--light") }
 }
 
+private struct TabletopVideoFixture: View {
+    let model: PlayerViewModel
+    @State private var engine = NativeVideoEngine(startsMuted: true)
+
+    var body: some View {
+        CustomPlayerContainer(
+            engine: engine, model: model.controls, subtitleModel: model.liveSubtitles,
+            actions: PlayerActions(), scrubPreview: nil, authenticatedHTTPResolver: nil,
+            showsSharedControls: false,
+            themePalette: ThemePaletteBox(
+                makeControls: { _, _, _ in AnyView(EmptyView()) },
+                makeSkipButton: { _, _, _, _ in AnyView(EmptyView()) },
+                makeUpNextCard: { _, _, _, _ in AnyView(EmptyView()) }
+            )
+        )
+            .ignoresSafeArea()
+            .task {
+                await engine.load(request: PlaybackRequest(
+                    item: MediaItem(id: "tabletop", title: "Tabletop", kind: .movie), streamURL: PlayerLayoutFixture.videoURL
+                ), startPosition: 0)
+            }
+            .onDisappear { engine.stop() }
+    }
+}
+
 private struct NativePlayerGlassFixture: UIViewControllerRepresentable {
     let showsControls: Bool
 
     func makeUIViewController(context: Context) -> AVPlayerViewController {
         let controller = AVPlayerViewController()
-        let url = PlayerLayoutFixture.capturesFilm
-            ? URL.documentsDirectory.appendingPathComponent("player-capture.mp4")
-            : Bundle.main.url(forResource: "four-three", withExtension: "mp4")
-        guard let url, FileManager.default.fileExists(atPath: url.path) else {
-            preconditionFailure("Missing local player reference video.")
-        }
-        controller.player = AVPlayer(url: url)
+        controller.player = AVPlayer(url: PlayerLayoutFixture.videoURL)
         controller.showsPlaybackControls = showsControls
         controller.allowsVideoFrameAnalysis = false
         if PlayerLayoutFixture.capturesFilm {

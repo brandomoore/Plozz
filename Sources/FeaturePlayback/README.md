@@ -440,6 +440,16 @@ so iPhone Duo does not reserve a side strip beside the video and custom controls
 This is a stable presentation policy, not a controls-visibility toggle; physical
 safe-area protection, aspect-ratio fitting, and the browsing/embedded Live TV
 page's native bars are unchanged.
+
+On iOS 27.1 and later, an active horizontal display division puts fullscreen
+video and subtitles above the fold and the existing touch controls below it.
+Both panes accept playback gestures. With level gestures enabled, tap the left
+brightness or right volume tile to reveal its vertical meter, or drag from
+the tile to adjust directly. The lower pane mirrors the full upper
+viewport, including letterboxing, through a blurred, fading replica of the
+same surface. Reduce Transparency leaves the lower background black. Flat
+and book layouts, inline previews and external displays keep their usual layout.
+
 The engine, video surface, and its native parent remain mounted across expansion, return,
 and rotation. Dark inline previews mirror that same compositor surface above, below,
 and into available side gutters with native blur and gradual transparency fades.

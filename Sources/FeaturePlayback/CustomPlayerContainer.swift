@@ -131,6 +131,10 @@ struct CustomPlayerContainer: UIViewControllerRepresentable {
         controller.setSuspendedByModal(!context.environment.isEnabled)
         if showsSharedControls { controller.autoHideMode = autoHideMode }
         controller.fitsInsideSafeArea = fitsInsideSafeArea
+        #if os(iOS)
+        let height = context.environment.playerTabletopReflection
+        controller.videoPresentation.updateReflection(height: height, tabletop: height > 0)
+        #endif
     }
 
     static func dismantleUIViewController(_ controller: PlayerInputViewController, coordinator: ()) {
@@ -142,6 +146,9 @@ struct CustomPlayerContainer: UIViewControllerRepresentable {
 /// loading so engines that require an attached/windowed render target
 /// can initialize before playback reaches `.ready`.
 struct VideoSurfaceContainer: UIViewRepresentable {
+    #if os(iOS)
+    @Environment(\.playerTabletopReflection) private var tabletopHeight
+    #endif
     @Environment(\.layoutDirection) private var layoutDirection
     @Environment(\.playbackReflectionColorScheme) private var reflectionColorScheme
     let engine: any VideoEngine
@@ -160,6 +167,12 @@ struct VideoSurfaceContainer: UIViewRepresentable {
 
     private func updateReflection(_ view: VideoPresentationView) {
         view.ambientMode = ambientMode
+        #if os(iOS)
+        if tabletopHeight > 0 {
+            view.updateReflection(height: tabletopHeight, isActive: reflectionIsActive, tabletop: true)
+            return
+        }
+        #endif
         view.updateReflection(
             height: reflectionHeight, topHeight: topReflectionHeight,
             leftWidth: layoutDirection == .rightToLeft ? trailingReflectionWidth : leadingReflectionWidth,
@@ -379,7 +392,7 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
     private var subtitleClock: CADisplayLink?
 
     private let playerInputView = PlayerInputView()
-    private let videoPresentation = VideoPresentationView(frame: .zero)
+    fileprivate let videoPresentation = VideoPresentationView(frame: .zero)
 
     init(
         engine: any VideoEngine, model: PlayerControlsModel, actions: PlayerActions,

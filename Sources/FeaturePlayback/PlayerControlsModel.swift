@@ -497,6 +497,7 @@ public final class PlayerControlsModel {
     public let videoZoom = PlayerVideoZoomModel()
     let presentation = PlayerPresentationState()
     public var externalDisplayActive: Bool { presentation.externalDisplayActive }
+    public var systemPresentationActive: Bool { presentation.systemPresentationActive }
     public var circadian: NightShiftSettingsModel?
     public var audioOptions: [PlayerTrackOption] = []
     public var subtitleOptions: [PlayerTrackOption] = []

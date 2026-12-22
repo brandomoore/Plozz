@@ -13,6 +13,50 @@ import XCTest
 
 @MainActor
 final class LiveTVPreviewPresentationTests: XCTestCase {
+    func testTabletopUsesOnlyHorizontalDivisionsInsideThePlayer() {
+        let size = CGSize(width: 669, height: 951)
+        let fold = CGRect(x: 0, y: 460, width: 669, height: 31)
+        let layout = PlayerTabletop(size: size, division: fold)
+        XCTAssertEqual(size.height - layout.reflectionHeight, fold.midY)
+        XCTAssertEqual(layout.controlsInset, fold.maxY)
+        XCTAssertEqual(PlayerTabletop(size: size), PlayerTabletop())
+        XCTAssertEqual(PlayerTabletop(size: size, division: CGRect(x: 320, y: 0, width: 29, height: 951)), PlayerTabletop())
+        XCTAssertEqual(PlayerTabletop(size: size, division: fold.offsetBy(dx: 0, dy: 500)), PlayerTabletop())
+    }
+
+    func testTabletopMirrorsThePaneNotTheLetterboxEdge() throws {
+        let reflection = VideoPresentationView.VideoPreviewReflectionView(frame: CGRect(x: 0, y: 0, width: 660, height: 940))
+        reflection.videoSize = CGSize(width: 660, height: 470)
+        reflection.insets.bottom = 470
+        reflection.tabletop = true
+        for ratio in [2.39, 16.0 / 9, 4.0 / 3] {
+            let width = min(660, 470 * ratio)
+            let height = width / ratio
+            reflection.picture = CGRect(x: (660 - width) / 2, y: (470 - height) / 2, width: width, height: height)
+            reflection.layoutIfNeeded()
+            let source = reflection.source
+            let bottom = try XCTUnwrap(source.superview?.superview?.superview?.layer as? CAReplicatorLayer)
+            XCTAssertEqual(bottom.instanceCount, 2)
+            XCTAssertEqual(bottom.instanceTransform.m22, -1)
+            XCTAssertEqual(bottom.instanceTransform.m42, 470)
+            XCTAssertEqual((source.superview?.layer as? CAReplicatorLayer)?.instanceCount, 1)
+            let visibility = try XCTUnwrap(reflection.layer.mask?.mask?.mask)
+            let fade = try XCTUnwrap(visibility.sublayers?.first?.mask as? CAGradientLayer)
+            XCTAssertEqual(fade.frame.minY, 470)
+            let colors = try XCTUnwrap(fade.colors as? [CGColor])
+            XCTAssertEqual(colors.first?.alpha, 0)
+            XCTAssertEqual(colors.last?.alpha, 0)
+            let peak = try XCTUnwrap(colors.map(\.alpha).max())
+            XCTAssertGreaterThan(peak, 0)
+            XCTAssertLessThan(peak, 0.65)
+        }
+        reflection.tabletop = false
+        reflection.insets = .zero
+        reflection.layoutIfNeeded()
+        XCTAssertNil(reflection.layer.mask)
+        XCTAssertTrue(try XCTUnwrap(reflection.subviews.first { $0 is UIVisualEffectView }).isHidden)
+    }
+
     func testNativeToolbarSearchEditsAndClearsTheQueryWithoutTokens() async throws {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let previous = scene.windows.first(where: \.isKeyWindow)

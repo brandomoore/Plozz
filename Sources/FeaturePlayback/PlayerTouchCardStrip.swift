@@ -19,6 +19,7 @@ import CoreUI
 /// taps drive everything.
 @available(tvOS, unavailable, message: "tvOS drives this from PlayerControls, which owns the focus choreography")
 public struct PlayerTouchCardStrip: View {
+    @Environment(\.playerTabletopControls) private var tabletop
     private let model: PlayerControlsModel
     private let player: PlayerViewModel?
     private let onRestart: () -> Void
@@ -189,9 +190,10 @@ public struct PlayerTouchCardStrip: View {
             HStack(spacing: 8) {
                 ForEach(visibleTabs, id: \.self) { category in
                     tab(category, title: Text(category.title))
+                        .frame(minWidth: tabletop ? max(88, (stripWidth + 8) / CGFloat(visibleTabs.count) - 8) : nil)
                         .accessibilityIdentifier(category.tabAccessibilityID)
                 }
-                Spacer(minLength: 20)
+                if !tabletop { Spacer(minLength: 20) }
             }
         }
         .fixedSize(horizontal: false, vertical: true)

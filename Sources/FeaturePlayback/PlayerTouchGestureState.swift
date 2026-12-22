@@ -100,7 +100,8 @@ public final class PlayerTouchGestureState {
 
     public init() {}
 
-    public var isActive: Bool { skip != nil || boostRate != nil || isPinching || level != nil }
+    public var isAdjustingTabletopLevel = false
+    public var isActive: Bool { skip != nil || boostRate != nil || isPinching || level != nil || isAdjustingTabletopLevel }
 
     public func showLevel(
         _ kind: PlayerTouchLevel, value: Double?, overshoot: Double = 0, isDirectInteraction: Bool = false

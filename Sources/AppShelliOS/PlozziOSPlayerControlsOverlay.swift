@@ -43,6 +43,7 @@ struct PlozziOSPlayerControlsOverlay: View {
     let versionsPresented: Bool
     let onShowVersions: () -> Void
     let onClose: (() -> Void)?
+    let tabletop: PlayerTabletop
 
     @State private var controlsVisible: Bool
     @State private var scrubPreviewCoordinator: ScrubPreviewCoordinator?
@@ -77,7 +78,7 @@ struct PlozziOSPlayerControlsOverlay: View {
     init(
         viewModel: PlayerViewModel, keyboardActions: PlozziOSPlayerKeyboardActions,
         hasVersions: Bool, versionsPresented: Bool, onShowVersions: @escaping () -> Void,
-        onClose: (() -> Void)? = nil
+        onClose: (() -> Void)? = nil, tabletop: PlayerTabletop = PlayerTabletop()
     ) {
         self.viewModel = viewModel
         self.keyboardActions = keyboardActions
@@ -85,6 +86,7 @@ struct PlozziOSPlayerControlsOverlay: View {
         self.versionsPresented = versionsPresented
         self.onShowVersions = onShowVersions
         self.onClose = onClose
+        self.tabletop = tabletop
         // A paused or scrubbing handoff is already interactive. Fresh playback
         // must not mount the transport even for a single frame.
         _controlsVisible = State(initialValue: !viewModel.isDiscMenuPlayback
@@ -127,7 +129,19 @@ struct PlozziOSPlayerControlsOverlay: View {
                 if !controlsVisible { Button("Show controls", action: backgroundTapped) }
             }
             .ignoresSafeArea()
+            controlsContent.tabletopControls(tabletop)
+                .onPreferenceChange(PlayerTabletopLevelActive.self) { active in
+                    touchGestures.isAdjustingTabletopLevel = active
+                    if active { cancelAutoHide() } else { scheduleAutoHide() }
+                }
+        }
+        .ignoresSafeArea()
+        .coordinateSpace(name: playerTouchSurfaceSpace)
+        .onPreferenceChange(SkipButtonFramePreference.self) { skipButtonFrame = $0 }
+    }
 
+    private var controlsContent: some View {
+        ZStack {
             if isPlayingElsewhere {
                 PlozziOSExternalPlaybackPlaceholder(
                     routeName: viewModel.externalPlaybackRouteName,
@@ -135,7 +149,7 @@ struct PlozziOSPlayerControlsOverlay: View {
                 )
             }
 
-            if controlsVisible || touchGestures.skip != nil {
+            if !tabletop.isActive && (controlsVisible || touchGestures.skip != nil) {
                 LinearGradient(
                     colors: [
                         .black.opacity(controlsVisible ? 0.65 : 0),
@@ -164,7 +178,15 @@ struct PlozziOSPlayerControlsOverlay: View {
                         )
                         .playerCameraSafeRow()
                     }
-                    Spacer(minLength: 0)
+                    if tabletop.isActive && controlsVisible && !isScrubbing && !isCardOpen && !showsUpNext {
+                        primaryPlaybackControls(compact: false, tiled: true)
+                            .tabletopLevels(enabled: viewModel.volumeBrightnessGesturesEnabled && keyboardShortcutsEnabled)
+                            .disabled(viewModel.cinemaSession?.isInteracting == true)
+                            .reportSubtitleControlsFrame(in: viewModel.controls.subtitleLayout, region: .centerTransport)
+                            .padding(.vertical, 10)
+                    } else {
+                        Spacer(minLength: 0)
+                    }
                     if showsUpNext && showsSegmentSkip {
                         segmentSkipButton.frame(maxWidth: .infinity, alignment: .trailing)
                             .padding(.bottom, 8)
@@ -234,7 +256,7 @@ struct PlozziOSPlayerControlsOverlay: View {
                 .environment(\.playerWaitsForWindowInsets, true)
             }
 
-            if controlsVisible && !isScrubbing && !isCardOpen && !showsUpNext {
+            if !tabletop.isActive && controlsVisible && !isScrubbing && !isCardOpen && !showsUpNext {
                 primaryPlaybackControls(compact: PlayerTouchLayout.usesCompactTransport(in: availableSize))
                     .disabled(viewModel.cinemaSession?.isInteracting == true)
                     .reportSubtitleControlsFrame(in: viewModel.controls.subtitleLayout, region: .centerTransport)
@@ -255,8 +277,6 @@ struct PlozziOSPlayerControlsOverlay: View {
         // Opening a panel must never enlarge the viewport shared with the video.
         .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
         .ignoresSafeArea()
-        .coordinateSpace(name: playerTouchSurfaceSpace)
-        .onPreferenceChange(SkipButtonFramePreference.self) { skipButtonFrame = $0 }
         .onGeometryChange(for: CGSize.self) {
             $0.size
         } action: {
@@ -429,8 +449,8 @@ struct PlozziOSPlayerControlsOverlay: View {
         }
     }
 
-    private func primaryPlaybackControls(compact: Bool) -> some View {
-        HStack(spacing: compact ? 20 : PlayerTouchLayout.transportSpacing(in: availableSize)) {
+    private func primaryPlaybackControls(compact: Bool, tiled: Bool = false) -> some View {
+        HStack(spacing: tiled ? 10 : compact ? 20 : PlayerTouchLayout.transportSpacing(in: availableSize)) {
             Button {
                 seek(by: -viewModel.controls.skipGesture.backwardInterval.seconds)
                 backwardSpins -= 1
@@ -440,7 +460,7 @@ struct PlozziOSPlayerControlsOverlay: View {
                     direction: .backward, size: compact ? 24 : 34, turns: backwardSpins
                 )
             }
-            .buttonStyle(PlayerGlassCircleButtonStyle(diameter: compact ? 44 : PlayerTouchLayout.skipDiameter))
+            .playerTransportButton(diameter: compact ? 44 : PlayerTouchLayout.skipDiameter, tiled: tiled)
             .accessibilityLabel("Jump back")
 
             Button {
@@ -450,7 +470,7 @@ struct PlozziOSPlayerControlsOverlay: View {
                 Image(systemName: viewModel.controls.intendsPause ? "play.fill" : "pause.fill")
                     .font(.system(size: compact ? 24 : 44))
             }
-            .buttonStyle(PlayerGlassCircleButtonStyle(diameter: compact ? 44 : PlayerTouchLayout.playDiameter))
+            .playerTransportButton(diameter: compact ? 44 : PlayerTouchLayout.playDiameter, tiled: tiled)
             .accessibilityLabel(viewModel.controls.intendsPause ? "Play" : "Pause")
 
             Button {
@@ -462,7 +482,7 @@ struct PlozziOSPlayerControlsOverlay: View {
                     direction: .forward, size: compact ? 24 : 34, turns: forwardSpins
                 )
             }
-            .buttonStyle(PlayerGlassCircleButtonStyle(diameter: compact ? 44 : PlayerTouchLayout.skipDiameter))
+            .playerTransportButton(diameter: compact ? 44 : PlayerTouchLayout.skipDiameter, tiled: tiled)
             .accessibilityLabel("Jump forward")
         }
         .shadow(color: .black.opacity(0.4), radius: 8, y: 2)
