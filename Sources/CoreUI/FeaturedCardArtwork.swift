@@ -379,11 +379,7 @@ private struct FeaturedCardLogo: View {
     var body: some View {
         HeroLogoArtwork(
             references: item.artworkReferences(for: .logo),
-            asyncFallbackURL: isLayoutSample ? nil : HeroLogoFallback(for: item, localizedResolve: { [item] language in
-                await ArtworkSession.resolveArtwork(background: false) {
-                    await ArtworkRouter.shared.artworkURL(.logo, for: item, language: language)
-                }
-            }),
+            asyncFallbackURL: isLayoutSample ? nil : .card(for: item),
             maxWidth: size.width * (compact ? 0.55 : 0.72), maxHeight: size.height * (compact ? 0.26 : 0.19),
             constrainsToBounds: true, presentationPolicy: compact ? .whenResolved : .whenReady,
             haloStyle: .gentle, logoNeedsHelp: needsHelp,

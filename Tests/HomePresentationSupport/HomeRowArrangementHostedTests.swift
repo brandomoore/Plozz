@@ -4112,6 +4112,51 @@ final class HomeRowArrangementHostedTests: XCTestCase {
         }
     }
 
+    #if DEBUG
+    func testMonthResolvesReleaseLogoWithHomeRowArtworkSettings() async throws {
+        let cache = try XCTUnwrap(ArtworkSession.shared.configuration.urlCache)
+        let url = try XCTUnwrap(URL(string: "https://release-preview.invalid/\(UUID())/logo.png"))
+        let logo = UIGraphicsImageRenderer(size: CGSize(width: 240, height: 80)).image { _ in
+            ("ORBIT" as NSString).draw(at: .zero, withAttributes: [
+                .font: UIFont.boldSystemFont(ofSize: 54), .foregroundColor: UIColor.white
+            ])
+        }
+        try seedArtwork(logo, at: url, in: cache)
+        defer { cache.removeCachedResponse(for: URLRequest(url: url)) }
+        let item = MediaItem(id: UUID().uuidString, title: "Fallback", kind: .movie,
+                             logoURL: url, allowsTitleBasedMetadataMatching: false)
+        let today = Calendar.current.startOfDay(for: .now)
+        let release = UpcomingRelease(id: item.id, titleKey: item.id, item: item, date: today,
+                                      datePrecision: .dateOnly, kind: .digital, interests: [.watchlist])
+        let suite = "UpcomingLogo.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let model = UpcomingFeedModel(defaults: defaults)
+        await model.refresh(scope: item.id, namespace: nil, isCurrent: { true }) {
+            UpcomingFeedSnapshot(releases: [release])
+        }
+        model.layout = .month
+        let settings = ArtworkSettings(overrides: [.homeRows: .library])
+        let policy = ArtworkPresentationPolicy(area: .homeRows, settings: settings, placement: .logo,
+                                               logoLanguage: Self.windowLocale.identifier)
+        let source = ContinueWatchingArtworkSource(item: item, style: .landscape, policy: policy)
+        let key = HeroLogoMemo.key(
+            for: source.logoReferences, fallback: source.logoFallback()?.localized(to: policy.logoLanguage),
+            prefersOnlineArtwork: policy.prefersOnlineArtwork, providerPolicyIdentity: policy.identity
+        )
+        try await withWindow {
+            UpcomingView(model: model, interval: UpcomingFeedLoader.window())
+                .environment(\.plozzArtworkSettings, settings)
+                .environment(\.plozzArtworkArea, .browse)
+        } inspect: { _ in
+            let resolved = XCTNSPredicateExpectation(
+                predicate: NSPredicate { _, _ in HeroLogoMemo.value(for: key) != nil }, object: nil
+            )
+            await self.fulfillment(of: [resolved], timeout: 5)
+        }
+    }
+    #endif
+
     func testDefaultReleaseRailShowsWordmarkAndCalendarDayOnTheArtwork() async throws {
         let cache = try XCTUnwrap(ArtworkSession.shared.configuration.urlCache)
         var urls: [URL] = []

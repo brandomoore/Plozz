@@ -177,7 +177,10 @@ title. The date controls, Filters and a top-right menu showing the current
 layout share one scrolling row. In Month the release column shows just the
 selected weekday and day number. Select a day with releases to move into its cards;
 Left returns to that day. Mobile uses a leading toolbar menu and Mac uses a
-segmented picker. All layouts use the same filtered feed.
+segmented picker. All layouts use the same filtered feed. On TV and mobile,
+calendar artwork follows the Home rows preference, not Browse. Month uses
+Home's Upcoming artwork card for featured releases. Its logo lookup is shared
+with Continue Watching, which keeps its own artwork preference.
 
 The partial-refresh footer applies to the entire feed, not the final date:
 it preserves Retry when history, requests, or release-date lookups fail, even

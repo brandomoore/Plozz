@@ -201,6 +201,7 @@
             } status: {
                 UpcomingFeedStatus(model: model)
             }
+            .environment(\.plozzArtworkArea, .homeRows)
             .plozzActionButton(role: .secondary)
             #if os(tvOS)
             .frame(height: period.month ? max(420, agendaHeight - headerHeight - headerSpacing) : nil)
