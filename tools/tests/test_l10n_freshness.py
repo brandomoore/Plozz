@@ -20,12 +20,28 @@ SPEC = importlib.util.spec_from_file_location("freshness_sync", TOOLS / "l10n-sy
 SYNC = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(SYNC)
 
-WIDGET_SPEC = importlib.util.spec_from_file_location("widget_strings", TOOLS / "compile-widget-strings.py")
-WIDGET = importlib.util.module_from_spec(WIDGET_SPEC)
-WIDGET_SPEC.loader.exec_module(WIDGET)
+PACKAGING_SPEC = importlib.util.spec_from_file_location("packaging_strings", TOOLS / "compile-localizations.py")
+PACKAGING = importlib.util.module_from_spec(PACKAGING_SPEC)
+PACKAGING_SPEC.loader.exec_module(PACKAGING)
 
 
-class WidgetStringTests(unittest.TestCase):
+class PackagedStringTests(unittest.TestCase):
+    def test_only_unused_stale_phrases_are_omitted_and_reuse_restores_them(self):
+        stale = {"extractionState": "stale", "localizations": {"fr": {}}}
+        strings = dict.fromkeys(["Old label", "Siri prompt", "%lld items", "day.title", "Two\nlines here"], stale)
+        strings["Current label"] = {}
+        strings["Explicit key"] = {"extractionState": "stale", "localizations": {"en": {}}}
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "App").mkdir()
+            source = root / "App/Intent.swift"
+            source.write_text('requestConfirmation(dialog: "Siri prompt")')
+            result = PACKAGING.release_strings(strings, root)
+            self.assertEqual(set(result), set(strings) - {"Old label"})
+            self.assertIn("Old label", strings)
+            source.write_text('Text("""\n  Old label\n  """); requestConfirmation(dialog: "Siri prompt")')
+            self.assertEqual(PACKAGING.release_strings(strings, root), strings)
+
     def test_only_active_widget_sources_and_architectures_contribute_keys(self):
         with tempfile.TemporaryDirectory() as directory:
             objects = Path(directory)
@@ -37,12 +53,12 @@ class WidgetStringTests(unittest.TestCase):
                     (folder / f"{source}.stringsdata").write_text(json.dumps({
                         "tables": {"Localizable": [{"key": f"{source}-{arch}"}, {"key": "%@ left"}]}
                     }))
-            self.assertEqual(WIDGET.widget_keys(objects, ["arm64"]), {"Card-arm64", "%@ left"})
-            self.assertEqual(WIDGET.widget_keys(objects, ["arm64", "x86_64"]),
+            self.assertEqual(PACKAGING.widget_keys(objects, ["arm64"]), {"Card-arm64", "%@ left"})
+            self.assertEqual(PACKAGING.widget_keys(objects, ["arm64", "x86_64"]),
                              {"Card-arm64", "Card-x86_64", "%@ left"})
             (objects / "arm64/Card.stringsdata").unlink()
             with self.assertRaises(FileNotFoundError):
-                WIDGET.widget_keys(objects, ["arm64"])
+                PACKAGING.widget_keys(objects, ["arm64"])
 
 
 class ExtractionFreshnessTests(unittest.TestCase):

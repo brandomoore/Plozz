@@ -1,5 +1,6 @@
-"""Build widget-only tables from the shared catalog before extension signing."""
+"""Build compact Release app and widget tables without editing the shared catalog."""
 
+import argparse
 import json
 import os
 from pathlib import Path
@@ -22,13 +23,35 @@ def widget_keys(objects: Path, architectures: list[str]) -> set[str]:
     return keys
 
 
+def release_strings(strings: dict, root: Path) -> dict:
+    # Some lookups (notably Siri dialogs) aren't extracted. Keep literal references
+    # and anything that might be a format, multiline string or symbolic key.
+    unused = {
+        key for key, entry in strings.items()
+        if entry.get("extractionState") == "stale" and " " in key and key == key.strip()
+        and "en" not in entry.get("localizations", {})
+        and not any(char in key for char in '%\n"\\')
+    }
+    for folder in ("App", "Sources", "Widgets"):
+        for path in (root / folder).rglob("*.swift"):
+            unused.difference_update(part.strip() for part in path.read_text().split('"'))
+    return {key: entry for key, entry in strings.items() if key not in unused}
+
+
 def main():
-    keys = widget_keys(Path(os.environ["OBJECT_FILE_DIR_normal"]), os.environ["ARCHS"].split())
-    source = Path(os.environ["SRCROOT"]) / "App/Resources/Localizable.xcstrings"
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("target", choices=("widget", "app"))
+    args = parser.parse_args()
+    root = Path(os.environ["SRCROOT"])
+    source = root / "App/Resources/Localizable.xcstrings"
     catalog = json.loads(source.read_text())
-    catalog["strings"] = {key: value for key, value in catalog["strings"].items() if key in keys}
-    for key in sorted(keys - catalog["strings"].keys()):
-        print(f"warning: Widget string missing from app catalog: {key}")
+    if args.target == "widget":
+        keys = widget_keys(Path(os.environ["OBJECT_FILE_DIR_normal"]), os.environ["ARCHS"].split())
+        catalog["strings"] = {key: value for key, value in catalog["strings"].items() if key in keys}
+        for key in sorted(keys - catalog["strings"].keys()):
+            print(f"warning: Widget string missing from app catalog: {key}")
+    else:
+        catalog["strings"] = release_strings(catalog["strings"], root)
 
     resources = Path(os.environ["TARGET_BUILD_DIR"]) / os.environ["UNLOCALIZED_RESOURCES_FOLDER_PATH"]
     with tempfile.TemporaryDirectory(dir=os.environ["TARGET_TEMP_DIR"]) as directory:
@@ -38,7 +61,7 @@ def main():
                         "binary", "--output-directory", directory], check=True)
         compiled = list(Path(directory).glob("*.lproj/Localizable.strings*"))
         if not compiled:
-            raise ValueError("Widget catalog produced no localization tables")
+            raise ValueError(f"{args.target} catalog produced no localization tables")
         # An incremental build can still contain full tables or a now-unused plural table.
         for table in resources.glob("*.lproj/Localizable.strings*"):
             if not (Path(directory) / table.relative_to(resources)).exists():
