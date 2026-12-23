@@ -60,7 +60,7 @@ public struct RatingAvailability: Sendable {
     }
 
     package static var unavailableExplanation: LocalizedStringResource {
-        "These ratings depend on your sources or trackers."
+        "To see these ratings, connect a server or tracker that provides them."
     }
 
     public static func preview(_ ids: [RatingProviderID], names: [RatingProviderID: String]) -> [ExternalRating] {

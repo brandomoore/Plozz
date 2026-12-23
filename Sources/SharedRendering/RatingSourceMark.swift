@@ -8,6 +8,9 @@ package enum RatingSourceMetrics {
 }
 
 package struct UnavailableRatingSourcesLabel: View {
+    package static let motion = Animation.smooth(duration: 0.4)
+    package static let reveal = AnyTransition.offset(y: -10).combined(with: .opacity)
+
     let ratings: [ExternalRating]
     let assets: Bundle
     let expanded: Bool
@@ -28,11 +31,11 @@ package struct UnavailableRatingSourcesLabel: View {
             HStack(spacing: 12) {
                 Text("Unavailable")
                 Spacer(minLength: 0)
-                if !expanded { marks.fixedSize() }
+                if !expanded { marks.fixedSize().transition(.scale(scale: 0.92, anchor: .trailing).combined(with: .opacity)) }
             }
             VStack(alignment: .leading, spacing: 8) {
                 Text("Unavailable")
-                if !expanded { marks }
+                if !expanded { marks.transition(.scale(scale: 0.92, anchor: .leading).combined(with: .opacity)) }
             }
         }
     }

@@ -1136,9 +1136,11 @@ final class MacSettingsPolishTests: XCTestCase {
         let disclosure = try await renderedPoint("Unavailable", in: host, capture: "Ratings-collapsed")
         let collapsedSpoilers = try await renderedPoint("Hide spoilers", in: host)
         try click(window, at: disclosure)
-        let explanation = try await renderedPoint("sources or trackers", in: host)
+        let lastSource = try await renderedPoint("Critics", in: host)
+        let explanation = try await renderedPoint("connect a server or tracker", in: host)
         let imdb = try await renderedPoint("IMDb", in: host, capture: "Ratings-page")
         XCTAssertGreaterThan(explanation.y, imdb.y, "Explain availability before the rating switches.")
+        XCTAssertGreaterThan(imdb.y, lastSource.y)
         try click(window, at: .init(x: host.convert(CGPoint(x: host.bounds.maxX - 40, y: 0), to: nil).x, y: imdb.y))
         let deadline = ContinuousClock.now + .seconds(3)
         while viewer.detailPage.settings.isEnabled(.init(.imdb), for: .movies) {

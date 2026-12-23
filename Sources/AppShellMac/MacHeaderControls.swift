@@ -140,14 +140,18 @@ private struct MacRatingSources: View {
         if settled && !unseen.isEmpty {
             let expanded = expandedOverride ?? unseen.contains { target == "\(prefix)-rating-source-\($0.key)" }
             DisclosureGroup(isExpanded: Binding(get: { expanded }, set: { expandedOverride = $0 })) {
-                Text(RatingAvailability.unavailableExplanation)
-                    .font(.callout).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                rows(unseen)
+                Group {
+                    Text(RatingAvailability.unavailableExplanation)
+                        .font(.callout).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    rows(unseen)
+                }
+                .transition(UnavailableRatingSourcesLabel.reveal)
             } label: {
                 UnavailableRatingSourcesLabel(ratings: RatingAvailability.preview(unseen, names: sample.names),
                                               assets: .main, expanded: expanded)
             }
+            .disclosureGroupStyle(MacSettingsDisclosureStyle(animation: UnavailableRatingSourcesLabel.motion))
         }
     }
 

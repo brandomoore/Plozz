@@ -3548,19 +3548,22 @@ struct MacSettingsRowLabel<Icon: View, Title: View>: View {
 }
 
 struct MacSettingsDisclosureStyle: DisclosureGroupStyle {
+    var animation: Animation = .smooth(duration: 0.22)
+
     func makeBody(configuration: Configuration) -> some View {
-        Header(configuration: configuration)
+        Header(configuration: configuration, animation: animation)
         if configuration.isExpanded { configuration.content }
     }
 
     private struct Header: View {
         let configuration: DisclosureGroupStyleConfiguration
+        let animation: Animation
         @Environment(\.layoutDirection) private var direction
         @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
         var body: some View {
             Button {
-                withAnimation(reduceMotion ? nil : .smooth(duration: 0.22)) {
+                withAnimation(reduceMotion ? nil : animation) {
                     configuration.isExpanded.toggle()
                 }
             } label: {

@@ -76,6 +76,7 @@ private struct RatingSourceChoices: View {
     @State private var expandedOverride: Bool?
     @Environment(SettingsSearchRequest.self) private var search: SettingsSearchRequest?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.layoutDirection) private var direction
 
     private var providers: [RatingProviderID] {
         sample.providers(for: category, settings: settings)
@@ -116,15 +117,16 @@ private struct RatingSourceChoices: View {
                 let expanded = expandedOverride ?? unseen.contains { search?.targetID == "rating-source-\($0.key)" }
                 SettingsSectionGroup {
                     Button {
-                        withAnimation(reduceMotion ? nil : .smooth(duration: 0.22)) {
+                        withAnimation(reduceMotion ? nil : UnavailableRatingSourcesLabel.motion) {
                             expandedOverride = !expanded
                         }
                     } label: {
                         HStack(spacing: 12) {
                             UnavailableRatingSourcesLabel(ratings: RatingAvailability.preview(unseen, names: sample.names),
                                                           assets: RatingSourceIcon.assets, expanded: expanded)
-                            Image(systemName: expanded ? "chevron.down" : "chevron.forward")
+                            Image(systemName: "chevron.down")
                                 .font(.caption.weight(.semibold)).settingsRowSecondary()
+                                .rotationEffect(.degrees(expanded ? 0 : (direction == .rightToLeft ? 90 : -90)))
                                 .accessibilityHidden(true)
                         }
                     }
@@ -132,10 +134,14 @@ private struct RatingSourceChoices: View {
                     .accessibilityIdentifier("rating-sources-unavailable")
                     .accessibilityValue(expanded ? Text("Expanded") : Text("Collapsed"))
                     if expanded {
-                        Text(RatingAvailability.unavailableExplanation).settingsHelperText()
-                        rows(unseen, previewID: "rating-preview-other")
+                        Group {
+                            Text(RatingAvailability.unavailableExplanation).settingsHelperText()
+                            rows(unseen, previewID: "rating-preview-other")
+                        }
+                        .transition(UnavailableRatingSourcesLabel.reveal)
                     }
                 }
+                .clipped()
             }
         }
         .task {

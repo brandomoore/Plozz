@@ -862,9 +862,11 @@ order still wins. Full title information, spoiler protection and age guidance ar
 Opening the picker samples recent titles from active sources, not the full catalog.
 **Available** includes scores found in the sample or available through online lookups.
 **Unavailable** starts collapsed and shows the marks of all missing sources,
-including those switched off. Expand it to see the source and tracker explanation,
-preview and switches. Settings search expands it for a missing source. Each open
-section previews its own enabled sources for the chosen category.
+including those switched off. Expanding the row reveals the server or tracker
+requirement, preview and switches. The icons fade as the chevron turns and the
+card unfolds; Reduce Motion switches states immediately. Settings search opens
+the row for a missing source. Each open section previews its own enabled sources
+for the chosen category.
 Only partial coverage without an online fallback shows a count, based on distinct
 servers with sampled titles in that category rather than logins or titles.
 Unseen sources stay selectable because missing metadata doesn't prove lack of support.
