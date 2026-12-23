@@ -593,16 +593,18 @@ final class MacLibrary {
         return copy
     }
 
+    func permitsCatalogDetail(_ item: MediaItem) -> Bool {
+        if let universal, !item.locallyValidatedPlayableSource, item.watchlistAliasID != nil {
+            return universal.authorized && universal.universalWatchlistMembership(item)
+        }
+        return item.sourceAccountID == nil && !item.locallyValidatedPlayableSource && hero.allowsDiscovery
+            && item.watchlistAliasID == nil && [.movie, .series].contains(item.kind)
+    }
+
     func detail(for item: MediaItem) async throws -> MediaItem {
         guard authorized, item.sourceAccountID == nil || item.sourceAccountID == account.id else { throw AppError.accessRestricted }
-        if let universal, !item.locallyValidatedPlayableSource, item.watchlistAliasID != nil {
-            guard universal.authorized, universal.universalWatchlistMembership(item) else { throw AppError.accessRestricted }
-            return item
-        }
-        if item.sourceAccountID == nil, !item.locallyValidatedPlayableSource {
-            // Catalog IDs are not item IDs on the primary server.
-            guard hero.allowsDiscovery, item.watchlistAliasID == nil,
-                  [.movie, .series].contains(item.kind) else { throw AppError.accessRestricted }
+        if !item.locallyValidatedPlayableSource, item.sourceAccountID == nil || (universal != nil && item.watchlistAliasID != nil) {
+            guard permitsCatalogDetail(item) else { throw AppError.accessRestricted }
             return item
         }
         let id = await Self.watchlistCandidate(for: item, provider: provider)?.id ?? item.id

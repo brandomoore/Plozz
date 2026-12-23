@@ -163,6 +163,64 @@ final class MDBListListRatingTests: XCTestCase {
         XCTAssertEqual(http.sent.count, 4)
     }
 
+    func testWatchlistWriteDuringPersonalReadDiscardsStaleStateAndRejoinsOnce() async throws {
+        let http = RecordingHTTPClient()
+        let client = MDBListClient(http: http, accessToken: "fixture")
+        let key = MDBListRatingCache<MDBListTitleState>.Key(viewer: nil, kind: .movie, id: 9)
+        http.stub(pathSuffix: "/watchlist/items/add", json: #"{"added":1}"#)
+        let state = try await client.stateCache.read(key, client: client) {
+            let beforeWrite = http.sentPaths.isEmpty
+            if beforeWrite { try await client.setWatchlisted(true, tmdbID: 9, kind: .movie) }
+            return .init(id: 9, rating: 7, rating_precise: nil, watchlist: !beforeWrite)
+        }
+        XCTAssertEqual(state.watchlist, true)
+        XCTAssertEqual(state.personalRating, 7)
+        XCTAssertEqual(http.sentPaths, ["/watchlist/items/add"])
+    }
+
+    func testRepeatedInvalidationOffersRefreshInsteadOfLoopingOrCancelling() async throws {
+        let http = RecordingHTTPClient()
+        let client = MDBListClient(http: http, accessToken: "fixture")
+        let key = MDBListRatingCache<MDBListTitleState>.Key(viewer: nil, kind: .movie, id: 9)
+        http.stub(pathSuffix: "/watchlist/items/add", json: #"{"added":1}"#)
+        do {
+            _ = try await client.stateCache.read(key, client: client) {
+                if http.sentPaths.count < 3 { try await client.setWatchlisted(true, tmdbID: 9, kind: .movie) }
+                return .init(id: 9, rating: nil, rating_precise: nil, watchlist: false)
+            }
+            XCTFail("Superseded state must not escape the cache")
+        } catch MDBListCatalogError.stateChanged {}
+        XCTAssertEqual(http.sentPaths.count, 2)
+    }
+
+    func testUncertainWritesForceReadbackWithoutReplayingTheMutation() async throws {
+        let http = RecordingHTTPClient()
+        let client = MDBListClient(http: http, accessToken: "fixture")
+        let title = try XCTUnwrap(MDBListTitleIdentity(MediaItem(
+            id: "film", title: "Film", kind: .movie, providerIDs: ["TMDb": "9"]
+        )))
+        let path = "/sync/state/movie/tmdb"
+        for item in [#"{"id":9}"#, #"{"id":9,"rating":8}"#, #"{"id":9,"rating":8,"watchlist":true}"#] {
+            http.stub(pathSuffix: path, json: #"{"type":"movie","provider":"tmdb","items":[\#(item)]}"#)
+        }
+        http.stub(pathSuffix: "/sync/ratings", json: "[]")
+        http.stub(pathSuffix: "/watchlist/items/add", json: "[]")
+        _ = try await client.titleState(for: title)
+        do {
+            try await client.setRating(8, for: title)
+            XCTFail("An unreadable receipt cannot confirm a rating")
+        } catch AppError.decoding {}
+        let rated = try await client.titleState(for: title)
+        XCTAssertEqual(rated.personalRating, 8)
+        do {
+            try await client.setWatchlisted(true, tmdbID: 9, kind: .movie)
+            XCTFail("An unreadable receipt cannot confirm Watchlist membership")
+        } catch AppError.decoding {}
+        let saved = try await client.titleState(for: title)
+        XCTAssertEqual(saved.watchlist, true)
+        XCTAssertEqual(http.sentPaths, [path, "/sync/ratings", path, "/watchlist/items/add", path])
+    }
+
     func testPersonalStateUsesConfirmedWritesWithoutReadingAgainUntilExpiry() async throws {
         let http = RecordingHTTPClient()
         let clock = DeviceClock()

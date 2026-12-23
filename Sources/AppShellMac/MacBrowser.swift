@@ -3806,6 +3806,16 @@ struct MacEpisodeDestination: View {
     }
 }
 
+struct MacPersonalRatingAction: View {
+    @Environment(\.personalRatingMenu) private var personalRatingMenu
+
+    var body: some View {
+        if let personalRatingMenu {
+            personalRatingMenu.menuStyle(.button).modifier(MacHeroButton(.secondary))
+        }
+    }
+}
+
 struct MacDetailActions: View {
     let library: MacLibrary
     let item: MediaItem
@@ -3822,7 +3832,6 @@ struct MacDetailActions: View {
     @State private var editing: StreamingQuality?
     @State private var download: MacDownloadRequest?
     @Environment(MacSession.self) private var session
-    @Environment(\.personalRatingMenu) private var personalRatingMenu
 
     var body: some View {
         let canPlay = item.locallyValidatedPlayableSource && !item.opensExternalSource && !item.isMetadataOnlyEpisode
@@ -3865,9 +3874,7 @@ struct MacDetailActions: View {
         }
         let players = video && [.jellyfin, .emby, .plex].contains(library.provider.kind)
             ? MacExternalPlayer.playWithOptions(session.externalPlayer.settings) : []
-        if let personalRatingMenu {
-            personalRatingMenu.menuStyle(.button).modifier(MacHeroButton(.secondary))
-        }
+        MacPersonalRatingAction()
         let hasPlaybackOptions = video && (!players.isEmpty || versions.count > 1 || checksVersions || support != nil || (item.resumePosition ?? 0) > 0)
         if hasPlaybackOptions {
             Menu {
@@ -4150,6 +4157,9 @@ struct MacDetail: View {
             guard let subject, let root = session.library, !session.switchingProfile, !session.offlineMode,
                   session.authorizesLinks(to: root), root.source(subject.sourceAccountID) === library,
                   library.authorized else { return false }
+            if subject.sourceAccountID == nil, !subject.locallyValidatedPlayableSource {
+                return library.permitsCatalogDetail(subject)
+            }
             return root.discoveryScope.allows(accountID: library.account.id, libraryID: subject.libraryID)
         }
         .toolbar {

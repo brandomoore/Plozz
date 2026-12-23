@@ -34,7 +34,7 @@ private struct MDBListLinkResponse: Decodable, Sendable {
 }
 
 public enum MDBListCatalogError: Error, Sendable {
-    case invalidLink, privateList, unconfirmedWrite, missingTitle, invalidRating, invalidPage
+    case invalidLink, privateList, unconfirmedWrite, missingTitle, invalidRating, invalidPage, stateChanged
 }
 
 extension MDBListService {

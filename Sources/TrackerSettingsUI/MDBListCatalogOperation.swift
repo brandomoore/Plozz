@@ -82,7 +82,7 @@ package final class MDBListCatalogOperation {
         case .privateList: return "Choose private lists from My Lists instead."
         case .missingTitle: return "MDBList couldn’t match this title."
         case .unconfirmedWrite: return "MDBList didn’t confirm the change. Refresh before trying again."
-        case .invalidPage, .invalidRating: return "Refresh to get the latest MDBList data."
+        case .invalidPage, .invalidRating, .stateChanged: return "Refresh to get the latest MDBList data."
         }
     }
 }

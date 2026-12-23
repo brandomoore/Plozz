@@ -102,10 +102,17 @@ public extension MDBListClient {
         if let rating, !(1...10).contains(rating) || (rating * 2).rounded() != rating * 2 {
             throw MDBListCatalogError.invalidRating
         }
-        let result: Result = try await post(
-            rating == nil ? "/sync/ratings/remove" : "/sync/ratings",
-            body: [title.bucket: [Change(ids: title.ids, rating: rating)]]
-        )
+        let result: Result
+        do {
+            result = try await post(
+                rating == nil ? "/sync/ratings/remove" : "/sync/ratings",
+                body: [title.bucket: [Change(ids: title.ids, rating: rating)]]
+            )
+        } catch {
+            // A lost response doesn't mean the write failed. Refresh must read back the server state.
+            await stateCache.update(kind: title.kind, tmdbID: title.tmdbID) { _ in nil }
+            throw error
+        }
         let count = rating == nil ? result.removed?[title.bucket] : result.updated?[title.bucket]
         let confirmed = count == 1 && result.errors?.isEmpty != false && result.warnings?.isEmpty != false
         await stateCache.update(kind: title.kind, tmdbID: title.tmdbID) { state in

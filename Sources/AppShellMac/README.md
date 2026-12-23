@@ -340,10 +340,11 @@ Watchlist sync. Enabling Watchlist sync requires confirmation. With tracking
 enabled and server history available, compare history or preview an export
 before confirming changes. Switching profiles retires the open account and its lists.
 
-Choose **MDBList** from a title’s context menu or **More actions** to rate an
-identified movie, show or episode. Movies and shows also support direct MDBList
-Watchlist changes without enabling sync. **Show ratings** uses this profile’s
-selected sources and spoiler settings.
+Use the star on a movie, show or episode detail page to set or remove your
+MDBList rating. This also works for identified Discover titles outside your
+library. The same menu lets you change the MDBList Watchlist for movies and
+shows without enabling sync. Scores follow the profile’s selected sources
+and spoiler settings.
 
 Mac tracker rows and account headers use the same [tracker icons](../FeatureSettings/README.md#tracker-icons)
 as Apple TV, iPhone and iPad.

@@ -181,7 +181,8 @@ private struct RatingOrderView: View {
         GroupedSettingsPage(title: "Rating order", backIdentifier: "rating-order-back") {
             LiftableReorderList(
                 sections: .init(enabled: ids, disabled: []),
-                disabledSectionTitle: "", disabledPlaceholder: "", isLifting: $lifting, allowsHiding: false,
+                disabledSectionTitle: "Hidden", disabledPlaceholder: "No hidden rows",
+                isLifting: $lifting, allowsHiding: false,
                 row: { id in .init(title: RatingSourceName(source: id.source, name: sample.names[id]).title) },
                 onChange: { settings.setProviderOrder($0.enabled) }
             )

@@ -54,7 +54,15 @@ extension MDBListClient {
         }
         let body = Dictionary(grouping: items) { $0.kind == .movie ? "movies" : "shows" }
             .mapValues { $0.map { Item(ids: $0.ids) } }
-        let receipt: Receipt = try await post("/watchlist/items/\(included ? "add" : "remove")", body: body)
+        let receipt: Receipt
+        do {
+            receipt = try await post("/watchlist/items/\(included ? "add" : "remove")", body: body)
+        } catch {
+            for item in items {
+                await stateCache.update(kind: item.kind, tmdbID: item.ids.tmdb) { _ in nil }
+            }
+            throw error
+        }
         let count = included ? receipt.added : (receipt.removed ?? receipt.deleted)
         let existing = included ? receipt.existing ?? 0 : 0
         let confirmed = (receipt.not_found ?? 0) == 0 && (0...items.count).contains(existing)
