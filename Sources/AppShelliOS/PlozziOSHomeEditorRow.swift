@@ -21,12 +21,13 @@ enum HomeEditCardLayout {
 }
 
 private struct HomeEditJiggle: ViewModifier {
+    @Environment(\.usesHomeRailWidth) private var expanding
     let active: Bool
     let identifier: String
 
     func body(content: Content) -> some View {
         let seed = identifier.hashValue.magnitude
-        TimelineView(.animation(paused: !active)) { timeline in
+        TimelineView(.animation(paused: !active || expanding)) { timeline in
             let time = timeline.date.timeIntervalSinceReferenceDate
             content.modifier(HomeEditMotion(time: active ? time : nil, seed: seed).ignoredByLayout())
         }
