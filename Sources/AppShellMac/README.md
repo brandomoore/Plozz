@@ -156,8 +156,8 @@ The featured area has its own controls under **Settings > Edit Home**. Both keep
 **Show ratings** switch; their **Rating sources** row opens **Settings > Ratings & spoilers**,
 which holds the one source list Home and details share. **Available** includes sampled scores
 and online lookups. **Unavailable** shows all missing source icons. Expand it
-and the enabled icons move into a wrapping preview above the server or tracker
-requirement and switches. Reduce Motion skips the disclosure animation.
+to reveal scores beside the enabled icons on the same line. The preview wraps
+below the title only when needed. Reduce Motion skips the disclosure animation.
 Server-ordered scores keep their order.
 Card labels in Related and Known for can be set separately.
 **Settings > Ratings & spoilers > Show content ratings** controls classifications

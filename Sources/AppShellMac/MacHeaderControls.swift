@@ -94,7 +94,6 @@ private struct MacRatingSources: View {
     @Environment(MacSession.self) private var session: MacSession?
     @Environment(\.macSettingsTarget) private var target
     @State private var expandedOverride: Bool?
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var online: Set<RatingSource> = []
 
     private struct Lookup: Equatable {
@@ -142,19 +141,8 @@ private struct MacRatingSources: View {
         }
         if settled && !unseen.isEmpty {
             let expanded = expandedOverride ?? unseen.contains { target == "\(prefix)-rating-source-\($0.key)" }
-            VStack(alignment: .leading, spacing: 10) {
-                DisclosureGroup(isExpanded: Binding(get: { expanded }, set: { expandedOverride = $0 })) {
-                    Divider()
-                    preview(unseen, wraps: true)
-                        .transition(reduceMotion ? .identity : UnavailableRatingSourcesLabel.scores)
-                } label: {
-                    UnavailableRatingSourcesLabel(ratings: RatingAvailability.preview(unseen, names: sample.names),
-                                                  assets: .main, expanded: expanded)
-                }
-                .disclosureGroupStyle(MacSettingsDisclosureStyle(animation: UnavailableRatingSourcesLabel.motion))
-            }
-            .ratingDisclosureMotion(assets: .main)
-            if expanded {
+            let shown = unseen.filter { !expanded || settings.isEnabled($0, for: category) }
+            DisclosureGroup(isExpanded: Binding(get: { expanded }, set: { expandedOverride = $0 })) {
                 Group {
                     Text(RatingAvailability.unavailableExplanation)
                         .font(.callout).foregroundStyle(.secondary)
@@ -162,27 +150,28 @@ private struct MacRatingSources: View {
                     switches(unseen)
                 }
                 .transition(UnavailableRatingSourcesLabel.reveal)
+            } label: {
+                UnavailableRatingSourcesLabel(ratings: RatingAvailability.preview(shown, names: sample.names),
+                                              assets: .main, expanded: expanded)
+                    .ratingDisclosureMotion(assets: .main)
             }
+            .disclosureGroupStyle(MacSettingsDisclosureStyle(animation: UnavailableRatingSourcesLabel.motion))
         }
     }
 
     @ViewBuilder
-    private func preview(_ ids: [RatingProviderID], wraps: Bool = false) -> some View {
+    private func preview(_ ids: [RatingProviderID]) -> some View {
         let selected = ids.filter { settings.isEnabled($0, for: category) }
         if selected.isEmpty {
             Text("No ratings selected").foregroundStyle(.secondary)
         } else {
-            let scores = ForEach(RatingAvailability.preview(selected, names: sample.names)) {
-                MacHeroScore(score: $0, scale: 1)
-            }
-            if wraps {
-                WrappingHStackLayout(spacing: 12, lineSpacing: 8) { scores }
-                    .accessibilityLabel("Preview")
-            } else {
-                ScrollView(.horizontal) {
-                    HStack(spacing: 12) { scores }
-                }.scrollBounceBehavior(.basedOnSize).accessibilityLabel("Preview")
-            }
+            ScrollView(.horizontal) {
+                HStack(spacing: 12) {
+                    ForEach(RatingAvailability.preview(selected, names: sample.names)) {
+                        MacHeroScore(score: $0, scale: 1)
+                    }
+                }
+            }.scrollBounceBehavior(.basedOnSize).accessibilityLabel("Preview")
         }
     }
 

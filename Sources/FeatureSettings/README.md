@@ -862,8 +862,10 @@ order still wins. Full title information, spoiler protection and age guidance ar
 Opening the picker samples recent titles from active sources, not the full catalog.
 **Available** includes scores found in the sample or available through online lookups.
 **Unavailable** starts collapsed and shows the marks of all missing sources,
-including those switched off. As the card unfolds, enabled icons move into the
-preview and scores fade in beside them. Only switched-off icons fade away.
+including those switched off. The marks fit beside the title before wrapping
+below it. On Apple TV, expanding reveals scores on that same line when space
+allows. On iPhone and iPad, enabled icons move into the preview below the title.
+Scores fade in beside the icons. Only switched-off icons fade away.
 The server or tracker requirement and switches follow the preview.
 Reduce Motion switches states immediately. Settings search opens
 the row for a missing source. Each open section previews its own enabled sources

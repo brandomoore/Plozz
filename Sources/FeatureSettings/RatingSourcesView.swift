@@ -116,6 +116,7 @@ private struct RatingSourceChoices: View {
             }
             if !unseen.isEmpty && (!checking || discovery.accounts.isEmpty) {
                 let expanded = expandedOverride ?? unseen.contains { search?.targetID == "rating-source-\($0.key)" }
+                let shown = unseen.filter { !expanded || settings.isEnabled($0, for: category) }
                 SettingsSectionGroup {
                     Button {
                         withAnimation(reduceMotion ? nil : UnavailableRatingSourcesLabel.motion) {
@@ -123,7 +124,7 @@ private struct RatingSourceChoices: View {
                         }
                     } label: {
                         HStack(spacing: 12) {
-                            UnavailableRatingSourcesLabel(ratings: RatingAvailability.preview(unseen, names: sample.names),
+                            UnavailableRatingSourcesLabel(ratings: RatingAvailability.preview(shown, names: sample.names),
                                                           assets: RatingSourceIcon.assets, expanded: expanded)
                             Image(systemName: "chevron.down")
                                 .font(.caption.weight(.semibold)).settingsRowSecondary()
@@ -135,8 +136,10 @@ private struct RatingSourceChoices: View {
                     .accessibilityIdentifier("rating-sources-unavailable")
                     .accessibilityValue(expanded ? Text("Expanded") : Text("Collapsed"))
                     if expanded {
+                        #if os(iOS)
                         preview(unseen, id: "rating-preview-other")
                             .containerValue(\.settingsRowTransition, reduceMotion ? .identity : UnavailableRatingSourcesLabel.scores)
+                        #endif
                         Group {
                             Text(RatingAvailability.unavailableExplanation).settingsHelperText()
                             switches(unseen)

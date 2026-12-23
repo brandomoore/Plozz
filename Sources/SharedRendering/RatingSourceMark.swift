@@ -77,6 +77,7 @@ package struct UnavailableRatingSourcesLabel: View {
     let ratings: [ExternalRating]
     let assets: Bundle
     let expanded: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     #if os(tvOS)
     @Environment(\.isFocused) private var focused
     @Environment(\.themePalette) private var palette
@@ -93,29 +94,14 @@ package struct UnavailableRatingSourcesLabel: View {
 
     package var body: some View {
         ViewThatFits(in: .horizontal) {
-            HStack(spacing: 12) {
+            HStack(spacing: 0) {
                 Text("Unavailable")
-                Spacer(minLength: 0)
-                if !expanded { marks.fixedSize() }
+                Spacer(minLength: 12)
+                preview.fixedSize()
             }
             VStack(alignment: .leading, spacing: 8) {
                 Text("Unavailable")
-                if !expanded { marks }
-            }
-        }
-    }
-
-    private var marks: some View {
-        WrappingHStackLayout(spacing: size * 0.55, lineSpacing: 8) {
-            ForEach(ratings) { rating in
-                RatingSourceMark(rating: rating, size: size, assets: assets) {
-                    $0.foregroundStyle(.secondary)
-                }
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(name(for: rating))
-                #if os(macOS)
-                .help(name(for: rating))
-                #endif
+                preview
             }
         }
         #if os(tvOS)
@@ -125,6 +111,47 @@ package struct UnavailableRatingSourcesLabel: View {
             }
         }
         #endif
+    }
+
+    @ViewBuilder
+    private var preview: some View {
+        #if os(iOS)
+        if !expanded { marks }
+        #else
+        if expanded && ratings.isEmpty {
+            Text("No ratings selected").foregroundStyle(.secondary)
+        } else {
+            marks
+        }
+        #endif
+    }
+
+    private var marks: some View {
+        WrappingHStackLayout(spacing: size * 0.55, lineSpacing: 8) {
+            ForEach(ratings) { rating in
+                let label = expanded ? Text("\(rating.displayName) rating \(rating.displayValue)") : name(for: rating)
+                HStack(spacing: RatingSourceMetrics.iconToValue * size / RatingSourceMetrics.regularSize) {
+                    RatingSourceMark(rating: rating, size: size, assets: assets) {
+                        $0.foregroundStyle(.secondary)
+                    }
+                    if expanded {
+                        Text(verbatim: rating.displayValue)
+                            #if os(macOS)
+                            .font(.subheadline)
+                            #elseif os(tvOS)
+                            .font(.caption.weight(.medium)).monospacedDigit()
+                            #endif
+                            .transition(reduceMotion ? .identity : Self.scores)
+                    }
+                }
+                .fixedSize(horizontal: rating.source != .provider, vertical: false)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(label)
+                #if os(macOS)
+                .help(label)
+                #endif
+            }
+        }
     }
 
     private func name(for rating: ExternalRating) -> Text {

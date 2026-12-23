@@ -1136,12 +1136,12 @@ final class MacSettingsPolishTests: XCTestCase {
         defer { window.close() }
         let disclosure = try await renderedPoint("Unavailable", in: host, capture: "Ratings-collapsed")
         let collapsedSpoilers = try await renderedPoint("Hide spoilers", in: host)
-        // The red marks travel through the gap between the trailing strip and leading preview.
+        // The red marks spread out for scores without leaving the disclosure's title line.
         func redMark(in columns: Range<Int>) throws -> NSBitmapImageRep? {
             let frame = try renderedShelf(host)
             let scale = CGFloat(frame.pixelsWide) / host.bounds.width
             let top = Int(host.bounds.height - disclosure.y)
-            for y in stride(from: top - 8, through: top + 56, by: 3) {
+            for y in stride(from: top - 6, through: top + 6, by: 3) {
                 for x in stride(from: columns.lowerBound, to: columns.upperBound, by: 3) {
                     let color = try XCTUnwrap(frame.colorAt(x: Int(CGFloat(x) * scale),
                                                             y: Int(CGFloat(y) * scale))?.usingColorSpace(.sRGB))
@@ -1154,7 +1154,7 @@ final class MacSettingsPolishTests: XCTestCase {
         try click(window, at: disclosure)
         let animationDeadline = ContinuousClock.now + .seconds(2)
         while true {
-            if let frame = try redMark(in: 340..<500) {
+            if let frame = try redMark(in: 450..<510) {
                 try captureControl(frame, name: "Ratings-opening")
                 break
             }
@@ -1164,7 +1164,7 @@ final class MacSettingsPolishTests: XCTestCase {
         let lastSource = try await renderedPoint("Critics", in: host)
         let explanation = try await renderedPoint("connect a server or tracker", in: host)
         let imdb = try await renderedPoint("IMDb", in: host, capture: "Ratings-page")
-        XCTAssertNotNil(try redMark(in: 210..<330))
+        XCTAssertNotNil(try redMark(in: 330..<430))
         XCTAssertGreaterThan(explanation.y, imdb.y, "Explain availability before the rating switches.")
         XCTAssertGreaterThan(imdb.y, lastSource.y)
         try click(window, at: .init(x: host.convert(CGPoint(x: host.bounds.maxX - 40, y: 0), to: nil).x, y: imdb.y))
