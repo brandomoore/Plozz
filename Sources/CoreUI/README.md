@@ -291,6 +291,8 @@ It puts the group's 16-point horizontal insets inside the button's hit area.
 Single-line actions use 10 points above and below; wrapped titles and rows
 with subtitles use 16. Both keep a 52-point minimum height. A container value tells
 the group not to add those insets twice. Keep `SettingsDisclosureLabel` padding-free.
+For custom insertion or removal timing, set `settingsRowTransition` on the
+child so the group applies it to the whole padded row.
 
 `PlozziOSSearchField` shares Search's capsule, focus, contrast fallback and
 clear button with the mobile Home pickers. The host owns placement and cancellation.

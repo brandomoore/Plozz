@@ -1127,6 +1127,7 @@ final class MacSettingsPolishTests: XCTestCase {
         session.restore { AccountStore(secureStore: InMemorySecureStore()) }
         let viewer = try XCTUnwrap(session.viewer)
         let host = NSHostingView(rootView: MacPlaybackSettings(session: session, page: .ratingsAndSpoilers)
+            .environment(\._accessibilityReduceMotion, false)
             .defaultAppStorage(defaults).environment(\.locale, Locale(identifier: "en_US")))
         host.sizingOptions = []
         let window = offscreenWindow(size: .init(width: 800, height: 900))
@@ -1135,10 +1136,35 @@ final class MacSettingsPolishTests: XCTestCase {
         defer { window.close() }
         let disclosure = try await renderedPoint("Unavailable", in: host, capture: "Ratings-collapsed")
         let collapsedSpoilers = try await renderedPoint("Hide spoilers", in: host)
+        // The red marks travel through the gap between the trailing strip and leading preview.
+        func redMark(in columns: Range<Int>) throws -> NSBitmapImageRep? {
+            let frame = try renderedShelf(host)
+            let scale = CGFloat(frame.pixelsWide) / host.bounds.width
+            let top = Int(host.bounds.height - disclosure.y)
+            for y in stride(from: top - 8, through: top + 56, by: 3) {
+                for x in stride(from: columns.lowerBound, to: columns.upperBound, by: 3) {
+                    let color = try XCTUnwrap(frame.colorAt(x: Int(CGFloat(x) * scale),
+                                                            y: Int(CGFloat(y) * scale))?.usingColorSpace(.sRGB))
+                    if color.redComponent - max(color.greenComponent, color.blueComponent) > 0.55 { return frame }
+                }
+            }
+            return nil
+        }
+        XCTAssertNotNil(try redMark(in: 520..<640))
         try click(window, at: disclosure)
+        let animationDeadline = ContinuousClock.now + .seconds(2)
+        while true {
+            if let frame = try redMark(in: 340..<500) {
+                try captureControl(frame, name: "Ratings-opening")
+                break
+            }
+            guard ContinuousClock.now < animationDeadline else { return XCTFail("Rating marks didn't move into the preview") }
+            try await Task.sleep(for: .milliseconds(10))
+        }
         let lastSource = try await renderedPoint("Critics", in: host)
         let explanation = try await renderedPoint("connect a server or tracker", in: host)
         let imdb = try await renderedPoint("IMDb", in: host, capture: "Ratings-page")
+        XCTAssertNotNil(try redMark(in: 210..<330))
         XCTAssertGreaterThan(explanation.y, imdb.y, "Explain availability before the rating switches.")
         XCTAssertGreaterThan(imdb.y, lastSource.y)
         try click(window, at: .init(x: host.convert(CGPoint(x: host.bounds.maxX - 40, y: 0), to: nil).x, y: imdb.y))

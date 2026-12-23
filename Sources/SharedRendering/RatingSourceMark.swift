@@ -7,14 +7,79 @@ package enum RatingSourceMetrics {
     package static let iconToValue: CGFloat = 4
 }
 
+private extension EnvironmentValues {
+    @Entry var collectsRatingMarks = false
+}
+
+private struct RatingMarkPositions: PreferenceKey {
+    struct Mark {
+        let rating: ExternalRating
+        let size: CGFloat
+        let bounds: Anchor<CGRect>
+        var foreground: Color = .primary
+    }
+
+    static var defaultValue: [String: Mark] { [:] }
+
+    static func reduce(value: inout [String: Mark], nextValue: () -> [String: Mark]) {
+        value.merge(nextValue(), uniquingKeysWith: { _, next in next })
+    }
+}
+
+// Separate wrapped rows before their marks cross horizontally. The same path
+// runs backwards on collapse, with no offset at either endpoint.
+@Animatable
+private struct RatingLineSeparation: GeometryEffect {
+    var wrapped: CGFloat
+    var iconSize: CGFloat
+
+    func effectValue(size: CGSize) -> ProjectionTransform {
+        let remaining = 1 - wrapped
+        let clearance = iconSize * 1.5 * (remaining - pow(remaining, 10))
+        return ProjectionTransform(CGAffineTransform(translationX: 0, y: clearance))
+    }
+}
+
+package extension View {
+    /// Keep one visible mark per source above the rows as the header and preview trade places.
+    func ratingDisclosureMotion(assets: Bundle) -> some View {
+        environment(\.collectsRatingMarks, true)
+            .overlayPreferenceValue(RatingMarkPositions.self) { positions in
+                GeometryReader { proxy in
+                    let firstLine = positions.values.map { proxy[$0.bounds].midY }.min() ?? 0
+                    ForEach(positions.values.sorted { $0.rating.id < $1.rating.id }, id: \.rating.id) { mark in
+                        let rect = proxy[mark.bounds]
+                        RatingSourceMark(rating: mark.rating, size: mark.size, assets: assets) {
+                            $0.foregroundStyle(.secondary)
+                        }
+                        .foregroundStyle(mark.foreground)
+                        .frame(width: rect.width, height: rect.height)
+                        .geometryGroup()
+                        .modifier(RatingLineSeparation(wrapped: rect.midY > firstLine + 1 ? 1 : 0, iconSize: mark.size))
+                        .position(x: rect.midX, y: rect.midY)
+                        .transition(.opacity)
+                    }
+                }
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            }
+    }
+}
+
 package struct UnavailableRatingSourcesLabel: View {
-    package static let motion = Animation.smooth(duration: 0.4)
+    package static let motion = Animation.timingCurve(0.35, 0, 0.22, 1, duration: 0.34)
     package static let reveal = AnyTransition.offset(y: -10).combined(with: .opacity)
+    package static let scores = AnyTransition.asymmetric(
+        insertion: .opacity.animation(.easeOut(duration: 0.12).delay(0.31)),
+        removal: .opacity.animation(.easeOut(duration: 0.06))
+    )
 
     let ratings: [ExternalRating]
     let assets: Bundle
     let expanded: Bool
     #if os(tvOS)
+    @Environment(\.isFocused) private var focused
+    @Environment(\.themePalette) private var palette
     @ScaledMetric(relativeTo: .body) private var size: CGFloat = 24
     #else
     @ScaledMetric(relativeTo: .body) private var size: CGFloat = 16
@@ -31,11 +96,11 @@ package struct UnavailableRatingSourcesLabel: View {
             HStack(spacing: 12) {
                 Text("Unavailable")
                 Spacer(minLength: 0)
-                if !expanded { marks.fixedSize().transition(.scale(scale: 0.92, anchor: .trailing).combined(with: .opacity)) }
+                if !expanded { marks.fixedSize() }
             }
             VStack(alignment: .leading, spacing: 8) {
                 Text("Unavailable")
-                if !expanded { marks.transition(.scale(scale: 0.92, anchor: .leading).combined(with: .opacity)) }
+                if !expanded { marks }
             }
         }
     }
@@ -46,12 +111,20 @@ package struct UnavailableRatingSourcesLabel: View {
                 RatingSourceMark(rating: rating, size: size, assets: assets) {
                     $0.foregroundStyle(.secondary)
                 }
+                .accessibilityElement(children: .ignore)
                 .accessibilityLabel(name(for: rating))
                 #if os(macOS)
                 .help(name(for: rating))
                 #endif
             }
         }
+        #if os(tvOS)
+        .transformPreference(RatingMarkPositions.self) { [focused, palette] marks in
+            if focused {
+                for id in marks.keys { marks[id]?.foreground = palette.onAccent }
+            }
+        }
+        #endif
     }
 
     private func name(for rating: ExternalRating) -> Text {
@@ -97,6 +170,7 @@ package struct RatingSourceMark<Critic: View>: View {
     private let assets: Bundle
     private let critic: Critic
     @Environment(\.themePalette) private var palette
+    @Environment(\.collectsRatingMarks) private var collectsMarks
 
     package init(rating: ExternalRating, size: CGFloat, assets: Bundle, styleCritic: (Image) -> Critic) {
         self.rating = rating
@@ -106,6 +180,18 @@ package struct RatingSourceMark<Critic: View>: View {
     }
 
     package var body: some View {
+        if collectsMarks {
+            mark.opacity(0)
+                .anchorPreference(key: RatingMarkPositions.self, value: .bounds) {
+                    [rating.id: .init(rating: rating, size: size, bounds: $0)]
+                }
+        } else {
+            mark
+        }
+    }
+
+    @ViewBuilder
+    private var mark: some View {
         if let display = rating.providerDisplay, rating.source != .tmdb,
            rating.source != .letterboxd, rating.source != .metacritic {
             Text(verbatim: display.name)

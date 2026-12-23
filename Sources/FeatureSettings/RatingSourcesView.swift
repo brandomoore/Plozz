@@ -110,7 +110,8 @@ private struct RatingSourceChoices: View {
             }
             if !available.isEmpty {
                 SettingsSectionGroup("Available") {
-                    rows(available, previewID: "rating-preview-available")
+                    preview(available, id: "rating-preview-available")
+                    switches(available)
                 }
             }
             if !unseen.isEmpty && (!checking || discovery.accounts.isEmpty) {
@@ -134,13 +135,16 @@ private struct RatingSourceChoices: View {
                     .accessibilityIdentifier("rating-sources-unavailable")
                     .accessibilityValue(expanded ? Text("Expanded") : Text("Collapsed"))
                     if expanded {
+                        preview(unseen, id: "rating-preview-other")
+                            .containerValue(\.settingsRowTransition, reduceMotion ? .identity : UnavailableRatingSourcesLabel.scores)
                         Group {
                             Text(RatingAvailability.unavailableExplanation).settingsHelperText()
-                            rows(unseen, previewID: "rating-preview-other")
+                            switches(unseen)
                         }
                         .transition(UnavailableRatingSourcesLabel.reveal)
                     }
                 }
+                .ratingDisclosureMotion(assets: RatingSourceIcon.assets)
                 .clipped()
             }
         }
@@ -153,11 +157,13 @@ private struct RatingSourceChoices: View {
         }
     }
 
-    @ViewBuilder
-    private func rows(_ ids: [RatingProviderID], previewID: String) -> some View {
+    private func preview(_ ids: [RatingProviderID], id: String) -> some View {
         RatingSelectionPreview(settings: settings, category: category, providers: ids, names: sample.names)
             .padding(.vertical, 8)
-            .accessibilityIdentifier(previewID)
+            .accessibilityIdentifier(id)
+    }
+
+    private func switches(_ ids: [RatingProviderID]) -> some View {
         ForEach(ids, id: \.self) { id in
             let count = sample.coverage[category]?[id]?.count ?? 0
             let total = sample.servers[category]?.count ?? 0
