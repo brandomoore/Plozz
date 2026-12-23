@@ -193,6 +193,58 @@ final class PlaybackReadAheadRemoteTests: XCTestCase {
             .matching(NSPredicate(format: "hasFocus == true")).firstMatch.exists)
     }
 
+    func testEightChannelDTSHDRequiresSeparateConfirmation() {
+        continueAfterFailure = false
+        let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")
+        app.launchArguments = ["--read-ahead-settings-fixture", "--passthrough-settings-fixture",
+                               "--hdmi-listening-room", "--hdmi-silent-tests"]
+        app.launch()
+        defer { app.terminate() }
+        let remote = XCUIRemote.shared
+        let dts = app.buttons["hdmi-choice-DTS-HD"]
+        let wide = app.buttons["hdmi-choice-DTS-HD-HBR"]
+        XCTAssertTrue(waitUntil { self.hasFocus(app.buttons["hdmi-choice-AC-3"]) })
+        XCTAssertFalse(wide.exists)
+        for _ in 0..<3 { remote.press(.down) }
+        XCTAssertTrue(waitUntil { self.hasFocus(dts) })
+        func confirm() {
+            remote.press(.select)
+            let enable = app.alerts.firstMatch.buttons["Enable"]
+            XCTAssertTrue(enable.waitForExistence(timeout: 5))
+            if !hasFocus(enable) { remote.press(.right) }
+            XCTAssertTrue(waitUntil { self.hasFocus(enable) })
+            remote.press(.select)
+        }
+        confirm()
+        XCTAssertTrue(waitUntil { self.hasFocus(app.buttons["hdmi-skip"]) })
+        remote.press(.select)
+        XCTAssertTrue(waitUntil { self.hasFocus(dts) })
+        remote.press(.down)
+        XCTAssertTrue(waitUntil { self.hasFocus(wide) && wide.value as? String == "Off" })
+        let preview = XCTAttachment(screenshot: app.screenshot())
+        preview.name = "DTS-HD eight-channel opt-in"
+        preview.lifetime = .keepAlways
+        add(preview)
+        remote.press(.right)
+        let trial = app.buttons["hdmi-test-DTS-HD-HBR"]
+        XCTAssertTrue(waitUntil { self.hasFocus(trial) })
+        remote.press(.select)
+        XCTAssertTrue(waitUntil { self.hasFocus(app.buttons["hdmi-start"]) })
+        XCTAssertTrue(app.staticTexts["DTS-HD (high bitrate, 8-channel) · 5.1"].exists)
+        remote.press(.menu)
+        XCTAssertTrue(waitUntil { self.hasFocus(trial) && wide.value as? String == "Off" })
+        remote.press(.left)
+        XCTAssertTrue(waitUntil { self.hasFocus(wide) })
+        confirm()
+        XCTAssertTrue(waitUntil { self.hasFocus(app.buttons["hdmi-skip"]) })
+        remote.press(.select)
+        XCTAssertTrue(waitUntil { self.hasFocus(wide) && wide.value as? String == "On" })
+        remote.press(.up)
+        XCTAssertTrue(waitUntil { self.hasFocus(dts) })
+        remote.press(.select)
+        XCTAssertTrue(waitUntil { !wide.exists && dts.value as? String == "Off" })
+    }
+
     func testPassthroughChoicesAndTestConsentAreIndependent() {
         let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")
         continueAfterFailure = false
