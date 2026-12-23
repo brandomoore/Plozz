@@ -425,7 +425,12 @@ Reduce Motion suppresses automatic video. Details can play theme music instead.
 The speaker button affects the current preview, not the saved defaults. Starting
 regular playback, switching viewers or leaving the page stops ambient playback.
 
-**Help & Diagnostics** includes the shared attributions and license notices.
+**Help & Diagnostics** and **About** stay at the bottom of the Settings
+sidebar for unlocked, non-Kids profiles. About shows version, build, release
+notes, attributions and privacy. Household managers can opt into **Share
+Diagnostics** and send a description with a filtered report. Copy the
+five-character report code into a bug report. Opening the GitHub draft
+includes the code, not the message or diagnostic attachment.
 The Home and playback overlays are off by default and saved per profile on this
 Mac. Home measures display-link callbacks, not GPU presentation. The video
 overlay uses the playing rendition's telemetry, not names or source URLs.
@@ -611,7 +616,9 @@ When hidden, move the pointer to the left edge of the window to reveal
 the sidebar over the current page at its last pinned width. Move away to
 dismiss it without resizing the page, or pin it in place. The panel stays
 visible as the page moves aside, unless Reduce Motion skips the transition.
-Search stays centered in the window as the sidebar opens and closes.
+The native Search field stays centered as the sidebar opens and closes.
+While browsing details, only the open page scrolls. Back restores the
+underlying page without remounting it.
 The window buttons show their colors on hover. Use Filter to the right
 of Search to narrow Discover.
 Drag shortcuts in the sidebar to change their order for the current profile.

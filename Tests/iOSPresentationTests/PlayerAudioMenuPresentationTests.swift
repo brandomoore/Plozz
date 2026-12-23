@@ -139,10 +139,17 @@ final class PlayerAudioMenuPresentationTests: XCTestCase {
         }
         await model.start()
         model.setExternalDisplayActive(true)
+        let keepAwake = UIDevice.current.userInterfaceIdiom == .pad
+        model.refreshFromEngine()
+        XCTAssertEqual(UIApplication.shared.isIdleTimerDisabled, keepAwake)
         XCTAssertTrue(backgroundActivity().isPlaybackActive)
         XCTAssertFalse(model.continuesExternally, "The scene still needs the Live TV picture surface")
         model.handleScenePhase(.inactive)
+        XCTAssertFalse(UIApplication.shared.isIdleTimerDisabled)
+        model.handleScenePhase(.active)
+        XCTAssertEqual(UIApplication.shared.isIdleTimerDisabled, keepAwake)
         model.handleScenePhase(.background)
+        XCTAssertFalse(UIApplication.shared.isIdleTimerDisabled)
         XCTAssertFalse(engine.isPaused)
         XCTAssertEqual(engine.stopCount, 0)
         model.setExternalDisplayActive(false)

@@ -68,6 +68,26 @@ final class JellyfinCinemaPreviewTests: XCTestCase {
         }
     }
 
+    func testSparseFeatureRequiresExactlyOneViewerLibrary() async throws {
+        for kind in [ProviderKind.jellyfin, .emby] {
+            let http = StubHTTPClient()
+            http.stub(pathSuffix: "/Users/viewer/Views", json: """
+            {"Items":[{"Id":"movies","Type":"CollectionFolder"},{"Id":"other","Type":"CollectionFolder"}]}
+            """)
+            let provider = provider(kind, http: http)
+            for (id, ancestors, expected) in [
+                ("42", #"[{"Id":"folder"},{"Id":"movies"}]"#, "movies"),
+                ("43", #"[{"Id":"folder"}]"#, nil),
+                ("44", #"[{"Id":"movies"},{"Id":"other"}]"#, nil)
+            ] {
+                http.stub(pathSuffix: "/Items/\(id)/Ancestors", requiring: [.init(name: "UserId", value: "viewer")],
+                          json: ancestors)
+                let library = try await provider.cinemaFeatureLibraryID(for: id)
+                XCTAssertEqual(library, expected)
+            }
+        }
+    }
+
     func testRestrictedProfilesRequireOneVerifiedMovieLibraryForNativeTrailers() async throws {
         for kind in [ProviderKind.jellyfin, .emby] {
             let http = StubHTTPClient()

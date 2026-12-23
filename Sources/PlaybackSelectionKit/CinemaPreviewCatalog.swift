@@ -57,6 +57,17 @@ actor CinemaPreviewCatalog {
         }
     }
 
+    func authorizedFeature(_ item: MediaItem, on source: ResolvedAccount) async throws -> MediaItem? {
+        let owner = source.account.id
+        if scope.allows(accountID: owner, libraryID: item.libraryID) { return item }
+        guard item.libraryID == nil, scope.includesAccount(owner) else { return nil }
+        let library = try await read(until: deadline) {
+            try await source.provider.cinemaFeatureLibraryID(for: item.id)
+        }
+        guard let library, !library.isEmpty, scope.allows(accountID: owner, libraryID: library) else { return nil }
+        return item.taggingLibrary(library)
+    }
+
     func serverPreviews(for item: MediaItem, trailerCount: Int) async throws -> [CinemaPreview] {
         guard let source = inventory.first(where: { $0.account.id == item.sourceAccountID }) else { return [] }
         let requiresLibraryID = !scope.disabledLibraryIDs(for: source.account.id).isEmpty

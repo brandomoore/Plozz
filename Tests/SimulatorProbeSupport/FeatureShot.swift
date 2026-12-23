@@ -17,6 +17,11 @@ struct FeatureShot: View {
     var body: some View {
         switch name {
         #if os(iOS)
+        case "view.home-editor":
+            ready(TabView {
+                Tab("Home", systemImage: "house") { DenseHomeScrollFixture(populatedRowsFirst: true) }
+                Tab("Search", systemImage: "magnifyingglass", role: .search) { EmptyView() }
+            })
         case "view.downloads":
             ready(DownloadsInteractionFixture(pinnedArtwork: true))
         #endif

@@ -554,9 +554,18 @@ video and subtitles at the display's preferred mode. On iOS 27 and later, the
 device player registers a scene accessory for its entire presentation, including
 recovery. Earlier systems connect the scene from the manifest. Transport controls stay
 on the device. Guide previews, multiview, interactive menus, PiP and AirPlay
-do not use this output. The player releases its display wake lease and requests
-continued background playback while connected. iOS and the adapter determine
-whether the external display remains active during device lock. If iOS
+do not use this output. During external playback, iPhone allows Auto-Lock.
+iPad keeps the foreground playback wake lease because Auto-Lock can blank
+the connected display. When the fullscreen controls hide during playback,
+the iPad dims its own screen to minimum brightness. Showing controls, pausing,
+leaving the foreground or disconnecting restores the prior brightness unless
+the viewer changed it elsewhere. This is not screen sleep.
+
+Both request continued background playback. If the external window goes away
+while the device scene is inactive, the frontmost player keeps its session
+only while the same HDMI, DisplayPort or Thunderbolt audio route remains.
+Losing that route or returning without a display ends this exception.
+The system and adapter determine whether video remains visible after a manual lock. If iOS
 backgrounds the entire app, Aether's software renderer switches to audio only
 outside PiP. Disconnecting restores local playback and the user's background
 audio policy.

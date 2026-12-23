@@ -197,18 +197,6 @@ struct MacSidebarWindowButton: NSViewRepresentable {
     }
 }
 
-private struct MacToolbarSearch: View {
-    let field: MacSearchField
-
-    var body: some View {
-        if #available(macOS 26, *) {
-            field.padding(.horizontal, 6).frame(maxHeight: .infinity).glassEffect(.regular, in: Capsule())
-        } else {
-            field.padding(.horizontal, 6).frame(maxHeight: .infinity).background(.regularMaterial, in: Capsule())
-        }
-    }
-}
-
 // Reserve titlebar space without covering the sidebar's own window buttons.
 private struct MacSidebarToolbarInset: NSViewRepresentable {
     let width: CGFloat
@@ -216,7 +204,7 @@ private struct MacSidebarToolbarInset: NSViewRepresentable {
     let fieldWidth: CGFloat
 
     final class SpacerView: NSView {
-        var field: NSHostingView<MacToolbarSearch>?
+        var field: NSHostingView<MacSearchField>?
         var fieldWidth: CGFloat = 0
 
         override func layout() {
@@ -287,15 +275,14 @@ private struct MacSidebarToolbarInset: NSViewRepresentable {
         }
         let spacer = view.spacer
         if let search {
-            let root = MacToolbarSearch(field: search)
-            let field = spacer.field ?? NSHostingView(rootView: root)
+            let field = spacer.field ?? NSHostingView(rootView: search)
             if spacer.field == nil {
                 field.sizingOptions = []
                 field.identifier = .init("browser-search-capsule")
                 spacer.addSubview(field)
                 spacer.field = field
             }
-            field.rootView = root
+            field.rootView = search
             spacer.fieldWidth = fieldWidth
             spacer.needsLayout = true
         } else {

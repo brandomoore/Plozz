@@ -492,9 +492,10 @@ public struct LiveChannelPlayerView: View {
                 #if os(iOS)
                 .tabletopPicture(playerLayout)
                 .externalVideoDisplay(
-                    eligible: isExpanded && isActive && permitsExternalPresentation && !isCornerPreview
+                    eligible: isExpanded && isActive && isAuthorized && permitsExternalPresentation && !isCornerPreview
                         && sourceMatches && model.hasPresentedFrame && !model.continuesExternally
                         && model.interruption == nil && networkBlock == nil && model.networkBlock == nil,
+                    deviceSceneIsActive: scenePhase == .active,
                     changed: model.setExternalDisplayActive
                 )
                 #endif
@@ -1564,6 +1565,10 @@ public struct LiveChannelPlayerView: View {
                 levelsEnabled: levelsAvailable(model) && !tracksArePresented,
                 isActive: isActive && isAuthorized && isExpanded && !isMultiview
                     && !model.continuesExternally && scenePhase == .active,
+                dimsDevice: model.externalDisplayActive && model.phase == .playing && !model.userPaused
+                    && !controlsVisible && !touchGestures.isActive && !touchScrubbing
+                    && !tracksArePresented && !guidePresented && !diagnosticsEnabled
+                    && !autoHideVoiceOver && !switchControl,
                 canSeek: model.transportSeekRange != nil,
                 canBoost: false,
                 canZoom: model.engine.capabilities.contains(.videoZoom),
@@ -2895,10 +2900,15 @@ final class LiveChannelPlayerModel {
         guard !stopped, active != externalDisplayActive else { return }
         presentation.externalDisplayActive = active
         engine.setExternalDisplayActive(active)
-        if active { idleSleepGuard.allowSleep() }
         refreshExternalContinuation()
+        updateDisplayWakeLease()
     }
     #endif
+
+    private func updateDisplayWakeLease() {
+        idleSleepGuard.keepAwake(!stopped && phase == .playing && isVisible && sceneIsActive
+            && !continuesExternally && !presentation.externalDisplayAllowsSleep)
+    }
 
     func handleScenePhase(_ scenePhase: ScenePhase, allowAutomaticStart: Bool = true) {
         sceneIsActive = scenePhase == .active
@@ -2906,7 +2916,7 @@ final class LiveChannelPlayerModel {
         guard !stopped else { return }
         if hasExternalPresentation {
             isSuspended = false
-            idleSleepGuard.allowSleep()
+            updateDisplayWakeLease()
             return
         }
         #if os(tvOS)
@@ -3239,8 +3249,7 @@ final class LiveChannelPlayerModel {
                 enforceStartupTimeout()
             }
         }
-        idleSleepGuard.keepAwake(phase == .playing && isVisible && sceneIsActive
-            && !continuesExternally && !externalDisplayActive)
+        updateDisplayWakeLease()
         reportSessionActivity(position: snapshot.position)
         if phase == .playing, snapshot.firstFrameReady || audioReady,
            activeSeekID == nil, pendingSeekTarget == nil {

@@ -161,7 +161,7 @@ public final class PlayerViewModel {
     /// Visibility and scene activity are separate gates owned by the view.
     var wantsForegroundDisplayAwake: Bool {
         #if os(iOS)
-        if controls.externalDisplayActive { return false }
+        if controls.presentation.externalDisplayAllowsSleep { return false }
         #endif
         guard intendsPlayback, !didStop, !didReachNaturalEnd else { return false }
         switch phase {
@@ -1591,11 +1591,8 @@ public final class PlayerViewModel {
 
             var request = resolved.request
             if isCinemaPreview {
-                request.suppressOrdinaryWatchReporting = true
-                request.item.isExtra = true
-                request.item.isTrailer = cinemaSession?.current?.isTrailer == true
-                request.chapters = []
-                request.startPosition = resumeOverride ?? startPositionOverride ?? 0
+                request.configureCinemaPreview(isTrailer: cinemaSession?.current?.isTrailer == true,
+                                               startPosition: resumeOverride ?? startPositionOverride ?? 0)
             }
             if let history = provider.trackerWatchHistory, history.enabled, !request.suppressOrdinaryWatchReporting {
                 request.item = history.project(request.item)
@@ -2914,6 +2911,7 @@ public final class PlayerViewModel {
             HandoffDiagnostics.emit(
                 "session SUSPEND_CONTINUING vm=\(instanceID) pausedIntent=\(!intendsPlayback)"
                     + " backgroundAudio=\(playbackSettings.backgroundAudio)"
+                    + " wired=\(controls.externalDisplayActive)"
                     + " external=\(pictureInPictureEngine?.continuesPlaybackInBackground == true)"
             )
             return

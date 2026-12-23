@@ -3,29 +3,36 @@
   "releases": [
     {
       "id": "release/081",
-      "version": "2026.12.22",
-      "marketingVersion": "2026.12.22",
+      "version": "2026.12.23",
+      "marketingVersion": "2026.12.23",
       "build": 81,
-      "releasedAt": "2026-12-22",
+      "releasedAt": "2026-12-23",
       "sections": [
         {
           "category": "New",
           "items": [
             {"text": "Watch videos and Live TV above the fold with playback controls below on iPhone Duo running iOS 27.1 or later.", "platforms": ["iOS"]},
+            {"text": "Choose and test Standard or High bitrate DTS-HD audio. Start at low volume. High bitrate can cause loud static on some receivers.", "platforms": ["tvOS"]},
             {"text": "Sync approved Seerr API keys across devices with iCloud. Not available in child profiles.", "platforms": ["iOS", "tvOS"]}
           ]
         },
         {
           "category": "Updated",
           "items": [
-            {"text": "Downloads transfer data in larger blocks when you set a speed limit.", "platforms": ["iOS"]},
+            {"text": "iPad dims its screen when controls hide during playback on an external display.", "platforms": ["iOS"]},
+            {"text": "Playback can continue through brief interruptions to a wired display connection.", "platforms": ["iOS"]},
+            {"text": "Updated how downloads are handled when you set a speed limit.", "platforms": ["iOS"]},
             {"text": "Smoother navigation in the player and lighter controls on older Apple TVs.", "platforms": ["tvOS"]},
-            {"text": "Updated Showcase navigation, focused artwork and spacing for Upcoming captions.", "platforms": ["tvOS"]}
+            {"text": "Updated Showcase navigation, focused artwork and spacing for Upcoming captions.", "platforms": ["tvOS"]},
+            {"text": "Improved HDMI audio recovery and Dolby Vision playback with compatible audio settings.", "platforms": ["tvOS"]},
+            {"text": "Improved compatibility with Emby intros.", "platforms": ["iOS", "tvOS"]}
           ]
         },
         {
           "category": "Fixed",
           "items": [
+            {"text": "Auto-Lock could blank an external display during playback on iPad.", "platforms": ["iOS"]},
+            {"text": "Posters could jump or get cut off when leaving Edit Home.", "platforms": ["iOS"]},
             {"text": "Player tabs could jump when switching panels in landscape on iPhone.", "platforms": ["iOS"]}
           ]
         }

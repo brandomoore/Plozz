@@ -83,12 +83,17 @@ final class MacSeriesTests: XCTestCase {
         library.home.setContinueWatchingAction(.openDetails)
         library.home.applyRows(.init(enabled: [.global(.continueWatching)], disabled: [.global(.recentlyAdded), .global(.watchlist)]),
                                choices: MacHome.choices(for: library))
-        let host = NSHostingView(rootView: MacBrowser(library: library).environment(session)
+        let sidebar = MacSidebarPresentation()
+        let host = NSHostingView(rootView: MacBrowser(library: library, sidebar: sidebar).environment(session)
             .defaultAppStorage(defaults).environment(\.locale, Locale(identifier: "en_US"))
             .environment(\.macTransparencyPreference, .off)
-            .environment(\._accessibilityReduceMotion, true).macAppearance(viewer.appearance))
+            .environment(\._accessibilityReduceMotion, false).macAppearance(viewer.appearance))
         host.sizingOptions = []
-        let window = offscreenWindow(size: .init(width: 1060, height: 800))
+        let window = keyboardFixtureWindow(size: .init(width: 1060, height: 800))
+        window.styleMask.insert(.fullSizeContentView)
+        window.titleVisibility = .hidden
+        window.toolbarStyle = .unified
+        window.alphaValue = 1
         window.contentView = host
         window.orderBack(nil)
         defer { window.close() }
@@ -99,6 +104,7 @@ final class MacSeriesTests: XCTestCase {
         XCTAssertEqual(window.appearance?.name, .darkAqua)
         try click(window, at: CGPoint(x: heading.x, y: heading.y - 92))
         _ = try await renderedPoint("Hidden cove", in: host, capture: "Show-Dark")
+        try await checkSidebarScrolling(host: host, window: window, sidebar: sidebar)
         let season = try await renderedPoint("Season 1", in: host)
         let control = try XCTUnwrap(host.hitTest(host.convert(season, from: nil)))
         XCTAssertEqual(control.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]), .darkAqua)
@@ -114,6 +120,63 @@ final class MacSeriesTests: XCTestCase {
         _ = try await renderedPoint("The bay", in: host, capture: "Show-Light")
         XCTAssertEqual(control.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]), .aqua)
         viewer.detailPage.settings.seasonPickerStyle = .menu
+        try await checkSeasonPicker(host: host, window: window, viewer: viewer)
+        let requests = await listener.requests
+        XCTAssertTrue(requests.contains { $0.target.contains("/Items/animated/Images/Backdrop") })
+        XCTAssertFalse(requests.contains { $0.target.contains("Ids=cove") || $0.target.contains("PlaybackInfo") })
+        XCTAssertNil(session.player)
+    }
+
+    private func checkSidebarScrolling(host: NSView, window: NSWindow, sidebar: MacSidebarPresentation) async throws {
+        func findSplit(_ view: NSView) -> NSSplitView? {
+            if let split = view as? NSSplitView { return split }
+            return view.subviews.lazy.compactMap { findSplit($0) }.first
+        }
+        let split = try XCTUnwrap(findSplit(host))
+        func pageScroll(_ view: NSView) -> NSScrollView? {
+            if let scroll = view as? NSScrollView, scroll.bounds.height > host.bounds.height / 2 { return scroll }
+            return view.superview.flatMap(pageScroll)
+        }
+        func detailScroll() throws -> NSScrollView {
+            let hit = try XCTUnwrap(host.hitTest(host.convert(.init(x: 620, y: 450), from: nil)))
+            return try XCTUnwrap(pageScroll(hit))
+        }
+        let scroll = try detailScroll()
+        let initial = scroll.contentView.bounds.origin
+        scroll.documentView?.scroll(.init(x: 0, y: initial.y + 120))
+        await Task.yield()
+        XCTAssertGreaterThan(scroll.contentView.bounds.minY, initial.y + 20)
+        for pinned in [false, true] {
+            sidebar.toggle()
+            let column = try XCTUnwrap(split.arrangedSubviews.first)
+            let deadline = ContinuousClock.now + .seconds(3)
+            func settled() -> Bool {
+                host.layoutSubtreeIfNeeded()
+                let edge = (column.layer?.presentation() ?? column.layer)?.frame.maxX ?? column.frame.maxX
+                return split.isSubviewCollapsed(column) != pinned && (!pinned || edge >= sidebar.width - 1) &&
+                    (column.layer?.animationKeys() ?? []).isEmpty && (split.layer?.animationKeys() ?? []).isEmpty
+            }
+            while !settled(), ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(16))
+            }
+            XCTAssertTrue(settled())
+            let current = try detailScroll()
+            XCTAssertTrue(current === scroll)
+            let offset = current.contentView.bounds.origin
+            current.documentView?.scroll(.init(x: 0, y: offset.y + 40))
+            XCTAssertGreaterThan(current.contentView.bounds.minY, offset.y)
+            let image = try await compositedFixture(window)
+            try captureControl(image, name: pinned ? "Show-pinned" : "Show-wide")
+            let request = VNRecognizeTextRequest()
+            try VNImageRequestHandler(cgImage: XCTUnwrap(image.cgImage)).perform([request])
+            let labels = request.results?.compactMap { $0.topCandidates(1).first?.string } ?? []
+            XCTAssertTrue(labels.contains { $0.contains("Coastlines") }, "\(labels)")
+            XCTAssertFalse(labels.contains { $0.contains("Continue Watching") }, "\(labels)")
+        }
+        scroll.documentView?.scroll(initial)
+    }
+
+    private func checkSeasonPicker(host: NSView, window: NSWindow, viewer: MacViewer) async throws {
         let menu = try await renderedPoint("Season 1", in: host, capture: "Season-Menu")
         try await choose("Season 2", inspect: { menu in
             XCTAssertEqual(menu.items.map(\.title).filter { !$0.isEmpty },
@@ -153,10 +216,6 @@ final class MacSeriesTests: XCTestCase {
             try click(window, at: .init(x: firstEdge + layout.cardWidth - 22, y: bay.y - 24))
         }
         _ = try await renderedPoint("Beyond the lighthouse", in: host)
-        let requests = await listener.requests
-        XCTAssertTrue(requests.contains { $0.target.contains("/Items/animated/Images/Backdrop") })
-        XCTAssertFalse(requests.contains { $0.target.contains("Ids=cove") || $0.target.contains("PlaybackInfo") })
-        XCTAssertNil(session.player)
     }
 
     func testSwitchingEpisodeCopiesResolvesTheSelectedServersParentEvenWhenEpisodeIDsMatch() async throws {

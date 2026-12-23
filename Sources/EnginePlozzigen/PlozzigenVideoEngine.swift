@@ -1435,7 +1435,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
         if outputPolicy.isAudible, !outputPolicy.sharesAudioSession,
            !request.suppressOrdinaryWatchReporting, !request.item.isTrailer, !request.item.isYouTubeTrailer,
            request.externalAudioURL == nil, request.sourceProvider != .iptv, !request.usesUnidentifiedDiscTimeline {
-            options.audioBitstreamPassthroughCodecs = Set(request.hdmiAudioPassthrough.formats.map(\.bitstreamCodec))
+            options.configureHDMI(request.hdmiAudioPassthrough)
         }
         #endif
         return options
@@ -1540,7 +1540,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
     nonisolated static func applyLiveOutputPolicy(_ policy: LiveChannelOutputPolicy, to options: inout LoadOptions) {
         #if os(tvOS)
         if policy.sharesAudioSession || !policy.isAudible {
-            options.audioBitstreamPassthroughCodecs = []
+            options.configureHDMI(.off)
         }
         #endif
         options.preparesNativeHLSVolumeGain = !policy.sharesAudioSession

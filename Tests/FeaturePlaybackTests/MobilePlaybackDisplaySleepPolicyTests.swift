@@ -104,11 +104,10 @@ private struct WakePresentationFixture: View {
         Group {
             if state.visible {
                 Color.black.modifier(MobilePlaybackDisplaySleepModifier(
-                    playbackActive: state.playbackActive, wakeLease: lease
+                    playbackActive: state.playbackActive, sceneIsActive: state.scene == .active, wakeLease: lease
                 ))
             }
         }
-        .environment(\.scenePhase, state.scene)
     }
 }
 #endif

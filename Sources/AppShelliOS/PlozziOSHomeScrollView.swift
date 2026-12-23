@@ -9,6 +9,7 @@ import UIKit
 /// the scroll offset, and don't invalidate Home as rows pass the viewport edge.
 @MainActor
 final class PlozziOSHomeEditViewport {
+    var windowTop: CGFloat?
     var leadingRow: HomeRowID?
     var isAtTop = true
     var pendingRow: HomeRowID?
@@ -83,8 +84,8 @@ struct PlozziOSObserveHomeContent: ViewModifier {
 struct PlozziOSHomeScrollView<Hero: View, Rows: View, PageActions: View>: View {
     @Environment(\.plozziOSUsesVerticalToolbar) private var usesVerticalToolbar
     @Environment(\.plozzMetrics) private var metrics
-    @State private var viewportWidth: CGFloat = 0
     @State private var windowTop: CGFloat?
+    let editViewport: PlozziOSHomeEditViewport?
     let heroActive: Bool
     let showsPageActions: Bool
     let mediaOpacity: Double
@@ -95,6 +96,7 @@ struct PlozziOSHomeScrollView<Hero: View, Rows: View, PageActions: View>: View {
     init(
         heroActive: Bool,
         showsPageActions: Bool = false,
+        editViewport: PlozziOSHomeEditViewport? = nil,
         mediaOpacity: Double = 1,
         @ViewBuilder hero: () -> Hero,
         @ViewBuilder rows: () -> Rows,
@@ -102,6 +104,7 @@ struct PlozziOSHomeScrollView<Hero: View, Rows: View, PageActions: View>: View {
     ) {
         self.heroActive = heroActive
         self.showsPageActions = showsPageActions
+        self.editViewport = editViewport
         self.mediaOpacity = mediaOpacity
         self.hero = hero()
         self.rows = rows()
@@ -109,25 +112,25 @@ struct PlozziOSHomeScrollView<Hero: View, Rows: View, PageActions: View>: View {
     }
 
     var body: some View {
-        if showsPageActions {
-            // Underlap the complete container inset in the hero's first layout.
-            // Only the scrolling controls need the unobstructed window inset.
-            GeometryReader { proxy in
-                styledScroll(safeAreaTop: proxy.safeAreaInsets.top)
-            }
-            .background {
-                PlozziOSWindowSafeAreaTopReader { windowTop = $0 }
+        // Matched rows need their final footprints on the first layout, before
+        // SwiftUI starts moving them out of their editor cards.
+        GeometryReader { proxy in
+            styledScroll(safeAreaTop: showsPageActions ? proxy.safeAreaInsets.top : 0)
+                .homeRailViewport(width: proxy.size.width, toolbarInset: usesVerticalToolbar ? proxy.safeAreaInsets.trailing : 0)
+        }
+        .background {
+            if showsPageActions {
+                PlozziOSWindowSafeAreaTopReader {
+                    windowTop = $0
+                    editViewport?.windowTop = $0
+                }
                     .frame(width: 0, height: 0)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
-            }
-            .background {
                 HomeNavigationBarReturnFade().frame(width: 0, height: 0)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
             }
-        } else {
-            styledScroll(safeAreaTop: 0)
         }
     }
 
@@ -145,7 +148,10 @@ struct PlozziOSHomeScrollView<Hero: View, Rows: View, PageActions: View>: View {
     }
 
     private func scrollContent(safeAreaTop: CGFloat) -> some View {
-        ScrollView {
+        // On return, using the navigation bar inset until the window reader
+        // reports would shift every matched row by one toolbar height.
+        let windowTop = windowTop ?? editViewport?.windowTop
+        return ScrollView {
             // Eager vertical sizing avoids estimated heights changing during scrolling.
             VStack(alignment: .leading, spacing: PlozziOSMediaRailLayout.sectionGap(metrics: metrics)) {
                 if heroActive {
@@ -162,10 +168,8 @@ struct PlozziOSHomeScrollView<Hero: View, Rows: View, PageActions: View>: View {
                 rows.opacity(mediaOpacity)
             }
             .padding(.bottom)
-            .environment(\.plozziOSHomeViewportWidth, viewportWidth)
             .plozzDesktopMediaRailLayout()
         }
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { viewportWidth = $0 }
         // Keep a native scroll boundary even when the artwork extends behind the bar.
         .ignoresSafeArea(.container, edges: heroActive && !showsPageActions ? .top : [])
         .modifier(PlozziOSReducedTransparencyScrollFade(enabled: heroActive))
@@ -175,6 +179,14 @@ struct PlozziOSHomeScrollView<Hero: View, Rows: View, PageActions: View>: View {
                     .frame(width: 0, height: 0)
             }
         }
+    }
+}
+
+extension View {
+    func homeRailViewport(width: CGFloat, toolbarInset: CGFloat, editing: Bool = false) -> some View {
+        // Home draws under the toolbar; editor cards stop at the safe area.
+        environment(\.homeRailToolbarInset, toolbarInset)
+            .environment(\.plozziOSHomeViewportWidth, editing ? width : width + toolbarInset)
     }
 }
 
