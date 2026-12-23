@@ -11,7 +11,7 @@ struct MacPlexGrant {
     let source: Account
     let user: PlexHomeUser
     let discoverToken: String
-    let serverToken: String
+    let serverToken: String?
     let revision = CredentialRevision()
 
     var viewerAccount: Account {
@@ -23,7 +23,9 @@ struct MacPlexGrant {
         return account
     }
 
-    var session: UserSession { viewerAccount.session(token: serverToken) }
+    // As on TV and mobile, a confirmed empty share can only use the viewer's
+    // own cloud identity. It is not a server grant for local downloads.
+    var session: UserSession { viewerAccount.session(token: serverToken ?? discoverToken) }
 }
 
 @MainActor @Observable
@@ -34,6 +36,7 @@ final class MacPlexHome {
         var grants: [String: MacPlexGrant] = [:]
         var choices: [PlexHomeUser] = []
         var pinUser: PlexHomeUser?
+        var rejectedAccount: Account?
         var selections: [String: String] = [:]
         init(selection: MacSession.Selection, members: [Account]) {
             self.selection = selection
@@ -45,11 +48,12 @@ final class MacPlexHome {
     @ObservationIgnored var client: (String) -> PlexAuthClient = {
         PlexAuthClient(deviceProfile: PlexDeviceProfile(clientIdentifier: $0))
     }
+    @ObservationIgnored var linkService: (String) -> PlexAuthService = { PlexAuthService(deviceID: $0) }
 
     func users(for account: Account, store: AccountStore) async throws -> [PlexHomeUser] {
-        guard account.server.provider == .plex, store.loadAccounts().contains(account),
-              let token = store.plexAccountToken(for: account.id) else { throw AppError.accessRestricted }
+        guard account.server.provider == .plex, store.loadAccounts().contains(account) else { throw AppError.accessRestricted }
         try OfflineMode.shared.requireNetworkAccess()
+        guard let token = store.plexAccountToken(for: account.id), !token.isEmpty else { throw AppError.unauthorized }
         let users = try await client(store.deviceID()).homeUsers(authToken: token)
         try Task.checkCancellation()
         guard store.loadAccounts().contains(account), store.plexAccountToken(for: account.id) == token,
@@ -60,6 +64,7 @@ final class MacPlexHome {
     /// Return the next required PIN. A previous approval belongs only to this switch.
     func advance(_ request: Switch, store: AccountStore, challenge: Account? = nil,
                  pin: String? = nil) async throws -> Account? {
+        request.rejectedAccount = nil
         for account in request.members where request.grants[account.id] == nil {
             let profile = request.selection.target
             let binding = profile.homeUserBinding(forPlexAccount: account.id)
@@ -72,7 +77,16 @@ final class MacPlexHome {
                 guard pending === request, store.loadAccounts().contains(account) else { throw CancellationError() }
             }
             try check()
-            let roster = try await users(for: account, store: store)
+            let roster: [PlexHomeUser]
+            do {
+                roster = try await users(for: account, store: store)
+            } catch AppError.unauthorized {
+                try check()
+                // A rejected roster concerns the saved login, not a submitted Home PIN.
+                request.rejectedAccount = account
+                PlozzLog.auth.error("Mac Plex Home roster requires account sign-in")
+                throw AppError.unauthorized
+            }
             try check()
             guard let userID = binding?.homeUserID ?? imported ?? request.selections[account.id] else {
                 request.choices = roster.filter { $0.pinRequirementVerified == true && (!profile.isKids || $0.isRestricted) }
@@ -90,12 +104,11 @@ final class MacPlexHome {
             let auth = client(store.deviceID())
             let token = try await auth.switchHomeUser(uuid: user.id, pin: response, authToken: ownerToken)
             try check()
-            guard let serverToken = try await auth.serverAccessToken(forServerID: account.server.id, authToken: token)
-            else { throw AppError.accessRestricted }
+            request.pinUser = nil
+            let serverToken = try await auth.serverAccessToken(forServerID: account.server.id, authToken: token)
             try check()
             guard store.plexAccountToken(for: account.id) == ownerToken else { throw AppError.accessRestricted }
             request.grants[account.id] = .init(source: account, user: user, discoverToken: token, serverToken: serverToken)
-            request.pinUser = nil
         }
         return nil
     }
@@ -140,9 +153,24 @@ struct MacPlexUnlock: View {
     @State private var challenge: Account?
     @State private var pin = ""
     @State private var running = true
-    @State private var failed = false
+    @State private var failure: LocalizedStringResource?
+    @State private var signIn: PlexAuthViewModel?
 
     var body: some View {
+        if let signIn {
+            MacPlexLink(plex: signIn)
+                .environment(\.macSignInBack, {
+                    signIn.cancel()
+                    self.signIn = nil
+                })
+                .interactiveDismissDisabled()
+                .onDisappear { signIn.cancel() }
+        } else {
+            unlock
+        }
+    }
+
+    private var unlock: some View {
         VStack(spacing: 16) {
             let profile = request.selection.target
             if request.choices.isEmpty {
@@ -172,12 +200,25 @@ struct MacPlexUnlock: View {
                     }
                 }
             }
-            if failed { Text("Couldn’t unlock this profile.") }
+            if let failure { Text(failure).fixedSize(horizontal: false, vertical: true) }
             if !running && request.choices.isEmpty {
-                Button(challenge == nil ? "Retry" : "Unlock") { running = true }
-                    .keyboardShortcut(.defaultAction)
-                    .macPageControl()
-                    .disabled(challenge != nil && !ProfileLock.isValidPIN(pin))
+                if session.offlineMode {
+                    Button("Go Online") {
+                        session.setOfflineMode(false)
+                        running = true
+                    }.macProviderPrimary()
+                } else if let account = request.rejectedAccount, let store = session.store {
+                    Text(verbatim: account.server.name).foregroundStyle(.secondary).lineLimit(2)
+                    ViewThatFits(in: .horizontal) {
+                        HStack { recoveryActions(account, store: store) }.fixedSize()
+                        VStack { recoveryActions(account, store: store) }
+                    }
+                } else {
+                    Button(challenge == nil ? "Retry" : "Unlock") { running = true }
+                        .keyboardShortcut(.defaultAction)
+                        .macPageControl()
+                        .disabled(challenge != nil && !ProfileLock.isValidPIN(pin))
+                }
             }
         }
         .multilineTextAlignment(.center)
@@ -198,11 +239,44 @@ struct MacPlexUnlock: View {
         .interactiveDismissDisabled()
         .task(id: running) {
             guard running else { return }
-            failed = false
+            failure = nil
             defer { running = false; pin = "" }
             do { challenge = try await session.advancePlexSwitch(request, challenge: challenge, pin: pin) }
-            catch { if !Task.isCancelled { failed = true } }
+            catch {
+                guard !Task.isCancelled, session.plexHome.pending === request else { return }
+                // A previous PIN may already have succeeded before a later server failed.
+                if request.pinUser == nil || request.rejectedAccount != nil {
+                    challenge = nil
+                    request.pinUser = nil
+                }
+                if request.rejectedAccount != nil {
+                    failure = "This saved sign-in is unavailable. Sign in again."
+                } else if error as? AppError == .unauthorized, challenge != nil, !pin.isEmpty {
+                    failure = ProfileLockCopy.incorrectPIN
+                } else if error is OfflineModeError {
+                    failure = "Unavailable in Offline Mode."
+                } else if error as? AppError == .serverUnreachable {
+                    failure = "Couldn't connect to the server. Check your connection and try again."
+                } else if let error = error as? AppError, error != .accessRestricted, error != .unauthorized {
+                    failure = error.userMessage
+                } else {
+                    failure = ProfileLockCopy.plexSwitchFailed
+                }
+            }
         }
+    }
+
+    @ViewBuilder private func recoveryActions(_ account: Account, store: AccountStore) -> some View {
+        Button("Retry") { running = true }.macPageControl()
+        Button("Sign In Again") { [session, request] in
+            let service = session.plexHome.linkService(store.deviceID())
+            let model = PlexAuthViewModel(service: service, reconnectingAccount: account) { [weak session, weak request] login in
+                guard let session, let request else { throw CancellationError() }
+                try session.reconnectPlex(login, account: account, request: request)
+            }
+            signIn = model
+            model.start()
+        }.macProviderPrimary()
     }
 }
 #endif

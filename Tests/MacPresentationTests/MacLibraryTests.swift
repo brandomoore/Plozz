@@ -1,4 +1,5 @@
 @testable import CoreModels
+import CoreImage
 import Security
 import FeatureAuthCore
 import FeatureLiveTVCore
@@ -636,6 +637,193 @@ final class MacLibraryTests: XCTestCase {
         XCTAssertTrue(restored.canManageProfiles)
         session.library?.deactivate()
         restored.library?.deactivate()
+    }
+
+    private func restoredHome(_ providers: [ProviderKind], http: StubHTTPClient, linked: Bool = true,
+                              offline: Bool = false) throws -> MacSession {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        addTeardownBlock { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
+        let store = AccountStore(secureStore: InMemorySecureStore())
+        var profile = Profile(name: "Morgan")
+        profile.avatarPhotoDeclined = true
+        var ids: [String] = []
+        for (index, provider) in providers.enumerated() {
+            let server = MediaServer(id: "s\(index)", name: "Cinema \(index + 1)",
+                                     baseURL: try XCTUnwrap(URL(string: "https://s\(index).invalid")), provider: provider)
+            var login = UserSession(server: server, userID: "owner", userName: "Owner", deviceID: "test",
+                                    accessToken: "server-\(index)")
+            if provider == .plex, linked { login.plexAccountToken = "linked-\(index)" }
+            let account = try store.registerAuthenticatedSession(login).account
+            ids.append(account.id)
+            if provider == .plex {
+                profile = profile.settingHomeUserBinding(.init(homeUserID: "member", name: "Morgan", requiresPIN: false),
+                                                         forPlexAccount: account.id)
+            }
+        }
+        let profiles = ProfileStore(defaults: defaults)
+        profiles.saveProfiles([profile])
+        profiles.setActiveAccountIDs(ids, forProfile: profile.id)
+        profiles.setActiveProfileID(profile.id)
+        profiles.setFirstRunProfileSetupComplete(true)
+        defaults.set(offline, forKey: OfflineMode.preferenceKey)
+        let state = try DurableLocalStateStore(secureStore: InMemorySecureStore())
+        let session = MacSession(defaults: defaults, initialVolume: 0, localState: state)
+        session.plexHome.client = { PlexAuthClient(deviceProfile: .init(clientIdentifier: $0), http: http) }
+        session.restore { store }
+        return session
+    }
+
+    func testPlexHomeLaunchWithAnUnsharedServerUsesOnlyTheAuthenticatedViewer() async throws {
+        let http = StubHTTPClient()
+        http.stub(pathSuffix: "/api/v2/home/users", json: #"{"users":[{"uuid":"member","title":"Morgan","protected":false}]}"#)
+        http.stub(pathSuffix: "/api/v2/home/users/member/switch", json: #"{"authToken":"member-cloud"}"#)
+        http.stub(pathSuffix: "/api/v2/resources", json: #"[{"clientIdentifier":"s1","provides":"server","accessToken":"member-server"}]"#)
+        let session = try restoredHome([.plex, .plex, .jellyfin, .emby], http: http)
+        defer { session.library?.deactivate() }
+        let request = try XCTUnwrap(session.plexHome.pending)
+        XCTAssertNil(session.viewer)
+        let next = try await session.advancePlexSwitch(request, challenge: nil, pin: "")
+        XCTAssertNil(next)
+        let library = try XCTUnwrap(session.library)
+        XCTAssertEqual(library.provider.session.userID, "member")
+        XCTAssertTrue(library.provider.session.accessToken == "member-cloud")
+        XCTAssertNil(library.downloads)
+        let sibling = try XCTUnwrap(library.source(request.members[1].id))
+        XCTAssertEqual(sibling.provider.session.userID, "member")
+        XCTAssertTrue(sibling.provider.session.accessToken == "member-server")
+        XCTAssertTrue(try XCTUnwrap(sibling.downloads).available)
+        XCTAssertEqual(library.additional.map(\.provider.kind), [.plex, .jellyfin, .emby])
+        XCTAssertFalse(session.canManageProfiles)
+    }
+
+    func testPlexHomeLaunchNeverTreatsFailedResourceLookupAsAnEmptyShare() async throws {
+        for status in [401, 500] {
+            let http = StubHTTPClient()
+            http.stub(pathSuffix: "/api/v2/home/users", json: #"{"users":[{"uuid":"member","protected":false}]}"#)
+            http.stub(pathSuffix: "/api/v2/home/users/member/switch", json: #"{"authToken":"member-cloud"}"#)
+            http.stub(pathSuffix: "/api/v2/resources", json: "[]", status: status)
+            let session = try restoredHome([.plex], http: http)
+            let request = try XCTUnwrap(session.plexHome.pending)
+            do {
+                _ = try await session.advancePlexSwitch(request, challenge: nil, pin: "")
+                XCTFail("Failed lookup accepted as an empty share")
+            } catch let error as AppError {
+                XCTAssertEqual(error, status == 401 ? .unauthorized : .invalidResponse)
+            }
+            XCTAssertNil(request.rejectedAccount)
+            XCTAssertTrue(request.grants.isEmpty)
+            XCTAssertNil(session.viewer)
+            XCTAssertNil(session.library)
+        }
+    }
+
+    func testPlexHomeLaunchRetriesThenRelinksTheSavedServerBeforeCheckingPINAgain() async throws {
+        let http = StubHTTPClient()
+        http.error = .serverUnreachable
+        http.stub(pathSuffix: "/api/v2/home/users", json: "{}", status: 401)
+        let session = try restoredHome([.plex], http: http, linked: false, offline: true)
+        defer { session.setOfflineMode(false) }
+        let store = try XCTUnwrap(session.store)
+        let request = try XCTUnwrap(session.plexHome.pending)
+        let account = try XCTUnwrap(request.members.first)
+        let window = offscreenWindow(size: .init(width: 900, height: 620))
+        defer { window.close(); session.cancelPlexSwitch(); session.library?.deactivate() }
+        window.contentView = NSHostingView(rootView: MacRootView(session: session)
+            .defaultAppStorage(session.cloud.defaults).environment(\.locale, Locale(identifier: "en_US")))
+        window.orderBack(nil)
+        try await waitForSheet(window, open: true)
+        let sheet = try XCTUnwrap(window.attachedSheet)
+        let host = try XCTUnwrap(sheet.contentView)
+        let online = try await renderedPoint("Go Online", in: host, capture: "Plex-Offline")
+        XCTAssertTrue(http.sentPaths.isEmpty)
+        try click(sheet, at: online)
+        _ = try await renderedPoint("Check your connection", in: host, capture: "Plex-Connection")
+        XCTAssertNil(request.rejectedAccount)
+        http.error = nil
+        try click(sheet, at: await renderedPoint("Retry", in: host))
+        let signIn = try await renderedPoint("Sign In Again", in: host, capture: "Plex-Reconnect")
+        XCTAssertEqual(request.rejectedAccount, account)
+        XCTAssertTrue(http.sentHeaders.last?["X-Plex-Token"] == "server-0")
+        XCTAssertNil(session.viewer)
+        let pending = StubHTTPClient()
+        pending.stub(pathSuffix: "/api/v2/pins", json: #"{"id":1,"code":"CODE"}"#)
+        pending.stub(pathSuffix: "/api/v2/pins/1", json: #"{"id":1,"code":"CODE"}"#)
+        session.plexHome.linkService = { PlexAuthService(deviceID: $0, http: pending, probeHTTP: pending) }
+        try click(sheet, at: signIn)
+        let heading = try await renderedPoint("Link your Plex account", in: host)
+        let detector = try XCTUnwrap(CIDetector(ofType: CIDetectorTypeQRCode, context: nil))
+        let qrDeadline = ContinuousClock.now + .seconds(5)
+        while true {
+            let bitmap = try renderedShelf(host)
+            let image = CIImage(cgImage: try XCTUnwrap(bitmap.cgImage))
+            if detector.features(in: image).contains(where: { ($0 as? CIQRCodeFeature)?.messageString?.contains("code=CODE") == true }) {
+                try captureControl(bitmap, name: "Plex-Pairing")
+                break
+            }
+            guard ContinuousClock.now < qrDeadline else { return XCTFail("Missing hosted Plex link code") }
+            try await Task.sleep(for: .milliseconds(40))
+        }
+        try click(sheet, at: .init(x: 34, y: heading.y))
+        let again = try await renderedPoint("Sign In Again", in: host)
+        XCTAssertTrue(session.plexHome.pending === request)
+        XCTAssertNil(session.viewer)
+        XCTAssertTrue(store.token(for: account.id) == "server-0")
+
+        let link = StubHTTPClient()
+        link.stub(pathSuffix: "/api/v2/pins", json: #"{"id":1,"code":"CODE"}"#)
+        link.stub(pathSuffix: "/api/v2/pins/1", json: #"{"id":1,"code":"CODE","authToken":"new-link"}"#)
+        link.stub(pathSuffix: "/api/v2/user", json: #"{"uuid":"owner","username":"Owner"}"#)
+        link.stub(pathSuffix: "/identity", json: "{}")
+        link.stub(pathSuffix: "/api/v2/resources", json: """
+        [{"clientIdentifier":"s0","name":"Cinema 1","provides":"server","accessToken":"new-server",
+          "connections":[{"uri":"https://s0.invalid","local":true}]}]
+        """)
+        session.plexHome.linkService = { PlexAuthService(deviceID: $0, http: link, probeHTTP: link) }
+        let fresh = StubHTTPClient()
+        fresh.stub(pathSuffix: "/api/v2/home/users", json: #"{"users":[{"uuid":"member","title":"Morgan","protected":true}]}"#)
+        session.plexHome.client = { PlexAuthClient(deviceProfile: .init(clientIdentifier: $0), http: fresh) }
+        try click(sheet, at: again)
+        let deadline = ContinuousClock.now + .seconds(5)
+        while session.plexHome.pending?.pinUser == nil, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        let current = try XCTUnwrap(session.plexHome.pending)
+        XCTAssertFalse(current === request)
+        XCTAssertEqual(current.pinUser?.id, "member")
+        XCTAssertEqual(current.selection, request.selection)
+        XCTAssertTrue(store.plexAccountToken(for: account.id) == "new-link")
+        XCTAssertTrue(store.token(for: account.id) == "new-server")
+        XCTAssertTrue(fresh.sentHeaders.first?["X-Plex-Token"] == "new-link")
+        XCTAssertNil(session.library)
+        XCTAssertNil(session.viewer)
+        let pinSheet = try XCTUnwrap(window.attachedSheet)
+        let pinHost = try XCTUnwrap(pinSheet.contentView)
+        _ = try await renderedPoint("Unlock", in: pinHost, capture: "Plex-Relink-PIN")
+        try click(pinSheet, at: .init(x: 34, y: pinHost.bounds.height - 34))
+        try await waitForSheet(window, open: false)
+        _ = try await renderedPoint("Profiles", in: XCTUnwrap(window.contentView))
+        XCTAssertNil(session.viewer)
+    }
+
+    func testPlexHomeRecoveryRejectsWrongOrSupersededLogin() async throws {
+        let http = StubHTTPClient()
+        http.stub(pathSuffix: "/api/v2/home/users", json: "{}", status: 403)
+        let session = try restoredHome([.plex], http: http)
+        let request = try XCTUnwrap(session.plexHome.pending)
+        do {
+            _ = try await session.advancePlexSwitch(request, challenge: nil, pin: "")
+            XCTFail("Rejected sign-in opened the profile")
+        } catch AppError.unauthorized {}
+        let account = try XCTUnwrap(request.rejectedAccount)
+        let login = account.session(token: "replacement")
+        var wrong = login
+        wrong.userID = "someone-else"
+        XCTAssertThrowsError(try session.reconnectPlex(wrong, account: account, request: request))
+        session.select(profile: request.selection.target.id)
+        XCTAssertThrowsError(try session.reconnectPlex(login, account: account, request: request))
+        XCTAssertTrue(session.store?.plexAccountToken(for: account.id) == "linked-0")
+        XCTAssertNil(session.viewer)
     }
 
     func testPlexHomeRequiresFreshGrantAndNeverPublishesTheOwnerAsTheManagedUser() async throws {

@@ -435,8 +435,16 @@ not an age filter.
 Leaving a protected Kids profile requires the household PIN before the
 destination profile's own lock. Plex Home activation checks the current roster,
 any required Plex PIN and the viewer's grant to each mapped server before
-switching. Cancelling discards the pending approvals. Unresolved identity
-setup remains blocked. Downloads remain unavailable to Kids and restricted Plex
+switching. If Plex confirms a server has no shares for that viewer, it can
+show an empty library without blocking other sources. It cannot supply cached
+Home rows or downloads. A failed lookup is not an empty share.
+
+If the saved Plex sign-in is missing or rejected when loading the roster,
+**Sign In Again** reconnects only the original login and server. Linking
+restarts profile verification, including any required PIN. Use **Retry** for a
+temporary connection failure or **Go Online** to leave Offline Mode.
+Cancelling discards the pending approvals. Unresolved identity setup remains
+blocked. Downloads remain unavailable to Kids and restricted Plex
 Home viewers. Other Plex Home viewers need a fresh verified server grant on
 activation, including after relaunch. A saved file cannot bypass a PIN or
 authorize opening an arbitrary local file.
