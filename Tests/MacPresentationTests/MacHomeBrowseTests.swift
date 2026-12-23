@@ -300,6 +300,28 @@ final class MacHomeBrowseTests: XCTestCase {
         defer { window.close() }
         try await wait { host.layoutSubtreeIfNeeded(); return !host.subviews.isEmpty }
         try capture(host, "Upcoming")
+        #if DEBUG
+        let busy = releases + (1...3).flatMap { index in
+            UpcomingReleaseBuilder.movies(
+                [.init(kind: .digital, date: date, regionCode: "US")],
+                for: MediaItem(id: "film\(index)", title: "Film \(index)", kind: .movie, allowsTitleBasedMetadataMatching: false),
+                interests: [.watchlist], regionCode: "US"
+            )
+        }
+        await root.upcoming.refresh(scope: root.releaseScope, namespace: root.viewer.namespace, force: true, isCurrent: { true }) {
+            UpcomingFeedSnapshot(releases: busy)
+        }
+        XCTAssertEqual(root.upcoming.visibleReleases.count, 4)
+        root.upcoming.layout = .month
+        try await wait {
+            host.layoutSubtreeIfNeeded()
+            let request = VNRecognizeTextRequest()
+            try VNImageRequestHandler(cgImage: XCTUnwrap(renderedShelf(host).cgImage)).perform([request])
+            let text = request.results?.compactMap { $0.topCandidates(1).first?.string }.joined(separator: " ") ?? ""
+            return text.contains(date.formatted(.dateTime.month(.wide).year())) && text.contains("Film")
+        }
+        try capture(host, "Upcoming Month")
+        #endif
         XCTAssertNil(session.player)
     }
 

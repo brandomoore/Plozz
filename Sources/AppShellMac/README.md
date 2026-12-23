@@ -524,6 +524,10 @@ premieres, season premieres or other episodes. Adding Upcoming alone creates
 an independent row with its own categories, name and layout. Existing custom
 rows using Upcoming or Coming Soon retain their media cards and saved filters.
 
+In the Debug calendar prototype, **View > Upcoming** is available from Home
+even without that row. Switch between Timeline, Week and Month. Select a date
+in Month to see its releases, or use the arrow keys with the calendar focused.
+
 On Home, use the **View** menu or right-click the background to open
 **Customize Home**, browse **Upcoming** when enabled, or **Refresh** (Command-R).
 **Customize Home** is also in Settings > Edit Home. Under

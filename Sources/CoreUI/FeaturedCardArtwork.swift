@@ -82,6 +82,8 @@ public struct FeaturedCardArtwork<Video: View>: View {
     private let release: UpcomingRelease?
     private let video: Video
     private var isLayoutSample = false
+    private var isPictureOnly = false
+    private var showsReleaseDate = true
     @State private var resolvedArtwork: ArtworkReference?
     @Environment(\.plozzArtworkPolicy) private var artworkPolicy
     @Environment(\.plozzNativeFocusSurface) private var nativeFocusSurface
@@ -117,6 +119,20 @@ public struct FeaturedCardArtwork<Video: View>: View {
         self.video = video()
     }
 
+    /// The text-free artwork alone, filling whatever tile the caller provides.
+    public func pictureOnly() -> Self {
+        var copy = self
+        copy.isPictureOnly = true
+        return copy
+    }
+
+    /// For a page that already names the day: shows the air time, when known, instead of the date.
+    public func hidingReleaseDate() -> Self {
+        var copy = self
+        copy.showsReleaseDate = false
+        return copy
+    }
+
     private var title: Text {
         spoilerSettings.shouldHideText(for: item)
             ? Text(spoilerSettings.maskedTitle(for: item)) : Text(verbatim: item.title)
@@ -139,6 +155,14 @@ public struct FeaturedCardArtwork<Video: View>: View {
     }
 
     public var body: some View {
+        if isPictureOnly {
+            Color.clear.overlay { artwork }.clipped()
+        } else {
+            card
+        }
+    }
+
+    @ViewBuilder private var card: some View {
         #if os(tvOS)
         if let nativeControl {
             nativeButton(control: nativeControl)
@@ -259,7 +283,13 @@ public struct FeaturedCardArtwork<Video: View>: View {
                         FeaturedCardLogo(item: item, title: title, size: size, artwork: resolvedArtwork,
                                          releasePictureHeight: releasePictureHeight)
                     } stamp: {
-                        ReleaseDateStamp(date: release.date)
+                        if showsReleaseDate {
+                            ReleaseDateStamp(date: release.date)
+                        } else if release.datePrecision == .dateAndTime {
+                            Text(release.date, format: .dateTime.hour().minute())
+                                .font(.system(size: metrics.resumeChipFontSize, weight: .medium))
+                                .foregroundStyle(.white)
+                        }
                     }
                 } else {
                     VStack(alignment: .leading, spacing: 12) {
@@ -280,7 +310,7 @@ public struct FeaturedCardArtwork<Video: View>: View {
     }
 
     private func picture(_ image: Image) -> FeaturedCardPicture {
-        FeaturedCardPicture(image: image, releaseAspect: release == nil ? nil : FeaturedArtwork.releaseAspect(in: size))
+        FeaturedCardPicture(image: image, releaseAspect: release == nil || isPictureOnly ? nil : FeaturedArtwork.releaseAspect(in: size))
     }
 
     private struct FeaturedCardPicture: View {

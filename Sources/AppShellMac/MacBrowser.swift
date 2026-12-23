@@ -1110,9 +1110,14 @@ struct MacHome: View {
         let choices = Self.choices(for: library, issues: issues)
         let visibility = library.home.visibility
         let rows = visibility.presentedRowOrder(visibility.rowSections(choices: choices).enabled)
+        #if DEBUG
+        let upcomingPath = path
+        #else
+        let upcomingPath = rows.contains(where: \.isUpcoming) ? path : nil
+        #endif
         let actions = !obscured && !customizing
             ? MacHomeActions(library: library, session: session, customizing: $customizing,
-                             upcoming: rows.contains(where: \.isUpcoming) ? path : nil) : nil
+                             upcoming: upcomingPath) : nil
         let requests = library.shelfRequests(discovering: customizing)
         let settings = library.hero.effectiveSettings
         let showsSaved = rows.contains(.global(.watchlist))

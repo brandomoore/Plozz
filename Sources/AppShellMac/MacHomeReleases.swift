@@ -215,6 +215,8 @@ struct MacUpcomingCard: View {
 
 private struct MacReleaseArtwork: View {
     let release: UpcomingRelease
+    var aspect = 1 / FeaturedArtwork.releaseHeightRatio
+    var showsDate = true
     @Environment(MacSession.self) private var session
     @Environment(\.macReduceTransparency) private var reduceTransparency
     @Environment(\.macCardScale) private var scale
@@ -227,7 +229,7 @@ private struct MacReleaseArtwork: View {
             : item.artworkReferences(for: .homeHero) + item.artworkReferences(for: .poster)
         let fontSize = (baseSize * scale).rounded()
         Rectangle().fill(.black)
-            .aspectRatio(1 / FeaturedArtwork.releaseHeightRatio, contentMode: .fit)
+            .aspectRatio(aspect, contentMode: .fit)
             .overlay {
                 GeometryReader { proxy in
                     let size = proxy.size
@@ -258,7 +260,12 @@ private struct MacReleaseArtwork: View {
                                 }
                             }
                         } stamp: {
-                            ReleaseDayMark(date: release.date, referenceDate: .now, baseSize: fontSize)
+                            if showsDate {
+                                ReleaseDayMark(date: release.date, referenceDate: .now, baseSize: fontSize)
+                            } else if release.datePrecision == .dateAndTime {
+                                Text(release.date, format: .dateTime.hour().minute())
+                                    .font(.system(size: fontSize, weight: .medium))
+                            }
                         }
                         .foregroundStyle(.white)
                     }
@@ -298,6 +305,12 @@ struct MacUpcomingPage: View {
     @Environment(MacSession.self) private var session
     @State private var day = Date()
     @State private var positioned = false
+    #if DEBUG
+    @Environment(\.macBrowserPath) private var path
+    private var timeline: Bool { library.upcoming.layout == .timeline }
+    #else
+    private let timeline = true
+    #endif
 
     var body: some View {
         @Bindable var model = library.upcoming
@@ -309,9 +322,18 @@ struct MacUpcomingPage: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: MacPageLayout.spacing) {
                         MacPageHeader(Text("Upcoming")) {
-                            DatePicker("Date", selection: $day, in: interval.start...interval.end.addingTimeInterval(-1),
-                                       displayedComponents: .date).labelsHidden()
-                            Button("Today") { day = .now }
+                            #if DEBUG
+                            Picker("View", selection: $model.layout) {
+                                Text("Timeline").tag(UpcomingFeedModel.Layout.timeline)
+                                Text("Week").tag(UpcomingFeedModel.Layout.week)
+                                Text("Month").tag(UpcomingFeedModel.Layout.month)
+                            }.labelsHidden().pickerStyle(.segmented).fixedSize()
+                            #endif
+                            if timeline {
+                                DatePicker("Date", selection: $day, in: interval.start...interval.end.addingTimeInterval(-1),
+                                           displayedComponents: .date).labelsHidden()
+                                Button("Today") { day = .now }
+                            }
                             Menu("Filters") {
                                 Picker("Media", selection: $model.filters.mediaType) {
                                     ForEach(UpcomingFilters.MediaType.allCases, id: \.self) { Text($0.title).tag($0) }
@@ -350,7 +372,34 @@ struct MacUpcomingPage: View {
                                 )
                             }
                         }
-                        ForEach(groups.keys.sorted(), id: \.self) { date in
+                        #if DEBUG
+                        if !timeline && !groups.isEmpty {
+                            UpcomingCalendarPrototype(
+                                month: model.layout == .month, releases: visible, interval: interval,
+                                selected: Binding(get: { calendar.startOfDay(for: day) }, set: { day = $0 }),
+                                navigate: { path?.wrappedValue.append(MacTitleRoute(item: $0)) },
+                                hide: { release in
+                                    guard library.active, model.scopeKey == library.releaseScope else { return }
+                                    model.hide(release)
+                                }
+                            ) { release, landscape in
+                                MacCardFace(item: release.item, style: landscape ? .landscape : .poster,
+                                            titleLogo: .off, showsCaption: false, showsStatus: false)
+                                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            } hero: { release, size in
+                                MacReleaseArtwork(release: release, aspect: size.width / max(1, size.height), showsDate: false)
+                            } card: { release, width in
+                                Button { path?.wrappedValue.append(MacTitleRoute(item: release.item)) } label: {
+                                    MacCardFace(item: release.item, style: .poster, titleLogo: .off)
+                                }
+                                .buttonStyle(.plain)
+                                .frame(width: width)
+                            } status: { EmptyView() }
+                            .containerRelativeFrame(.vertical) { height, _ in max(420, height - 110) }
+                            .padding(.horizontal, MacPageLayout.inset)
+                        }
+                        #endif
+                        ForEach(timeline ? groups.keys.sorted() : [], id: \.self) { date in
                             VStack(alignment: .leading, spacing: DesktopMediaRailLayout.headingSpacing) {
                                 Text(date, format: .dateTime.weekday(.wide).month(.wide).day()).macRailHeading()
                                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 150 * scale), spacing: 16 * scale)],
@@ -367,7 +416,7 @@ struct MacUpcomingPage: View {
                     }.padding(.vertical, MacPageLayout.verticalInset)
                 }
                 .onChange(of: !groups.isEmpty && !model.isLoading, initial: true) { _, hasDates in
-                    guard hasDates, !positioned else { return }
+                    guard timeline, hasDates, !positioned else { return }
                     positioned = true
                     let today = calendar.startOfDay(for: .now)
                     if let first = groups.keys.filter({ $0 >= today }).min(),
@@ -376,6 +425,7 @@ struct MacUpcomingPage: View {
                     }
                 }
                 .onChange(of: day) {
+                    guard timeline else { return }
                     let dates = groups.keys.sorted()
                     if let target = dates.first(where: { $0 >= calendar.startOfDay(for: day) }) ?? dates.last {
                         proxy.scrollTo(target, anchor: .top)

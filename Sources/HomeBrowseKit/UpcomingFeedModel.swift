@@ -29,6 +29,15 @@ public struct UpcomingFeedSnapshot: Sendable {
 @MainActor
 @Observable
 public final class UpcomingFeedModel {
+    #if DEBUG
+    public enum Layout: String { case timeline, week, month }
+    @ObservationIgnored private var layoutKey: String?
+    public var layout: Layout = .timeline {
+        didSet {
+            if let layoutKey { defaults.set(layout.rawValue, forKey: layoutKey) }
+        }
+    }
+    #endif
     public private(set) var releases: [UpcomingRelease] = []
     public private(set) var isLoading = false
     public private(set) var failedSourceCount = 0
@@ -148,6 +157,10 @@ public final class UpcomingFeedModel {
         hiddenTitles = []
         lastHiddenTitle = nil
         hiddenKey = nil
+        #if DEBUG
+        layoutKey = nil
+        layout = .timeline
+        #endif
     }
 
     public func refresh(
@@ -183,6 +196,11 @@ public final class UpcomingFeedModel {
             let key = SettingsKey.scoped("upcoming.hiddenTitles", namespace: namespace)
             hiddenTitles = hiddenTitles(for: namespace)
             hiddenKey = key
+            #if DEBUG
+            let preference = SettingsKey.scoped("upcoming.prototypeLayout", namespace: namespace)
+            layout = defaults.string(forKey: preference).flatMap(Layout.init(rawValue:)) ?? .timeline
+            layoutKey = preference
+            #endif
         }
         guard isCurrent() else {
             invalidate()

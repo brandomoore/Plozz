@@ -11,6 +11,25 @@ import XCTest
 
 @MainActor
 final class UpcomingPresentationHostedTests: XCTestCase {
+    #if DEBUG
+    func testMonthAlignsLeapDayAndClampsPagingToTheFeed() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.firstWeekday = 2
+        func date(_ month: Int, _ day: Int) throws -> Date {
+            try XCTUnwrap(calendar.date(from: DateComponents(year: 2028, month: month, day: day)))
+        }
+        let interval = try DateInterval(start: date(1, 30), end: date(3, 4))
+        let january = try UpcomingPeriod(selected: date(1, 31), month: true, interval: interval, calendar: calendar)
+        XCTAssertNil(january.previous)
+        XCTAssertEqual(january.next, try date(2, 29))
+        let february = try UpcomingPeriod(selected: XCTUnwrap(january.next), month: true, interval: interval, calendar: calendar)
+        XCTAssertEqual(february.leading, 1)
+        XCTAssertEqual(february.days.count, 29)
+        XCTAssertEqual(february.previous, interval.start)
+        XCTAssertEqual(february.next, try date(3, 3))
+    }
+    #endif
+
     func testSelectionStaysDistinctFromFocusAndLegibleInBothCalendars() async throws {
         let calendar = Calendar.current
         let today = calendar.startOfDay(for: Date())

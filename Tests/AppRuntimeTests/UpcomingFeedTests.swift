@@ -530,6 +530,22 @@ final class UpcomingFeedTests: XCTestCase {
         }
     }
 
+    #if DEBUG
+    func testCalendarLayoutRestoresOnlyForItsProfile() async throws {
+        let suite = "upcoming-tests-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let model = UpcomingFeedModel(defaults: defaults)
+        await model.refresh(scope: "one", namespace: nil, isCurrent: { true }) { .init() }
+        model.layout = .month
+        await model.refresh(scope: "two", namespace: "other", isCurrent: { true }) { .init() }
+        XCTAssertEqual(model.layout, .timeline)
+        model.layout = .week
+        await model.refresh(scope: "one", namespace: nil, isCurrent: { true }) { .init() }
+        XCTAssertEqual(model.layout, .month)
+    }
+    #endif
+
     func testPartialRefreshRetainsOnlyFailedSourcesAndHideIsProfileScoped() async throws {
         let suite = "upcoming-tests-\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
