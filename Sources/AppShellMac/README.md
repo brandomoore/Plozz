@@ -153,7 +153,8 @@ Hover over a format for its full name.
 
 **Settings > Movie & show details** adjusts logo and text size,
 age guidance and rating sources for movies, shows and anime. The featured area has its own
-controls under **Settings > Edit Home**. Server-ordered scores keep their order.
+controls under **Settings > Edit Home**. Rating sources are grouped into those your servers
+provide and those they don't, each with its own preview. Server-ordered scores keep their order.
 Card labels in Related and Known for can be set separately.
 **Settings > Ratings & spoilers > Show content ratings** controls classifications
 such as PG-13 on Home, featured cards and Details for the current profile.

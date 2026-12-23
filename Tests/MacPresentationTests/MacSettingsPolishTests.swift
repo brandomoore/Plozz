@@ -1099,7 +1099,7 @@ final class MacSettingsPolishTests: XCTestCase {
         try capture("Default")
         try click(window, at: .init(x: 410, y: 720 - 66))
         try click(window, at: .init(x: 296, y: 720 - 104))
-        try click(window, at: .init(x: 512, y: 720 - 392))
+        try click(window, at: .init(x: 512, y: 720 - 428))
         try await waitForEdits()
         func waitForEdits() async throws {
             let deadline = ContinuousClock.now + .seconds(3)
