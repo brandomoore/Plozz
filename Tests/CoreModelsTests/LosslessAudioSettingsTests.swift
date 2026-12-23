@@ -3,6 +3,20 @@ import XCTest
 
 final class LosslessAudioSettingsTests: XCTestCase {
     #if os(tvOS)
+    func testDTSHDTestReviewChangesOnlyTheChosenMode() {
+        var choice = HDMIAudioPassthrough.standard
+        choice.applyTestChoice(.dtsHDHighBitRate, enabled: true)
+        XCTAssertTrue(choice.isSelected(.dtsHDHighBitRate))
+        choice.applyTestChoice(.encoded(.dtsHD), enabled: false)
+        XCTAssertTrue(choice.isSelected(.dtsHDHighBitRate))
+        choice.applyTestChoice(.encoded(.dtsHD), enabled: true)
+        XCTAssertFalse(choice.isSelected(.dtsHDHighBitRate))
+        choice.applyTestChoice(.dtsHDHighBitRate, enabled: false)
+        XCTAssertTrue(choice.isSelected(.encoded(.dtsHD)))
+        choice.applyTestChoice(.encoded(.dtsHD), enabled: false)
+        XCTAssertEqual(choice, .standard)
+    }
+
     func testEightChannelDTSHDRequiresSeparateConsentAndClearsWhenDisabled() throws {
         var choice = try XCTUnwrap(HDMIAudioPassthrough(rawValue: "includeLossless"))
         XCTAssertFalse(choice.usesEightChannelDTSHD)

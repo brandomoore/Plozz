@@ -29,11 +29,11 @@ private extension HDMIAudioSample {
 
     var focusHint: LocalizedStringResource {
         switch self {
-        case .dtsHDHighBitRate: "Use only with a compatible receiver. Some receivers play loud static instead of audio."
         case .encoded(.ac3): "For standard Dolby Digital surround sound up to 5.1."
         case .encoded(.eac3): "For Dolby Digital Plus soundtracks, including those with Dolby Atmos."
         case .encoded(.dts): "For standard DTS surround sound."
-        case .encoded(.dtsHD): "For DTS-HD soundtracks. Plozz decodes DTS:X unless eight-channel passthrough is available."
+        case .encoded(.dtsHD), .dtsHDHighBitRate:
+            "Test standard or high bitrate for DTS-HD soundtracks. High bitrate can carry DTS:X on compatible receivers."
         case .encoded(.trueHD): "For Dolby TrueHD soundtracks, including those with Dolby Atmos."
         case .lpcm: "Check which speaker plays each sound without using passthrough."
         case .height: "Listen for four sounds above you. This test uses DTS-HD without changing your settings."
@@ -133,6 +133,7 @@ struct HDMIListeningRoom: View {
     @State var test: HDMIListeningTest?
     @State private var lastControl = Control.choice(.encoded(.ac3))
     @State private var pending: HDMIAudioSample?
+    @State private var choosingDTSHDTest = false
     @State private var showsSetup = false
     @FocusState private var focused: Control?
 
@@ -179,7 +180,7 @@ struct HDMIListeningRoom: View {
                     HDMITrialControls(test: test, selection: selection, showsSetup: $showsSetup) {
                         self.test = HDMIListeningTest(test.sample)
                     } finish: { result in
-                        if let result { set(test.sample, enabled: result) }
+                        if let result { selection.applyTestChoice(test.sample, enabled: result) }
                         closeTrial()
                     }
                     .transition(.opacity.animation(reduceMotion ? nil : .easeInOut(duration: 0.32).delay(0.18)))
@@ -194,16 +195,11 @@ struct HDMIListeningRoom: View {
                             .accessibilityIdentifier("hdmi-focus-hint")
                     }
                     ScrollView {
-                        VStack(alignment: .leading, spacing: selection.formats.contains(.dtsHD)
-                               ? PlozzTheme.Spacing.small : SettingsFormMetrics.sectionSpacing) {
-                            Text("Audio passthrough").font(.title2.bold())
-                                .padding(.horizontal, SettingsFormMetrics.headingInset)
+                        VStack(alignment: .leading, spacing: SettingsFormMetrics.sectionSpacing) {
+                            SettingsPageHeader("Audio passthrough")
                             SettingsControlGroup {
                                 ForEach(HDMIAudioFormat.allCases, id: \.self) { format in
-                                    formatRow(.encoded(format), id: format.rawValue)
-                                    if format == .dtsHD, selection.formats.contains(.dtsHD) {
-                                        formatRow(.dtsHDHighBitRate, id: "DTS-HD-HBR")
-                                    }
+                                    formatRow(format)
                                 }
                             }
                             SettingsFormGroup(title: Text("Speaker tests")) {
@@ -214,7 +210,8 @@ struct HDMIListeningRoom: View {
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, SettingsFormMetrics.pageInset)
-                        .padding(.vertical, SettingsFormMetrics.pageTopInset)
+                        .padding(.top, SettingsFormMetrics.pageTopInset)
+                        .padding(.bottom, SettingsFormMetrics.pageBottomInset)
                     }
                     .scrollClipDisabled()
                     .scrollBounceBehavior(.basedOnSize)
@@ -255,25 +252,34 @@ struct HDMIListeningRoom: View {
             Start at low volume. Stop if you hear static. To confirm passthrough, check your receiver’s input display for the format you’re testing. For example, AC-3 may appear as Dolby Digital.
             """)
         }
+        .alert("Test DTS-HD", isPresented: $choosingDTSHDTest) {
+            Button("Standard (5.1 test)") { test = HDMIListeningTest(.encoded(.dtsHD)) }
+            Button("High bitrate (7.1 test)") { test = HDMIListeningTest(.dtsHDHighBitRate) }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("High bitrate uses eight HDMI channels. Some receivers may play loud static.")
+        }
         .alert("Enable experimental passthrough?", isPresented: Binding(
             get: { pending != nil }, set: { if !$0 { pending = nil } }
         ), presenting: pending) { sample in
             Button("Cancel", role: .cancel) {}
-            Button("Enable") {
-                set(sample, enabled: true)
-                test = HDMIListeningTest(sample, offeredAfterEnabling: true)
+            if sample == .encoded(.dtsHD) {
+                Button("Standard") { enable(sample) }
+                Button("High bitrate") { enable(.dtsHDHighBitRate) }
+            } else {
+                Button("Enable") { enable(sample) }
             }
         } message: { sample in
-            if case .encoded(let format) = sample {
+            if sample == .encoded(.dtsHD) {
+                Text("Start at low volume. High bitrate uses eight HDMI channels and may cause loud static on incompatible receivers.")
+            } else if case .encoded(let format) = sample {
                 Text("If your equipment can’t decode \(format.displayName), you may hear loud static or no sound. Start at low volume.")
-            } else {
-                Text("Start at low volume. Incompatible equipment may play loud static.")
             }
         }
     }
 
     private var actions: some View {
-        HStack(spacing: 28) {
+        HStack(spacing: SettingsFormMetrics.controlSpacing) {
             HDMISetupButton(showsSetup: $showsSetup)
             if !selection.formats.isEmpty {
                 Menu {
@@ -287,28 +293,40 @@ struct HDMIListeningRoom: View {
         .frame(maxWidth: .infinity)
     }
 
-    private func formatRow(_ sample: HDMIAudioSample, id: String) -> some View {
-        let enabled = sample == .dtsHDHighBitRate ? selection.usesEightChannelDTSHD :
-            sample.passthroughFormat.map(selection.formats.contains) == true
+    private func formatRow(_ format: HDMIAudioFormat) -> some View {
+        let sample = HDMIAudioSample.encoded(format)
+        let enabled = selection.formats.contains(format)
+        let title = sample == .encoded(.dtsHD) && selection.usesEightChannelDTSHD
+            ? HDMIAudioSample.dtsHDHighBitRate.title : sample.title
         return HStack(spacing: SettingsFormMetrics.controlSpacing) {
             SettingsSwitchButton(isOn: enabled) {
-                if enabled { set(sample, enabled: false) } else { pending = sample }
+                if enabled { selection.formats.remove(format) } else { pending = sample }
             } label: {
-                sample.title.minimumScaleFactor(0.8)
+                title
             }
-            .accessibilityLabel(sample.title)
+            .accessibilityLabel(title)
             .accessibilityValue(enabled ? Text("On") : Text("Off"))
             .accessibilityHint(Text(sample.focusHint))
-            .accessibilityIdentifier("hdmi-choice-\(id)")
+            .accessibilityIdentifier("hdmi-choice-\(format.rawValue)")
             .focused($focused, equals: .choice(sample))
-            Button("Test") { test = HDMIListeningTest(sample) }
+            Button("Test") { chooseTest(sample) }
                 .controlSize(.small)
                 .accessibilityLabel(Text("Test \(sample.title)"))
                 .accessibilityHint(Text(sample.focusHint))
-                .accessibilityIdentifier("hdmi-test-\(id)")
+                .accessibilityIdentifier("hdmi-test-\(format.rawValue)")
                 .focused($focused, equals: .listen(sample))
         }
-        .onPlayPauseCommand { test = HDMIListeningTest(sample) }
+        .onPlayPauseCommand { chooseTest(sample) }
+    }
+
+    private func chooseTest(_ sample: HDMIAudioSample) {
+        if sample == .encoded(.dtsHD) { choosingDTSHDTest = true }
+        else { test = HDMIListeningTest(sample) }
+    }
+
+    private func enable(_ sample: HDMIAudioSample) {
+        selection.applyTestChoice(sample, enabled: true)
+        test = HDMIListeningTest(sample, offeredAfterEnabling: true)
     }
 
     private func speakerTest(_ sample: HDMIAudioSample) -> some View {
@@ -324,14 +342,6 @@ struct HDMIListeningRoom: View {
         .accessibilityIdentifier(sample == .height ? "hdmi-choice-height" : "hdmi-choice-\(sample.name)")
         .focused($focused, equals: .choice(sample))
         .onPlayPauseCommand { test = HDMIListeningTest(sample) }
-    }
-
-    private func set(_ sample: HDMIAudioSample, enabled: Bool) {
-        if sample == .dtsHDHighBitRate {
-            selection.setEightChannelDTSHD(enabled)
-        } else if case .encoded(let format) = sample {
-            if enabled { selection.formats.insert(format) } else { selection.formats.remove(format) }
-        }
     }
 
     private func closeTrial() {
@@ -412,7 +422,7 @@ private struct HDMITrialControls: View {
                     .onPlayPauseCommand { finish(nil) }
             case .review:
                 if let format = test.sample.passthroughFormat, test.sample != .height {
-                    let enabled = test.sample == .dtsHDHighBitRate ? selection.usesEightChannelDTSHD : selection.formats.contains(format)
+                    let enabled = selection.isSelected(test.sample)
                     Text("Did your receiver show \(format.displayName) as the input and play clear sound?")
                     HStack(spacing: 36) {
                         Button(enabled ? "Turn off" : "Leave off") { finish(false) }

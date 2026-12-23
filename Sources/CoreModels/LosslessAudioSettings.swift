@@ -103,6 +103,21 @@ public struct HDMIAudioPassthrough: RawRepresentable, Hashable, Sendable {
         usesEightChannelDTSHD = enabled && formats.contains(.dtsHD)
     }
 
+    public func isSelected(_ sample: HDMIAudioSample) -> Bool {
+        guard let format = sample.passthroughFormat, sample != .height, formats.contains(format) else { return false }
+        return format != .dtsHD || usesEightChannelDTSHD == (sample == .dtsHDHighBitRate)
+    }
+
+    public mutating func applyTestChoice(_ sample: HDMIAudioSample, enabled: Bool) {
+        guard let format = sample.passthroughFormat, sample != .height else { return }
+        if enabled {
+            formats.insert(format)
+            if format == .dtsHD { setEightChannelDTSHD(sample == .dtsHDHighBitRate) }
+        } else if isSelected(sample) {
+            formats.remove(format)
+        }
+    }
+
     public init(formats: Set<HDMIAudioFormat>) { self.formats = formats }
 
     public init?(rawValue: String) {

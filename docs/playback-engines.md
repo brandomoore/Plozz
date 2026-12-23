@@ -1639,10 +1639,10 @@ builds MAT frames for TrueHD. The engine keeps bursts contiguous through
 bitrate changes, uses access-unit timing to distinguish cuts from timestamp
 variation, and waits for a major sync after a seek.
 
-DTS-HD uses the stereo 192 kHz transport by
-default. The engine's optional eight-channel DTS-HD mode is not enabled by
-the ordinary DTS-HD switch. **DTS-HD (high bitrate, 8-channel)** requires separate confirmation
-and resets when DTS-HD is turned off. Some receivers play static in this mode.
+DTS-HD uses the stereo 192 kHz transport by default. Enabling DTS-HD or
+choosing **Test** presents Standard and High bitrate together. High bitrate
+requires explicit selection and resets when DTS-HD is turned off. Some receivers
+play static in this mode. Declining a test of the other mode leaves the saved mode intact.
 When DTS-HD is selected, detected DTS:X tracks decode rather than stepping
 down to a stereo transport. For other DTS-HD tracks, a refused eight-channel
 transport rebuilds the output for stereo. An oversized frame can lose its HD extension
