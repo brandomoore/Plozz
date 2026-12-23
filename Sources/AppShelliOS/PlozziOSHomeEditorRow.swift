@@ -101,19 +101,18 @@ struct PlozziOSHomeEditCard<Preview: View, Actions: View>: View {
     var body: some View {
         let side = PlozziOSPageHeaderLayout.actionDiameter
         let animates = moving && !reduceMotion && scenePhase == .active
+        let shape = RoundedRectangle(cornerRadius: MobileSettingsMetrics.groupCornerRadius)
         preview(heading)
             .homePreviewPresentation(isShowcase: false)
             .allowsHitTesting(false)
             .accessibilityHidden(true)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding([.leading, .vertical], HomeEditCardLayout.contentInset)
-            .clipped()
-            .padding(.trailing, HomeEditCardLayout.contentInset)
+            .padding(HomeEditCardLayout.contentInset)
+            .clipShape(shape)
             .homeEditCardSurface()
             .overlay {
                 if moving {
-                    RoundedRectangle(cornerRadius: MobileSettingsMetrics.groupCornerRadius)
-                        .strokeBorder(.primary.opacity(0.14), lineWidth: 1)
+                    shape.strokeBorder(.primary.opacity(0.14), lineWidth: 1)
                         .allowsHitTesting(false)
                 }
             }
@@ -294,7 +293,6 @@ struct PlozziOSHomeRowPreview: View {
                 preview(presentation)
                     .padding(.leading, -inset)
                     .padding(.trailing, inset - 2 * HomeEditCardLayout.previewInset)
-                    .horizontalEdgeFadeMask(fadeWidth: HomeEditCardLayout.contentInset, leadingStrength: 0)
                     .environment(\.plozzLandscapeTitleLogo, presentation.appearance.titleLogo)
             } else {
                 VStack(alignment: .leading, spacing: PlozzTheme.Spacing.xxSmall) {
