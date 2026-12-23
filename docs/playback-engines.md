@@ -1658,8 +1658,8 @@ Music resumes only on request. Opening the test prompt does not interrupt it.
 The five format toggles use original 20-second 5.1 music samples, not library
 media. Each test requests just its own format, starts paused and muted, and
 requires the bitstream renderer before playing. Starting a test never changes
-the saved selection. Both DTS-HD tests use the same 5.1 track. The ordinary
-test requires a two-channel carrier; the high-bitrate test requires eight.
+the saved selection. Standard DTS-HD tests 5.1 on a two-channel carrier.
+The high-bitrate test uses a 24-second DTS-HD MA 7.1 track on an eight-channel carrier.
 The player checks the active producer before unmuting and during playback,
 so a step down cannot confirm the wider transport. Check the receiver’s reported input as well as the sound
 before confirming. Stop, Back, interruption or a decoder fallback never count
@@ -1693,6 +1693,12 @@ file was authored separately with the [ChimeraCraftHD XLL encoder](https://githu
 offline, not linked into Plozz. For a new score, pair each 512-sample block of
 the 48 kHz, 16-bit 5.1 master (L R C LFE Ls Rs) with its 768 kb/s DTS core
 frame, mux as Matroska and rerun the generator.
+
+For `Room-dtshd71.mka`, use the 7.1 `Room-lpcm.wav` master in WAVE order
+(L R C LFE Lsr Rsr Ls Rs). Pair each 512-sample XLL block with a 768 kb/s
+5.1 core that folds each rear into its corresponding side at −3 dB.
+`--envelopes-only` checks the decoded master and reconstructs the original
+stream from all 2,250 high-bitrate bursts (`dtshd_rate` 768000).
 
 Export the ten-channel source with `python3 tools/generate-hdmi-samples.py
 --height-master .build/Height.wav`. The offline XLL encoder was adapted to

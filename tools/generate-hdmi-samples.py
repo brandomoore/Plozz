@@ -153,39 +153,47 @@ for channel, start, phrase in [(5, 12, [73, 71, 69]), (4, 14, [66, 64, 62])]:
     for bar in [0, 20]:
         note(channel, bar, 62 if channel == 5 else 69, 4, .24 * gain, pad=True)
 reference = OUTPUT / "Room-lpcm.wav"
-encode(reference, np.rint(score * 32767).astype("<i2").tobytes(), "7.1", ["-c:a", "pcm_s16le"])
+surround_pcm = np.rint(score * 32767).astype("<i2").tobytes()
+encode(reference, surround_pcm, "7.1", ["-c:a", "pcm_s16le"])
+surround_order = [0, 2, 1, 7, 5, 4, 6, 3]
 for name, path, channels in [
-    ("lpcm", reference, [0, 2, 1, 7, 5, 4, 6, 3]),
+    ("lpcm", reference, surround_order),
     ("dtshd", OUTPUT / "Room-dtshd.mka", ORDER),
+    ("dtshd71", OUTPUT / "Room-dtshd71.mka", surround_order),
     ("height", OUTPUT / "Room-height.mka", [0, 2, 1, 5, 4, 6, 7, 9, 8, 3]),
 ]:
     raw = subprocess.check_output(["ffmpeg", "-v", "error", "-xerror", "-i", str(path), "-f", "s16le", "pipe:1"])
     if name == "dtshd" and raw != pcm:
         raise ValueError("Re-author DTS-HD from the updated master before shipping")
-    if name == "height":
+    if name in ("height", "dtshd71"):
+        layout, master, rate, header = (
+            ("7.1", surround_pcm, 768000, "72f81f4e1104") if name == "dtshd71"
+            else ("5.1.4", height_pcm, 192000, "72f81f4e1102")
+        )
         metadata = json.loads(subprocess.check_output([
             "ffprobe", "-v", "error", "-show_entries", "stream=profile,channel_layout,sample_rate",
             "-of", "json", str(path),
         ]))
-        if metadata["streams"] != [{"profile": "DTS-HD MA", "channel_layout": "5.1.4", "sample_rate": "48000"}] or raw != height_pcm:
-            raise ValueError("The height track must decode to the exact 5.1.4 master")
+        if metadata["streams"] != [{"profile": "DTS-HD MA", "channel_layout": layout, "sample_rate": "48000"}] or raw != master:
+            raise ValueError(f"{name}: must decode to the exact {layout} master")
         bursts = subprocess.check_output([
             "ffmpeg", "-v", "error", "-xerror", "-i", str(path), "-c:a", "copy",
-            "-dtshd_rate", "192000", "-dtshd_fallback_time", "0", "-f", "spdif", "pipe:1",
+            "-dtshd_rate", str(rate), "-dtshd_fallback_time", "0", "-f", "spdif", "pipe:1",
         ])
         original = subprocess.check_output([
             "ffmpeg", "-v", "error", "-xerror", "-i", str(path), "-c:a", "copy", "-f", "dts", "pipe:1",
         ])
-        # IEC 61937 type IV: 512 source samples per burst, 192 kHz stereo carrier.
+        # FFmpeg expresses the carrier rate in stereo frames, including for HBR.
+        burst_bytes = 512 * rate * 4 // RATE
         recovered = bytearray()
-        for i in range(0, len(bursts), 8192):
-            burst = bursts[i:i+8192]
-            if burst[:6] != bytes.fromhex("72f81f4e1102"):
+        for i in range(0, len(bursts), burst_bytes):
+            burst = bursts[i:i+burst_bytes]
+            if burst[:6] != bytes.fromhex(header):
                 raise ValueError("Expected a DTS-HD type IV burst")
             size = int.from_bytes(burst[18:20], "little")
             recovered.extend(np.frombuffer(burst, dtype="<u2", count=size // 2, offset=20).byteswap().tobytes())
-        if len(bursts) != 28 * 192000 * 4 or recovered != original:
-            raise ValueError("DTS-HD height extension lost in HDMI transport")
+        if len(bursts) != len(master) // (2 * len(channels)) * rate * 4 // RATE or recovered != original:
+            raise ValueError(f"{name}: DTS-HD extension lost in HDMI transport")
     audio = np.frombuffer(raw, dtype="<i2").reshape(-1, len(channels))
     for i, channel in enumerate(channels):
         cue = audio[(4 + 2*i)*RATE:(6 + 2*i)*RATE]

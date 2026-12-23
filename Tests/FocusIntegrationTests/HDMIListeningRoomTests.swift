@@ -167,6 +167,9 @@ final class HDMIListeningRoomTests: XCTestCase {
                 let reference = try AVAudioPlayer(contentsOf: audio)
                 XCTAssertEqual(reference.numberOfChannels, 8)
                 XCTAssertEqual(reference.duration, sample.duration, accuracy: 0.05)
+            }
+            if sample == .lpcm || sample == .dtsHDHighBitRate {
+                XCTAssertEqual(sample.layout, .sevenOne)
                 XCTAssertEqual(sample.solo(at: 12), .rearRight)
                 XCTAssertEqual(sample.solo(at: 14), .rearLeft)
             } else {

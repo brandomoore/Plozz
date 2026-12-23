@@ -365,8 +365,8 @@ private struct HDMITrialControls: View {
             (test.sample.title + Text(verbatim: " · \(test.sample.layout.rawValue)"))
                 .font(.body)
                 .foregroundStyle(palette.secondaryText)
-            if test.sample == .dtsHDHighBitRate {
-                Text("This 5.1 sample tests the eight-channel HDMI connection, not eight speakers. Check your receiver for DTS-HD.")
+            if test.sample == .dtsHDHighBitRate, test.phase == .ready || test.phase == .playing {
+                Text("Check your receiver for DTS-HD. Listen for each of the eight speakers as it lights up.")
             } else if case .encoded(let format) = test.sample, test.phase == .ready || test.phase == .playing {
                 switch format {
                 case .eac3, .trueHD:

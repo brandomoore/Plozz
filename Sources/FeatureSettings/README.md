@@ -780,7 +780,8 @@ prefers DTS-HD for compatible tracks and can fall back to the DTS core.
 Enabling DTS-HD reveals **DTS-HD (high bitrate, 8-channel)**, off by default and confirmed
 separately. Turning DTS-HD off clears this choice. With DTS-HD enabled, detected
 DTS:X tracks decode when eight-channel transport is unavailable.
-Each DTS-HD row tests its own HDMI transport using the same 5.1 sample.
+Standard DTS-HD tests 5.1. The high-bitrate test uses a 7.1 DTS-HD MA track
+with separate rear right and rear left cues and requires eight-channel transport.
 The 5.1 samples test the formats, not Atmos or DTS:X. Check
 the receiver's input signal, not its listening mode, as well as the sound.
 Select a format to toggle it, or press Right to reach **Test** even when the format

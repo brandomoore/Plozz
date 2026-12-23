@@ -230,7 +230,7 @@ final class PlaybackReadAheadRemoteTests: XCTestCase {
         XCTAssertTrue(waitUntil { self.hasFocus(trial) })
         remote.press(.select)
         XCTAssertTrue(waitUntil { self.hasFocus(app.buttons["hdmi-start"]) })
-        XCTAssertTrue(app.staticTexts["DTS-HD (high bitrate, 8-channel) · 5.1"].exists)
+        XCTAssertTrue(app.staticTexts["DTS-HD (high bitrate, 8-channel) · 7.1"].exists)
         remote.press(.menu)
         XCTAssertTrue(waitUntil { self.hasFocus(trial) && wide.value as? String == "Off" })
         remote.press(.left)

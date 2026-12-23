@@ -61,8 +61,8 @@ public enum HDMIAudioSample: Sendable, Hashable {
 
     public var layout: ChannelLayout {
         switch self {
-        case .lpcm: .sevenOne
-        case .encoded, .dtsHDHighBitRate: .fiveOne
+        case .lpcm, .dtsHDHighBitRate: .sevenOne
+        case .encoded: .fiveOne
         case .height: .fiveOneFour
         }
     }
@@ -78,7 +78,7 @@ public enum HDMIAudioSample: Sendable, Hashable {
         switch self {
         case .lpcm: "Room-lpcm"
         case .encoded(let format): format.sampleResource
-        case .dtsHDHighBitRate: HDMIAudioFormat.dtsHD.sampleResource
+        case .dtsHDHighBitRate: "Room-dtshd71"
         case .height: "Room-height"
         }
     }
