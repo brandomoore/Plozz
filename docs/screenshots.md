@@ -85,6 +85,8 @@ the partial poster frame by frame: the card edge must expand with the artwork,
 not cut through the last whole poster while the row grows.
 With a populated Hero, follow the wordmark separately from the backdrop:
 it should stay single as the image expands and Continue Watching moves down.
+On a tall iPhone, inspect the bottom of the picture behind Play frame by frame.
+The reflection must grow from that edge, with no dark strip between them.
 A settled screenshot cannot show this.
 
 For the fastest handoff, reuse **already running** interactive probes on the

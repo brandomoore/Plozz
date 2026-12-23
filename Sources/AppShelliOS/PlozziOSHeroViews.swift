@@ -1114,6 +1114,7 @@ struct PlozziOSExtendedHeroArtwork<Picture: View>: View {
     let height: CGFloat
     let surfaceRole: HeroTrailerSurfaceRole
     var topBand: CGFloat = HeroStageMetrics.topReflectionHeight
+    var keepsMirrorDuringResize = false
     @ViewBuilder let picture: (PlozziOSHeroPictureLayout) -> Picture
 
     var body: some View {
@@ -1138,7 +1139,9 @@ struct PlozziOSExtendedHeroArtwork<Picture: View>: View {
                 }
                 sizedPicture(geometry)
                     .offset(y: topHeight)
-                if geometry.reflectionHeight > 0 {
+                // An inserted mirror starts at its final offset, ahead of the growing picture.
+                // Keep its overlap mounted in the short editor preview so both edges interpolate.
+                if geometry.reflectionHeight > 0 || keepsMirrorDuringResize {
                     mirror(geometry, width: width)
                         .environment(\.heroArtworkDisplayReporter, nil)
                         .offset(y: topHeight + geometry.pictureHeight - Self.seamOverlap)
@@ -1412,6 +1415,7 @@ private struct PlozziOSHeroBackdrop: View {
     /// Fill the stage by mirroring the picture's bottom edge instead of cropping
     /// the picture until it fills. See ``PlozziOSExtendedHeroArtwork``.
     var extendsArtwork: Bool = false
+    var keepsMirrorDuringResize = false
     let ignoresHorizontalSafeArea: Bool
     let surfaceRole: HeroTrailerSurfaceRole
     let trailerController: HeroTrailerController
@@ -1465,7 +1469,10 @@ private struct PlozziOSHeroBackdrop: View {
     private func picture(_ image: Image) -> some View {
         let artwork = PlozziOSHeroArtworkImage(image: image, style: style, surfaceRole: surfaceRole)
         if extendsArtwork {
-            PlozziOSExtendedHeroArtwork(height: height, surfaceRole: surfaceRole, topBand: topBand) { layout in
+            PlozziOSExtendedHeroArtwork(
+                height: height, surfaceRole: surfaceRole, topBand: topBand,
+                keepsMirrorDuringResize: keepsMirrorDuringResize
+            ) { layout in
                 artwork.frame(width: layout.width, height: layout.height).clipped()
             }
         } else {
@@ -1603,7 +1610,7 @@ struct PlozziOSHomeHeroStill: View {
                     },
                     sharedResolutionIdentity: nil, style: style, itemID: item.id, height: height,
                     showsScrim: true, showsTrailer: false, appliesFadeMask: false,
-                    extendsArtwork: extendsArtwork,
+                    extendsArtwork: extendsArtwork, keepsMirrorDuringResize: motion != nil,
                     ignoresHorizontalSafeArea: false, surfaceRole: .home, trailerController: trailerController
                 )
                 .mask {
