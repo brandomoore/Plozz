@@ -116,7 +116,11 @@ private struct RatingSourceChoices: View {
             }
             if !unseen.isEmpty && (!checking || discovery.accounts.isEmpty) {
                 let expanded = expandedOverride ?? unseen.contains { search?.targetID == "rating-source-\($0.key)" }
+                #if os(tvOS)
+                let shown = unseen.filter { settings.isEnabled($0, for: category) }
+                #else
                 let shown = unseen.filter { !expanded || settings.isEnabled($0, for: category) }
+                #endif
                 SettingsSectionGroup {
                     Button {
                         withAnimation(reduceMotion ? nil : expanded ? UnavailableRatingSourcesLabel.collapse

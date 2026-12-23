@@ -103,7 +103,7 @@ package struct UnavailableRatingSourcesLabel: View {
     package static let motion = Animation.timingCurve(0.35, 0, 0.22, 1, duration: 0.34)
     private static let scoreExit = 0.08
     /// Scores tuck away before the icons travel back, mirroring their entrance.
-    package static let collapse = motion.delay(scoreExit)
+    package static let collapse = keepsScores ? motion : motion.delay(scoreExit)
     package static let reveal = AnyTransition.offset(y: -10).combined(with: .opacity)
     package static let scores = AnyTransition.asymmetric(
         insertion: .opacity,
@@ -154,7 +154,7 @@ package struct UnavailableRatingSourcesLabel: View {
         #if os(iOS)
         if !expanded { marks }
         #else
-        if expanded && ratings.isEmpty {
+        if showsScores && ratings.isEmpty {
             Text("No ratings selected").foregroundStyle(.secondary)
         } else {
             marks
@@ -162,15 +162,23 @@ package struct UnavailableRatingSourcesLabel: View {
         #endif
     }
 
+    #if os(tvOS)
+    // Apple TV has room to keep the enabled scores in the header in both states.
+    private static let keepsScores = true
+    #else
+    private static let keepsScores = false
+    #endif
+    private var showsScores: Bool { Self.keepsScores || expanded }
+
     private var marks: some View {
         WrappingHStackLayout(spacing: size * 0.55, lineSpacing: 8) {
             ForEach(ratings) { rating in
-                let label = expanded ? Text("\(rating.displayName) rating \(rating.displayValue)") : name(for: rating)
+                let label = showsScores ? Text("\(rating.displayName) rating \(rating.displayValue)") : name(for: rating)
                 HStack(spacing: RatingSourceMetrics.iconToValue * size / RatingSourceMetrics.regularSize) {
                     RatingSourceMark(rating: rating, size: size, assets: assets) {
                         $0.foregroundStyle(.secondary)
                     }
-                    if expanded {
+                    if showsScores {
                         Text(verbatim: rating.displayValue)
                             #if os(macOS)
                             .font(.subheadline)
@@ -189,7 +197,7 @@ package struct UnavailableRatingSourcesLabel: View {
                 #endif
             }
         }
-        .revealsRatingScores()
+        .environment(\.revealsRatingScores, !Self.keepsScores)
     }
 
     private func name(for rating: ExternalRating) -> Text {

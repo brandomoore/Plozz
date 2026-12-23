@@ -861,11 +861,12 @@ order still wins. Full title information, spoiler protection and age guidance ar
 
 Opening the picker samples recent titles from active sources, not the full catalog.
 **Available** includes scores found in the sample or available through online lookups.
-**Unavailable** starts collapsed and shows the marks of all missing sources,
-including those switched off. The marks fit beside the title before wrapping
-below it. On Apple TV, expanding reveals scores on that same line when space
-allows. On iPhone and iPad, enabled icons move into the preview below the title.
-Each score slides out from behind its icon as the icon settles. On collapse, the
+**Unavailable** starts collapsed. On Apple TV, its header always shows the
+enabled sources with their scores, so expanding only reveals the switches.
+On iPhone and iPad, the collapsed header shows the marks of all missing sources,
+including those switched off, fitting beside the title before wrapping below it.
+Expanding moves the enabled icons into the preview below the title, and each
+score slides out from behind its icon as the icon settles. On collapse, the
 scores tuck away before the icons travel back. Only switched-off icons fade away.
 The server or tracker requirement and switches follow the preview.
 Reduce Motion switches states immediately. Settings search opens
