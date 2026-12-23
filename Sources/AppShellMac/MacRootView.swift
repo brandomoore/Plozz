@@ -3354,7 +3354,7 @@ public struct MacPlaybackSettings: View {
         var icon: String {
             switch self {
             case .general: "gearshape"
-            case .support: "questionmark.circle"
+            case .support: SettingsSearchPage.diagnostics.symbol
             case .about: "info.circle"
             case .metadata: SettingsSearchPage.metadata.symbol
             case .libraryPresentation: "books.vertical"
