@@ -106,19 +106,16 @@ private struct RatingSourceChoices: View {
             }
             if !available.isEmpty {
                 SettingsSectionGroup("Available") {
+                    if discovery.online.contains(.tmdb) {
+                        Text(RatingAvailability.tmdbExplanation).settingsHelperText()
+                    }
                     rows(available, previewID: "rating-preview-available")
                 }
             }
             if !unseen.isEmpty && (!checking || discovery.accounts.isEmpty) {
-                let sampled = sample.servers[category] != nil
-                SettingsSectionGroup(sampled ? "Not provided by your servers" : "Unavailable") {
+                SettingsSectionGroup("Unavailable") {
+                    Text(sample.unavailableExplanation(for: category)).settingsHelperText()
                     rows(unseen, previewID: "rating-preview-other")
-                } footer: {
-                    if sampled {
-                        Text("Based on a sample of recent titles. Selected ratings appear when available.")
-                    } else {
-                        Text("Selected ratings appear when available.")
-                    }
                 }
             }
         }

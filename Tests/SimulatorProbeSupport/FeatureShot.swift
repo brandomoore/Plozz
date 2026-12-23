@@ -1,5 +1,6 @@
 #if !os(macOS)
 import CoreUI
+import FeatureSettings
 #endif
 import SwiftUI
 #if os(tvOS)
@@ -38,6 +39,13 @@ struct FeatureShot: View {
         case "view.music-sidebar": ready(MusicAlbumProbe(style: .sidebar))
         #endif
         #if !os(macOS)
+        case "view.rating-sources":
+            ready(NavigationStack {
+                RatingSourcesView(settings: .constant(.default))
+                    .environment(\.ratingDiscovery, RatingDiscovery(
+                        scope: "ratings-preview", accounts: [], disabledLibraries: [], online: [.tmdb]
+                    ))
+            }.preferredColorScheme(.dark))
         case "view.music-artists":
             ready(MusicArtistGridFixture())
         case "view.music-search":

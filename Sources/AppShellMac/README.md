@@ -154,8 +154,9 @@ Hover over a format for its full name.
 **Settings > Movie & show details** adjusts logo and text size, ratings and age guidance.
 The featured area has its own controls under **Settings > Edit Home**. Both keep their
 **Show ratings** switch; their **Rating sources** row opens **Settings > Ratings & spoilers**,
-which holds the one source list Home and details share. Rating sources are grouped into those
-your servers provide and those they don't, each with its own preview. Server-ordered scores keep their order.
+which holds the one source list Home and details share. **Available** includes sampled scores
+and online lookups. **Unavailable** explains above its preview that these ratings depend on
+your sources or trackers, even if switched on. Server-ordered scores keep their order.
 Card labels in Related and Known for can be set separately.
 **Settings > Ratings & spoilers > Show content ratings** controls classifications
 such as PG-13 on Home, featured cards and Details for the current profile.

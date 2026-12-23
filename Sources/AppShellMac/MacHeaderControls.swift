@@ -108,7 +108,6 @@ private struct MacRatingSources: View {
         let available = ids.filter { sample.found($0, category: category, online: online) }
         let unseen = ids.filter { !sample.found($0, category: category, online: online) }
         let settled = checked || !canSample
-        let sampled = sample.servers[category] != nil
         Picker("Show for", selection: $category) {
             Text("Movies").tag(RatingCategory.movies)
             Text("TV Shows").tag(RatingCategory.shows)
@@ -131,22 +130,27 @@ private struct MacRatingSources: View {
         if !settled {
             group(nil, ids)
         } else if !available.isEmpty {
-            group("Available", available)
+            group("Available", available, explanation: online.contains(.tmdb) ? RatingAvailability.tmdbExplanation : nil)
         }
         if settled && !unseen.isEmpty {
-            group(sampled ? "Not provided by your servers" : "Unavailable", unseen)
-            Text(sampled ? "Based on a sample of recent titles. Selected ratings appear when available."
-                         : "Selected ratings appear when available.")
-                .font(.callout).foregroundStyle(.secondary)
+            group("Unavailable", unseen, explanation: sample.unavailableExplanation(for: category))
         }
     }
 
     @ViewBuilder
-    private func group(_ title: LocalizedStringResource?, _ ids: [RatingProviderID]) -> some View {
+    private func group(_ title: LocalizedStringResource?, _ ids: [RatingProviderID],
+                       explanation: LocalizedStringResource? = nil) -> some View {
         if let title {
-            Text(title)
-                .font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
-                .accessibilityAddTraits(.isHeader)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title)
+                    .font(.subheadline.weight(.semibold))
+                    .accessibilityAddTraits(.isHeader)
+                if let explanation {
+                    Text(explanation)
+                        .font(.callout).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
         }
         let selected = ids.filter { settings.isEnabled($0, for: category) }
         if selected.isEmpty {

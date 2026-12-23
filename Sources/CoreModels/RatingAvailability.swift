@@ -59,6 +59,18 @@ public struct RatingAvailability: Sendable {
         online.contains(id.source) || coverage[category]?[id] != nil
     }
 
+    package static var tmdbExplanation: LocalizedStringResource {
+        "Plozz can look up TMDB ratings directly."
+    }
+
+    package func unavailableExplanation(for category: RatingCategory) -> LocalizedStringResource {
+        if servers[category] != nil {
+            "Plozz didn’t find these ratings on recent titles. They appear only when your sources or trackers provide them."
+        } else {
+            "Even when turned on, these ratings appear only when your sources or trackers provide them."
+        }
+    }
+
     public static func preview(_ ids: [RatingProviderID], names: [RatingProviderID: String]) -> [ExternalRating] {
         ids.enumerated().map { index, id in
             var rating = ExternalRating(source: id.source, value: 8, scale: .outOfTen)

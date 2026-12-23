@@ -860,7 +860,11 @@ On mobile, **Order** retains native reordering for detail scores. Explicit serve
 order still wins. Full title information, spoiler protection and age guidance are independent.
 
 Opening the picker samples recent titles from active sources, not the full catalog.
-Each section starts with a preview of its own enabled sources for the chosen category.
+**Available** includes scores found in the sample or available through online lookups.
+It calls out TMDB when direct lookup is enabled. **Unavailable** explains before the
+preview that these scores depend on the viewer's sources or trackers. It mentions
+recent titles only when the selected category was sampled. Each section previews
+its own enabled sources for the chosen category.
 Only partial coverage without an online fallback shows a count, based on distinct
 servers with sampled titles in that category rather than logins or titles.
 Unseen sources stay selectable because missing metadata doesn't prove lack of support.

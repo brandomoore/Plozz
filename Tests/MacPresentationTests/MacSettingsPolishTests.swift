@@ -1133,7 +1133,9 @@ final class MacSettingsPolishTests: XCTestCase {
         window.contentView = host
         window.orderBack(nil)
         defer { window.close() }
+        let explanation = try await renderedPoint("sources or trackers", in: host)
         let imdb = try await renderedPoint("IMDb", in: host, capture: "Ratings-page")
+        XCTAssertGreaterThan(explanation.y, imdb.y, "Explain availability before the rating switches.")
         try click(window, at: .init(x: host.convert(CGPoint(x: host.bounds.maxX - 40, y: 0), to: nil).x, y: imdb.y))
         let deadline = ContinuousClock.now + .seconds(3)
         while viewer.detailPage.settings.isEnabled(.init(.imdb), for: .movies) {
