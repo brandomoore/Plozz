@@ -343,18 +343,8 @@ identified movie, show or episode. Movies and shows also support direct MDBList
 Watchlist changes without enabling sync. **Show ratings** uses this profile’s
 selected sources and spoiler settings.
 
-Mac tracker rows and account headers use the services' own icons without
-system tinting: [Trakt](https://avatars.githubusercontent.com/u/5060045?v=4),
-[Simkl](https://simkl.com/apple-touch-icon.png),
-[WeTrakr](https://wetrakr.com/icons/icon-192.png),
-[AniList](https://anilist.co/img/icons/android-chrome-192x192.png),
-[MyAnimeList](https://myanimelist.net/img/common/pwa/mal-icon-192x192.png),
-[Last.fm](https://www.last.fm/static/images/lastfm_avatar_applemusic.b06eb8ad89be.png)
-and [PublicMetaDB](https://publicmetadb.com/favicon.svg) (rasterized at 240 px).
-The bundled tiles extend the original backgrounds to balance the spacing around
-each mark. Simkl's cutout stays white in both appearances. `TrackerMark` applies
-the same rounded corners to every tile, including the MDBList link symbol.
-These marks belong to their respective owners and identify compatible services.
+Mac tracker rows and account headers use the same [tracker icons](../FeatureSettings/README.md#tracker-icons)
+as Apple TV, iPhone and iPad.
 
 **Use only trackers for watch history** replaces server watch history, not
 the library or the Watchlist. Only matched playable titles can resume.

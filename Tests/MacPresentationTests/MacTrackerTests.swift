@@ -298,7 +298,7 @@ final class MacTrackerTests: XCTestCase {
             let scale = rgb.pixelsWide / 480
             var missing: [String: (Int, Int, Int)] = [
                 "Trakt": (100, 56, 208), "WeTrakr": (86, 78, 243), "AniList": (0, 170, 255),
-                "MyAnimeList": (47, 82, 162), "Last.fm": (227, 27, 35)
+                "MyAnimeList": (47, 82, 162), "Last.fm": (227, 27, 35), "MDBList": (66, 132, 202)
             ]
             for y in stride(from: 0, to: rgb.pixelsHigh, by: 2 * scale) {
                 for x in stride(from: 24 * scale, to: 70 * scale, by: 3 * scale) {
@@ -323,7 +323,7 @@ final class MacTrackerTests: XCTestCase {
             let tile = NSBitmapImageRep(cgImage: try XCTUnwrap(renderer.cgImage))
             for x in [1, tile.pixelsWide - 2] {
                 XCTAssertEqual(try XCTUnwrap(tile.colorAt(x: x, y: 1)).alphaComponent, 0, "\(page)")
-                XCTAssertGreaterThan(try XCTUnwrap(tile.colorAt(x: x, y: tile.pixelsHigh / 2)).alphaComponent, 0, "\(page)")
+                XCTAssertEqual(try XCTUnwrap(tile.colorAt(x: x, y: tile.pixelsHigh / 2)).alphaComponent, 1, "\(page) should use its own artwork")
             }
             if page == .myanimelist || page == .wetrakr {
                 // The white letters should leave at least three points of blue on each side.
