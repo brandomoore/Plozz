@@ -375,7 +375,9 @@ struct MacUpcomingPage: View {
                         #if DEBUG
                         if !timeline && !groups.isEmpty {
                             UpcomingCalendarPrototype(
-                                month: model.layout == .month, releases: visible, interval: interval,
+                                period: UpcomingPeriod(selected: calendar.startOfDay(for: day), month: model.layout == .month,
+                                                       interval: interval, calendar: calendar),
+                                releases: visible,
                                 selected: Binding(get: { calendar.startOfDay(for: day) }, set: { day = $0 }),
                                 navigate: { path?.wrappedValue.append(MacTitleRoute(item: $0)) },
                                 hide: { release in

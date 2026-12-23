@@ -16,6 +16,12 @@ struct UpcomingCalendarWeek {
 
     func canMoveBackward(in interval: DateInterval) -> Bool { days[0] > interval.start }
     func canMoveForward(in interval: DateInterval) -> Bool { next < interval.end }
+
+    var heading: some View {
+        Text(days[0]..<days[6], format: .interval.month(.wide).day().year())
+            .accessibilityAddTraits(.isHeader)
+            .accessibilityIdentifier("upcoming.week.range")
+    }
 }
 
 struct UpcomingWeekCalendar: View {
@@ -28,11 +34,9 @@ struct UpcomingWeekCalendar: View {
     var body: some View {
         let week = UpcomingCalendarWeek(containing: displayedWeek, calendar: calendar)
         VStack(alignment: .leading, spacing: 16) {
-            Text(week.days[0]..<week.days[6], format: .interval.month(.wide).day().year())
-                .font(.headline)
-                .foregroundStyle(palette.primaryText)
-                .accessibilityAddTraits(.isHeader)
-                .accessibilityIdentifier("upcoming.week.range")
+            #if !DEBUG
+            week.heading.font(.headline).foregroundStyle(palette.primaryText)
+            #endif
             HStack(spacing: 16) {
                 control(
                     Button { displayedWeek = week.previous } label: {

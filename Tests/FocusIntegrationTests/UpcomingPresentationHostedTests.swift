@@ -468,26 +468,13 @@ final class UpcomingPresentationHostedTests: XCTestCase {
             let heading = try XCTUnwrap(observations.first { $0.topCandidates(1).first?.string == "Tomorrow" })
             let headingBottom = (1 - heading.boundingBox.minY) * window.bounds.height
             let focused = try XCTUnwrap(UIFocusSystem.focusSystem(for: window)?.focusedItem as? UIView)
-            let poster = focused as? NativePosterButton
-            func artworkFrames(_ layer: CALayer) -> [CGRect] {
-                guard layer !== poster?.overlayView.layer else { return [] }
-                let state = layer.presentation() ?? layer
-                guard !state.isHidden, state.opacity > 0 else { return [] }
-                let frame = NativeFocusProjection.frame(of: layer, in: window.layer)
-                let isArtwork = state.contents != nil && state.bounds.height > 100
-                    && frame.map { abs($0.height / $0.width - 1.5) < 0.05 } == true
-                return (isArtwork ? frame.map { [$0] } ?? [] : [])
-                    + (layer.sublayers ?? []).flatMap(artworkFrames)
-            }
             let frame: CGRect
             if let card = focused as? TVCardView {
                 frame = try XCTUnwrap(NativeFocusProjection.frame(of: card.contentView.layer, in: window.layer))
             } else {
-                let poster = try XCTUnwrap(poster)
-                let frames = artworkFrames(poster.artworkView.layer)
-                var bounds = try XCTUnwrap(frames.first)
-                for next in frames.dropFirst() { bounds = bounds.union(next) }
-                frame = bounds
+                let poster = try XCTUnwrap(focused as? NativePosterButton)
+                frame = try XCTUnwrap(NativeFocusProjection.artworkFrame(of: poster.artworkView, in: window))
+                XCTAssertGreaterThan(frame.width, poster.artworkView.bounds.width, "Measure the lifted poster, not its resting slot.")
             }
             XCTAssertGreaterThan(frame.minY, headingBottom + 8, "Focused \(style) artwork must stay below its date heading.")
             let scroll = try XCTUnwrap(descendants(window).compactMap { $0 as? UIScrollView }.first {

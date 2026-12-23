@@ -170,6 +170,15 @@ and Filters remain in the native navigation toolbar while the agenda scrolls,
 without a duplicate page title. The shared
 active-profile Settings control sits separately to their right, both in the
 Upcoming tab and when opened from a Home row.
+
+The **Debug-only calendar prototype** remembers Timeline (the default), Week
+or Month per profile. On TV the date range or month replaces the Upcoming
+title. The date controls, Filters and a top-right menu showing the current
+layout share one scrolling row. In Month the release column shows just the
+selected weekday and day number. Select a day with releases to move into its cards;
+Left returns to that day. Mobile uses a leading toolbar menu and Mac uses a
+segmented picker. All layouts use the same filtered feed.
+
 The partial-refresh footer applies to the entire feed, not the final date:
 it preserves Retry when history, requests, or release-date lookups fail, even
 when other sources supplied usable releases.
@@ -210,7 +219,7 @@ poster's subtitle, without extra containers or changes to the underlying
 detail-navigation item. The Upcoming Home row uses the artwork cards
 described below.
 
-On TV, a seven-day calendar sits above the date rails and scrolls away with them.
+In the TV timeline, a seven-day calendar sits above the date rails and scrolls away with them.
 Initial entry focuses the selected day so the strip remains visible.
 Week arrows browse across month/year boundaries without changing the agenda.
 Choosing a date jumps to that date without filtering other releases, handing
