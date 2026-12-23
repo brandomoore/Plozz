@@ -3,6 +3,7 @@ import Foundation
 import CoreGraphics
 import Observation
 import SwiftUI
+import UIKit
 import CoreModels
 import CoreUI
 
@@ -10,6 +11,11 @@ import CoreUI
 final class PlayerPresentationState {
     var externalDisplayActive = false
     var systemPresentationActive = false
+
+    // Auto-Lock can blank a wired iPad display even when background playback continues.
+    var externalDisplayAllowsSleep: Bool {
+        externalDisplayActive && UIDevice.current.userInterfaceIdiom != .pad
+    }
 }
 
 @MainActor @Observable

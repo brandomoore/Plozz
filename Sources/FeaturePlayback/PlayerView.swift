@@ -92,7 +92,11 @@ public struct PlayerView: View {
     @Environment(\.locale) private var locale
     @Environment(\.plozzArtworkPolicy) private var artworkPolicy
     @Environment(\.dismiss) private var dismiss
+    #if os(iOS)
+    @State private var deviceSceneIsActive = true
+    #else
     @Environment(\.scenePhase) private var scenePhase
+    #endif
     /// The app-root window veil (injected by `RootView`). On HDR/DV exit the player
     /// engages it so black survives the dismiss into Home and covers the TV's slow
     /// physical panel switch. Optional so previews/tests without it fall back to the
@@ -139,7 +143,7 @@ public struct PlayerView: View {
         #endif
         #if os(iOS)
         .modifier(MobilePlaybackDisplaySleepModifier(
-            playbackActive: viewModel.wantsForegroundDisplayAwake
+            playbackActive: viewModel.wantsForegroundDisplayAwake, sceneIsActive: deviceSceneIsActive
         ))
         #endif
         .onChange(of: viewModel.shouldDismiss) { _, shouldDismiss in
@@ -168,7 +172,9 @@ public struct PlayerView: View {
         #if os(iOS)
         .background {
             let model = viewModel
+            let active = $deviceSceneIsActive
             PlayerSceneLifecycleReader { phase in
+                active.wrappedValue = phase == .active
                 Self.handleScenePhase(phase, viewModel: model)
             }
                 .frame(width: 0, height: 0)

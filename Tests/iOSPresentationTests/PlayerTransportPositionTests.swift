@@ -66,7 +66,9 @@ final class PlayerTransportPositionTests: XCTestCase {
             )
         }.environment(\.themePalette, .dark).preferredColorScheme(.dark))
         local.makeKeyAndVisible()
-        try await wait { model.phase == .ready && engine.output.window === local }
+        try await wait {
+            model.phase == .ready && engine.output.window === local && UIApplication.shared.isIdleTimerDisabled
+        }
         engine.currentTime = 150
         engine.onProgress?()
         model.liveSubtitles.beginLiveFeed()
@@ -77,7 +79,18 @@ final class PlayerTransportPositionTests: XCTestCase {
                 && model.liveSubtitles.primary.first?.id == 1 && !model.controls.subtitleLayout.frames.isEmpty
         }
         XCTAssertTrue(local.isKeyWindow)
-        XCTAssertFalse(model.wantsForegroundDisplayAwake)
+        let keepAwake = UIDevice.current.userInterfaceIdiom == .pad
+        XCTAssertEqual(model.wantsForegroundDisplayAwake, keepAwake)
+        try await wait { UIApplication.shared.isIdleTimerDisabled == keepAwake }
+        model.setPaused(true)
+        try await wait { !UIApplication.shared.isIdleTimerDisabled }
+        model.setPaused(false)
+        try await wait { UIApplication.shared.isIdleTimerDisabled == keepAwake }
+        NotificationCenter.default.post(name: UIScene.willDeactivateNotification, object: scene)
+        try await wait { !UIApplication.shared.isIdleTimerDisabled }
+        XCTAssertFalse(engine.isPaused)
+        NotificationCenter.default.post(name: UIScene.didActivateNotification, object: scene)
+        try await wait { UIApplication.shared.isIdleTimerDisabled == keepAwake }
         XCTAssertEqual(engine.output.bounds.size, monitor.bounds.size)
         for (window, name) in [(local, "Device controls"), (monitor, "External picture")] {
             let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
@@ -89,15 +102,18 @@ final class PlayerTransportPositionTests: XCTestCase {
             add(attachment)
         }
         display.disconnect(monitor)
-        try await wait { !model.controls.externalDisplayActive && engine.output.window === local }
+        try await wait {
+            !model.controls.externalDisplayActive && engine.output.window === local && UIApplication.shared.isIdleTimerDisabled
+        }
         XCTAssertIdentical(engine.output.window, local)
         XCTAssertTrue(model.wantsForegroundDisplayAwake)
         XCTAssertEqual(engine.currentTime, 150)
         XCTAssertEqual(engine.loadCount, 1)
         display.connect(monitor)
         try await wait { model.controls.externalDisplayActive && engine.output.window === monitor }
-        model.didBecomeInactive()
-        model.didEnterBackground()
+        NotificationCenter.default.post(name: UIScene.willDeactivateNotification, object: scene)
+        NotificationCenter.default.post(name: UIScene.didEnterBackgroundNotification, object: scene)
+        try await wait { !UIApplication.shared.isIdleTimerDisabled }
         XCTAssertFalse(engine.isPaused)
         for phase in [PlayerViewModel.Phase.loading, .ready] {
             let previousHost = try XCTUnwrap(engine.output.superview)
