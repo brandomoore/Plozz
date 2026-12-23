@@ -63,7 +63,12 @@ struct PlozziOSPlayerControlsOverlay: View {
     /// The Skip button's interactive frame, measured in the touch surface's space
     /// so taps on it never become a ±skip shortcut or pair into a double-tap.
     @State private var skipButtonFrame: CGRect?
-    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.scenePhase) private var environmentPhase
+    private var scenePhase: ScenePhase {
+        // The fullscreen host's environment can freeze while its wired scene stays active.
+        guard viewModel.controls.externalDisplayActive else { return environmentPhase }
+        return viewModel.controls.deviceSceneIsActive ? .active : .inactive
+    }
     @Environment(PlaybackSettingsModel.self) private var playbackSettings: PlaybackSettingsModel?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
@@ -110,6 +115,10 @@ struct PlozziOSPlayerControlsOverlay: View {
                 levelsEnabled: keyboardShortcutsEnabled && viewModel.volumeBrightnessGesturesEnabled,
                 isActive: !isPlayingElsewhere && scenePhase == .active,
                 hidesPointer: acceptsPointerInput && !controlsVisible,
+                dimsDevice: viewModel.controls.externalDisplayActive && viewModel.phase == .ready
+                    && !viewModel.controls.intendsPause && !viewModel.controls.isPaused
+                    && !controlsVisible && !touchGestures.isActive && touchShortcutsEnabled
+                    && !showsSegmentSkip && !viewModel.controls.diagnosticsEnabled && !voiceOver && !switchControl,
                 canSeek: canSeekOnTimeline,
                 canBoost: !viewModel.controls.intendsPause
                     && viewModel.controls.engineCapabilities.contains(.playbackSpeed),

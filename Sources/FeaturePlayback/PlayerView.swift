@@ -93,7 +93,7 @@ public struct PlayerView: View {
     @Environment(\.plozzArtworkPolicy) private var artworkPolicy
     @Environment(\.dismiss) private var dismiss
     #if os(iOS)
-    @State private var deviceSceneIsActive = true
+    private var deviceSceneIsActive: Bool { viewModel.controls.deviceSceneIsActive }
     #else
     @Environment(\.scenePhase) private var scenePhase
     #endif
@@ -172,9 +172,8 @@ public struct PlayerView: View {
         #if os(iOS)
         .background {
             let model = viewModel
-            let active = $deviceSceneIsActive
             PlayerSceneLifecycleReader { phase in
-                active.wrappedValue = phase == .active
+                model.controls.presentation.deviceSceneIsActive = phase == .active
                 Self.handleScenePhase(phase, viewModel: model)
             }
                 .frame(width: 0, height: 0)
@@ -186,6 +185,9 @@ public struct PlayerView: View {
         }
         #endif
         .onDisappear {
+            #if os(iOS)
+            HandoffDiagnostics.emit("session PLAYER_DISAPPEAR wired=\(viewModel.controls.externalDisplayActive)")
+            #endif
             hdrTransition.cancelTransition()
             discStatus.dismiss()
             diagnosticsSampler.stop()
@@ -383,6 +385,7 @@ public struct PlayerView: View {
                         && !viewModel.controls.presentation.systemPresentationActive
                         && (viewModel.phase == .ready ||
                             (viewModel.phase == .loading && viewModel.controls.externalDisplayActive)),
+                    deviceSceneIsActive: deviceSceneIsActive,
                     changed: viewModel.setExternalDisplayActive
                 )
                 #endif

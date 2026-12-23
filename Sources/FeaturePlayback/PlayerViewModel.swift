@@ -2914,6 +2914,7 @@ public final class PlayerViewModel {
             HandoffDiagnostics.emit(
                 "session SUSPEND_CONTINUING vm=\(instanceID) pausedIntent=\(!intendsPlayback)"
                     + " backgroundAudio=\(playbackSettings.backgroundAudio)"
+                    + " wired=\(controls.externalDisplayActive)"
                     + " external=\(pictureInPictureEngine?.continuesPlaybackInBackground == true)"
             )
             return

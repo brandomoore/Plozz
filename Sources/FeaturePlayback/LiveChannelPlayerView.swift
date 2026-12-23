@@ -471,9 +471,10 @@ public struct LiveChannelPlayerView: View {
                 }
                 #if os(iOS)
                 .externalVideoDisplay(
-                    eligible: isExpanded && isActive && permitsExternalPresentation && !isCornerPreview
+                    eligible: isExpanded && isActive && isAuthorized && permitsExternalPresentation && !isCornerPreview
                         && sourceMatches && model.hasPresentedFrame && !model.continuesExternally
                         && model.interruption == nil && networkBlock == nil && model.networkBlock == nil,
+                    deviceSceneIsActive: scenePhase == .active,
                     changed: model.setExternalDisplayActive
                 )
                 #endif
@@ -1527,6 +1528,10 @@ public struct LiveChannelPlayerView: View {
                     && !tracksArePresented && !guidePresented && !diagnosticsEnabled && !touchScrubbing,
                 isActive: isActive && isAuthorized && isExpanded && !isMultiview
                     && !model.continuesExternally && scenePhase == .active,
+                dimsDevice: model.externalDisplayActive && model.phase == .playing && !model.userPaused
+                    && !controlsVisible && !touchGestures.isActive && !touchScrubbing
+                    && !tracksArePresented && !guidePresented && !diagnosticsEnabled
+                    && !autoHideVoiceOver && !switchControl,
                 canSeek: model.transportSeekRange != nil,
                 canBoost: false,
                 canZoom: model.engine.capabilities.contains(.videoZoom),

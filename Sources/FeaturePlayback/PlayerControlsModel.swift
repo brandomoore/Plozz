@@ -10,6 +10,7 @@ import CoreUI
 @MainActor @Observable
 final class PlayerPresentationState {
     var externalDisplayActive = false
+    var deviceSceneIsActive = true
     var systemPresentationActive = false
 
     // Auto-Lock can blank a wired iPad display even when background playback continues.
@@ -503,6 +504,7 @@ public final class PlayerControlsModel {
     public let videoZoom = PlayerVideoZoomModel()
     let presentation = PlayerPresentationState()
     public var externalDisplayActive: Bool { presentation.externalDisplayActive }
+    public var deviceSceneIsActive: Bool { presentation.deviceSceneIsActive }
     public var circadian: NightShiftSettingsModel?
     public var audioOptions: [PlayerTrackOption] = []
     public var subtitleOptions: [PlayerTrackOption] = []
