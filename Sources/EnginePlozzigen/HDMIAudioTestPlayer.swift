@@ -15,6 +15,26 @@ extension HDMIAudioFormat {
     }
 }
 
+extension LoadOptions {
+    nonisolated mutating func configureHDMI(_ selection: HDMIAudioPassthrough) {
+        audioBitstreamPassthroughCodecs = Set(selection.formats.map(\.bitstreamCodec))
+        audioBitstreamDTSHDHighBitRate = selection.usesEightChannelDTSHD
+        audioBitstreamMediaClock = selection.usesEightChannelDTSHD || selection.formats.contains(.trueHD)
+        audioBitstreamDecodesDTSX = selection.formats.contains(.dtsHD)
+    }
+}
+
+extension HDMIAudioSample {
+    func acceptsCarrier(_ channels: Int?) -> Bool {
+        switch self {
+        case .dtsHDHighBitRate, .encoded(.trueHD): channels == 8
+        case .encoded: channels == 2
+        case .height: channels == 2 || channels == 8
+        case .lpcm: false
+        }
+    }
+}
+
 @MainActor
 public final class HDMIAudioTestPlayer: HDMIAudioTestPlaying {
     private var engine: AetherEngine?
@@ -46,10 +66,13 @@ public final class HDMIAudioTestPlayer: HDMIAudioTestPlaying {
         options.objectAudioRendering = .off
         options.suppressDisplayCriteria = true
         options.matchContentEnabled = false
-        options.audioBitstreamPassthroughCodecs = [format.bitstreamCodec]
+        var selection = HDMIAudioPassthrough(formats: [format])
+        selection.setEightChannelDTSHD(sample == .dtsHDHighBitRate ||
+            (sample == .height && HDMIAudioPassthrough.load().usesEightChannelDTSHD))
+        options.configureHDMI(selection)
         try await player.load(url: url, options: options)
         try Task.checkCancellation()
-        guard engine === player, hdmiOnly, player.isHDMIPassthroughActive else {
+        guard engine === player, hdmiOnly, sample.acceptsCarrier(player.hdmiPassthroughCarrierChannels) else {
             throw HDMIAudioTestError.unavailable
         }
         player.volume = 1
@@ -60,7 +83,7 @@ public final class HDMIAudioTestPlayer: HDMIAudioTestPlaying {
             try Task.checkCancellation()
             guard engine === player, hdmiOnly else { throw HDMIAudioTestError.interrupted }
             if player.playbackPhase == .ended, lastTime >= sample.duration - 1 { return }
-            guard player.isHDMIPassthroughActive else { throw HDMIAudioTestError.interrupted }
+            guard sample.acceptsCarrier(player.hdmiPassthroughCarrierChannels) else { throw HDMIAudioTestError.interrupted }
             switch player.playbackPhase {
             case .error, .ended, .stalled: throw HDMIAudioTestError.interrupted
             case .playing:

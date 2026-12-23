@@ -7,6 +7,37 @@ import XCTest
 @MainActor
 final class LosslessAudioPreferenceTests: XCTestCase {
     #if os(tvOS)
+    func testDTSHDTrialsRejectTheOtherCarrierAndDecodedFallback() {
+        let wide = HDMIAudioSample.dtsHDHighBitRate
+        let standard = HDMIAudioSample.encoded(.dtsHD)
+        XCTAssertTrue(wide.acceptsCarrier(8))
+        XCTAssertFalse(wide.acceptsCarrier(2))
+        XCTAssertFalse(wide.acceptsCarrier(nil))
+        XCTAssertTrue(standard.acceptsCarrier(2))
+        XCTAssertFalse(standard.acceptsCarrier(8))
+        XCTAssertFalse(standard.acceptsCarrier(nil))
+    }
+
+    func testWideDTSHDAndTrueHDClockAreIndependentOfStereoFormats() throws {
+        let engine = try PlozzigenVideoEngine()
+        defer { engine.stop() }
+        var movie = request
+        movie.hdmiAudioPassthrough = .init(formats: [.dtsHD])
+        var options = engine.onDemandLoadOptions(for: movie)
+        XCTAssertTrue(options.audioBitstreamDecodesDTSX)
+        XCTAssertFalse(options.audioBitstreamMediaClock)
+        XCTAssertFalse(options.audioBitstreamDTSHDHighBitRate)
+        movie.hdmiAudioPassthrough.setEightChannelDTSHD(true)
+        options = engine.onDemandLoadOptions(for: movie)
+        XCTAssertTrue(options.audioBitstreamMediaClock)
+        XCTAssertTrue(options.audioBitstreamDTSHDHighBitRate)
+        XCTAssertEqual(options.audioBitstreamPassthroughCodecs, [.dtsHD])
+        PlozzigenVideoEngine.applyLiveOutputPolicy(.init(isAudible: false), to: &options)
+        XCTAssertFalse(options.audioBitstreamMediaClock)
+        XCTAssertFalse(options.audioBitstreamDTSHDHighBitRate)
+        XCTAssertFalse(options.audioBitstreamDecodesDTSX)
+    }
+
     func testHDMIOptionsAreAdditiveAndPreserveTheDecodedFallback() throws {
         let engine = try PlozzigenVideoEngine(losslessAudioPreference: { false })
         defer { engine.stop() }
@@ -25,6 +56,8 @@ final class LosslessAudioPreferenceTests: XCTestCase {
                 movie.hdmiAudioPassthrough = mode
                 let options = engine.onDemandLoadOptions(for: movie)
                 XCTAssertEqual(options.audioBitstreamPassthroughCodecs, expected)
+                XCTAssertEqual(options.audioBitstreamMediaClock, expected.contains(.trueHD))
+                XCTAssertFalse(options.audioBitstreamDTSHDHighBitRate)
                 XCTAssertEqual(options.audioBridgeMode, .surroundCompat)
                 XCTAssertEqual(options.objectAudioRendering, .off)
             }

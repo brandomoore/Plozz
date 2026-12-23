@@ -660,7 +660,13 @@ final class MacDiscoveryTests: XCTestCase {
             .first { $0.identifier?.rawValue == "browser-search-capsule" })
         let input = search.convert(search.bounds, to: nil)
         XCTAssertEqual(input.midX, host.bounds.midX, accuracy: 1)
-        XCTAssertNotNil(search.currentEditor(), "Selecting Search should start editing")
+        let editor = try XCTUnwrap(search.currentEditor() as? NSTextView, "Selecting Search should start editing")
+        let cell = try XCTUnwrap(search.cell as? NSSearchFieldCell)
+        let icon = cell.searchButtonRect(forBounds: search.bounds)
+        let textOrigin = editor.convert(editor.textContainerOrigin, to: search).x
+            + (editor.textContainer?.lineFragmentPadding ?? 0)
+        XCTAssertGreaterThanOrEqual(textOrigin, icon.maxX)
+        try captureControl(try await compositedFixture(window), name: "Discovery-Focused")
         let actions = try XCTUnwrap(window.toolbar?.visibleItems).filter { $0.view != nil }
         XCTAssertEqual(actions.map(\.label), ["Filter"])
         let filter = try XCTUnwrap(actions.first?.view)
@@ -685,6 +691,12 @@ final class MacDiscoveryTests: XCTestCase {
         try await wait { search.currentEditor() != nil }
         window.setContentSize(.init(width: 1040, height: 650))
         try await wait { abs(search.convert(search.bounds, to: nil).midX - 520) <= 1 }
+        try await wait { abs(search.convert(search.bounds, to: nil).width - input.width) <= 1 }
+        let active = try XCTUnwrap(search.currentEditor() as? NSTextView)
+        active.insertText("Moonbeam", replacementRange: active.selectedRange())
+        XCTAssertEqual(search.stringValue, "Moonbeam")
+        try captureControl(try await compositedFixture(window), name: "Discovery-Typing")
+        active.insertText("", replacementRange: NSRange(location: 0, length: active.string.utf16.count))
         XCTAssertTrue(window.makeFirstResponder(table))
         try captureControl(try await compositedFixture(window), name: "Discovery-Toolbar")
         http.stub(pathSuffix: "/movie/17", json: #"{"mediaInfo":{"status":2}}"#)

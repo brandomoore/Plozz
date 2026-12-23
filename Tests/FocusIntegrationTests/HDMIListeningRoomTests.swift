@@ -135,7 +135,7 @@ final class HDMIListeningRoomTests: XCTestCase {
     }
 
     func testBundledSamplesMatchSpeakerCuesAndEnvelopes() throws {
-        let samples = HDMIAudioFormat.allCases.map(HDMIAudioSample.encoded) + [.lpcm, .height]
+        let samples = HDMIAudioFormat.allCases.map(HDMIAudioSample.encoded) + [.lpcm, .height, .dtsHDHighBitRate]
         for sample in samples {
             let audio = try XCTUnwrap(sample.url(in: .main), sample.name)
             let levels = try XCTUnwrap(Bundle.main.url(forResource: sample.assetName, withExtension: "rms", subdirectory: "HDMITests"))
@@ -167,6 +167,9 @@ final class HDMIListeningRoomTests: XCTestCase {
                 let reference = try AVAudioPlayer(contentsOf: audio)
                 XCTAssertEqual(reference.numberOfChannels, 8)
                 XCTAssertEqual(reference.duration, sample.duration, accuracy: 0.05)
+            }
+            if sample == .lpcm || sample == .dtsHDHighBitRate {
+                XCTAssertEqual(sample.layout, .sevenOne)
                 XCTAssertEqual(sample.solo(at: 12), .rearRight)
                 XCTAssertEqual(sample.solo(at: 14), .rearLeft)
             } else {
