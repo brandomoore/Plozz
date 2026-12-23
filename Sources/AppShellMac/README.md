@@ -622,6 +622,10 @@ underlying page without remounting it.
 The window buttons show their colors on hover. Use Filter to the right
 of Search to narrow Discover.
 Drag shortcuts in the sidebar to change their order for the current profile.
+Here and in **Settings > App Navigation**, rows move aside as you drag.
+Supported trackpads give a tick when the insertion position changes.
+Release to save or press Escape to cancel. Music and Live TV sources
+move together within their respective shortcuts.
 In fullscreen, move the pointer to the top edge to reveal the toolbar.
 Below the sidebar divider, the gear opens Settings (Command-comma) and
 the profile picture opens profile and server actions.
