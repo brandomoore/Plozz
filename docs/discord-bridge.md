@@ -452,7 +452,8 @@ actionlint .github/workflows/discord-bridge.yml
 ## TestFlight announcements
 
 The separate **TestFlight Discord announcements** workflow uses the same Plozz
-bot in the [updates channel](https://discord.com/channels/1527028230106906704/1560139816757235762).
+bot in [#announcements](https://discord.com/channels/1527028230106906704/1560139816757235762)
+for Apple TV, iPhone and iPad, and Mac builds.
 It does not run Copilot, mirror conversations, or change the issue bridge.
 Publishing a GitHub release triggers a check; a roughly 15-minute schedule also
 handles delayed Apple review and builds uploaded outside Fastlane. GitHub may
@@ -466,8 +467,9 @@ The public beta link must still be enabled for that group.
 Each Apple version/build has one bot-owned message with its available platforms,
 Plozz display version, TestFlight link, and inline **New / Updated / Fixed** release
 notes plus a full-notes link when the GitHub release is published. Shared bullets
-appear once. Platform-specific bullets are labeled when both platforms are
-available; notes for a platform still waiting for review are not displayed.
+appear once. Mac announcements include only notes explicitly scoped to `macOS`;
+unscoped notes apply to tvOS and iOS. Platform-specific bullets are labeled when
+multiple platforms are available; notes for a platform still waiting for review are not displayed.
 If a platform has no applicable changes, the message says so.
 
 After the website board is live, set repository variable
@@ -508,7 +510,7 @@ Setup:
    with the owner's approval, but retains its broader privileges. The script
    only makes GET requests to Apple and signs short-lived JWTs in memory.
 2. Give the bot View Channel, Send Messages, Embed Links, and Read Message
-   History in the updates channel. Administrator is not required. The preflight
+   History in #announcements. Administrator is not required. The preflight
    checks effective role/channel/member permissions before reading history.
 3. Set repository variable `TESTFLIGHT_DISCORD_MIN_BUILD` to the first build
    that should be announced (initial deployment: `56`). Earlier builds are

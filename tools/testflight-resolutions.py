@@ -171,7 +171,7 @@ def verified_release_source(release):
 def delivered_releases(apple, github, minimum):
     published = github.pages(f"/repos/{BRIDGE.REPO}/releases")
     result = []
-    for release in ANNOUNCEMENTS.available_builds(apple, minimum):
+    for release in ANNOUNCEMENTS.available_builds(apple, minimum, platforms=ANNOUNCEMENTS.RESOLUTION_PLATFORMS):
         if ANNOUNCEMENTS.published_release(release["build"], published) is None:
             continue
         result.append(verified_release_source(release))
