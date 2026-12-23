@@ -260,6 +260,29 @@ final class HomeViewModelSnapshotHydrationTests: XCTestCase {
         XCTAssertEqual(provider.librariesCallCount, 1, "Publishing a row must not restart the launch load.")
     }
 
+    func testDiscoveryProgressDoesNotUncoverCachedResumeBeforeLiveHistoryArrives() async {
+        let gate = HomeRefreshGate()
+        defer { gate.open() }
+        let provider = FakeMediaProvider(allItems: [])
+        provider.continueWatchingGate = { await gate.wait() }
+        provider.continueWatchingItems = [MediaItem(id: "live", title: "Live", kind: .movie)]
+        provider.latestItems = [MediaItem(id: "latest", title: "Latest", kind: .movie)]
+        let home = makeViewModel(
+            provider: provider, contentStore: InMemoryHomeContentStore(snapshot(cwIDs: ["cached"]))
+        )
+        let load = Task { await home.loadIfNeeded(for: .default) }
+        let deadline = ContinuousClock.now + .seconds(2)
+        while home.state.value?.latest.first?.id != "latest", ContinuousClock.now < deadline {
+            await Task.yield()
+        }
+        XCTAssertEqual(home.state.value?.latest.first?.id, "latest")
+        XCTAssertTrue(home.loadingRows.contains(.continueWatching))
+        gate.open()
+        await load.value
+        XCTAssertFalse(home.loadingRows.contains(.continueWatching))
+        XCTAssertEqual(home.state.value?.continueWatching.map(\.id), ["live"])
+    }
+
     func testUnwatchedResetDuringLoadSurvivesLateContinueWatchingPublication() async {
         let resumeGate = HomeRefreshGate()
         defer { resumeGate.open() }

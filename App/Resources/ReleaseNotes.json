@@ -2,6 +2,42 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "id": "release/080.4",
+      "version": "2026.12.22",
+      "marketingVersion": "2026.12.20",
+      "build": "80.4",
+      "releasedAt": "2026-12-22",
+      "sections": [
+        {
+          "category": "New",
+          "items": [
+            {"text": "Move the pointer to the left edge to reveal the hidden sidebar. Drag shortcuts to reorder them.", "platforms": ["macOS"]},
+            {"text": "Press Escape to go back while browsing or using Settings.", "platforms": ["macOS"]},
+            {"text": "Sync Seerr API keys through iCloud after approval on a supported device. Browser sign-ins stay on that device.", "platforms": ["macOS"]}
+          ]
+        },
+        {
+          "category": "Updated",
+          "items": [
+            {"text": "Add servers, manage profile access and choose libraries in Settings → Sources.", "platforms": ["macOS"]},
+            {"text": "Centered Search, simpler Discover filters and smoother navigation between pages.", "platforms": ["macOS"]},
+            {"text": "All Libraries groups matching titles across servers.", "platforms": ["macOS"]},
+            {"text": "Video starts with controls hidden when auto-hide is on.", "platforms": ["macOS"]},
+            {"text": "More efficient downloads from media servers.", "platforms": ["macOS"]}
+          ]
+        },
+        {
+          "category": "Fixed",
+          "items": [
+            {"text": "Continue Watching disappearing briefly during refresh.", "platforms": ["macOS"]},
+            {"text": "Hard-to-read text after switching profiles or themes.", "platforms": ["macOS"]},
+            {"text": "Clipped posters in recent searches and a misplaced cursor during PIN entry.", "platforms": ["macOS"]},
+            {"text": "Profile selection getting stuck when a PIN-protected Plex Home profile needed to sign in again.", "platforms": ["macOS"]}
+          ]
+        }
+      ]
+    },
+    {
       "id": "release/080.3",
       "version": "2026.12.22",
       "marketingVersion": "2026.12.20",

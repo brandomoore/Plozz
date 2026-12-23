@@ -26,6 +26,8 @@ struct FeatureShot: View {
             ready(DownloadsInteractionFixture(pinnedArtwork: true))
         #endif
         #if os(tvOS)
+        case "view.player-legacy", "view.player-solid", "view.player-glass":
+            PlayerMotionReview(name: name, mounted: mounted)
         case "view.version-recovery":
             ready(PlaybackFailureFixture(versions: Self.recoveryVersions()))
         case "view.media-list", "view.media-list-rtl", "view.row-list", "view.watchlist-list":

@@ -31,6 +31,17 @@ Consequences worth internalising:
 - The Mac target shares the iOS `InfoPlist.xcstrings` local-network prompt.
   Its translation is reviewed once under `iOS.NSLocalNetworkUsageDescription`.
   The Mac plist declares neither the iOS camera nor motion permission.
+- Debug and extraction builds use the full catalog. Release app targets use
+  `tools/compile-localizations.py` to omit stale, unreferenced plain phrases
+  before signing. The original translations stay in the catalog for reuse.
+  Formatted, multiline, single-token and directly referenced keys, and entries
+  with explicit English values, are retained even when marked stale. Permission
+  tables are compiled separately as usual.
+- The iOS and Mac widgets use the same app catalog. Only the widget targets
+  explicitly enable key extraction for packaging. `tools/compile-localizations.py`
+  uses those keys to compile the extension's tables in every language before
+  signing. Keep widget lookups statically extractable; don't copy the full catalog
+  into either extension.
 - The **Top Shelf extension is a separate bundle and process.** Its strings do *not*
   belong in the app catalog and are excluded by the sync tool.
 

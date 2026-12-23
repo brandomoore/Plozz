@@ -923,8 +923,9 @@ Density, Dynamic Type, and the minimum height follow the same shared metric.
   theme-color pairing does not replace native geometry, material or interaction.
   Playback uses `PlayerControlButton` for icon-only transport actions. Multiview
   keeps visible title-and-icon labels and uses the same `playerGlassButton`
-  treatment, including native menus. Only the existing reduced-transparency
-  playback path draws the shared frosted fallback.
+  treatment, including native menus. Legacy TV player controls share the
+  timeline's flat resting fill. With Liquid Glass off, the same shapes use
+  opaque gray instead of sampling the video.
   Mobile video chrome uses untinted clear Liquid Glass with white symbols and
   progress in both appearances; `playerControlForeground`/`playerControlTint`
   keep SwiftUI and UIKit controls consistent without overriding menu appearance.
@@ -1749,9 +1750,14 @@ Density, Dynamic Type, and the minimum height follow the same shared metric.
   `focusedFrameGuide` stays put as the image tilts and cuts a hard edge into
   the shadow. Legacy tvOS 26 action buttons request a native capsule;
   explicit icon circles and card shapes stay distinct.
-  While ordinary artwork loads, the image view stretches one shared dark-gray
-  pixel to the card bounds instead of rasterizing a placeholder at each layout size. Transparent
-  sources receive the same dark backing as missing artwork.
+  While artwork loads, the image view stretches one shared dark-gray pixel
+  instead of rasterizing a placeholder at each layout size. On legacy tvOS 26
+  only the lifted card substitutes a cached rounded fill for that pixel. This
+  covers missing artwork and “See all” without special cases in individual rows.
+  Browse can show a decoded preview while its composite is pending at rest,
+  but must not lift the unrounded preview on legacy tvOS 26. Doing so can
+  leave the finished artwork zoomed in and cut off its count tile.
+  Transparent sources receive the same dark backing as missing artwork.
   Native loading cards bake their neutral fill into that same artwork plane.
   Only the spinner belongs on the nearer overlay plane; a full rounded fill
   there scales independently and exposes the underlying image as an extra rim.
@@ -1762,11 +1768,12 @@ Density, Dynamic Type, and the minimum height follow the same shared metric.
   viewport so it does not drift outside the image.
   Async logos, focus-reactive progress and animated content remain live in
   `overlayContentView`; ordinary poster edge backgrounds and full-card legibility
-  washes do not. Featured cards instead host their complete live composition on
-  that surface without rasterization or a second overlay corner clip. Native
-  artwork clipping owns their complete outer edge; clipping the overlay again
-  exposes bright backing pixels at the antialiased corners, including after
-  defocus. The Featured scrim extends 40pt beyond each layout edge to keep
+  washes do not. Featured and Upcoming cards host their complete live composition
+  on that surface without rasterization. On legacy tvOS 26 the nearer plane
+  projects beyond the artwork's alpha, so the live host itself rounds its corners
+  during lift and until defocus completes. At rest, only the native image clips:
+  a second clip exposes bright backing pixels at the antialiased corners.
+  The Featured scrim extends 40pt beyond each layout edge to keep
   aspect-fill pixels shaded while the native projection settles. Its stops
   remain anchored to the original artwork height, and artwork, video and
   metadata keep their original layout. Do not clip this overscan back to the

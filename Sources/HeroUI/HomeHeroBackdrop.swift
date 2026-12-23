@@ -205,6 +205,11 @@ public struct HomeHeroBackdrop: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.plozzPinnedSidebarActive) private var pinnedSidebarActive
+    #if os(tvOS)
+    @Environment(\.plozzPrefersFlatCompositing) private var flatCompositing
+    @Environment(\.layoutDirection) private var layoutDirection
+    @Environment(\.displayScale) private var displayScale
+    #endif
     private var isLight: Bool { colorScheme == .light }
 
     /// Height fraction at which the bottom melt BEGINS. Theme-aware: light mode
@@ -241,8 +246,20 @@ public struct HomeHeroBackdrop: View {
             )
     }
 
-    private var dissolvedSurface: some View {
+    @ViewBuilder private var dissolvedSurface: some View {
+        #if os(tvOS)
+        if flatCompositing, scrimStyle == .browse, transition == .crossfade,
+           !showsTrailer, layoutDirection == .leftToRight,
+           let treatment = browseTreatment {
+            wipeImage(treatment: treatment)
+                .frame(width: width, height: height + topOverscan)
+                .clipped()
+        } else {
+            backdropSurface.mask(dissolveMask)
+        }
+        #else
         backdropSurface.mask(dissolveMask)
+        #endif
     }
 
     private var backdropSurface: some View {
@@ -267,8 +284,16 @@ public struct HomeHeroBackdrop: View {
     @ViewBuilder
     private var backdropImage: some View {
         #if canImport(UIKit)
+        wipeImage(treatment: nil)
+        #else
+        Rectangle().fill(.tertiary)
+        #endif
+    }
+
+    #if canImport(UIKit)
+    private func wipeImage(treatment: BrowseTreatment?) -> some View {
         let policy = artworkPolicy.forPlacement(artworkPlacement ?? artworkPolicy.placement)
-        WipeImageView(
+        return WipeImageView(
             references: references,
             asyncFallbackURL: asyncFallbackURL,
             prefersOnlineArtwork: policy.prefersOnlineArtwork,
@@ -278,13 +303,12 @@ public struct HomeHeroBackdrop: View {
             transition: transition,
             width: width,
             height: height + topOverscan,
-            browseTopOverscan: scrimStyle == .browse ? topOverscan : nil
+            browseTopOverscan: scrimStyle == .browse ? topOverscan : nil,
+            treatment: treatment
         )
         .id(policy.identity)
-        #else
-        Rectangle().fill(.tertiary)
-        #endif
     }
+    #endif
 
     /// Static across slides and under the dissolve, so shading never tints the
     /// revealed background or moves with individual artwork wipes.
@@ -292,7 +316,7 @@ public struct HomeHeroBackdrop: View {
     private var scrim: some View {
         switch scrimStyle {
         case .carousel: carouselScrim
-        case .browse: browseScrim
+        case .browse: Self.browseScrim(scrimTone)
         }
     }
 
@@ -301,9 +325,9 @@ public struct HomeHeroBackdrop: View {
     /// edge darkens for the whole height and the top edge joins it.
     /// The art already fades to the page on the left and at the bottom, so only
     /// a light wash is left to do: where a long title runs into the picture.
-    private var browseScrim: some View {
+    private static func browseScrim(_ tone: Color) -> some View {
         HeroLegibilityScrim(
-            tone: scrimTone,
+            tone: tone,
             edgePeak: 0.4,
             edges: [.leading]
         )
@@ -354,22 +378,40 @@ public struct HomeHeroBackdrop: View {
         case .carousel:
             easedVerticalFade(start: receded ? recededMeltStart : meltStart)
         case .browse:
-            // Broad eased feathers keep the picture's edge from reading as a
-            // separate rectangle behind the focused rows.
-            LinearGradient(
-                stops: [
-                    .init(color: .clear, location: 0),
-                    .init(color: .white.opacity(0.18), location: 0.12),
-                    .init(color: .white.opacity(0.6), location: 0.25),
-                    .init(color: .white.opacity(0.92), location: 0.36),
-                    .init(color: .white, location: 0.42),
-                    .init(color: .white, location: 1),
-                ],
-                startPoint: .leading,
-                endPoint: .trailing
-            )
-            .mask(easedVerticalFade(start: 0.55))
+            Self.browseMask
         }
+    }
+
+    #if os(tvOS)
+    private static let browseMaskImage = ImageRenderer(content: browseMask.frame(width: 640, height: 360)).uiImage
+    private static let darkScrim = ImageRenderer(content: browseScrim(.black).frame(width: 640, height: 360)).uiImage
+    private static let lightScrim = ImageRenderer(content: browseScrim(.white).frame(width: 640, height: 360)).uiImage
+
+    private var browseTreatment: BrowseTreatment? {
+        guard width > 0, height > 0, scrimTone == .black || scrimTone == .white,
+              let mask = Self.browseMaskImage,
+              let scrim = scrimTone == .black ? Self.darkScrim : Self.lightScrim else { return nil }
+        return BrowseTreatment(
+            size: CGSize(width: width, height: height + topOverscan), topOverscan: topOverscan,
+            scale: displayScale, mask: mask, scrim: scrim, opacity: scrimOpacity
+        )
+    }
+    #endif
+
+    private static var browseMask: some View {
+        LinearGradient(
+            stops: [
+                .init(color: .clear, location: 0),
+                .init(color: .white.opacity(0.18), location: 0.12),
+                .init(color: .white.opacity(0.6), location: 0.25),
+                .init(color: .white.opacity(0.92), location: 0.36),
+                .init(color: .white, location: 0.42),
+                .init(color: .white, location: 1),
+            ],
+            startPoint: .leading,
+            endPoint: .trailing
+        )
+        .mask(HeroArtworkFade.gradient(isLight: false, start: 0.55))
     }
 
     /// Where the uniform melt begins when receded — higher up than at rest, so the
@@ -378,6 +420,54 @@ public struct HomeHeroBackdrop: View {
 }
 
 #if canImport(UIKit)
+private func browseFrame(for image: UIImage, in slot: CGRect) -> CGRect {
+    let scale = min(slot.width / image.size.width, slot.height / image.size.height)
+    let size = CGSize(width: image.size.width * scale, height: image.size.height * scale)
+    return CGRect(x: slot.maxX - size.width, y: slot.minY, width: size.width, height: size.height)
+}
+
+/// The legacy TV otherwise masks the entire moving Showcase surface on every
+/// frame. Apply the same scrim and dissolve once, in the same order, per image.
+private struct BrowseTreatment: Equatable, Sendable {
+    static let queue = DispatchQueue(
+        label: "com.plozz.showcase-artwork", qos: .userInitiated, autoreleaseFrequency: .workItem
+    )
+    let size: CGSize
+    let topOverscan: CGFloat
+    let scale: CGFloat
+    let mask: UIImage
+    let scrim: UIImage
+    let opacity: CGFloat
+
+    func render(_ image: UIImage?) -> UIImage {
+        let slot = CGRect(x: 0, y: topOverscan, width: size.width, height: size.height - topOverscan)
+        let format = UIGraphicsImageRendererFormat()
+        let frame = image.map { browseFrame(for: $0, in: slot) }
+        if let image, let frame {
+            format.scale = min(scale, image.size.width * image.scale / frame.width)
+        } else {
+            format.scale = mask.size.width / size.width
+        }
+        format.preferredRange = .standard
+        let bounds = CGRect(
+            x: 0, y: 0, width: (size.width * format.scale).rounded(.up) / format.scale,
+            height: (size.height * format.scale).rounded(.up) / format.scale
+        )
+        return UIGraphicsImageRenderer(size: bounds.size, format: format).image { context in
+            context.cgContext.interpolationQuality = .low
+            if let image, let frame {
+                if topOverscan > 0, let source = image.cgImage,
+                   let edge = source.cropping(to: CGRect(x: 0, y: 0, width: source.width, height: 1)) {
+                    UIImage(cgImage: edge).draw(in: CGRect(x: frame.minX, y: 0, width: frame.width, height: topOverscan))
+                }
+                image.draw(in: frame, blendMode: .copy, alpha: 1)
+            }
+            if opacity > 0 { scrim.draw(in: bounds, blendMode: .normal, alpha: opacity) }
+            mask.draw(in: bounds, blendMode: .destinationIn, alpha: 1)
+        }
+    }
+}
+
 /// Shared hero-art acceptance policy. Some providers expose ultra-wide logo/banner
 /// assets through backdrop fields; treating those as full-bleed art both looks wrong
 /// and can suppress warming of a valid fallback.
@@ -466,6 +556,7 @@ private struct WipeImageView: UIViewRepresentable {
     let width: CGFloat
     let height: CGFloat
     let browseTopOverscan: CGFloat?
+    let treatment: BrowseTreatment?
 
     /// Slightly longer than a push so the easeOut "settle" tail reads clearly.
     /// Tuned by feel: 0.85 → 0.95 → 1.20 → 1.05. Both the wipe and the (slightly
@@ -502,6 +593,7 @@ private struct WipeImageView: UIViewRepresentable {
             driftFraction: Self.driftFraction
         )
         view.browseTopOverscan = browseTopOverscan
+        view.treatment = treatment
         context.coordinator.container = view
         context.coordinator.configure(
             width: width, height: height, reduceMotion: context.environment.accessibilityReduceMotion
@@ -521,6 +613,7 @@ private struct WipeImageView: UIViewRepresentable {
 
     func updateUIView(_ uiView: HeroWipeContainerView, context: Context) {
         uiView.browseTopOverscan = browseTopOverscan
+        uiView.treatment = treatment
         context.coordinator.container = uiView
         context.coordinator.configure(
             width: width, height: height, reduceMotion: context.environment.accessibilityReduceMotion
@@ -539,6 +632,7 @@ private struct WipeImageView: UIViewRepresentable {
 
     static func dismantleUIView(_ uiView: HeroWipeContainerView, coordinator: Coordinator) {
         coordinator.cancelPendingLoad()
+        uiView.cancelBrowseComposition()
     }
 
     // MARK: - Coordinator
@@ -945,6 +1039,10 @@ private struct WipeImageView: UIViewRepresentable {
         /// Dissolves the new art in over whatever is showing, including a dissolve
         /// still under way, so moving quickly across cards never snaps.
         private func startCrossfade(to image: UIImage, id: String, in container: HeroWipeContainerView) {
+            if container.treatment != nil {
+                container.showBrowseImage(image, duration: Self.crossfadeDuration)
+                return
+            }
             let incoming = container.prepareCrossfade(incomingImage: image)
             let animationID = UUID()
             let animator = UIViewPropertyAnimator(
@@ -1083,7 +1181,70 @@ final class HeroWipeContainerView: UIView {
         }
     }
 
-    var hasPages: Bool { !pages.isEmpty }
+    // Artwork reporting and progressive upgrades need the source, not the tinted bitmap.
+    private var browseImage: UIImage?
+    private var composition: DispatchWorkItem?
+    private var renderingID = 0
+    private var pendingFade: TimeInterval = 0
+    fileprivate var treatment: BrowseTreatment? {
+        didSet {
+            guard treatment != oldValue else { return }
+            let changesOpacity = oldValue != nil && oldValue?.opacity != treatment?.opacity
+            showBrowseImage(browseImage, duration: changesOpacity ? 0.18 : 0)
+        }
+    }
+
+    fileprivate func cancelBrowseComposition() {
+        composition?.cancel()
+        composition = nil
+        renderingID &+= 1
+        pendingFade = 0
+    }
+
+    fileprivate func showBrowseImage(_ image: UIImage?, duration: TimeInterval) {
+        guard let treatment else { return }
+        composition?.cancel()
+        browseImage = image
+        renderingID &+= 1
+        let id = renderingID
+        if duration > 0 || image == nil { pendingFade = duration }
+        guard let image else {
+            composition = nil
+            presentBrowseImage(treatment.render(nil))
+            return
+        }
+        let work = DispatchWorkItem { [weak self] in
+            let output = treatment.render(image)
+            DispatchQueue.main.async {
+                guard let self, self.renderingID == id else { return }
+                self.composition = nil
+                self.presentBrowseImage(output)
+            }
+        }
+        composition = work
+        BrowseTreatment.queue.async(execute: work)
+    }
+
+    private func presentBrowseImage(_ output: UIImage) {
+        let duration = pendingFade
+        pendingFade = 0
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        if duration > 0, let prior = layer.presentation()?.contents ?? layer.contents {
+            let fade = CABasicAnimation(keyPath: "contents")
+            fade.fromValue = prior
+            fade.toValue = output.cgImage
+            fade.duration = duration
+            fade.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            layer.add(fade, forKey: "contents")
+        } else if browseImage == nil {
+            layer.removeAnimation(forKey: "contents")
+        }
+        layer.contents = output.cgImage
+        CATransaction.commit()
+    }
+
+    var hasPages: Bool { !pages.isEmpty || browseImage != nil }
     var pageCount: Int { pages.count }
     var activeWipeCount: Int { revealingPages.count }
 
@@ -1134,11 +1295,18 @@ final class HeroWipeContainerView: UIView {
     // MARK: - Front image accessor (no animation)
 
     var frontImage: UIImage? {
-        get { pages.last?.image }
-        set { pages.last?.image = newValue }
+        get { browseImage ?? pages.last?.image }
+        set {
+            if treatment != nil { showBrowseImage(newValue, duration: 0) }
+            else { pages.last?.image = newValue }
+        }
     }
 
     func setInitialImage(_ image: UIImage?) {
+        if treatment != nil {
+            showBrowseImage(image, duration: 0)
+            return
+        }
         clear()
         let page = makePage(image: image)
         addSubview(page)
@@ -1147,6 +1315,7 @@ final class HeroWipeContainerView: UIView {
     }
 
     func clear() {
+        if browseImage != nil { showBrowseImage(nil, duration: 0) }
         for page in pages {
             page.removeFromSuperview()
         }
@@ -1322,15 +1491,13 @@ fileprivate final class SlidePage: UIView {
             width: max(0, contentView.bounds.width - 2 * bleed),
             height: max(0, contentView.bounds.height - topOverscan)
         )
-        let scale = min(slot.width / image.size.width, slot.height / image.size.height)
-        let size = CGSize(width: image.size.width * scale, height: image.size.height * scale)
-        imageView.frame = CGRect(x: slot.maxX - size.width, y: slot.minY, width: size.width, height: size.height)
+        imageView.frame = browseFrame(for: image, in: slot)
         // Transition coverage extends the image's top edge without enlarging
         // or lifting the resting artwork. It is above the screen after settling.
         overscanImage.isHidden = topOverscan <= 0
         overscanImage.image = image
         overscanImage.layer.contentsRect = CGRect(x: 0, y: 0, width: 1, height: 1 / (image.size.height * image.scale))
-        overscanImage.frame = CGRect(x: imageView.frame.minX, y: 0, width: size.width, height: topOverscan)
+        overscanImage.frame = CGRect(x: imageView.frame.minX, y: 0, width: imageView.frame.width, height: topOverscan)
     }
 
     func setOutgoingDrift(_ x: CGFloat) {

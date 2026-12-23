@@ -469,7 +469,7 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
     /// How long to wait for the warm burst to settle before re-folding. Short
     /// enough to feel immediate, long enough to swallow a multi-server burst.
     private static let reenrichDebounce: Duration = .milliseconds(200)
-    private static let watchlistInteractionSettleInterval: TimeInterval = 0.35
+    private static let watchlistInteractionSettleInterval: Duration = .milliseconds(350)
 
     /// The full visibility snapshot the currently-loaded content was aggregated
     /// for — Home-hidden **and** app-wide-disabled sets **and** the merge switch.
@@ -1545,7 +1545,7 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
         rowFailures = progress.failures
         rowsAwaitingRetry.formUnion(progress.failures.keys)
         continueWatchingDiagnostic = progress.continueWatchingDiagnostic
-        loadingRows = progress.loadingRows.subtracting(receivedLiveRows)
+        var pendingRows = progress.loadingRows.subtracting(receivedLiveRows)
         // A row holding published cards is never a placeholder. Progress is reported
         // per account, so a partly-loaded aggregate kept marking Continue Watching as
         // loading and replaced 48 rendered cards with placeholders for ~2.4s
@@ -1568,7 +1568,9 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
             switch kind {
             case .continueWatching:
                 rawHasContent = !content.continueWatching.isEmpty
-                hasVisibleCards = rawHasContent
+                // Progress from another shelf must not expose cached resume
+                // targets that the first live answer can immediately replace.
+                hasVisibleCards = rawHasContent && hasReceivedLiveContent
             case .recentlyAdded:
                 rawHasContent = !content.latest.isEmpty
                     || content.recentlyAddedCandidates?.isEmpty == false
@@ -1581,22 +1583,23 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
                 hasVisibleCards = visibleLibraries
             }
             if hasVisibleCards {
-                loadingRows.remove(kind)
+                pendingRows.remove(kind)
             } else if (isLoading || isRefreshing), progress.failures[kind] == nil,
                       rawHasContent || rowsAwaitingRetry.contains(kind) {
                 // A row whose only cards are filtered out, or that is retrying a
                 // failure, is empty on screen and must reserve its footprint.
-                loadingRows.insert(kind)
+                pendingRows.insert(kind)
             } else if !progress.loadingRows.contains(kind),
                       progress.failures[kind] == nil, !rawHasContent {
                 // A settled, empty answer is not a loading row; only a query that is
                 // still in flight (or a previous failure) reserves one.
-                loadingRows.remove(kind)
+                pendingRows.remove(kind)
             }
             if progress.failures[kind] == nil, !progress.loadingRows.contains(kind) {
                 rowsAwaitingRetry.remove(kind)
             }
         }
+        if loadingRows != pendingRows { loadingRows = pendingRows }
         let publication = PerformanceDiagnostics.shared.begin(.homePublish)
         if state.value != content { state = .loaded(content) }
         publication?.finish(.succeeded)
@@ -2008,7 +2011,7 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
     private static var globalSnapshotSaveGeneration: UInt64 = 0
     @ObservationIgnored private var durableWatchlistRefreshTask: Task<Void, Never>?
     @ObservationIgnored private var durableWatchlistRefreshPending = false
-    @ObservationIgnored private var lastWatchlistNavigationInteractionAt: Date?
+    @ObservationIgnored private var lastNavigationInteraction: ContinuousClock.Instant?
     @ObservationIgnored private var pendingAuthoritativeWatchlist: [MediaItem]?
 
     /// Re-folds Home's watchlist row shortly after a change, rather than during it.
@@ -2033,7 +2036,7 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
 
     /// Keeps a pending durable fold off the scrolling hot path.
     public func noteHomeNavigationInteraction() {
-        lastWatchlistNavigationInteractionAt = Date()
+        lastNavigationInteraction = .now
         // The viewer is already using the page; do not start a background refresh
         // underneath their tap.
         deferNavigationRefreshGeneration &+= 1
@@ -2046,7 +2049,7 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
     private func armDurableWatchlistRefresh() {
         durableWatchlistRefreshTask?.cancel()
         durableWatchlistRefreshTask = Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(350))
+            try? await Task.sleep(for: Self.watchlistInteractionSettleInterval)
             guard !Task.isCancelled, let self else { return }
             self.durableWatchlistRefreshPending = false
             if self.applyPendingAuthoritativeWatchlist() { return }
@@ -2072,14 +2075,18 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
             lastKnown: content.watchlist,
             handler: mediaItemActionHandler
         )
-        content.watchlist = watchlistForPublication(
+        let next = watchlistForPublication(
             authoritative: authoritative,
             current: content.watchlist
         )
         refreshWatchlistLoadingProgress()
-        state = content.isEmpty && watchlistLoadingPlaceholderCount == 0
-            ? .empty
-            : .loaded(content)
+        let changed = content.watchlist != next
+        content.watchlist = next
+        if content.isEmpty && watchlistLoadingPlaceholderCount == 0 {
+            state = .empty
+        } else if changed {
+            state = .loaded(content)
+        }
         if !content.isEmpty { scheduleDurableWatchlistSave(content) }
     }
 
@@ -2087,9 +2094,7 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
         authoritative: [MediaItem],
         current: [MediaItem]
     ) -> [MediaItem] {
-        guard let lastInteraction = lastWatchlistNavigationInteractionAt,
-              Date().timeIntervalSince(lastInteraction)
-                < Self.watchlistInteractionSettleInterval
+        guard navigationInteractionDelay > .zero
         else {
             pendingAuthoritativeWatchlist = nil
             return authoritative
@@ -2108,8 +2113,10 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
             return false
         }
         pendingAuthoritativeWatchlist = nil
-        content.watchlist = authoritative
-        state = .loaded(content)
+        if content.watchlist != authoritative {
+            content.watchlist = authoritative
+            state = .loaded(content)
+        }
         refreshWatchlistLoadingProgress()
         if content.isEmpty && watchlistLoadingPlaceholderCount == 0 {
             state = .empty
@@ -2289,12 +2296,14 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
         if let pool {
             if isPreparing, !heroExposureState.hasLoaded { return nil }
             let activeAccounts = Set(accounts.map(\.account.id))
-            let rehydratedPool = pool.durable().mapItems { item in
-                let rehydrated = mediaItemActionHandler?.rehydratePersistedArtwork([item]).first ?? item
-                return Self.scopedCachedDiscovery(
-                    rehydrated, activeAccounts: activeAccounts, visibility: visibility
-                )
-            }
+            // Eligibility depends on restored artwork. Resolve providers once per
+            // bucket, before selection, rather than once per candidate.
+            let rehydratedPool = HeroFreshnessCandidatePool(buckets: pool.durable().buckets.map { bucket in
+                let items = mediaItemActionHandler?.rehydratePersistedArtwork(bucket.items) ?? bucket.items
+                return .init(source: bucket.source, items: items.map {
+                    Self.scopedCachedDiscovery($0, activeAccounts: activeAccounts, visibility: visibility)
+                })
+            })
             stored = rehydratedPool.select(
                 settings: settings,
                 freshness: heroFreshnessSnapshot(),
@@ -2814,9 +2823,23 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
         )
     }
 
-    private var collectionInteractionDelay: Duration {
-        guard let lastWatchlistNavigationInteractionAt else { return .zero }
-        return .seconds(max(0, Self.watchlistInteractionSettleInterval - Date().timeIntervalSince(lastWatchlistNavigationInteractionAt)))
+    /// Give the first focus handoff and the settled hero time to commit before
+    /// background feeds compete with them. Each repeat extends the same wait.
+    public func waitForHomeNavigationToSettle() async throws {
+        let start = ContinuousClock.now
+        while true {
+            try Task.checkCancellation()
+            guard !isInvalidated else { throw CancellationError() }
+            let last = max(start, lastNavigationInteraction ?? start)
+            let deadline = last + .milliseconds(800)
+            guard deadline > .now else { return }
+            try await Task.sleep(until: deadline, clock: .continuous)
+        }
+    }
+
+    private var navigationInteractionDelay: Duration {
+        guard let lastNavigationInteraction else { return .zero }
+        return max(.zero, Self.watchlistInteractionSettleInterval - lastNavigationInteraction.duration(to: .now))
     }
 
     private func armCollectionRefresh() {
@@ -2845,7 +2868,7 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
                         self?.collectionRefreshWaitingForDeadline = false
                         continue
                     }
-                    if let delay = self?.collectionInteractionDelay, delay > .zero {
+                    if let delay = self?.navigationInteractionDelay, delay > .zero {
                         try await Task.sleep(for: delay)
                         continue
                     }
@@ -2879,7 +2902,7 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
                         PlozzLog.app.error("Watchlist-triggered collection refresh failed")
                         result = .failure((error as? AppError) ?? .invalidResponse)
                     }
-                    while let delay = self?.collectionInteractionDelay, delay > .zero {
+                    while let delay = self?.navigationInteractionDelay, delay > .zero {
                         try await Task.sleep(for: delay)
                     }
                     try Task.checkCancellation()

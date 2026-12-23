@@ -152,11 +152,7 @@ final class MacCinemaPreviews {
         } else {
             request = try await provider.playbackInfo(for: clip.id, mediaSourceID: clip.selectedVersionID, forceTranscode: false)
         }
-        request.startPosition = offset
-        request.suppressOrdinaryWatchReporting = true
-        request.item.isExtra = true
-        request.item.isTrailer = trailer
-        request.chapters = []
+        request.configureCinemaPreview(isTrailer: trailer, startPosition: offset)
         let playback = MacPlaybackRequest.video(request)
         var settings = owner.playback.settings
         settings.identifySongs = false

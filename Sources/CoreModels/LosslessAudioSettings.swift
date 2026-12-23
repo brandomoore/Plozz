@@ -44,13 +44,14 @@ public enum ChannelLayout: String, Sendable {
 public enum HDMIAudioSample: Sendable, Hashable {
     case lpcm
     case encoded(HDMIAudioFormat)
+    case dtsHDHighBitRate
     case height
 
     public var passthroughFormat: HDMIAudioFormat? {
         switch self {
         case .lpcm: nil
         case .encoded(let format): format
-        case .height: .dtsHD
+        case .height, .dtsHDHighBitRate: .dtsHD
         }
     }
 
@@ -60,7 +61,7 @@ public enum HDMIAudioSample: Sendable, Hashable {
 
     public var layout: ChannelLayout {
         switch self {
-        case .lpcm: .sevenOne
+        case .lpcm, .dtsHDHighBitRate: .sevenOne
         case .encoded: .fiveOne
         case .height: .fiveOneFour
         }
@@ -77,12 +78,13 @@ public enum HDMIAudioSample: Sendable, Hashable {
         switch self {
         case .lpcm: "Room-lpcm"
         case .encoded(let format): format.sampleResource
+        case .dtsHDHighBitRate: "Room-dtshd71"
         case .height: "Room-height"
         }
     }
 
     public func url(in bundle: Bundle) -> URL? {
-        bundle.url(forResource: assetName, withExtension: self == .lpcm ? "wav" : "mka", subdirectory: "HDMITests")
+        bundle.url(forResource: assetName, withExtension: self == .lpcm ? "flac" : "mka", subdirectory: "HDMITests")
     }
 }
 
@@ -92,7 +94,29 @@ public struct HDMIAudioPassthrough: RawRepresentable, Hashable, Sendable {
     public static let off = Self(formats: [])
     public static let standard = Self(formats: [.ac3, .eac3, .dts])
     public static let includeLossless = Self(formats: Set(HDMIAudioFormat.allCases))
-    public var formats: Set<HDMIAudioFormat>
+    public var formats: Set<HDMIAudioFormat> {
+        didSet { if !formats.contains(.dtsHD) { usesEightChannelDTSHD = false } }
+    }
+    public private(set) var usesEightChannelDTSHD = false
+
+    public mutating func setEightChannelDTSHD(_ enabled: Bool) {
+        usesEightChannelDTSHD = enabled && formats.contains(.dtsHD)
+    }
+
+    public func isSelected(_ sample: HDMIAudioSample) -> Bool {
+        guard let format = sample.passthroughFormat, sample != .height, formats.contains(format) else { return false }
+        return format != .dtsHD || usesEightChannelDTSHD == (sample == .dtsHDHighBitRate)
+    }
+
+    public mutating func applyTestChoice(_ sample: HDMIAudioSample, enabled: Bool) {
+        guard let format = sample.passthroughFormat, sample != .height else { return }
+        if enabled {
+            formats.insert(format)
+            if format == .dtsHD { setEightChannelDTSHD(sample == .dtsHDHighBitRate) }
+        } else if isSelected(sample) {
+            formats.remove(format)
+        }
+    }
 
     public init(formats: Set<HDMIAudioFormat>) { self.formats = formats }
 
@@ -103,17 +127,20 @@ public struct HDMIAudioPassthrough: RawRepresentable, Hashable, Sendable {
         case "includeLossless": self = .includeLossless
         default:
             let names = rawValue.components(separatedBy: ",")
-            let formats = Set(names.compactMap(HDMIAudioFormat.init(rawValue:)))
+            let formats = Set(names.compactMap { $0 == "DTS-HD-HBR" ? .dtsHD : HDMIAudioFormat(rawValue: $0) })
             guard !formats.isEmpty, formats.count == names.count else { return nil }
             self.init(formats: formats)
+            setEightChannelDTSHD(names.contains("DTS-HD-HBR"))
         }
     }
 
     public var rawValue: String {
         if formats.isEmpty { return "off" }
         if formats == Self.standard.formats { return "standard" }
-        if formats == Self.includeLossless.formats { return "includeLossless" }
-        return HDMIAudioFormat.allCases.filter(formats.contains).map(\.rawValue).joined(separator: ",")
+        if formats == Self.includeLossless.formats && !usesEightChannelDTSHD { return "includeLossless" }
+        return HDMIAudioFormat.allCases.filter(formats.contains).map {
+            $0 == .dtsHD && usesEightChannelDTSHD ? "DTS-HD-HBR" : $0.rawValue
+        }.joined(separator: ",")
     }
 
     public static func load(defaults: UserDefaults = .standard) -> Self {

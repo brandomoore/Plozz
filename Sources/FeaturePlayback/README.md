@@ -3061,8 +3061,9 @@ controls body, so moving the timeline does not rebuild unrelated menus and
 controls. Preserve the existing reveal/fade, playhead, and thumbnail animations
 when optimizing this path; removing visual polish is not a performance fix.
 
-`PlayerScrubTrackSurface` uses a light 22%-white translucent fill when Liquid
-Glass is reduced, shared by TV, touch, and live timelines. This is a flat,
+`PlayerScrubTrackSurface` uses a light 22%-white translucent performance fill
+shared by TV, touch, and live timelines. On tvOS, explicitly reducing transparency
+uses the corresponding opaque gray for both the track and controls. This is a flat,
 non-adaptive tint with no blur or refraction. Other performance-mode panels keep
 their existing dark surfaces; timeline-specific lightening does not change the
 global fallback material. Buffered and played fills still layer above the track.
@@ -3128,22 +3129,27 @@ The horizontal Cast row realizes only nearby faces on its first visit instead
 of constructing all twenty glass cards. Its fixed-height lazy row remains
 mounted underneath person details, preserving the scroll offset and native
 return-focus target after a deep drill; no artwork prewarming is required.
-The subtitle track menu resolves only its selected track when it opens.
+Cast and Chapters track horizontal focus inside the open row, without rebuilding
+the tab bar for every move. Info actions read their own focus and expand without
+animating their width on legacy TVs. The subtitle track menu realizes rows lazily
+when it opens at the top, but mounts a deeper selection before handing it focus.
 System-caption font resolution belongs to the font editor, not track-list focus.
 Panel glass is rendered on a separate background layer, not around the changing
-content subtree. On supported systems, the normal player keeps Liquid Glass
-instead of using source format, bitrate, or hardware memory to select a cheaper
-surface. The previous cutoffs were deliberate performance tradeoffs; the new
-path reduces first-visit and focus work while keeping the material. Both shells
-still honor the existing profile/OS transparency resolution, and older OS
-versions retain their non-glass fallback.
+content subtree. The independent TV controls, Skip and Up Next hosts receive the
+shell's hardware tier and effective Reduce Transparency setting. On Apple TV HD and first-generation
+Apple TV 4K, the player uses flat surfaces, shadow-free media cards and a shorter
+Info reveal. Resting tabs, panels, media cards and buttons share the unbuffered
+timeline's fill, with limited video bleed on bright frames.
+Reduce Transparency takes precedence. Other supported devices retain native glass;
+source format and bitrate do not select the material. TV media cards keep the focus
+ring and lift without a second shadow over the glass. The Cast row sizes its
+visible cells from the first layout rather than waiting for the detail mask's measurements.
 
 tvOS transport badges use CoreUI's `PlayerControlButton`. Live TV multiview
 actions retain visible title-and-icon labels with the same `playerGlassButton`
 modifier, including native menus without replacing their behavior. Transport
 icons keep accessible titles. Do not set a blanket foreground on their containing screen:
-native glass owns label contrast, focus and material. Only the existing
-reduced-transparency path uses the shared frosted fallback.
+native glass owns label contrast, focus and material when available.
 
 The real app enters the synthetic comparison through its normal profile route;
 Settings exposes **Player marker examples** only in Debug builds after Developer

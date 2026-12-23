@@ -464,7 +464,11 @@ a verified copy of the same movie when no eligible native trailer exists.
 An intro skipper alone does not supply trailers.
 
 Custom intros, codec clips and local trailers retain their own video IDs in
-server order. Only a trailer with a `ParentId` resolving to an accessible
+server order. A file-system video may have an empty source list in the intro
+or detail response; the negotiated playback source must still be local.
+If a feature has no library ID and the viewer has hidden libraries, pre-show
+discovery requires exactly one enabled library among its viewer-visible
+ancestors. Only a trailer with a `ParentId` resolving to an accessible
 movie gets an advertised title; a folder, filename or title match is not
 enough. When libraries are hidden, the movie must belong to an enabled
 viewer library, verified by its direct parent or a unique matching ancestor.

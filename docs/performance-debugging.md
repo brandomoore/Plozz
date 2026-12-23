@@ -947,7 +947,10 @@ Do not depend on a previous focus cycle's mask surviving defocus. This sampling
 order is observed, not a UIKit guarantee; if UIKit resamples the final image,
 the rounded artwork and native reflection remain but the overhang can return.
 Cache only the shape (up to eight sizes, at most 160 pixels per side), not
-per-poster copies. Do not mask the image view
+per-poster copies. For landscape artwork, fit the width to that budget and
+round the height to the nearest pixel. Rounding a quarter-size 280×158 mask
+up to 70×40 displaced the count digits during tilt. Portrait and square
+artwork retain the quarter-size reflection mask. Do not mask the image view
 at `focusedFrameGuide`: on that hardware the artwork tilts past the stationary
 mask, which cuts a second, hard edge into its shadow. Compare diagonal tilt
 over a gray background, not just centered focus on black.
@@ -1001,8 +1004,11 @@ settled states and stable-layout image reuse. `drawHierarchy(afterScreenUpdates:
 does not prove intermediate rendered geometry; the old nominal transition
 snapshots missed the snap and could combine final geometry with outgoing pixels.
 The separate `testPortraitFocusAndDefocusRetainNativeIntermediateFrames` samples
-presentation-layer artwork geometry without snapshots, with and without counts,
-for focus, unfocus and refocus. Hidden source layers and the square sheen are
+presentation-layer artwork geometry with and without counts for focus, unfocus
+and refocus. During content-masked defocus on legacy tvOS 26 the image layer
+reports its resting width immediately, even as recorded frames show the artwork
+shrinking. For that transition, sample a one-pixel strip of red artwork with
+`afterScreenUpdates: false` instead. Hidden source layers and the square sheen are
 excluded, so moving lighting alone cannot satisfy the test. It captures the
 visible artwork's image reference at the first 20ms sample, then compares pixels
 outside the timed sampling loop. Badge model geometry must already match its

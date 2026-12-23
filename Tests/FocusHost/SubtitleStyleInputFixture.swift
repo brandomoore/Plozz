@@ -34,6 +34,11 @@ struct SubtitleStyleInputFixture: View {
             model.subtitleDelaySeconds = 0.2
         }
         model.subtitleOptions = [PlayerTrackOption(id: PlayerTrackOption.offID, title: Text("Off"), isSelected: true)]
+        if ProcessInfo.processInfo.arguments.contains("--long-subtitle-list") {
+            model.subtitleOptions += (1...31).map {
+                PlayerTrackOption(id: $0, title: Text(verbatim: "Subtitle \($0)"), isSelected: false)
+            }
+        }
         if ProcessInfo.processInfo.arguments.contains("--marquee-tracks") {
             let first = "English - Original Surround - Studio Commentary - FINAL MIX"
             let second = "Russian - Professional Dubbing - Studio Commentary - SECOND MIX"
@@ -107,6 +112,13 @@ struct SubtitleStyleInputFixture: View {
                     model: model, subtitleModel: subtitles,
                     actions: PlayerActions(
                         togglePlayPause: { playPauseCommands += 1 },
+                        selectSubtitle: { id in
+                            model.subtitleOptions = model.subtitleOptions.map { option in
+                                var updated = option
+                                updated.isSelected = option.id == id
+                                return updated
+                            }
+                        },
                         setPlaybackSpeed: { model.playbackSpeed = $0 },
                         setAudioDelay: { model.audioDelaySeconds = $0 },
                         setSubtitleDelay: { model.subtitleDelaySeconds = $0 },

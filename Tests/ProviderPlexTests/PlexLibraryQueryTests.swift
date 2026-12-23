@@ -5,6 +5,24 @@ import XCTest
 @testable import ProviderPlex
 
 final class PlexLibraryQueryTests: XCTestCase {
+    func testIdentityScanKeepsMovieIDsWithoutRequestingPlaybackStreams() async throws {
+        let http = StubHTTPClient()
+        let page = #"{"MediaContainer":{"totalSize":1,"Metadata":[{"ratingKey":"7","type":"movie","title":"Moon","Guid":[{"id":"tmdb://17431"}]}]}}"#
+        http.stubSequence(pathSuffix: "/library/sections/1/all", jsons: [page, page])
+        let source = provider(http)
+        let scan = try await IdentityEnrichment.$isBackgroundScan.withValue(true) {
+            try await source.items(in: "1", kind: .movie, page: .init())
+        }
+        XCTAssertEqual(scan.items.first?.id, "7")
+        XCTAssertEqual(scan.items.first?.providerIDs["Tmdb"], "17431")
+        _ = try await source.items(in: "1", kind: .movie, page: .init())
+        XCTAssertEqual(http.sentQueryItems.count, 2)
+        let background = try XCTUnwrap(http.sentQueryItems.first)
+        XCTAssertTrue(background.contains(.init(name: "includeGuids", value: "1")))
+        XCTAssertFalse(background.contains { $0.value == "Stream" })
+        XCTAssertTrue(try XCTUnwrap(http.sentQueryItems.last).contains(.init(name: "includeElements", value: "Stream")))
+    }
+
     func testLastEpisodeDateAddedReversesTheGlobalSeriesOrderAcrossPages() async throws {
         let http = StubHTTPClient()
         func response(_ ids: [String], offset: Int) -> String {
@@ -136,6 +154,7 @@ final class PlexLibraryQueryTests: XCTestCase {
             (.movie, .init(filters: .init(genre: "Drama"), collectionPresentation: .serverDefault), "0"),
             (.movie, .init(filters: .init(year: 2024), collectionPresentation: .serverDefault), "0"),
             (.series, .init(collectionPresentation: .serverDefault), "0"),
+            (.series, .init(sort: .init(field: .random, direction: .ascending)), "0"),
             (.episode, .init(collectionPresentation: .serverDefault), "0")
         ]
         for (kind, request, expected) in requests {
@@ -143,7 +162,7 @@ final class PlexLibraryQueryTests: XCTestCase {
             let query = try XCTUnwrap(http.queryItems(forPathSuffix: "/all"))
             XCTAssertEqual(query.first { $0.name == "includeCollections" }?.value, expected)
             XCTAssertEqual(
-                query.contains(.init(name: "includeElements", value: "Stream")), expected == "0"
+                query.contains(.init(name: "includeElements", value: "Stream")), expected == "0" && kind != .series
             )
             XCTAssertFalse(query.contains { $0.name == "includeOptionalElements" })
         }

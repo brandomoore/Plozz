@@ -393,10 +393,11 @@ struct InfoActionButtonStyle: ButtonStyle {
 /// like two different controls on two platforms.
 public struct PlayerScrubTrackSurface: View {
     public let height: CGFloat
-    static let flatFillOpacity = 0.22
+    static let flatFillOpacity = PlozzFrostedSurface.transportOpacity
     static let glassBackingOpacity = 0.10
 
     @Environment(\.playerUsesNativeGlass) private var usesNativeGlass
+    @Environment(\.plozzReduceTransparency) private var reduceTransparency
     public init(height: CGFloat) {
         self.height = height
     }
@@ -414,9 +415,15 @@ public struct PlayerScrubTrackSurface: View {
                 }
             #endif
         } else {
+            #if os(tvOS)
+            Capsule()
+                .fill(PlozzFrostedSurface.playerFill(reduceTransparency: reduceTransparency))
+                .frame(height: height)
+            #else
             Capsule()
                 .fill(.white.opacity(Self.flatFillOpacity))
                 .frame(height: height)
+            #endif
         }
     }
 }
@@ -434,19 +441,18 @@ public struct PlayerGlassCircleSurface: View {
         let shape = Circle()
         if grouped {
             Color.clear
-        } else if reducePanelGlass || reduceTransparency {
-            shape
-                .fill(.clear)
-                .plozzFrostedBackground(shape)
-                .plozzFrostedBorder(shape)
-        } else if #available(iOS 26.0, tvOS 26.0, *) {
+        } else if #available(iOS 26.0, tvOS 26.0, *), !reducePanelGlass, !reduceTransparency {
             #if os(iOS)
             PlayerNativeGlassSurface(shape, glass: .clear)
             #else
             PlayerNativeGlassSurface(shape)
             #endif
         } else {
+            #if os(tvOS)
+            shape.fill(PlozzFrostedSurface.playerFill(reduceTransparency: reduceTransparency))
+            #else
             shape.fill(.clear).plozzFrostedBackground(shape).plozzFrostedBorder(shape)
+            #endif
         }
     }
 }
@@ -514,6 +520,7 @@ struct PlayerTabButtonStyle: ButtonStyle {
     /// tree stays a stable shape mid-swipe.
     @Environment(\.plozzReducePanelGlass) private var reducePanelGlass
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.plozzPrefersFlatCompositing) private var flatCompositing
 
     func makeBody(configuration: Configuration) -> some View {
         // ONE geometry for both states: the label, font and padding are applied
@@ -525,7 +532,7 @@ struct PlayerTabButtonStyle: ButtonStyle {
         configuration.label
             .font(.callout.weight(.semibold))
             .foregroundStyle(focused ? (colorScheme == .light ? Color.white : .black) : .primary)
-            .opacity(focused || selected ? 1 : 0.86)
+            .opacity(focused || selected || reducePanelGlass ? 1 : 0.86)
             .padding(.horizontal, 26)
             .padding(.vertical, 14)
             .background { background }
@@ -547,7 +554,7 @@ struct PlayerTabButtonStyle: ButtonStyle {
             //
             // Both selected states retain the same untinted glass.
             .scaleEffect(configuration.isPressed ? 1.02 : (focused ? 1.08 : 1))
-            .animation(.easeOut(duration: 0.15), value: focused)
+            .animation(flatCompositing ? nil : .easeOut(duration: 0.15), value: focused)
             // The press scale needs a curve of its OWN, and this is the whole
             // reason the tapped tab looked slower than the one beside it.
             //
@@ -566,29 +573,20 @@ struct PlayerTabButtonStyle: ButtonStyle {
         let shape = Capsule(style: .continuous)
         if focused {
             shape.fill(Color.primary)
-        } else if reducePanelGlass || reduceTransparency {
-            // The same material the panel behind these falls back to. Matching
-            // it is the whole point: a glass pill sitting on a frosted panel
-            // reads as two materials that do not belong together.
-            //
-            // Plus a hairline edge. Frost takes its brightness from what is
-            // behind it, so over a dark scene it very nearly disappears — glass
-            // has a specular edge of its own that does this for free, and
-            // without it these pills vanish against the letterboxing.
-            shape
-                .fill(.clear)
-                .plozzFrostedBackground(shape, raised: selected)
-                .plozzFrostedBorder(shape)
-        } else if !reduceTransparency, #available(iOS 26.0, tvOS 26.0, *) {
+        } else if #available(iOS 26.0, tvOS 26.0, *), !reducePanelGlass, !reduceTransparency {
             #if os(tvOS)
             PlayerNativeGlassSurface(shape, glass: selected ? .regular.tint(.white.opacity(0.30)) : .regular)
             #else
             PlayerNativeGlassSurface(shape)
             #endif
         } else {
+            #if os(tvOS)
+            shape.fill(PlozzFrostedSurface.playerFill(raised: selected, reduceTransparency: reduceTransparency))
+            #else
             shape.fill(.clear)
                 .plozzFrostedBackground(shape, raised: selected)
                 .plozzFrostedBorder(shape)
+            #endif
         }
     }
 }
@@ -647,11 +645,7 @@ struct PanelGlassBackground: ViewModifier {
 
     func body(content: Content) -> some View {
         Group {
-            if reducePanelGlass || reduceTransparency {
-                content
-                    .plozzFrostedBackground(shape)
-                    .plozzFrostedBorder(shape)
-            } else if #available(iOS 26.0, tvOS 26.0, *) {
+            if #available(iOS 26.0, tvOS 26.0, *), !reducePanelGlass, !reduceTransparency {
                 #if os(iOS)
                 content.background { PlayerNativeGlassSurface(shape, glass: mediaGlass ? .clear : .regular) }
                 #else
@@ -661,7 +655,11 @@ struct PanelGlassBackground: ViewModifier {
                 #endif
             } else {
                 content
+                    #if os(tvOS)
+                    .background { shape.fill(PlozzFrostedSurface.playerFill(reduceTransparency: reduceTransparency)) }
+                    #else
                     .plozzFrostedBackground(shape)
+                    #endif
                     .plozzFrostedBorder(shape)
             }
         }

@@ -3,6 +3,37 @@ import XCTest
 
 @MainActor
 final class PlaybackOptionsRemoteTests: XCTestCase {
+    func testLongSubtitleListKeepsFocusOnSelectionAndReopensAtTheSelectedTrack() {
+        continueAfterFailure = false
+        let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")
+        app.launchArguments = ["--subtitle-style-input-fixture", "--production-player-input", "--long-subtitle-list"]
+        app.launch()
+        defer { app.terminate() }
+
+        let remote = XCUIRemote.shared
+        let toolbar = app.buttons["player-control-captions.bubble"]
+        let off = app.buttons["player-option-row-0"]
+        let track = app.buttons["player-option-row-26"]
+        let next = app.buttons["player-option-row-27"]
+        XCTAssertTrue(toolbar.waitForExistence(timeout: 10))
+        remote.press(.up)
+        XCTAssertTrue(waitUntil { toolbar.hasFocus })
+        remote.press(.select)
+        XCTAssertTrue(waitUntil { off.exists && off.hasFocus })
+        for _ in 0..<26 { remote.press(.down) }
+        XCTAssertTrue(waitUntil { track.exists && track.hasFocus })
+        remote.press(.select)
+        XCTAssertTrue(waitUntil { track.isSelected && track.hasFocus })
+        remote.press(.menu)
+        XCTAssertTrue(waitUntil { toolbar.hasFocus })
+        remote.press(.select)
+        XCTAssertTrue(waitUntil { track.exists && track.isSelected && track.isHittable && track.hasFocus })
+        remote.press(.down)
+        XCTAssertTrue(waitUntil { next.exists && next.hasFocus })
+        remote.press(.up)
+        XCTAssertTrue(waitUntil { track.hasFocus })
+    }
+
     func testAudioMarqueeOnRepeatedRemoteHandoffs() throws {
         try checkMarquee(downloads: false)
     }
@@ -46,11 +77,20 @@ final class PlaybackOptionsRemoteTests: XCTestCase {
         func waitForEnd(_ tail: String, resting: String, in row: XCUIElement) throws {
             let deadline = Date().addingTimeInterval(16)
             var screen = ""
-            let rowX = row.frame.minX
+            // Full-screen recognition on a 4K TV can take longer than the
+            // marquee holds at the end. Sample just the two rows under test.
+            let rows = first.frame.union(second.frame)
+            let origin = row.frame.minX
             repeat {
                 let screenshot = XCUIScreen.main.screenshot()
-                let image = try XCTUnwrap(screenshot.image.cgImage)
+                let full = try XCTUnwrap(screenshot.image.cgImage)
+                let scale = CGFloat(full.width) / screenWidth
+                let crop = rows.applying(CGAffineTransform(scaleX: scale, y: scale)).integral
+                let image = try XCTUnwrap(full.cropping(to: crop))
+                let rowX = origin - crop.minX / scale
                 let request = VNRecognizeTextRequest()
+                request.recognitionLevel = .fast
+                request.usesLanguageCorrection = false
                 try VNImageRequestHandler(cgImage: image).perform([request])
                 let lines = request.results ?? []
                 screen = lines.compactMap { $0.topCandidates(1).first?.string }.joined(separator: " | ")
@@ -59,7 +99,6 @@ final class PlaybackOptionsRemoteTests: XCTestCase {
                 }
                 // Vision locates the line vertically; its estimated horizontal
                 // bounds jitter. Measure the actual first bright glyph instead.
-                let scale = CGFloat(image.width) / screenWidth
                 let box = line.boundingBox
                 let band = CGRect(x: (rowX + 5) * scale, y: (1 - box.maxY) * CGFloat(image.height),
                                   width: 180 * scale, height: box.height * CGFloat(image.height)).integral
