@@ -73,6 +73,9 @@ private struct RatingSourceChoices: View {
     @State var category: RatingCategory
     @State private var sample = RatingAvailability()
     @State private var checking = true
+    @State private var expandedOverride: Bool?
+    @Environment(SettingsSearchRequest.self) private var search: SettingsSearchRequest?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var providers: [RatingProviderID] {
         sample.providers(for: category, settings: settings)
@@ -106,16 +109,32 @@ private struct RatingSourceChoices: View {
             }
             if !available.isEmpty {
                 SettingsSectionGroup("Available") {
-                    if discovery.online.contains(.tmdb) {
-                        Text(RatingAvailability.tmdbExplanation).settingsHelperText()
-                    }
                     rows(available, previewID: "rating-preview-available")
                 }
             }
             if !unseen.isEmpty && (!checking || discovery.accounts.isEmpty) {
-                SettingsSectionGroup("Unavailable") {
-                    Text(sample.unavailableExplanation(for: category)).settingsHelperText()
-                    rows(unseen, previewID: "rating-preview-other")
+                let expanded = expandedOverride ?? unseen.contains { search?.targetID == "rating-source-\($0.key)" }
+                SettingsSectionGroup {
+                    Button {
+                        withAnimation(reduceMotion ? nil : .smooth(duration: 0.22)) {
+                            expandedOverride = !expanded
+                        }
+                    } label: {
+                        HStack(spacing: 12) {
+                            UnavailableRatingSourcesLabel(ratings: RatingAvailability.preview(unseen, names: sample.names),
+                                                          assets: RatingSourceIcon.assets, expanded: expanded)
+                            Image(systemName: expanded ? "chevron.down" : "chevron.forward")
+                                .font(.caption.weight(.semibold)).settingsRowSecondary()
+                                .accessibilityHidden(true)
+                        }
+                    }
+                    .settingsActionRow()
+                    .accessibilityIdentifier("rating-sources-unavailable")
+                    .accessibilityValue(expanded ? Text("Expanded") : Text("Collapsed"))
+                    if expanded {
+                        Text(RatingAvailability.unavailableExplanation).settingsHelperText()
+                        rows(unseen, previewID: "rating-preview-other")
+                    }
                 }
             }
         }

@@ -1133,6 +1133,9 @@ final class MacSettingsPolishTests: XCTestCase {
         window.contentView = host
         window.orderBack(nil)
         defer { window.close() }
+        let disclosure = try await renderedPoint("Unavailable", in: host, capture: "Ratings-collapsed")
+        let collapsedSpoilers = try await renderedPoint("Hide spoilers", in: host)
+        try click(window, at: disclosure)
         let explanation = try await renderedPoint("sources or trackers", in: host)
         let imdb = try await renderedPoint("IMDb", in: host, capture: "Ratings-page")
         XCTAssertGreaterThan(explanation.y, imdb.y, "Explain availability before the rating switches.")
@@ -1146,6 +1149,12 @@ final class MacSettingsPolishTests: XCTestCase {
         XCTAssertFalse(viewer.hero.effectiveSettings.ratingPreferences.isEnabled(.init(.imdb), for: .movies))
         XCTAssertFalse(MacViewer(profileID: viewer.profileID, defaults: defaults).detailPage.settings
             .isEnabled(.init(.imdb), for: .movies))
+        try click(window, at: try await renderedPoint("Unavailable", in: host))
+        let collapseDeadline = ContinuousClock.now + .seconds(4)
+        while abs(try await renderedPoint("Hide spoilers", in: host).y - collapsedSpoilers.y) > 1 {
+            guard ContinuousClock.now < collapseDeadline else { return XCTFail("Rating switches didn't collapse") }
+        }
+        try captureControl(renderedShelf(host), name: "Ratings-collapsed-after-edit")
     }
 
     func testSettingsPagesFadeOnlyWhenMotionIsEnabled() async throws {

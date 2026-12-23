@@ -1,10 +1,10 @@
 #if !os(macOS)
+import CoreModels
 import CoreUI
 import FeatureSettings
 #endif
 import SwiftUI
 #if os(tvOS)
-import CoreModels
 import FeatureHome
 import FeatureHomeCore
 import FeaturePlayback
@@ -40,12 +40,7 @@ struct FeatureShot: View {
         #endif
         #if !os(macOS)
         case "view.rating-sources":
-            ready(NavigationStack {
-                RatingSourcesView(settings: .constant(.default))
-                    .environment(\.ratingDiscovery, RatingDiscovery(
-                        scope: "ratings-preview", accounts: [], disabledLibraries: [], online: [.tmdb]
-                    ))
-            }.preferredColorScheme(.dark))
+            ready(RatingSourcesFixture())
         case "view.music-artists":
             ready(MusicArtistGridFixture())
         case "view.music-search":
@@ -68,6 +63,21 @@ struct FeatureShot: View {
             EmptyView()
         }
     }
+
+    #if !os(macOS)
+    private struct RatingSourcesFixture: View {
+        @State private var settings = DetailPageSettings.default
+
+        var body: some View {
+            NavigationStack {
+                RatingSourcesView(settings: $settings)
+                    .environment(\.ratingDiscovery, RatingDiscovery(
+                        scope: "ratings-preview", accounts: [], disabledLibraries: [], online: [.tmdb]
+                    ))
+            }.preferredColorScheme(.dark)
+        }
+    }
+    #endif
 
     #if os(tvOS)
     private static func recoveryVersions() -> PlayerVersionMenuModel {

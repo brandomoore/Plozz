@@ -92,6 +92,8 @@ private struct MacRatingSources: View {
     @State private var sample = RatingAvailability()
     @State private var checked = false
     @Environment(MacSession.self) private var session: MacSession?
+    @Environment(\.macSettingsTarget) private var target
+    @State private var expandedOverride: Bool?
     @State private var online: Set<RatingSource> = []
 
     private struct Lookup: Equatable {
@@ -127,31 +129,30 @@ private struct MacRatingSources: View {
         }
         if !settled { ProgressView("Checking ratings…") }
         if sample.incomplete { Text("Some ratings couldn’t be checked. Reopen this page to try again.") }
-        if !settled {
-            group(nil, ids)
+        if !settled, target?.hasPrefix("\(prefix)-rating-source-") == true {
+            rows(ids)
         } else if !available.isEmpty {
-            group("Available", available, explanation: online.contains(.tmdb) ? RatingAvailability.tmdbExplanation : nil)
+            Text("Available")
+                .font(.subheadline.weight(.semibold))
+                .accessibilityAddTraits(.isHeader)
+            rows(available)
         }
         if settled && !unseen.isEmpty {
-            group("Unavailable", unseen, explanation: sample.unavailableExplanation(for: category))
+            let expanded = expandedOverride ?? unseen.contains { target == "\(prefix)-rating-source-\($0.key)" }
+            DisclosureGroup(isExpanded: Binding(get: { expanded }, set: { expandedOverride = $0 })) {
+                Text(RatingAvailability.unavailableExplanation)
+                    .font(.callout).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                rows(unseen)
+            } label: {
+                UnavailableRatingSourcesLabel(ratings: RatingAvailability.preview(unseen, names: sample.names),
+                                              assets: .main, expanded: expanded)
+            }
         }
     }
 
     @ViewBuilder
-    private func group(_ title: LocalizedStringResource?, _ ids: [RatingProviderID],
-                       explanation: LocalizedStringResource? = nil) -> some View {
-        if let title {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(title)
-                    .font(.subheadline.weight(.semibold))
-                    .accessibilityAddTraits(.isHeader)
-                if let explanation {
-                    Text(explanation)
-                        .font(.callout).foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-        }
+    private func rows(_ ids: [RatingProviderID]) -> some View {
         let selected = ids.filter { settings.isEnabled($0, for: category) }
         if selected.isEmpty {
             Text("No ratings selected").foregroundStyle(.secondary)

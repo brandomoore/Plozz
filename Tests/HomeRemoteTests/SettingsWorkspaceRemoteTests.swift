@@ -3690,6 +3690,10 @@ final class SettingsWorkspaceRemoteTests: XCTestCase {
         let sources = app.buttons["Rating sources"]
         try focus(sources, in: app)
         XCUIRemote.shared.press(.select)
+        let unavailable = app.buttons["rating-sources-unavailable"]
+        XCTAssertTrue(unavailable.waitForExistence(timeout: 5), app.debugDescription)
+        try focus(unavailable, in: app)
+        XCUIRemote.shared.press(.select)
         let imdb = app.switches.matching(NSPredicate(format: "label BEGINSWITH %@", "IMDb")).firstMatch
         XCTAssertTrue(imdb.waitForExistence(timeout: 5), app.debugDescription)
         try focus(imdb, in: app)

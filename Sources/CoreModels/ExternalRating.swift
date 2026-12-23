@@ -185,7 +185,7 @@ public enum RatingIcon: String, Sendable, Hashable {
     case tomato
     /// Rotten Tomatoes audience score.
     case popcorn
-    /// Metacritic's coloured Metascore chip.
+    /// Metacritic logo.
     case metacritic
     /// A provider-supplied critic aggregate whose originating service is unknown.
     case critic

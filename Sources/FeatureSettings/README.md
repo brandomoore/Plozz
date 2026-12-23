@@ -861,10 +861,10 @@ order still wins. Full title information, spoiler protection and age guidance ar
 
 Opening the picker samples recent titles from active sources, not the full catalog.
 **Available** includes scores found in the sample or available through online lookups.
-It calls out TMDB when direct lookup is enabled. **Unavailable** explains before the
-preview that these scores depend on the viewer's sources or trackers. It mentions
-recent titles only when the selected category was sampled. Each section previews
-its own enabled sources for the chosen category.
+**Unavailable** starts collapsed and shows the marks of all missing sources,
+including those switched off. Expand it to see the source and tracker explanation,
+preview and switches. Settings search expands it for a missing source. Each open
+section previews its own enabled sources for the chosen category.
 Only partial coverage without an online fallback shows a count, based on distinct
 servers with sampled titles in that category rather than logins or titles.
 Unseen sources stay selectable because missing metadata doesn't prove lack of support.

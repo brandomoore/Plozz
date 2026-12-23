@@ -155,8 +155,8 @@ Hover over a format for its full name.
 The featured area has its own controls under **Settings > Edit Home**. Both keep their
 **Show ratings** switch; their **Rating sources** row opens **Settings > Ratings & spoilers**,
 which holds the one source list Home and details share. **Available** includes sampled scores
-and online lookups. **Unavailable** explains above its preview that these ratings depend on
-your sources or trackers, even if switched on. Server-ordered scores keep their order.
+and online lookups. **Unavailable** shows all missing source icons. Expand it to see
+the preview and switches. Server-ordered scores keep their order.
 Card labels in Related and Known for can be set separately.
 **Settings > Ratings & spoilers > Show content ratings** controls classifications
 such as PG-13 on Home, featured cards and Details for the current profile.

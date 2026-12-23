@@ -730,7 +730,7 @@ final class MacHeroBadgeTests: XCTestCase {
 
             let variant = palette.isLight ? "OnLight" : ""
             for asset in ["RatingTomatoFresh", "RatingTomatoRotten", "RatingPopcornFresh" + variant,
-                          "RatingPopcornRotten" + variant, "IMDbLogo", "TMDBPrimaryShortBlue",
+                          "RatingPopcornRotten" + variant, "IMDbLogo", "TMDBPrimaryShortBlue", "MetacriticLogo",
                           palette.isLight ? "AniListLogoOnLight" : "AniListLogoOnDark"] {
                 XCTAssertNotNil(NSImage(named: asset), asset)
             }

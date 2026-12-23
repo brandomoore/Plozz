@@ -103,7 +103,7 @@ public struct FamilyGuidanceAgeBadge: View {
 
 /// A single source's rating: a compact branded icon (a filled star for
 /// user/community scores, the IMDb / TMDB logo chips, a tomato/popcorn for
-/// Rotten Tomatoes, or a coloured Metacritic chip) beside the formatted score.
+/// Rotten Tomatoes, or the Metacritic logo) beside the formatted score.
 /// The score itself is rendered in one neutral, uniform-weight style so the row
 /// reads as a single line of facts; only the icons carry brand colour.
 public struct RatingBadge: View {
@@ -176,11 +176,10 @@ public struct RatingBadge: View {
 }
 
 /// The branded icon for a rating source, extracted so both the inline
-/// ``RatingBadge`` and the larger ``RatingTile`` render an identical logo (a
-/// filled star for user/community scores, the IMDb / TMDB logo chips, a
-/// tomato/popcorn for Rotten Tomatoes, or a coloured Metacritic chip). `size` is
+/// ``RatingBadge`` and the larger ``RatingTile`` render an identical logo. `size` is
 /// the shared cap height the glyph is laid out against.
 public struct RatingSourceIcon: View {
+    package static let assets = Bundle.module
     private let rating: ExternalRating
     private let size: CGFloat
 
@@ -190,7 +189,7 @@ public struct RatingSourceIcon: View {
     }
 
     public var body: some View {
-        RatingSourceMark(rating: rating, size: size, assets: .module) {
+        RatingSourceMark(rating: rating, size: size, assets: Self.assets) {
             $0.plozzForeground(.secondary)
         }
     }

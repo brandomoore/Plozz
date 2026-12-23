@@ -7,6 +7,59 @@ package enum RatingSourceMetrics {
     package static let iconToValue: CGFloat = 4
 }
 
+package struct UnavailableRatingSourcesLabel: View {
+    let ratings: [ExternalRating]
+    let assets: Bundle
+    let expanded: Bool
+    #if os(tvOS)
+    @ScaledMetric(relativeTo: .body) private var size: CGFloat = 24
+    #else
+    @ScaledMetric(relativeTo: .body) private var size: CGFloat = 16
+    #endif
+
+    package init(ratings: [ExternalRating], assets: Bundle, expanded: Bool) {
+        self.ratings = ratings
+        self.assets = assets
+        self.expanded = expanded
+    }
+
+    package var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 12) {
+                Text("Unavailable")
+                Spacer(minLength: 0)
+                if !expanded { marks.fixedSize() }
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Unavailable")
+                if !expanded { marks }
+            }
+        }
+    }
+
+    private var marks: some View {
+        WrappingHStackLayout(spacing: size * 0.55, lineSpacing: 8) {
+            ForEach(ratings) { rating in
+                RatingSourceMark(rating: rating, size: size, assets: assets) {
+                    $0.foregroundStyle(.secondary)
+                }
+                .accessibilityLabel(name(for: rating))
+                #if os(macOS)
+                .help(name(for: rating))
+                #endif
+            }
+        }
+    }
+
+    private func name(for rating: ExternalRating) -> Text {
+        switch rating.source {
+        case .community: Text("Community")
+        case .critic: Text("Critics")
+        default: Text(verbatim: rating.displayName)
+        }
+    }
+}
+
 #if os(macOS)
 package struct MacHeroScore: View {
     let score: ExternalRating
@@ -50,7 +103,8 @@ package struct RatingSourceMark<Critic: View>: View {
     }
 
     package var body: some View {
-        if let display = rating.providerDisplay, rating.source != .tmdb, rating.source != .letterboxd {
+        if let display = rating.providerDisplay, rating.source != .tmdb,
+           rating.source != .letterboxd, rating.source != .metacritic {
             Text(verbatim: display.name)
                 .font(.system(size: size * 0.65, weight: .semibold))
                 .lineLimit(1)
@@ -87,12 +141,7 @@ package struct RatingSourceMark<Critic: View>: View {
             let base = rotten ? "RatingPopcornRotten" : "RatingPopcornFresh"
             ratingArtwork(palette.isLight ? base + "OnLight" : base, aspect: rotten ? 1.331 : 0.754)
         case .metacritic:
-            Text(String(Int(rating.value.rounded())))
-                .font(.system(size: size * 0.75, weight: .bold))
-                .monospacedDigit()
-                .foregroundStyle(.white)
-                .frame(width: size * 1.42, height: size * 1.42)
-                .background(metacriticColor, in: RoundedRectangle(cornerRadius: size / 4, style: .continuous))
+            ratingArtwork("MetacriticLogo", aspect: 1)
         case .critic:
             critic.font(.system(size: size * 0.78, weight: .semibold))
         }
@@ -111,12 +160,6 @@ package struct RatingSourceMark<Critic: View>: View {
         let mass = size * 0.95
         return artwork(name)
             .frame(width: mass * sqrt(aspect), height: mass / sqrt(aspect))
-    }
-
-    private var metacriticColor: Color {
-        if rating.value >= 61 { return Color(red: 0.40, green: 0.73, blue: 0.27) }
-        if rating.value >= 40 { return Color(red: 1.0, green: 0.80, blue: 0.0) }
-        return Color(red: 0.98, green: 0.27, blue: 0.20)
     }
 
     private static var starGold: Color { Color(red: 0.96, green: 0.77, blue: 0.13) }
