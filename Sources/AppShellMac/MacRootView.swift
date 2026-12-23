@@ -83,6 +83,11 @@ final class MacShares {
 final class MacLibrary {
     let account: Account
     let plexGrant: MacPlexGrant?
+    // A Plex Home viewer can use their cloud watchlist without a share on this server.
+    var hasServerGrant: Bool {
+        guard let plexGrant else { return true }
+        return plexGrant.serverToken != nil
+    }
     var resolvedAccount: ResolvedAccount {
         ResolvedAccount(account: plexGrant?.source ?? account, provider: provider,
                         plexHomeUserID: plexGrant?.user.id, credentialRevision: account.credentialRevision)
@@ -1242,8 +1247,7 @@ public final class MacSession {
             next?.feeds.cacheDirectory = homeCacheDirectory
         }
         if let next, let localState, !target.isKids, !grants.values.contains(where: { $0.user.isRestricted }) {
-            for owner in [next] + next.additional {
-                if let grant = owner.plexGrant, grant.serverToken == nil { continue }
+            for owner in [next] + next.additional where owner.hasServerGrant {
                 do {
                     try owner.enableDownloads(profileID: id, store: localState) { [weak self, weak next, weak owner] in
                         guard let self, let next, let owner, self.authorizesLinks(to: next),

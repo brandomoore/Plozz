@@ -435,9 +435,10 @@ not an age filter.
 Leaving a protected Kids profile requires the household PIN before the
 destination profile's own lock. Plex Home activation checks the current roster,
 any required Plex PIN and the viewer's grant to each mapped server before
-switching. If Plex confirms a server has no shares for that viewer, it can
-show an empty library without blocking other sources. It cannot supply cached
-Home rows or downloads. A failed lookup is not an empty share.
+switching. If Plex confirms a server has no shares for that viewer, Home skips
+its server feeds without blocking other sources or widgets. The viewer keeps
+their cloud watchlist, but that server cannot supply cached Home rows or
+downloads. A failed lookup is not an empty share.
 
 If the saved Plex sign-in is missing or rejected when loading the roster,
 **Sign In Again** reconnects only the original login and server. Linking

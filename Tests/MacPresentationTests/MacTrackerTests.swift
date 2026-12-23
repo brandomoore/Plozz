@@ -373,7 +373,8 @@ final class MacTrackerTests: XCTestCase {
         let list = try XCTUnwrap(sidebar(in: host))
         let groups = MacPlaybackSettings(session: session).sidebarGroups
         XCTAssertEqual(groups.map(\.title.key), ["Watching", "Personalization", "Connections", "Manage Plozz", "About"])
-        let sidebarRows = groups.flatMap { [MacPlaybackSettings.Page?.none] + $0.pages.map(Optional.some) }
+        XCTAssertEqual(groups.last?.pages, [.support, .about])
+        let sidebarRows = groups.dropLast().flatMap { [MacPlaybackSettings.Page?.none] + $0.pages.map(Optional.some) }
         XCTAssertEqual(list.numberOfRows, sidebarRows.count)
         XCTAssertEqual(list.selectedRow, sidebarRows.firstIndex(of: .appearance))
         let trackerRow = try XCTUnwrap(sidebarRows.firstIndex(of: .trackers))

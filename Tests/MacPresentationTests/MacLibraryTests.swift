@@ -640,7 +640,8 @@ final class MacLibraryTests: XCTestCase {
     }
 
     private func restoredHome(_ providers: [ProviderKind], http: StubHTTPClient, linked: Bool = true,
-                              offline: Bool = false) throws -> MacSession {
+                              offline: Bool = false, addresses: [Int: URL] = [:],
+                              widgets: HomeWidgetStore? = nil) throws -> MacSession {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         addTeardownBlock { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
@@ -649,8 +650,8 @@ final class MacLibraryTests: XCTestCase {
         profile.avatarPhotoDeclined = true
         var ids: [String] = []
         for (index, provider) in providers.enumerated() {
-            let server = MediaServer(id: "s\(index)", name: "Cinema \(index + 1)",
-                                     baseURL: try XCTUnwrap(URL(string: "https://s\(index).invalid")), provider: provider)
+            let address = try XCTUnwrap(addresses[index] ?? URL(string: "https://s\(index).invalid"))
+            let server = MediaServer(id: "s\(index)", name: "Cinema \(index + 1)", baseURL: address, provider: provider)
             var login = UserSession(server: server, userID: "owner", userName: "Owner", deviceID: "test",
                                     accessToken: "server-\(index)")
             if provider == .plex, linked { login.plexAccountToken = "linked-\(index)" }
@@ -668,7 +669,7 @@ final class MacLibraryTests: XCTestCase {
         profiles.setFirstRunProfileSetupComplete(true)
         defaults.set(offline, forKey: OfflineMode.preferenceKey)
         let state = try DurableLocalStateStore(secureStore: InMemorySecureStore())
-        let session = MacSession(defaults: defaults, initialVolume: 0, localState: state)
+        let session = MacSession(defaults: defaults, initialVolume: 0, localState: state, homeWidgetStore: widgets)
         session.plexHome.client = { PlexAuthClient(deviceProfile: .init(clientIdentifier: $0), http: http) }
         session.restore { store }
         return session
@@ -695,6 +696,50 @@ final class MacLibraryTests: XCTestCase {
         XCTAssertTrue(try XCTUnwrap(sibling.downloads).available)
         XCTAssertEqual(library.additional.map(\.provider.kind), [.plex, .jellyfin, .emby])
         XCTAssertFalse(session.canManageProfiles)
+    }
+
+    func testUnsharedPlexServerDoesNotBlockHomeFeedsOrWidgetsFromSharedServer() async throws {
+        let unshared = try LoopbackHTTPServer { request in
+            if request.target.hasPrefix("/library/sections") { return .json(#"{"MediaContainer":{"Directory":[]}}"#) }
+            return .init(status: 401)
+        }
+        let shared = try LoopbackHTTPServer { request in
+            if request.target.hasPrefix("/library/sections") {
+                return .json(#"{"MediaContainer":{"Directory":[{"key":"1","title":"Movies","type":"movie"}]}}"#)
+            }
+            if request.target.hasPrefix("/hubs/promoted") { return .json(#"{"MediaContainer":{"Hub":[]}}"#) }
+            guard request.target.hasPrefix("/hubs/continueWatching/items") ||
+                request.target.hasPrefix("/library/recentlyAdded") else { return .init(status: 404) }
+            return .json("""
+            {"MediaContainer":{"size":1,"totalSize":1,"Metadata":[
+              {"ratingKey":"movie","type":"movie","title":"Orbit","duration":7200000,"viewOffset":1800000}]}}
+            """)
+        }
+        addTeardownBlock { await unshared.stop(); await shared.stop() }
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let http = StubHTTPClient()
+        http.stub(pathSuffix: "/api/v2/home/users", json: #"{"users":[{"uuid":"member","protected":false}]}"#)
+        http.stub(pathSuffix: "/api/v2/home/users/member/switch", json: #"{"authToken":"member-cloud"}"#)
+        http.stub(pathSuffix: "/api/v2/resources", json: #"[{"clientIdentifier":"s1","provides":"server","accessToken":"member-server"}]"#)
+        let addresses = try await [0: unshared.start(), 1: shared.start()]
+        let session = try restoredHome([.plex, .plex], http: http, addresses: addresses, widgets: .init(directory: directory))
+        defer { session.library?.deactivate() }
+        let request = try XCTUnwrap(session.plexHome.pending)
+        _ = try await session.advancePlexSwitch(request, challenge: nil, pin: "")
+        let root = try XCTUnwrap(session.library)
+        let scope = try XCTUnwrap(session.homeWidgetScope)
+        await root.refresh()
+        XCTAssertNil(root.failure)
+        XCTAssertEqual(root.recent.map(\.title), ["Orbit"])
+        XCTAssertEqual(root.feeds.confirmedWatching(in: root)?.map(\.sourceAccountID), [request.members[1].id])
+        XCTAssertEqual(session.homeWidgetScope, scope)
+        let snapshot = try await root.feeds.snapshot(.continueWatching, in: root, visibility: root.home.visibility)
+        XCTAssertTrue(snapshot.failures.isEmpty)
+        XCTAssertEqual(snapshot.value.map(\.title), ["Orbit"])
+        await root.shelves.loadServerRows(for: root)
+        let requests = await unshared.requests
+        XCTAssertTrue(requests.isEmpty)
     }
 
     func testPlexHomeLaunchNeverTreatsFailedResourceLookupAsAnEmptyShare() async throws {
@@ -984,6 +1029,10 @@ final class MacLibraryTests: XCTestCase {
     }
 
     func testPlexHomeRestoresViewerAndKeepsMusicLibrary() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let viewer = MacViewer(profileID: "viewer", defaults: defaults)
         let http = StubHTTPClient()
         http.stub(pathSuffix: "/library/sections", json: """
         {"MediaContainer":{"size":2,"Directory":[
@@ -1000,7 +1049,7 @@ final class MacLibraryTests: XCTestCase {
         let server = MediaServer(id: "s", name: "Test", baseURL: try XCTUnwrap(URL(string: "https://example.invalid")), provider: .plex)
         let session = UserSession(server: server, userID: "u1", userName: "Test", deviceID: "test", accessToken: "fixture")
         let account = try store.registerAuthenticatedSession(session).account
-        let library = try MacLibrary(account: account, store: store, http: http)
+        let library = try MacLibrary(account: account, store: store, http: http, profileID: viewer.profileID, viewer: viewer)
         await library.refresh()
         XCTAssertNil(library.failure)
         XCTAssertEqual(library.libraries.first(where: \.isMusic)?.id, "2")
