@@ -294,6 +294,7 @@ struct PlozziOSHomeHeroPreview: View {
 /// or an interactive browse action under the editor's tap target.
 struct PlozziOSHomeRowPreview: View {
     @Environment(\.usesHomeRailWidth) private var usesHomeRailWidth
+    @Environment(\.plozziOSHomeViewportWidth) private var pageWidth
     let title: Text
     let presentation: HomePresentationRow?
     let emptyMessage: Text?
@@ -307,15 +308,14 @@ struct PlozziOSHomeRowPreview: View {
     var body: some View {
         Group {
             if let presentation, presentation.showsHomeMedia {
-                // Fit Home's quarter-poster peek to the card edge, not the page.
+                // Choose columns at Home width, then fit the peek to the card edge.
                 let inset = HomeEditCardLayout.railInset(
                     featured: presentation.appearance.style == .featured, sizeClass: sizeClass, metrics: metrics
                 )
                 let outset = HomeEditCardLayout.previewInset + PlozziOSPageHeaderLayout.horizontalInset - inset
                 preview(presentation)
-                    .transformEnvironment(\.plozziOSHomeViewportWidth) { width in
-                        if width > 0, !usesHomeRailWidth { width -= outset }
-                    }
+                    .environment(\.homeRailColumnViewport, pageWidth > 0 ? pageWidth : nil)
+                    .environment(\.plozziOSHomeViewportWidth, usesHomeRailWidth ? pageWidth : max(0, pageWidth - outset))
                     .padding(.leading, -inset)
                     .padding(.trailing, -HomeEditCardLayout.contentInset)
                     .environment(\.plozzLandscapeTitleLogo, presentation.appearance.titleLogo)

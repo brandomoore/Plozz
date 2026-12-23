@@ -308,7 +308,12 @@ public struct PlozziOSRailViewport<Content: View>: View {
     }
 }
 
+extension EnvironmentValues {
+    @Entry package var homeRailColumnViewport: CGFloat?
+}
+
 public struct PlozziOSHomeRailLayout<Content: View>: View {
+    @Environment(\.homeRailColumnViewport) private var columnViewport
     @Environment(\.plozzMetrics) private var metrics
     @Environment(\.plozzCardStyle) private var cardStyle
     @Environment(\.horizontalSizeClass) private var sizeClass
@@ -329,7 +334,8 @@ public struct PlozziOSHomeRailLayout<Content: View>: View {
         PlozziOSRailViewport { width in
             let resolved = Self.posterMetrics(
                 in: width, inset: pageInset ?? PlozziOSMediaRailLayout.pageInset(for: sizeClass),
-                metrics: metrics, cardStyle: cardStyle, isContinueWatching: isContinueWatching
+                metrics: metrics, cardStyle: cardStyle, isContinueWatching: isContinueWatching,
+                columnViewport: columnViewport
             )
             content(resolved).environment(\.plozzMetrics, resolved)
         }
@@ -337,7 +343,7 @@ public struct PlozziOSHomeRailLayout<Content: View>: View {
 
     public static func posterMetrics(
         in width: CGFloat, inset: CGFloat, metrics: PlozzMetrics, cardStyle: CardStyle,
-        isContinueWatching: Bool = false
+        isContinueWatching: Bool = false, columnViewport: CGFloat? = nil
     ) -> PlozzMetrics {
         if metrics.usesDesktopSizing {
             return metrics.fittingDesktopRail(in: width, cardStyle: cardStyle)
@@ -350,14 +356,15 @@ public struct PlozziOSHomeRailLayout<Content: View>: View {
         let artworkGap = spacing + 2 * padding
         // Retain the standard two-/three-poster phone breakpoints. Apply
         // density and text growth to the count, never to the fitted width.
-        let standardCount = max(width < 375 ? 2 : 3, floor((available + PlozziOSMediaRailLayout.visibleSpacing) / 164))
+        let pageWidth = columnViewport ?? width
+        let standardCount = max(pageWidth < 375 ? 2 : 3, floor((pageWidth - inset + PlozziOSMediaRailLayout.visibleSpacing) / 164))
         let preferredScale = max(metrics.scale, metrics.cardTitleFontSize / 15)
         let count = max(1, Int((standardCount / preferredScale).rounded()))
         func artworkWidth(for count: Int) -> CGFloat {
             MediaRailLayout.slotWidth(available: available, count: count, spacing: artworkGap)
         }
         let landscapeCount = MediaRailLayout.wholeCards(
-            available: available, preferredSlot: max(metrics.landscapeWidth, 14 * metrics.cardTitleFontSize),
+            available: pageWidth - inset, preferredSlot: max(metrics.landscapeWidth, 14 * metrics.cardTitleFontSize),
             spacing: artworkGap
         )
         let resolved = metrics.sizingPosters(width: artworkWidth(for: count))

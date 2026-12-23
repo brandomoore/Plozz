@@ -752,7 +752,7 @@ final class HomeLoadingLayoutTests: XCTestCase {
         }
     }
 
-    func testEditHomeShowsAQuarterPosterAtTheCardEdge() async throws {
+    func testEditHomeKeepsHomeColumnsAndShowsAQuarterPosterAtTheCardEdge() async throws {
         let fixture = try Fixture()
         let (items, cleanup) = try cachedRailPosters()
         defer { cleanup(); fixture.close() }
@@ -760,8 +760,9 @@ final class HomeLoadingLayoutTests: XCTestCase {
         defer { model.invalidate() }
         let choice = try XCTUnwrap(HomeRowChoice.shared.first { $0.id == .global(.watchlist) })
         let row = HomePresentationRow(choice: choice, source: .home(HomeRow(kind: .watchlist, items: items)))
-        for (width, rtl, style): (CGFloat, Bool, CardStyle) in [
-            (390, false, .borderless), (430, false, .framed), (430, true, .borderless), (768, false, .borderless)
+        for (width, rtl, style, columns): (CGFloat, Bool, CardStyle, Int) in [
+            (360, false, .borderless, 2), (390, false, .borderless, 3), (402, false, .framed, 3),
+            (430, true, .borderless, 3), (768, false, .borderless, 4)
         ] {
             fixture.mount(ScrollView {
                 PlozziOSHomeEditCard(title: choice.displayName, identifier: "watchlist", moving: false) {
@@ -780,6 +781,7 @@ final class HomeLoadingLayoutTests: XCTestCase {
             let logical = rtl ? runs.reversed().map { (width - $0.upperBound)..<(width - $0.lowerBound) } : runs
             let first = try XCTUnwrap(logical.first)
             let last = try XCTUnwrap(logical.last)
+            XCTAssertEqual(logical.count, columns + 1, "Editor changed Home's poster count at \(width) pt")
             XCTAssertEqual(last.upperBound, width - PlozziOSPageHeaderLayout.horizontalInset, accuracy: 1)
             XCTAssertEqual(last.upperBound - last.lowerBound, (first.upperBound - first.lowerBound) / 4, accuracy: 1.5)
         }
