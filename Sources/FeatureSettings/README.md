@@ -486,6 +486,24 @@ matching the neighboring controls' sizing and focus treatment. Its live episode
 preview shows descriptions under every card by default, or only the focused
 example when enabled, without changing the preview's layout.
 
+## Tracker icons
+
+`TrackerSettingsUI.TrackerMark` uses the same rounded, untinted artwork in
+tracker lists on Apple TV, iPhone, iPad and Mac, and in Mac account headers.
+Bundle each icon as `Tracker-<SettingsSearchPage.rawValue>.png` regardless of
+which trackers are enabled by default. The backgrounds leave space around the
+marks, and Simkl's cutout stays white in both appearances.
+
+Sources: [Trakt](https://avatars.githubusercontent.com/u/5060045?v=4),
+[Simkl](https://simkl.com/apple-touch-icon.png),
+[WeTrakr](https://wetrakr.com/icons/icon-192.png),
+[AniList](https://anilist.co/img/icons/android-chrome-192x192.png),
+[MyAnimeList](https://myanimelist.net/img/common/pwa/mal-icon-192x192.png),
+[Last.fm](https://www.last.fm/static/images/lastfm_avatar_applemusic.b06eb8ad89be.png),
+[MDBList](https://mdblist.com/static/android-chrome-512x512.png)
+and [PublicMetaDB](https://publicmetadb.com/favicon.svg) (rasterized at 240 px).
+These marks belong to their respective owners and identify compatible services.
+
 ## Settings search
 
 Settings search is local: queries are neither saved nor sent to a service or log.

@@ -1,6 +1,6 @@
 import AniListService
 import AppKit
-import CoreModels
+@testable import CoreModels
 import CoreNetworking
 import CoreTrackerAuth
 import FeatureAuthCore
@@ -20,6 +20,7 @@ import XCTest
 @testable import AppShellMac
 @testable import EnginePlozzigenMac
 @testable import TrackerRuntime
+@testable import TrackerSettingsUI
 
 @MainActor
 final class MacTrackerTests: XCTestCase {
@@ -276,6 +277,7 @@ final class MacTrackerTests: XCTestCase {
 
     func testTrackerListPreservesBrandColorsInBothAppearances() throws {
         let fixture = try Fixture()
+        fixture.enablesLists = true
         defer { fixture.defaults.removePersistentDomain(forName: fixture.suite) }
         let session = try fixture.session()
         defer { fixture.close(session) }
@@ -296,7 +298,7 @@ final class MacTrackerTests: XCTestCase {
             let scale = rgb.pixelsWide / 480
             var missing: [String: (Int, Int, Int)] = [
                 "Trakt": (100, 56, 208), "WeTrakr": (86, 78, 243), "AniList": (0, 170, 255),
-                "MyAnimeList": (47, 82, 162), "Last.fm": (227, 27, 35)
+                "MyAnimeList": (47, 82, 162), "Last.fm": (227, 27, 35), "MDBList": (66, 132, 202)
             ]
             for y in stride(from: 0, to: rgb.pixelsHigh, by: 2 * scale) {
                 for x in stride(from: 24 * scale, to: 70 * scale, by: 3 * scale) {
@@ -311,6 +313,25 @@ final class MacTrackerTests: XCTestCase {
                 if missing.isEmpty { break }
             }
             XCTAssertTrue(missing.isEmpty, "Missing original colors in \(scheme): \(missing.keys)")
+        }
+    }
+
+    func testTrackerTilesKeepRoundedEdgesAndInsetWordmarks() throws {
+        for page in SettingsSearchPage.trackerPages(weTrakr: true, music: true, mdbList: true) {
+            let renderer = ImageRenderer(content: TrackerMark(page: page, size: 34))
+            renderer.scale = 2
+            let tile = NSBitmapImageRep(cgImage: try XCTUnwrap(renderer.cgImage))
+            for x in [1, tile.pixelsWide - 2] {
+                XCTAssertEqual(try XCTUnwrap(tile.colorAt(x: x, y: 1)).alphaComponent, 0, "\(page)")
+                XCTAssertEqual(try XCTUnwrap(tile.colorAt(x: x, y: tile.pixelsHigh / 2)).alphaComponent, 1, "\(page) should use its own artwork")
+            }
+            if page == .myanimelist || page == .wetrakr {
+                // The white letters should leave at least three points of blue on each side.
+                for x in [6, tile.pixelsWide - 7] {
+                    let reds = try (0..<tile.pixelsHigh).map { try XCTUnwrap(tile.colorAt(x: x, y: $0)).redComponent }
+                    XCTAssertLessThan(try XCTUnwrap(reds.max()), 0.7, "\(page)")
+                }
+            }
         }
     }
 
@@ -352,7 +373,8 @@ final class MacTrackerTests: XCTestCase {
         let list = try XCTUnwrap(sidebar(in: host))
         let groups = MacPlaybackSettings(session: session).sidebarGroups
         XCTAssertEqual(groups.map(\.title.key), ["Watching", "Personalization", "Connections", "Manage Plozz", "About"])
-        let sidebarRows = groups.flatMap { [MacPlaybackSettings.Page?.none] + $0.pages.map(Optional.some) }
+        XCTAssertEqual(groups.last?.pages, [.support, .about])
+        let sidebarRows = groups.dropLast().flatMap { [MacPlaybackSettings.Page?.none] + $0.pages.map(Optional.some) }
         XCTAssertEqual(list.numberOfRows, sidebarRows.count)
         XCTAssertEqual(list.selectedRow, sidebarRows.firstIndex(of: .appearance))
         let trackerRow = try XCTUnwrap(sidebarRows.firstIndex(of: .trackers))
