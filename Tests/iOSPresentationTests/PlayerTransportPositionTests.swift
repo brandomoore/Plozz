@@ -11,6 +11,20 @@ import XCTest
 
 @MainActor
 final class PlayerTransportPositionTests: XCTestCase {
+    func testOnlyTheSameWiredRouteBridgesAnInactiveDisplayScene() {
+        var route = WiredDisplayContinuation()
+        XCTAssertFalse(route.update(hasWindow: false, deviceSceneIsActive: false, output: "dock"))
+        XCTAssertTrue(route.update(hasWindow: true, deviceSceneIsActive: true, output: "dock"))
+        XCTAssertTrue(route.update(hasWindow: false, deviceSceneIsActive: false, output: "dock"))
+        XCTAssertTrue(route.update(hasWindow: true, deviceSceneIsActive: false, output: "dock"))
+        XCTAssertFalse(route.update(hasWindow: false, deviceSceneIsActive: false, output: nil))
+        XCTAssertFalse(route.update(hasWindow: false, deviceSceneIsActive: false, output: "dock"))
+        XCTAssertTrue(route.update(hasWindow: true, deviceSceneIsActive: true, output: "dock"))
+        XCTAssertFalse(route.update(hasWindow: false, deviceSceneIsActive: false, output: "other"))
+        XCTAssertTrue(route.update(hasWindow: true, deviceSceneIsActive: true, output: "dock"))
+        XCTAssertFalse(route.update(hasWindow: false, deviceSceneIsActive: true, output: "dock"))
+    }
+
     func testDisplayAccessoryOnlyRoutesToItsRegisteringPlayer() {
         let display = ExternalVideoDisplay()
         let first = UUID(), second = UUID()
@@ -22,25 +36,43 @@ final class PlayerTransportPositionTests: XCTestCase {
         XCTAssertNil(display.destination(for: second))
         display.disconnect(monitor)
         XCTAssertNil(display.destination(for: first))
+        XCTAssertFalse(display.canAwaitReconnection(for: first))
+        XCTAssertTrue(display.canAwaitReconnection(for: second))
     }
 
     func testExternalDisplayMovesPictureNotControlsAndRestoresBackgroundPolicy() async throws {
         XCTAssertEqual(UISceneSession.Role.windowExternalDisplayNonInteractive.rawValue,
                        "UIWindowSceneSessionRoleExternalDisplayNonInteractive")
         XCTAssertNotNil(NSClassFromString("PlozzExternalDisplaySceneDelegate"))
-        func wait(for condition: () -> Bool, line: UInt = #line) async throws {
+        func wait(for condition: () throws -> Bool, line: UInt = #line) async throws {
             let deadline = ContinuousClock.now + .seconds(5)
-            while !condition(), ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(20)) }
-            XCTAssertTrue(condition(), line: line)
+            while try !condition() {
+                guard ContinuousClock.now < deadline else { XCTFail("Player state did not settle", line: line); return }
+                try await Task.sleep(for: .milliseconds(20))
+            }
         }
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
             .first { $0.session.role == .windowApplication })
+        try await wait { scene.activationState == .foregroundActive }
         let previous = scene.keyWindow
         let local = UIWindow(windowScene: scene)
+        func transportBrightness() throws -> UInt8 {
+            let center = CGRect(x: local.bounds.midX - 32, y: local.bounds.midY - 32, width: 64, height: 64)
+            let image = UIGraphicsImageRenderer(bounds: center).image { _ in
+                XCTAssertTrue(local.drawHierarchy(in: local.bounds, afterScreenUpdates: true))
+            }
+            let bytes = try pixels(image)
+            return try XCTUnwrap(stride(from: 0, to: bytes.count, by: 4).map { bytes[$0] }.max())
+        }
         let monitor = UIWindow(windowScene: scene)
+        monitor.windowLevel = .init(rawValue: UIWindow.Level.normal.rawValue - 1)
         monitor.frame = CGRect(x: 0, y: 0, width: 960, height: 540)
         let display = ExternalVideoDisplay.shared
+        let delayKey = PlaybackControlsDelay.storageKey
+        let priorDelay = UserDefaults.standard.object(forKey: delayKey)
+        UserDefaults.standard.set(2.0, forKey: delayKey)
         defer {
+            UserDefaults.standard.set(priorDelay, forKey: delayKey)
             display.disconnect(monitor)
             local.isHidden = true
             local.rootViewController = nil
@@ -57,29 +89,56 @@ final class PlayerTransportPositionTests: XCTestCase {
             engineFactory: .init(makeNative: { _ in engine }),
             adoptedResolved: .init(itemID: "fixture", request: request, engineKind: .native)
         )
-        model.controls.controlsVisible = true
+        var brightness: CGFloat = 0.65
+        let levels = PlayerTouchLevelControl(
+            readBrightness: { _ in brightness },
+            writeBrightness: { screen, value in
+                XCTAssertIdentical(screen, scene.screen)
+                brightness = value
+            }
+        )
         local.rootViewController = UIHostingController(rootView: ZStack {
             PlayerView(viewModel: model, showsSharedControls: false)
             PlozziOSPlayerControlsOverlay(
                 viewModel: model, keyboardActions: .init(), hasVersions: false, versionsPresented: false,
                 onShowVersions: {}, onClose: {}
             )
-        }.environment(\.themePalette, .dark).preferredColorScheme(.dark))
+        }.environment(\.playerTouchLevelControl, levels).environment(\.themePalette, .dark).preferredColorScheme(.dark))
         local.makeKeyAndVisible()
-        try await wait { model.phase == .ready && engine.output.window === local }
+        try await wait {
+            model.phase == .ready && engine.output.window === local && UIApplication.shared.isIdleTimerDisabled
+        }
         engine.currentTime = 150
         engine.onProgress?()
         model.liveSubtitles.beginLiveFeed()
         model.liveSubtitles.updateLiveCues([.init(id: 1, start: 149, end: 153, body: .text(.init("We're here.")))])
+        XCTAssertEqual(brightness, 0.65)
         display.connect(monitor)
+        let keepAwake = UIDevice.current.userInterfaceIdiom == .pad
         try await wait {
             model.controls.externalDisplayActive && engine.output.window === monitor
-                && model.liveSubtitles.primary.first?.id == 1 && !model.controls.subtitleLayout.frames.isEmpty
+                && model.liveSubtitles.primary.first?.id == 1 && brightness == (keepAwake ? 0 : 0.65)
         }
         XCTAssertTrue(local.isKeyWindow)
-        XCTAssertFalse(model.wantsForegroundDisplayAwake)
+        XCTAssertEqual(model.wantsForegroundDisplayAwake, keepAwake)
+        try await wait { UIApplication.shared.isIdleTimerDisabled == keepAwake }
+        NotificationCenter.default.post(name: UIScene.willDeactivateNotification, object: scene)
+        try await wait { !UIApplication.shared.isIdleTimerDisabled && brightness == 0.65 }
+        XCTAssertFalse(engine.isPaused)
+        NotificationCenter.default.post(name: UIScene.didActivateNotification, object: scene)
+        try await wait { brightness == (keepAwake ? 0 : 0.65) && UIApplication.shared.isIdleTimerDisabled == keepAwake }
+        display.disconnect(monitor)
+        try await wait { engine.output.window === local && brightness == 0.65 }
+        display.connect(monitor)
+        try await wait { engine.output.window === monitor && brightness == (keepAwake ? 0 : 0.65) }
+        model.setPaused(true)
+        try await wait {
+            !UIApplication.shared.isIdleTimerDisabled && brightness == 0.65 && !model.controls.subtitleLayout.frames.isEmpty
+        }
+        model.setPaused(false)
+        try await wait { UIApplication.shared.isIdleTimerDisabled == keepAwake }
         XCTAssertEqual(engine.output.bounds.size, monitor.bounds.size)
-        for (window, name) in [(local, "Device controls"), (monitor, "External picture")] {
+        func capture(_ window: UIWindow, name: String) {
             let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
                 XCTAssertTrue(window.drawHierarchy(in: window.bounds, afterScreenUpdates: true))
             }
@@ -88,16 +147,29 @@ final class PlayerTransportPositionTests: XCTestCase {
             attachment.lifetime = .keepAlways
             add(attachment)
         }
+        capture(monitor, name: "External picture")
+        try await wait { try transportBrightness() > 180 }
+        capture(local, name: "Device controls")
+        if keepAwake {
+            try await wait { try brightness == 0 && model.controls.subtitleLayout.frames.isEmpty && transportBrightness() == 0 }
+            XCTAssertIdentical(engine.output.window, monitor)
+            XCTAssertFalse(engine.isPaused)
+            capture(local, name: "Device with controls hidden")
+        }
         display.disconnect(monitor)
-        try await wait { !model.controls.externalDisplayActive && engine.output.window === local }
+        try await wait {
+            !model.controls.externalDisplayActive && engine.output.window === local && UIApplication.shared.isIdleTimerDisabled
+                && brightness == 0.65
+        }
         XCTAssertIdentical(engine.output.window, local)
         XCTAssertTrue(model.wantsForegroundDisplayAwake)
         XCTAssertEqual(engine.currentTime, 150)
         XCTAssertEqual(engine.loadCount, 1)
         display.connect(monitor)
         try await wait { model.controls.externalDisplayActive && engine.output.window === monitor }
-        model.didBecomeInactive()
-        model.didEnterBackground()
+        NotificationCenter.default.post(name: UIScene.willDeactivateNotification, object: scene)
+        NotificationCenter.default.post(name: UIScene.didEnterBackgroundNotification, object: scene)
+        try await wait { !UIApplication.shared.isIdleTimerDisabled }
         XCTAssertFalse(engine.isPaused)
         for phase in [PlayerViewModel.Phase.loading, .ready] {
             let previousHost = try XCTUnwrap(engine.output.superview)
