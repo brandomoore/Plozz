@@ -83,6 +83,15 @@ public struct DetailPageSettings: Codable, Equatable, Sendable {
         ratingChoices[category.rawValue, default: [:]][provider.key] = enabled
     }
 
+    /// Adopts the shared source choices and order while keeping this surface's display switches.
+    public func sharingRatingSources(of shared: DetailPageSettings) -> DetailPageSettings {
+        var copy = self
+        copy.ratingChoices = shared.ratingChoices
+        copy.ratingSourceOrder = shared.ratingSourceOrder
+        copy.enabledRatingSources = shared.enabledRatingSources
+        return copy
+    }
+
     public func headerRatings(
         from available: [ExternalRating],
         kind: MediaItemKind = .movie,

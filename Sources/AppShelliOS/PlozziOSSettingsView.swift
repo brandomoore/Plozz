@@ -443,7 +443,8 @@ private struct PlozziOSProfileSettingsPage: View {
             )
         case .ratingsAndSpoilers:
             PlozziOSAllScreensSettingsView(
-                contentRatings: appModel.settings.contentRatings, spoilers: appModel.settings.spoilers
+                contentRatings: appModel.settings.contentRatings, spoilers: appModel.settings.spoilers,
+                hero: appModel.settings.hero, detailPage: appModel.settings.detailPage
             )
         case .trackers:
             PlozziOSTrackerSettingsView(appModel: appModel)
@@ -2056,9 +2057,27 @@ struct PlozziOSMusicPlayerSettingsView: View {
 struct PlozziOSAllScreensSettingsView: View {
     let contentRatings: ContentRatingSettingsModel
     let spoilers: SpoilerSettingsModel
+    var hero: HeroSettingsModel?
+    var detailPage: DetailPageSettingsModel?
 
     var body: some View {
         List {
+            if let detailPage {
+                @Bindable var detailPage = detailPage
+                SettingsSectionGroup("Ratings") {
+                    if let hero, hero.settings.isEnabled {
+                        @Bindable var hero = hero
+                        Toggle("Show on Home", isOn: $hero.settings.showsRatings)
+                    }
+                    Toggle("Show on details", isOn: $detailPage.settings.showsHeaderRatings)
+                    SettingsPageLink {
+                        PlozziOSDetailRatingSources(model: detailPage)
+                    } label: {
+                        SettingsDisclosureLabel { Text("Rating sources") }
+                    }
+                    .settingsActionRow()
+                }
+            }
             SettingsSectionGroup {
                 ContentRatingToggle(model: contentRatings)
                     .settingsSearchAnchor("content-ratings")

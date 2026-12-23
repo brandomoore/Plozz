@@ -19,7 +19,7 @@ struct AppearanceDetailView: View {
     /// Circadian Mode (night-warming) settings, folded in as sections here — it's
     /// a display concern, so it no longer earns its own top-level row.
     @Bindable var nightShift: NightShiftSettingsModel
-    /// Profile-scoped browsing protection, presented under All screens.
+    /// Profile-scoped browsing protection, presented under Ratings & spoilers.
     @Bindable var spoilers: SpoilerSettingsModel
     var section: AppearanceSettingsSection = .appearance
     var searchPageID: String? = nil
@@ -72,8 +72,6 @@ struct AppearanceDetailView: View {
         let availableRows = allRows
         if section == .screensNavigation {
             return availableRows.filter { $0.id == "navigation" }.map { $0.destination(.navigationLayout) } + [
-                SettingsSplitRow(id: "all-screens", title: "All screens") { EmptyView() }
-                    .destination(.allScreens),
                 SettingsSplitRow(
                     id: "customize-libraries", title: "Libraries",
                     sectionStart: .divider
@@ -305,15 +303,43 @@ public struct SearchScreenSettingsView: View {
 
 struct AllScreensDetailView: View {
     @Environment(ContentRatingSettingsModel.self) private var contentRatings
+    @Environment(HeroSettingsModel.self) private var hero: HeroSettingsModel?
+    @Environment(\.detailHeaderSettings) private var detail
     let spoilers: SpoilerSettingsModel
 
     var body: some View {
-        SettingsSplitLayout(title: "All screens", rows: [
+        SettingsSplitLayout(title: "Ratings & spoilers", rows: ratingRows + [
             SettingsSplitRow(id: "content-ratings", title: "Show content ratings") {
                 ContentRatingToggle(model: contentRatings)
                     .settingsSearchAnchor("content-ratings")
             }.labeledControl()
         ] + SpoilerRowsBuilder(spoilers: spoilers).rows)
+    }
+
+    private var ratingRows: [SettingsSplitRow] {
+        guard let detail else { return [] }
+        return [SettingsSplitRow(id: "ratings", title: "Ratings") {
+            SharedRatingControls(hero: hero, detail: detail)
+        }]
+    }
+}
+
+/// Where each surface shows review scores, plus the one source list both use.
+private struct SharedRatingControls: View {
+    let hero: HeroSettingsModel?
+    @Bindable var detail: DetailPageSettingsModel
+
+    var body: some View {
+        SettingsControlRows(nonTVSpacing: SettingsMetrics.sectionSpacing) {
+            if let hero, hero.settings.isEnabled {
+                @Bindable var hero = hero
+                Toggle("Show on Home", isOn: $hero.settings.showsRatings)
+                    .toggleStyle(SettingsSwitchToggleStyle())
+            }
+            Toggle("Show on details", isOn: $detail.settings.showsHeaderRatings)
+                .toggleStyle(SettingsSwitchToggleStyle())
+            RatingSourcesLink(settings: $detail.settings)
+        }
     }
 }
 

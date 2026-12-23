@@ -69,6 +69,31 @@ final class DetailPageSettingsTests: XCTestCase {
         XCTAssertEqual(restored.showsRatings, home.showsRatings)
     }
 
+    @MainActor
+    func testHomeSharesDetailRatingSourcesButKeepsItsOwnSwitches() throws {
+        let suite = "SharedRatings.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let detail = DetailPageSettingsModel(store: DetailPageSettingsStore(defaults: defaults))
+        let hero = HeroSettingsModel(store: HeroSettingsStore(defaults: defaults))
+        hero.settings.ratingPreferences.setEnabled(false, provider: .init(.tmdb), for: .movies)
+        hero.settings.ratingPreferences.showsHeaderFamilyGuidance = false
+        hero.setRatingSources { detail }
+        XCTAssertTrue(hero.effectiveSettings.ratingPreferences.isEnabled(.init(.tmdb), for: .movies),
+                      "The details selection replaces an earlier Home-only choice.")
+
+        hero.ratingSources.setEnabled(false, provider: .init(.imdb), for: .movies)
+        XCTAssertFalse(detail.settings.isEnabled(.init(.imdb), for: .movies))
+        XCTAssertFalse(DetailPageSettingsStore(defaults: defaults).load().isEnabled(.init(.imdb), for: .movies))
+        XCTAssertFalse(hero.effectiveSettings.ratingPreferences.isEnabled(.init(.imdb), for: .movies))
+        XCTAssertTrue(hero.effectiveSettings.ratingPreferences.isEnabled(.init(.imdb), for: .shows))
+
+        detail.settings.showsHeaderRatings = false
+        detail.settings.showsHeaderFamilyGuidance = true
+        XCTAssertTrue(hero.effectiveSettings.ratingPreferences.showsHeaderRatings)
+        XCTAssertFalse(hero.effectiveSettings.ratingPreferences.showsHeaderFamilyGuidance)
+    }
+
     func testDefaultPrefersAudienceAndCriticsRatherThanServerOrder() {
         XCTAssertEqual(DetailPageSettings.default.headerRatings(
             from: [tmdb, imdb, critics, audience], isAnime: false, hidesRatings: false

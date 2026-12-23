@@ -107,6 +107,7 @@ final class PlozziOSSettingsModel {
         detailPage = DetailPageSettingsModel(
             store: DetailPageSettingsStore(namespace: namespace)
         )
+        hero.setRatingSources { [detailPage] in detailPage }
         libraryPresentation = LibraryPresentationSettingsModel(
             store: LibraryPresentationSettingsStore(namespace: namespace)
         )

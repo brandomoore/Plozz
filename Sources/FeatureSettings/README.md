@@ -658,10 +658,10 @@ The return defaults, PIN boundaries, and playback
 exemptions are documented in `FeatureProfiles/README.md`. Mobile is unchanged.
 
 **Appearance** owns global visual styling: theme, cards, artwork, display size,
-and Circadian Mode. **Ratings & spoilers** on mobile and **Screens & Navigation →
-All screens** on TV contain shared
-visibility preferences, including Spoiler Protection and the
-profile-wide **Show content ratings** switch, on by default.
+and Circadian Mode. **Ratings & spoilers** contains shared visibility preferences on every platform:
+where review scores appear (**Show on Home** and **Show on details**), the shared
+**Rating sources** list, Spoiler Protection and the profile-wide **Show content
+ratings** switch, on by default.
 Spoiler controls appear inline below content ratings on both platforms, without
 another subpage.
 Its label includes small, noninteractive PG-13 and R examples using the actual
@@ -851,7 +851,10 @@ on compact screens and the leading edge on regular-width screens.
 No artwork lookup is needed for these fictional previews.
 
 **Rating sources** selects individual header scores for Movies, TV Shows and Anime.
-Home (including Showcase) and detail headers keep separate profile preferences.
+Home (including Showcase) and detail headers share one profile selection and order,
+stored with the detail settings; `HeroSettingsModel.ratingSources` edits it and
+`effectiveSettings` applies it. Each surface keeps its own **Show ratings** and age
+guidance switches.
 Existing source switches and priority carry forward, but the numeric limit does not.
 On mobile, **Order** retains native reordering for detail scores. Explicit server
 order still wins. Full title information, spoiler protection and age guidance are independent.
@@ -1679,8 +1682,8 @@ watch history and planning-list behavior are documented in
   A setting's label and current value form one control, not a detached value pill.
   Appearance contains Theme (including gradient backgrounds and Liquid Glass),
   Cards (with Display Size last), Artwork and Circadian Mode.
-  Screens & Navigation contains App navigation, All screens, Libraries,
-  Movie & show details and Music player. Moving these controls does not change their profile-scoped stores.
+  Screens & Navigation contains App navigation, Libraries,
+  Movie & show details and Music player. Ratings & spoilers is its own category. Moving these controls does not change their profile-scoped stores.
   Playback groups
   audio, autoplay/Up Next, marker skipping, seeking and display fades.
   **Skip intros, credits & more** has one inline toggle and a conditional **Customize**

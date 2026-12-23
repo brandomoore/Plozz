@@ -1494,6 +1494,7 @@ private extension ProfileSettingsCategory {
         case .appearance: .appearance
         case .customizeHome: .customizeHome
         case .screensNavigation: .screensNavigation
+        case .ratingsAndSpoilers: .allScreens
         case .trackers: .integrations
         case .seerr: .seerr
         case .language: .language

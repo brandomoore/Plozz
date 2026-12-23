@@ -197,6 +197,7 @@ public final class ProfileSettingsModel {
         models.heroModels.home.setDiscoveryPolicy(allowsDiscovery)
         models.navigationStyleModel.setDiscoveryPolicy(allowsDiscovery)
         models.heroModels.home.setSeerrConnection(isSeerrConfigured)
+        models.heroModels.home.setRatingSources { [detail = models.heroModels.detailPage] in detail }
         self.heroModels = models.heroModels
         self.diagnosticsModel = models.diagnosticsModel
         self.musicPlayerModel = models.musicPlayerModel
@@ -229,6 +230,7 @@ public final class ProfileSettingsModel {
         heroModels.home.setDiscoveryPolicy(allowsDiscovery)
         models.navigationStyleModel.setDiscoveryPolicy(allowsDiscovery)
         heroModels.home.setSeerrConnection(isSeerrConfigured)
+        heroModels.home.setRatingSources { [detail = heroModels.detailPage] in detail }
         diagnosticsModel = models.diagnosticsModel
         musicPlayerModel = models.musicPlayerModel
         homeLibraryVisibilityModel = models.homeLibraryVisibilityModel

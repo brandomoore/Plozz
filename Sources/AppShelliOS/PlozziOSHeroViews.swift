@@ -2332,7 +2332,7 @@ struct PlozziOSHomeHeroForeground: View {
                     for: item,
                     spoilerSettings: appModel.settings.spoilers.settings
                 ),
-                ratingPreferences: appModel.settings.hero.settings.ratingPreferences,
+                ratingPreferences: appModel.settings.hero.effectiveSettings.ratingPreferences,
                 scheduleLine: resolvedScheduleLine,
                 logoFallback: frozenLogoChoice
                     ? frozenLogoFallback

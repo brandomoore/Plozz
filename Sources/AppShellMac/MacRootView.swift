@@ -3473,12 +3473,11 @@ public struct MacPlaybackSettings: View {
                                   artworkExpanded: target?.id.hasPrefix("artwork-view-") == true)
         case .detail, .ratingsAndSpoilers, .libraryPresentation:
             if let viewer = session.viewer {
-                MacScreenPreferences(session: session, viewer: viewer, page: page,
-                                     ratingsExpanded: target?.id.hasPrefix("detail-rating-source") == true)
+                MacScreenPreferences(session: session, viewer: viewer, page: page)
             }
         case .editHome:
             if let library = session.library {
-                MacHomeSettings(library: library, ratingsExpanded: target?.id.hasPrefix("hero-rating-source") == true)
+                MacHomeSettings(library: library)
             }
         case .libraries:
             MacSourcesSettings(session: session, searchTarget: target?.id)
@@ -3665,7 +3664,6 @@ private struct MacScreenPreferences: View {
     let session: MacSession
     let viewer: MacViewer
     let page: MacPlaybackSettings.Page
-    let ratingsExpanded: Bool
 
     var body: some View {
         Form {
@@ -3679,7 +3677,7 @@ private struct MacScreenPreferences: View {
                 @Bindable var detail = viewer.detailPage
                 MacSettingsSection(title: "Header", systemImage: "film") {
                     MacHeaderControls(logo: $detail.settings.logoSize, text: $detail.settings.textSize,
-                                      ratings: $detail.settings, expanded: ratingsExpanded, library: session.library)
+                                      ratings: $detail.settings)
                     if session.library != nil, viewer.hero.allowsDiscovery { MacRelatedControl(preference: viewer.related) }
                 }
                 MacSettingsSection(title: "TV Shows", systemImage: "tv") {
@@ -3688,11 +3686,20 @@ private struct MacScreenPreferences: View {
                 }
             } else {
                 @Bindable var spoilers = viewer.spoilers
+                @Bindable var detail = viewer.detailPage
+                @Bindable var hero = viewer.hero
                 MacSettingsSection(title: "Ratings", systemImage: "star") {
+                    if session.library != nil, hero.settings.isEnabled {
+                        Toggle("Show on Home", isOn: $hero.settings.showsRatings)
+                    }
+                    Toggle("Show on details", isOn: $detail.settings.showsHeaderRatings)
                     MacContentRatingToggle(model: viewer.contentRatings)
                         .macSetting("content-ratings")
                     Toggle("Hide ratings until watched", isOn: $spoilers.settings.hideRatingsUntilWatched)
                         .macSetting("hide-ratings")
+                }
+                MacSettingsSection(title: "Rating sources", systemImage: "list.star") {
+                    MacRatingSourceList(settings: $detail.settings, library: session.library)
                 }
                 MacSettingsSection(title: "Spoilers", systemImage: "eye.slash") {
                     Toggle("Hide spoilers for unwatched episodes", isOn: $spoilers.settings.isEnabled)

@@ -19,9 +19,7 @@ struct MacHeaderControls: View {
     @Binding var text: HeroTextSize
     @Binding var ratings: DetailPageSettings
     var homeRatings: Bool?
-    @State var expanded = false
-    var library: MacLibrary?
-    @Environment(\.macSettingsTarget) private var target
+    @Environment(\.macSettingsOpen) private var open
     private var prefix: String { homeRatings == nil ? "detail" : "hero" }
 
     var body: some View {
@@ -35,26 +33,22 @@ struct MacHeaderControls: View {
             Toggle("Show ratings", isOn: $ratings.showsHeaderRatings).macSetting("detail-ratings")
         }
         if homeRatings ?? ratings.showsHeaderRatings {
-            DisclosureGroup("Rating sources", isExpanded: $expanded) {
-                if expanded {
-                    MacRatingSources(settings: $ratings, prefix: prefix, library: library,
-                                     category: target?.hasSuffix("-anilist") == true ? .anime : .movies)
-                        .id(SampleScope(activation: library?.contextID, hidden: library?.home.visibility.disabledKeys,
-                                        offline: OfflineMode.shared.isEnabled))
+            Button { open?(.ratingsAndSpoilers) } label: {
+                HStack {
+                    Text("Rating sources")
+                    Spacer()
+                    Image(systemName: "chevron.forward").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
                 }
+                .frame(minHeight: 24).contentShape(.rect)
             }
+            .buttonStyle(.plain)
             .macSetting("\(prefix)-rating-count")
         }
         if homeRatings != false {
             Toggle("Show Common Sense age", isOn: $ratings.showsHeaderFamilyGuidance)
                 .macSetting("\(prefix)-age")
         }
-    }
-
-    private struct SampleScope: Hashable {
-        let activation: String?
-        let hidden: Set<String>?
-        let offline: Bool
     }
 
     private func sizeControl(_ label: LocalizedStringResource, scale: Double, position: Binding<Double>,
@@ -67,6 +61,26 @@ struct MacHeaderControls: View {
         } label: {
             Text(label)
         }
+    }
+}
+
+/// The shared rating-source list on Ratings & spoilers; Home and details both read it.
+struct MacRatingSourceList: View {
+    @Binding var settings: DetailPageSettings
+    let library: MacLibrary?
+    @Environment(\.macSettingsTarget) private var target
+
+    private struct SampleScope: Hashable {
+        let activation: String?
+        let hidden: Set<String>?
+        let offline: Bool
+    }
+
+    var body: some View {
+        MacRatingSources(settings: $settings, prefix: "detail", library: library,
+                         category: target?.hasSuffix("-anilist") == true ? .anime : .movies)
+            .id(SampleScope(activation: library?.contextID, hidden: library?.home.visibility.disabledKeys,
+                            offline: OfflineMode.shared.isEnabled))
     }
 }
 

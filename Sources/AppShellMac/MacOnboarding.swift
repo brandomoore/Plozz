@@ -514,6 +514,7 @@ final class MacViewer {
                 ?? LiveTVSourceStorage.store(namespace: namespace),
             approvals: LiveTVSourceApprovalStore(defaults: defaults, profileID: profileID, namespace: namespace)
         )
+        hero.setRatingSources { [weak self] in self?.detailPage }
     }
 
     func refreshSyncedSettings() {
