@@ -567,17 +567,21 @@ final class MacNavigationSettingsTests: XCTestCase {
         try await expectSidebar(rows: 3, selected: 1)
         MacNavigationPlan(library: root).apply(.hide, to: Key.homeKey)
         try await expectSidebar(rows: 2, selected: 0)
-        root.libraries = [.init(id: "records", title: "Records", kind: .folder, isMusic: true),
-                          .init(id: "tracks", title: "Tracks", kind: .folder, isMusic: true)]
+        root.libraries = [.init(id: "records", title: "Records", kind: .folder, isMusic: true)]
         MacNavigationPlan(library: root).apply(.show, to: Key.musicKey)
-        try await expectSidebar(rows: 5, selected: 0)
-        let last = table.convert(table.rect(ofRow: 4), to: nil)
+        try await expectSidebar(rows: 3, selected: 0)
+        root.viewer.navigation.renameDestination(Key.musicKey, to: "Vinyl", homeVisibility: root.home)
+        _ = try await renderedPoint("Vinyl", in: host)
+        root.libraries.append(.init(id: "tracks", title: "Tracks", kind: .folder, isMusic: true))
+        try await expectSidebar(rows: 4, selected: 0)
+        let last = table.convert(table.rect(ofRow: 3), to: nil)
         try await drag(window, from: CGPoint(x: last.midX, y: last.midY), by: row.height,
                        library: root, target: Key.watchlistKey)
         XCTAssertEqual(MacNavigationPlan(library: root).sections.enabled, [Key.searchKey, Key.musicKey, Key.watchlistKey])
-        try await expectSidebar(rows: 5, selected: 0)
+        try await expectSidebar(rows: 4, selected: 0)
+        try captureControl(renderedShelf(host), name: "Sidebar-Music-Flat")
         try click(window, at: CGPoint(x: last.midX, y: last.midY))
-        try await expectSidebar(rows: 5, selected: 4)
+        try await expectSidebar(rows: 4, selected: 3)
     }
 
     private func navigationGrip(_ key: String, in view: NSView) -> MacNavigationGrip.Grip? {

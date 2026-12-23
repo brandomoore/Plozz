@@ -32,8 +32,8 @@ struct MacNavigationPlan {
         let title: Text
         let symbol: String
         let rows: [Row]
-        var grouped: Bool { rows.count > 1 || id == NavigationLibraryLayout.musicKey }
-        var tableRowCount: Int { rows.count + (grouped ? 1 : 0) }
+        var showsHeader: Bool { id == NavigationLibraryLayout.liveTVKey && rows.count > 1 }
+        var tableRowCount: Int { rows.count + (showsHeader ? 1 : 0) }
     }
 
     let navigation: NavigationStyleSettingsModel
@@ -80,8 +80,9 @@ struct MacNavigationPlan {
             Row(id: .library(entry.accountID, entry.library.id), title: title,
                 source: showLibrarySource ? "\(entry.serverName) · \(entry.accountName)" : nil)
         }
-        add(Key.musicKey, Text("Music"), "music.note", music.map {
-            row($0, title: $0.library.displayName)
+        let musicTitle = music.count == 1 ? music[0].library.displayName : Text("Music")
+        add(Key.musicKey, musicTitle, "music.note", music.map {
+            row($0, title: music.count > 1 ? $0.library.displayName : nil)
         })
         if video.count > 1 {
             add(Key.allLibrariesKey, Text(AllLibrariesBrowse.title), "square.stack.3d.up", [.init(id: .allLibraries)])
@@ -90,7 +91,7 @@ struct MacNavigationPlan {
             add(entry.key, entry.library.displayName, entry.library.navigationSymbolName, [row(entry)])
         }
 
-        // Keep the Mac's existing Watchlist, Live TV and trailing Music section.
+        // Keep the Mac's existing Watchlist, Live TV and trailing music libraries.
         // Library shortcuts opt in just like iPad; Settings stays in the footer.
         var keys = NavigationDestinationDefaults.iOS(visibleLibraries: video).filter { items[$0] != nil }
         if !music.isEmpty { keys.append(Key.musicKey) }

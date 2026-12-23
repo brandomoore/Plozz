@@ -94,6 +94,13 @@ extension XCTestCase {
         throw AppError.notFound
     }
 
+    fileprivate func recognizedLabels(in bitmap: NSBitmapImageRep) throws -> [String] {
+        let request = VNRecognizeTextRequest()
+        request.usesLanguageCorrection = false
+        try VNImageRequestHandler(cgImage: XCTUnwrap(bitmap.cgImage)).perform([request])
+        return request.results?.compactMap { $0.topCandidates(1).first?.string } ?? []
+    }
+
     func captureControl(_ bitmap: NSBitmapImageRep, name: String) throws {
         let attachment = XCTAttachment(data: try XCTUnwrap(bitmap.representation(using: .png, properties: [:])),
                                       uniformTypeIdentifier: "public.png")
@@ -503,6 +510,34 @@ final class MacSetupPresentationTests: XCTestCase {
         }
         editor.insertText("0123", replacementRange: editor.selectedRange())
         try await waitFor("Valid PIN with a leading zero was rejected") { entry.value == "0123" }
+    }
+
+    func testPlexUnlockShowsTheViewerAboveOneSecureField() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let session = MacSession(defaults: defaults, initialVolume: 0)
+        session.restore { AccountStore(secureStore: InMemorySecureStore()) }
+        session.choosingServer = true
+        let server = MediaServer(id: "cinema", name: "Cinema", baseURL: try XCTUnwrap(URL(string: "https://example.invalid")),
+                                 provider: .plex)
+        try session.connect(.init(server: server, userID: "owner", userName: "Owner", deviceID: "test", accessToken: "fixture"))
+        defer { session.cancelPlexSwitch(); session.library?.deactivate() }
+        let http = StubHTTPClient()
+        http.stub(pathSuffix: "/api/v2/home/users", json: #"{"users":[{"uuid":"family","title":"Morgan","protected":true}]}"#)
+        session.plexHome.client = { PlexAuthClient(deviceProfile: .init(clientIdentifier: $0), http: http) }
+        try session.addPlexProfile(.init(id: "family", name: "Morgan", requiresPIN: true), from: XCTUnwrap(session.accounts.first))
+        let request = try XCTUnwrap(session.plexHome.pending)
+        let host = NSHostingView(rootView: MacPlexUnlock(session: session, request: request)
+            .environment(\.themePalette, .dark).environment(\.colorScheme, .dark))
+        let window = offscreenWindow(size: .init(width: 416, height: 340))
+        window.contentView = host
+        window.orderBack(nil)
+        defer { window.close() }
+        try await waitFor("Missing Plex PIN editor") { firstView(NSSecureTextField.self, in: host) != nil }
+        _ = try await renderedPoint("Morgan", in: host, capture: "Plex-Unlock")
+        let labels = try recognizedLabels(in: renderedShelf(host))
+        XCTAssertFalse(labels.contains { $0.contains("Cinema") || $0.contains("Plex PIN") }, "\(labels)")
     }
 
     func testPlexChooserShowsTheHomeUsersOwnPhotoAndSelectsTheRightIdentity() async throws {
@@ -2553,18 +2588,19 @@ final class MacSetupPresentationTests: XCTestCase {
         try session.moveSetup(viewer, to: .theme)
         try session.moveSetup(viewer, to: .lockOffer)
         try session.moveSetup(viewer, to: nil)
+        viewer.transparency.preference = .off
         let host = NSHostingView(rootView: MacRootView(session: session).macAppearance(session.appearance)
+            .environment(\.locale, Locale(identifier: "en_US"))
+            .environment(\.appearsActive, true)
             .environment(\._accessibilityReduceMotion, true))
         host.sizingOptions = []
-        let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 980, height: 680),
-                              styleMask: [.titled, .resizable], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
+        let window = backgroundFixturePanel(size: .init(width: 980, height: 680))
         window.contentView = host
         window.setContentSize(.init(width: 980, height: 680))
         window.makeKeyAndOrderFront(nil)
         defer { session.cancelPreparation(); session.closePlayer(); window.close(); root.deactivate() }
         try await waitFor("No music library in sidebar") {
-            root.loaded && (firstView(NSTableView.self, in: host)?.numberOfRows ?? 0) >= 5
+            root.loaded && firstView(NSTableView.self, in: host)?.numberOfRows == 4
         }
         let sidebar = try XCTUnwrap(firstView(NSTableView.self, in: host))
         sidebar.selectRowIndexes(IndexSet(integer: sidebar.numberOfRows - 1), byExtendingSelection: false)
@@ -2572,7 +2608,8 @@ final class MacSetupPresentationTests: XCTestCase {
         let picker = try XCTUnwrap(firstView(NSSegmentedControl.self, in: host))
         picker.selectedSegment = 3
         XCTAssertTrue(picker.sendAction(picker.action, to: picker.target))
-        let x = sidebar.convert(sidebar.bounds, to: host).maxX + 80
+        let x = sidebar.convert(sidebar.bounds, to: host).maxX + MacPageLayout.inset + MusicLayout.rowInset
+            + MusicLayout.trackNumberWidth + MusicLayout.rowSpacing + MusicLayout.thumbnail / 2
         var rows: [CGFloat] = []
         try await waitFor("Six songs did not render") {
             host.layoutSubtreeIfNeeded()
@@ -2644,6 +2681,19 @@ final class MacSetupPresentationTests: XCTestCase {
             XCTAssertEqual(winner.engine.volume, 0)
         }
         try await navigate("Go to Album", query: "ParentId=coast")
+        // Match the detail width of a minimum-size window with a fully expanded sidebar.
+        let compactWidth = 460 + sidebar.convert(sidebar.bounds, to: host).maxX
+        for width in [980, compactWidth] {
+            window.setContentSize(.init(width: width, height: 680))
+            _ = try await renderedPoint("North Shore", in: host)
+            let album = try renderedShelf(host)
+            try attach(album, name: "Music-Album-\(Int(width))")
+            let labels = try recognizedLabels(in: album)
+            XCTAssertTrue(labels.contains { $0.contains("Play") }, "\(labels)")
+            XCTAssertEqual(labels.contains { $0.contains("Shuffle") }, width != compactWidth, "\(labels)")
+        }
+        window.setContentSize(.init(width: 980, height: 680))
+        _ = try await renderedPoint("North Shore", in: host)
         try await navigate("Go to Artist", query: "ArtistIds=june")
         session.closePlayer()
         await winner.stop()?.value

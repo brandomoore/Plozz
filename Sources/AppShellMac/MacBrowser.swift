@@ -486,7 +486,7 @@ private struct MacNavigationSidebar: View {
         let editable = MacNavigationSettings.canEdit(session) && session.library === library && plan.sections.enabled.count > 1
         return List(selection: page) {
             ForEach(reorder.displayed(plan.visible)) { item in
-                if item.grouped {
+                if item.showsHeader {
                     Section {
                         ForEach(item.rows) { row in
                             shortcut(item, row: row, editable: editable)
@@ -495,14 +495,16 @@ private struct MacNavigationSidebar: View {
                         item.title.font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
                             .opacity(reorder.lift?.key == item.id ? 0 : 1)
                     }
-                } else if let row = item.rows.first {
-                    shortcut(item, row: row, editable: editable)
+                } else {
+                    ForEach(item.rows) { row in
+                        shortcut(item, row: row, editable: editable)
+                    }
                 }
             }
         }
         .modifier(MacNavigationLift(reorder: reorder, plan: plan) { item in
             VStack(alignment: .leading, spacing: 0) {
-                if item.grouped {
+                if item.showsHeader {
                     item.title.font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
                         .frame(maxHeight: .infinity)
                 }
@@ -510,8 +512,8 @@ private struct MacNavigationSidebar: View {
                     MacSidebarLabel(item: item, row: row)
                         .labelStyle(MacSidebarLabelStyle())
                         .fontWeight(row.id == page.wrappedValue ? .semibold : .regular)
-                        .padding(.vertical, item.grouped ? 4 : 0)
-                        .frame(minHeight: item.grouped ? MacPageLayout.sidebarRowHeight + 8 : nil)
+                        .padding(.vertical, item.rows.count > 1 ? 4 : 0)
+                        .frame(minHeight: item.rows.count > 1 ? MacPageLayout.sidebarRowHeight + 8 : nil)
                 }
             }
         })

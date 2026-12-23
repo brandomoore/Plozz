@@ -1291,25 +1291,55 @@ private struct MacMusicPlayButtons: View {
     let scope: MacMusicScope
     let tracks: [MusicTrack]
     @Environment(MacSession.self) private var session
-    @Environment(\.themePalette) private var palette
 
     var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: MusicLayout.rowSpacing) {
+                play
+                secondaryActions(compact: false)
+            }
+            HStack(spacing: MusicLayout.rowSpacing) {
+                play
+                secondaryActions(compact: true)
+            }
+            VStack(alignment: .leading, spacing: MusicLayout.rowSpacing) {
+                play
+                secondaryActions(compact: true)
+            }
+        }
+        .environment(\.macHeroControlSize, MacHeroButtonMetrics.controlSize)
+        .disabled(tracks.isEmpty)
+    }
+
+    private var play: some View {
+        Button {
+            scope.play(tracks, startingAt: 0, in: session)
+        } label: {
+            Label("Play", systemImage: "play.fill").padding(.horizontal, 6)
+        }
+        .modifier(MacHeroButton(.play))
+        .fixedSize()
+    }
+
+    private func secondaryActions(compact: Bool) -> some View {
         HStack(spacing: MusicLayout.rowSpacing) {
-            Button("Play", systemImage: "play.fill") {
-                scope.play(tracks, startingAt: 0, in: session)
-            }.buttonStyle(.borderedProminent).tint(palette.accent)
-            Button("Shuffle", systemImage: "shuffle") {
+            Button {
                 scope.play(tracks, startingAt: 0, shuffled: true, in: session)
-            }.buttonStyle(.bordered)
+            } label: {
+                let label = Label("Shuffle", systemImage: "shuffle")
+                if compact { label.labelStyle(.iconOnly) }
+                else { label.padding(.horizontal, 6) }
+            }
+            .modifier(MacHeroButton(compact ? .icon : .secondary))
+            .help("Shuffle")
             if let player = session.player, session.canQueueMusic(from: scope.accountID) {
                 Menu("Queue", systemImage: "ellipsis") {
                     MacQueueActions(scope: scope, tracks: tracks, player: player)
                 }
-                .labelStyle(.iconOnly).menuIndicator(.hidden).fixedSize().help("Queue")
+                .labelStyle(.iconOnly).menuIndicator(.hidden)
+                .modifier(MacHeroButton(.menu)).fixedSize().help("Queue")
             }
         }
-        .buttonBorderShape(.capsule)
-        .disabled(tracks.isEmpty)
     }
 }
 

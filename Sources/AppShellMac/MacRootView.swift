@@ -3085,6 +3085,7 @@ struct MacPINField: View {
     @Binding var pin: String
     let variableLength: Bool
     @FocusState private var focused: Bool
+    @Environment(\.labelsVisibility) private var labelsVisibility
     @Environment(\.themePalette) private var palette
 
     init(_ label: LocalizedStringResource, pin: Binding<String>, variableLength: Bool = false) {
@@ -3097,7 +3098,9 @@ struct MacPINField: View {
         let count = variableLength ? max(ProfileLock.pinLength, pin.count) : ProfileLock.pinLength
         let segmented = count <= 8
         VStack(spacing: 6) {
-            Text(label).font(.subheadline).foregroundStyle(.secondary).accessibilityHidden(true)
+            if labelsVisibility != .hidden {
+                Text(label).font(.subheadline).foregroundStyle(.secondary).accessibilityHidden(true)
+            }
             // One native secure editor keeps paste, deletion, tab order and VoiceOver intact.
             SecureField(text: $pin, prompt: Text(verbatim: "")) { Text(label) }
                 .labelsHidden()

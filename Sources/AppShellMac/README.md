@@ -93,6 +93,8 @@ The profile chooser restores local thumbnails and refreshes server photos
 at launch and on foreground return without switching viewers. A
 Plex Home member uses their own portrait, not the server owner's. Profile
 photos carry through to the PIN prompt; a missing picture never blocks selection.
+Plex Home shows the server name when choosing a user. The unlock prompt
+keeps the portrait and name above the PIN slots.
 Mac profile, parental and Plex Home PINs use four masked slots in one secure
 field. The insertion point blinks inside the active slot. Silo doesn't
 report a PIN length, so its field expands as you type and
@@ -617,8 +619,8 @@ of Search to narrow Discover.
 Drag shortcuts in the sidebar to change their order for the current profile.
 Here and in **Settings > App Navigation**, rows move aside as you drag.
 Supported trackpads give a tick when the insertion position changes.
-Release to save or press Escape to cancel. Music and Live TV sources
-move together within their respective shortcuts.
+Release to save or press Escape to cancel. Music libraries appear as separate
+rows without a section heading and move together. Live TV sources also move together.
 In fullscreen, move the pointer to the top edge to reveal the toolbar.
 Below the sidebar divider, the gear opens Settings (Command-comma) and
 the profile picture opens profile and server actions.
@@ -807,6 +809,8 @@ and its clock subscription. The video timeline and volume use the small
 native slider style. The dock's seek target is 32 points tall; the expanded and video
 timelines keep a 28-point target. Dragging seeks on release. When the timeline has
 focus, arrows and accessibility adjustments move one second at a time.
+Album and playlist headers use the same button styles as the Home hero.
+Play keeps its label when space is tight; Shuffle switches to an icon.
 Each music library opens on **Home**. Recently Played combines songs, albums
 and playlists in listening order, newest first, when the server supplies
 history. Click a song to play it or an album or playlist to browse its tracks.

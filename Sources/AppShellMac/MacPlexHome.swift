@@ -159,10 +159,12 @@ struct MacPlexUnlock: View {
             }
             if running { ProgressView() }
             else if let challenge {
-                Text(verbatim: challenge.server.name).foregroundStyle(.secondary)
                 if request.choices.isEmpty {
                     MacPINField("Plex PIN", pin: $pin)
+                        .labelsHidden()
+                        .accessibilityHint(Text(verbatim: challenge.server.name))
                 } else {
+                    Text(verbatim: challenge.server.name).foregroundStyle(.secondary)
                     MacPlexUserChoices(account: challenge, users: request.choices) { user in
                         request.selections[challenge.id] = user.id
                         request.choices = []
