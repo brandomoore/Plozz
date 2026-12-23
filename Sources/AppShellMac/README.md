@@ -93,6 +93,8 @@ The profile chooser restores local thumbnails and refreshes server photos
 at launch and on foreground return without switching viewers. A
 Plex Home member uses their own portrait, not the server owner's. Profile
 photos carry through to the PIN prompt; a missing picture never blocks selection.
+Plex Home shows the server name when choosing a user. The unlock prompt
+keeps the portrait and name above the PIN slots.
 Mac profile, parental and Plex Home PINs use four masked slots in one secure
 field. The insertion point blinks inside the active slot. Silo doesn't
 report a PIN length, so its field expands as you type and
@@ -343,16 +345,8 @@ identified movie, show or episode. Movies and shows also support direct MDBList
 Watchlist changes without enabling sync. **Show ratings** uses this profile’s
 selected sources and spoiler settings.
 
-Mac tracker rows and account headers use the services' own icons without
-system tinting: [Trakt](https://avatars.githubusercontent.com/u/5060045?v=4),
-[Simkl](https://simkl.com/apple-touch-icon.png),
-[WeTrakr](https://wetrakr.com/icons/icon-192.png),
-[AniList](https://anilist.co/img/icons/android-chrome-192x192.png),
-[MyAnimeList](https://myanimelist.net/img/common/pwa/mal-icon-192x192.png),
-[Last.fm](https://www.last.fm/static/images/lastfm_avatar_applemusic.b06eb8ad89be.png)
-and [PublicMetaDB](https://publicmetadb.com/favicon.svg) (rasterized at 240 px).
-Simkl's transparent letter sits over white in both appearances. These marks
-belong to their respective owners and identify compatible services.
+Mac tracker rows and account headers use the same [tracker icons](../FeatureSettings/README.md#tracker-icons)
+as Apple TV, iPhone and iPad.
 
 **Use only trackers for watch history** replaces server watch history, not
 the library or the Watchlist. Only matched playable titles can resume.
@@ -401,8 +395,9 @@ hosted tests never construct a CloudKit container.
 **Appearance** stores artwork overrides, card presentation and Circadian Mode
 per profile. **Metadata Providers** controls household provider order, the
 optional Keychain-backed TMDB key and cache budgets. Library artwork remains
-the fallback when an online lookup fails. **App Navigation** changes sidebar
-visibility and order without granting library access. Drag a shortcut by
+the fallback when an online lookup fails. **App Navigation** lets each viewer,
+including Kids and Plex Home viewers, customize their own sidebar without
+changing library access or other profiles. Drag a shortcut by
 its handle to reorder it, or choose **Move Up** or **Move Down** from its
 context menu. Library rows show the server and user only when more than
 one account contributes libraries.
@@ -440,8 +435,17 @@ not an age filter.
 Leaving a protected Kids profile requires the household PIN before the
 destination profile's own lock. Plex Home activation checks the current roster,
 any required Plex PIN and the viewer's grant to each mapped server before
-switching. Cancelling discards the pending approvals. Unresolved identity
-setup remains blocked. Downloads remain unavailable to Kids and restricted Plex
+switching. If Plex confirms a server has no shares for that viewer, Home skips
+its server feeds without blocking other sources or widgets. The viewer keeps
+their cloud watchlist, but that server cannot supply cached Home rows or
+downloads. A failed lookup is not an empty share.
+
+If the saved Plex sign-in is missing or rejected when loading the roster,
+**Sign In Again** reconnects only the original login and server. Linking
+restarts profile verification, including any required PIN. Use **Retry** for a
+temporary connection failure or **Go Online** to leave Offline Mode.
+Cancelling discards the pending approvals. Unresolved identity setup remains
+blocked. Downloads remain unavailable to Kids and restricted Plex
 Home viewers. Other Plex Home viewers need a fresh verified server grant on
 activation, including after relaunch. A saved file cannot bypass a PIN or
 authorize opening an arbitrary local file.
@@ -622,6 +626,10 @@ underlying page without remounting it.
 The window buttons show their colors on hover. Use Filter to the right
 of Search to narrow Discover.
 Drag shortcuts in the sidebar to change their order for the current profile.
+Here and in **Settings > App Navigation**, rows move aside as you drag.
+Supported trackpads give a tick when the insertion position changes.
+Release to save or press Escape to cancel. Music libraries appear as separate
+rows without a section heading and move together. Live TV sources also move together.
 In fullscreen, move the pointer to the top edge to reveal the toolbar.
 Below the sidebar divider, the gear opens Settings (Command-comma) and
 the profile picture opens profile and server actions.
@@ -810,6 +818,8 @@ and its clock subscription. The video timeline and volume use the small
 native slider style. The dock's seek target is 32 points tall; the expanded and video
 timelines keep a 28-point target. Dragging seeks on release. When the timeline has
 focus, arrows and accessibility adjustments move one second at a time.
+Album and playlist headers use the same button styles as the Home hero.
+Play keeps its label when space is tight; Shuffle switches to an icon.
 Each music library opens on **Home**. Recently Played combines songs, albums
 and playlists in listening order, newest first, when the server supplies
 history. Click a song to play it or an album or playlist to browse its tracks.

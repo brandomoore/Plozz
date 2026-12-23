@@ -101,7 +101,7 @@ struct MacBrowser: View {
                 selection = next
             }
         }).macPageSelection(reduceMotion: reduceMotion)
-        let rows = sidebarRows(plan: plan, page: page)
+        let rows = MacNavigationSidebar(library: library, plan: plan, page: page)
             .listStyle(.plain)
             .contentMargins(.top, 0, for: .scrollContent)
             .foregroundStyle(palette.primaryText)
@@ -473,31 +473,85 @@ struct MacBrowser: View {
         .onChange(of: [library.home.visibility.intent.separatesNextUp, library.home.visibility.intent.mergesNextUpRows,
                        library.home.visibility.hideWatchedRecentlyAdded]) { _, _ in library.revision = UUID() }
     }
+}
 
-    private func sidebarRows(plan: MacNavigationPlan, page: Binding<Destination?>) -> some View {
-        let editable = MacNavigationSettings.canEdit(session) && session.library === library
+private struct MacNavigationSidebar: View {
+    let library: MacLibrary
+    let plan: MacNavigationPlan
+    let page: Binding<MacBrowser.Destination?>
+    @Environment(MacSession.self) private var session
+    @State private var reorder = MacNavigationReorder()
+
+    var body: some View {
+        let editable = MacNavigationSettings.canEdit(session) && session.library === library && plan.sections.enabled.count > 1
         return List(selection: page) {
-            ForEach(plan.visible) { item in
-                if item.rows.count > 1 || item.id == NavigationLibraryLayout.musicKey {
+            ForEach(reorder.displayed(plan.visible)) { item in
+                if item.showsHeader {
                     Section {
                         ForEach(item.rows) { row in
-                            MacSidebarRow(item: item, row: row, selected: page.wrappedValue == row.id).tag(row.id)
+                            shortcut(item, row: row, editable: editable)
                         }
-                    } header: { item.title.font(.subheadline.weight(.semibold)).foregroundStyle(.secondary) }
-                    .moveDisabled(!editable || !plan.sections.enabled.contains(item.id))
-                } else if let row = item.rows.first {
-                    MacSidebarRow(item: item, row: row, selected: page.wrappedValue == row.id)
-                        .tag(row.id)
-                        .moveDisabled(!editable || !plan.sections.enabled.contains(item.id))
+                    } header: {
+                        item.title.font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                            .opacity(reorder.lift?.key == item.id ? 0 : 1)
+                    }
+                } else {
+                    ForEach(item.rows) { row in
+                        shortcut(item, row: row, editable: editable)
+                    }
                 }
             }
-            .onMove { offsets, destination in
-                guard MacNavigationSettings.canEdit(session), session.library === library,
-                      library.viewer.navigation === plan.navigation,
-                      MacNavigationPlan(library: library).sections == plan.sections else { return }
-                plan.move(from: offsets, to: min(destination, plan.sections.enabled.count))
-            }
         }
+        .modifier(MacNavigationLift(reorder: reorder, plan: plan) { item in
+            VStack(alignment: .leading, spacing: 0) {
+                if item.showsHeader {
+                    item.title.font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                        .frame(maxHeight: .infinity)
+                }
+                ForEach(item.rows) { row in
+                    MacSidebarLabel(item: item, row: row)
+                        .labelStyle(MacSidebarLabelStyle())
+                        .fontWeight(row.id == page.wrappedValue ? .semibold : .regular)
+                        .padding(.vertical, item.rows.count > 1 ? 4 : 0)
+                        .frame(minHeight: item.rows.count > 1 ? MacPageLayout.sidebarRowHeight + 8 : nil)
+                }
+            }
+        })
+        .onChange(of: editable) { if !editable { reorder.cancel() } }
+    }
+
+    private func shortcut(_ item: MacNavigationPlan.Shortcut, row: MacNavigationPlan.Row, editable: Bool) -> some View {
+        MacSidebarRow(item: item, row: row, selected: page.wrappedValue == row.id, dragging: reorder.lift != nil)
+            .opacity(reorder.lift?.key == item.id ? 0 : 1)
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
+                reorder.sidebarFrames[row.id] = $0
+            }
+            .overlay {
+                if editable && plan.sections.enabled.contains(item.id) {
+                    MacNavigationGrip(reorder: reorder, key: item.id, plan: plan,
+                                      destination: row.id, selection: page) { target in
+                        plan.move(item.id, to: target, session: session, library: library)
+                    }
+                    .padding(.horizontal, -6)
+                }
+            }
+            .tag(row.id)
+            .listRowInsets(.init(top: 2, leading: 6, bottom: 2, trailing: 6))
+            .listRowSeparator(.hidden)
+            .accessibilityActions {
+                if editable, let index = plan.sections.enabled.firstIndex(of: item.id) {
+                    if index > 0 {
+                        Button("Move Up") {
+                            plan.move(item.id, to: plan.sections.enabled[index - 1], session: session, library: library)
+                        }
+                    }
+                    if index + 1 < plan.sections.enabled.count {
+                        Button("Move Down") {
+                            plan.move(item.id, to: plan.sections.enabled[index + 1], session: session, library: library)
+                        }
+                    }
+                }
+            }
     }
 }
 
@@ -505,26 +559,39 @@ private struct MacSidebarRow: View {
     let item: MacNavigationPlan.Shortcut
     let row: MacNavigationPlan.Row
     let selected: Bool
+    let dragging: Bool
     @State private var hovered = false
     @Environment(\.themePalette) private var palette
     @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
-        let opacity = selected ? (hovered ? 0.16 : 0.12) : (hovered ? 0.07 : 0)
+        let highlighted = hovered && !dragging
+        let opacity = selected ? (highlighted ? 0.16 : 0.12) : (highlighted ? 0.07 : 0)
         MacSidebarLabel(item: item, row: row)
+            .labelStyle(MacSidebarLabelStyle())
             .fontWeight(selected ? .semibold : .regular)
             .frame(maxWidth: .infinity, minHeight: MacPageLayout.sidebarRowHeight, alignment: .leading)
+            .padding(.vertical, 2)
             .contentShape(.rect)
             .background {
-                RoundedRectangle(cornerRadius: 7)
+                RoundedRectangle(cornerRadius: 9)
                     .fill(palette.primaryText.opacity(contrast == .increased ? opacity * 1.8 : opacity))
                     .padding(.horizontal, -6)
                 if selected { MacSidebarSelectionStyle() }
             }
             .onHover { hovered = $0 }
-            .listRowInsets(.init(top: 4, leading: 8, bottom: 4, trailing: 8))
-            .listRowSeparator(.hidden)
             .help(row.title ?? item.title)
+    }
+}
+
+private struct MacSidebarLabelStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 7) {
+            configuration.icon.frame(width: 18)
+            configuration.title
+        }
+        .font(.body)
+        .imageScale(.medium)
     }
 }
 

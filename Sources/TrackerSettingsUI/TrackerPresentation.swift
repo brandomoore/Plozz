@@ -1,5 +1,6 @@
 import AniListService
 import CoreModels
+import ImageIO
 import LastFmService
 import MALService
 import MDBListService
@@ -9,9 +10,6 @@ import SwiftUI
 import TrackerRuntime
 import TraktService
 import WetrakrService
-#if os(macOS)
-import AppKit
-#endif
 
 extension SettingsSearchPage {
     package var trackerDescription: LocalizedStringResource? {
@@ -28,15 +26,15 @@ extension SettingsSearchPage {
     }
 }
 
-#if os(macOS)
 package struct TrackerMark: View {
     let page: SettingsSearchPage
     let size: CGFloat
-    private static let marks: [SettingsSearchPage: NSImage] = {
-        var images: [SettingsSearchPage: NSImage] = [:]
-        for page in SettingsSearchPage.trackerPages(weTrakr: true, music: true) {
-            if let url = Bundle.module.url(forResource: "Tracker-\(page.rawValue)", withExtension: "png") {
-                images[page] = NSImage(byReferencing: url)
+    private static let marks: [SettingsSearchPage: CGImage] = {
+        var images: [SettingsSearchPage: CGImage] = [:]
+        for page in SettingsSearchPage.allCases where page.trackerAccount != nil {
+            if let url = Bundle.module.url(forResource: "Tracker-\(page.rawValue)", withExtension: "png"),
+               let source = CGImageSourceCreateWithURL(url as CFURL, nil) {
+                images[page] = CGImageSourceCreateImageAtIndex(source, 0, nil)
             }
         }
         return images
@@ -50,24 +48,21 @@ package struct TrackerMark: View {
     package var body: some View {
         Group {
             if let mark = Self.marks[page] {
-                Image(nsImage: mark)
+                Image(decorative: mark, scale: 1)
                     .renderingMode(.original)
                     .resizable()
                     .interpolation(.high)
                     .scaledToFit()
-                    .background {
-                        // Simkl's touch icon cuts the S out of its dark tile.
-                        if page == .simkl { Color.white.padding(size * 0.1) }
-                    }
             } else {
                 Image(systemName: "link").resizable().scaledToFit().padding(size * 0.23)
+                    .background(.primary.opacity(0.08))
             }
         }
         .frame(width: size, height: size)
+        .clipShape(.rect(cornerRadius: size * 0.24, style: .continuous))
         .accessibilityHidden(true)
     }
 }
-#endif
 
 extension TrackerServices {
     package func rowPhase(for page: SettingsSearchPage) -> TrackerRowPhase {

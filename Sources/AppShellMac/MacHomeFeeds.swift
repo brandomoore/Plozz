@@ -6,6 +6,12 @@ import HeroKit
 import HomeBrowseKit
 import Observation
 
+extension MacLibrary {
+    var serverFeedAccounts: [ResolvedAccount] {
+        customRowAccounts.filter { source($0.account.id)?.hasServerGrant == true }
+    }
+}
+
 /// One activation owns the UI publications. Feed selection, ordering, history
 /// membership and persistence are shared with the other Home surfaces.
 @MainActor @Observable
@@ -142,7 +148,7 @@ final class MacHomeFeeds {
 
     /// The player drawer and unsaved custom rows can request a feed hidden on Home.
     func snapshot(_ kind: HomeRowKind, in root: MacLibrary, visibility: HomeLibraryVisibility) async throws -> FanoutResult<[MediaItem]> {
-        let accounts = root.customRowAccounts
+        let accounts = root.serverFeedAccounts
         let revision = root.revision
         let result = await aggregator([kind], accounts: accounts, viewer: root.viewer)
             .feeds(from: accounts, visibility: visibility)
@@ -172,8 +178,9 @@ final class MacHomeFeeds {
         let tracker = root.playback.trackerWatchHistory.exportScope
         let visibility = root.home.visibility
         let owners = [root] + root.additional
-        let accounts = owners.filter(\.authorized).map(\.resolvedAccount)
-        let completeRoster = accounts.count == owners.count && !root.unavailableSource
+        let authorizedOwners = owners.filter(\.authorized)
+        let completeRoster = authorizedOwners.count == owners.count && !root.unavailableSource
+        let accounts = authorizedOwners.filter(\.hasServerGrant).map(\.resolvedAccount)
         if !completeRoster {
             let allowed = Set(accounts.map(\.account.id))
             for owner in owners where !allowed.contains(owner.account.id) { owner.libraries = [] }
@@ -249,7 +256,7 @@ final class MacHomeFeeds {
         var allowed = Set<String>()
         for owner in [root] + root.additional {
             let key = owner.account.id
-            guard !denied.contains(key), owner.authorized else { owner.libraries = []; continue }
+            guard owner.hasServerGrant, !denied.contains(key), owner.authorized else { owner.libraries = []; continue }
             allowed.insert(key)
             if let libraries = update.inventories[key] {
                 if owner.libraries != libraries { owner.libraries = libraries }

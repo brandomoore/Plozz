@@ -171,8 +171,11 @@ final class MacMediaPolishTests: XCTestCase {
         try await rendered("No Downloads", in: host)
         let offline = try titleOrigin("Downloads")
         try queueClick(window, at: search)
-        try await rendered("Results come from", in: host)
-        for point in [saved, offline, try titleOrigin("Search")] {
+        let searchMessage = try await rendered("Results come from", in: host)
+        let searchPrompt = try await rendered("Search titles", in: host)
+        XCTAssertEqual(searchPrompt.x, searchMessage.x, accuracy: 3)
+        XCTAssertGreaterThan(searchPrompt.y, searchMessage.y)
+        for point in [saved, offline] {
             XCTAssertEqual(point.x, origin.x, accuracy: 3)
             XCTAssertEqual(point.y, origin.y, accuracy: 2)
         }

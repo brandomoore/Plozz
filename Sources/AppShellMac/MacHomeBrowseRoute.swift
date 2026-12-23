@@ -31,7 +31,8 @@ final class MacHomeBrowseRoute: Hashable {
               session.profileID == library.profileID else { return nil }
         let visibility = library.home.visibility
         let owner = row.choice.library?.accountID ?? row.choice.serverRow?.accountID
-        let accounts = library.customRowAccounts.filter { owner == nil || $0.account.id == owner }
+        let sources = row.id == .global(.watchlist) ? library.customRowAccounts : library.serverFeedAccounts
+        let accounts = sources.filter { owner == nil || $0.account.id == owner }
         guard !accounts.isEmpty, visibility.isHomeRowVisible(row.choice) else { return nil }
         if let server = row.choice.serverRow,
            !HomeServerRow.plannedDefinitions(accounts: accounts, visibility: visibility).contains(server) { return nil }
