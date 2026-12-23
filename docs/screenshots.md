@@ -77,9 +77,10 @@ captures the active portrait panel matching the fixture's viewport; this
 doesn't exercise folding or landscape.
 
 For `home-editor-exit`, record the active Duo panel continuously with
-`simctl io recordVideo` during the route. From the first visible frame of
-Home, the posters should extend behind the vertical toolbar without snapping
-wider when the fade ends. The settled screenshot alone cannot show this.
+`simctl io recordVideo` during the route. Follow the first two populated rows:
+posters should keep their size and brightness as the card outlines disappear
+and the rows move into place. The trailing artwork should extend behind the
+vertical toolbar without a final jump. A settled screenshot cannot show this.
 
 For the fastest handoff, reuse **already running** interactive probes on the
 same source. Start them with the recipe's `--fixture` and position each at

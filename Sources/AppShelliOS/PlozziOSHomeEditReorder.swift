@@ -39,21 +39,24 @@ struct HomeEditReorderScroll<Header: View, Card: View>: View {
 
     var body: some View {
         ScrollView {
-            LazyVStack(spacing: 0) {
+            VStack(spacing: 0) {
+                // Keep the header's height while the lazy rows move back to Home.
                 header()
-                ForEach(displayedRows) { row in
-                    ZStack {
-                        if let lift, lift.id == row.id {
-                            Color.clear.frame(height: lift.height)
-                        } else {
-                            card(row, false)
+                LazyVStack(spacing: 0) {
+                    ForEach(displayedRows) { row in
+                        ZStack {
+                            if let lift, lift.id == row.id {
+                                Color.clear.frame(height: lift.height)
+                            } else {
+                                card(row, false)
+                            }
                         }
+                        .modifier(PlozziOSHomeRowAnchor(id: row.id, viewport: viewport))
+                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
+                            geometry.frames[row.id] = $0
+                        }
+                        .onDisappear { geometry.frames[row.id] = nil }
                     }
-                    .modifier(PlozziOSHomeRowAnchor(id: row.id, viewport: viewport))
-                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
-                        geometry.frames[row.id] = $0
-                    }
-                    .onDisappear { geometry.frames[row.id] = nil }
                 }
             }
             .contentShape(Rectangle())

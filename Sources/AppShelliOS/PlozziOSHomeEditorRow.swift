@@ -12,6 +12,7 @@ enum HomeEditCardLayout {
     // Leave space inside the row for the remove button's full hit target.
     static let top = PlozzTheme.Spacing.medium
     static let bottom = gap - top
+    static let previewInset = PlozziOSPageHeaderLayout.horizontalInset + contentInset
 
     static func railInset(featured: Bool, sizeClass: UserInterfaceSizeClass?, metrics: PlozzMetrics) -> CGFloat {
         featured && !metrics.usesDesktopSizing ? PlozziOSPageHeaderLayout.horizontalInset
@@ -55,6 +56,32 @@ struct HomeEditMotion: GeometryEffect {
     }
 }
 
+struct HomeRowMotion: ViewModifier {
+    let id: HomeRowID
+    let namespace: Namespace.ID?
+    let featured: Bool
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.plozzMetrics) private var metrics
+
+    func body(content: Content) -> some View {
+        if let namespace {
+            // Match the rail's origin, not the remove badge or the outer card.
+            let x = HomeEditCardLayout.previewInset - HomeEditCardLayout.railInset(
+                featured: featured, sizeClass: sizeClass, metrics: metrics
+            )
+            let y = HomeEditCardLayout.top + HomeEditCardLayout.contentInset
+            content
+                .padding(.leading, -x)
+                .padding(.top, -y)
+                .matchedGeometryEffect(id: id, in: namespace, properties: .position, anchor: .topLeading)
+                .padding(.leading, x)
+                .padding(.top, y)
+        } else {
+            content
+        }
+    }
+}
+
 struct PlozziOSHomeEditCard<Preview: View, Actions: View>: View {
     let title: Text
     let identifier: String
@@ -83,6 +110,13 @@ struct PlozziOSHomeEditCard<Preview: View, Actions: View>: View {
             .clipped()
             .padding(.trailing, HomeEditCardLayout.contentInset)
             .homeEditCardSurface()
+            .overlay {
+                if moving {
+                    RoundedRectangle(cornerRadius: MobileSettingsMetrics.groupCornerRadius)
+                        .strokeBorder(.primary.opacity(0.14), lineWidth: 1)
+                        .allowsHitTesting(false)
+                }
+            }
             .overlay {
                 Button(action: edit) {
                     Color.clear.contentShape(Rectangle())
@@ -252,13 +286,15 @@ struct PlozziOSHomeRowPreview: View {
     var body: some View {
         Group {
             if let presentation, presentation.showsHomeMedia {
-                // The card supplies its own gutter. Give the rail back its page
-                // inset so it fits the artwork to the actual preview width.
+                // Keep the same poster count and sizes as Home, even when the
+                // card's insets would move the rail across a density breakpoint.
                 let inset = HomeEditCardLayout.railInset(
                     featured: presentation.appearance.style == .featured, sizeClass: sizeClass, metrics: metrics
                 )
                 preview(presentation)
                     .padding(.leading, -inset)
+                    .padding(.trailing, inset - 2 * HomeEditCardLayout.previewInset)
+                    .horizontalEdgeFadeMask(fadeWidth: HomeEditCardLayout.contentInset, leadingStrength: 0)
                     .environment(\.plozzLandscapeTitleLogo, presentation.appearance.titleLogo)
             } else {
                 VStack(alignment: .leading, spacing: PlozzTheme.Spacing.xxSmall) {

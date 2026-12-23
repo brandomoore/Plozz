@@ -325,6 +325,7 @@ struct PlozziOSHomeView: View {
     @State private var releasePositions: [HomeRowID: UpcomingRelease.ID] = [:]
     @State private var editingHomeRow: PlozziOSHomeRowSettingsRoute?
     @State private var homeEditSession: PlozziOSHomeEditSession?
+    @Namespace private var homeRowMotion
     @State private var homeViewport = PlozziOSHomeEditViewport()
     @State private var heroFreshnessRefresh = HeroFreshnessRefreshDriver()
     private let appModel: PlozziOSAppModel
@@ -441,7 +442,7 @@ struct PlozziOSHomeView: View {
     }
 
     private var homeEditAnimation: Animation? {
-        reduceMotion ? nil : .smooth(duration: 0.32)
+        reduceMotion ? nil : .smooth(duration: 0.46)
     }
 
     private var editHomeAction: (() -> Void)? {
@@ -955,6 +956,7 @@ struct PlozziOSHomeView: View {
         let selectedHero = displayHeroItems.first { heroPinnedItemIDs.contains($0.id) } ?? displayHeroItems.first
         let scroll = PlozziOSHomeScrollView(
             heroActive: heroSlotState != .hidden, showsPageActions: usesScrollingPageActions,
+            editViewport: homeViewport,
             mediaOpacity: hasMedia ? contentEntrance.opacity : 1
         ) {
             // Retire a carousel the viewer's own settings just invalidated
@@ -1112,6 +1114,7 @@ struct PlozziOSHomeView: View {
                     }
                 }
                 .environment(\.plozzLandscapeTitleLogo, presentation.appearance.titleLogo)
+                .matchedGeometryEffect(id: presentation.id, in: homeRowMotion, properties: .position, anchor: .topLeading)
                 .modifier(PlozziOSHomeRowAnchor(id: presentation.id, viewport: homeViewport))
                 .mediaItemActionContext(.init(isWatchHistoryRow: presentation.isWatchHistoryRow))
                 .environment(\.homeRowEditAction, {
@@ -1177,27 +1180,26 @@ struct PlozziOSHomeView: View {
                 guard !Task.isCancelled else { return }
                 heroCompletedLoadKey = heroLoadKey
             }
-        // Scale only when entering Edit Home. Scaling the returning feed clips
-        // posters at the Duo toolbar inset until the transform disappears.
         return ZStack(alignment: .top) {
             if let editSession {
                 PlozziOSHomeEditor(
                     session: editSession, appModel: appModel, viewModel: viewModel, content: content,
-                    presentations: presentationRows, heroItem: heroSlotState == .content ? selectedHero : nil
+                    presentations: presentationRows, heroItem: heroSlotState == .content ? selectedHero : nil,
+                    rowMotion: homeRowMotion
                 ) { row in
                     homeViewport.restore(row)
                     homeEditSession = nil
                 }
                 .id(ObjectIdentifier(visibility))
-                .transition(.asymmetric(
-                    insertion: .scale(scale: 1.08, anchor: .top).combined(with: .opacity),
-                    removal: .opacity
-                ))
+                .zIndex(1)
+                .transition(.opacity)
             } else {
                 feed
                     .transition(.asymmetric(
-                        insertion: .opacity,
-                        removal: .scale(scale: 0.92, anchor: .top).combined(with: .opacity)
+                        // The opaque editor cards keep matched artwork visible
+                        // while the newly exposed trailing edge comes into view.
+                        insertion: .opacity.animation(reduceMotion ? nil : .easeOut(duration: 0.16)),
+                        removal: .opacity.animation(reduceMotion ? nil : .easeIn(duration: 0.4))
                     ))
             }
         }

@@ -19,7 +19,7 @@ struct FeatureShot: View {
         #if os(iOS)
         case "view.home-editor":
             ready(TabView {
-                Tab("Home", systemImage: "house") { DenseHomeScrollFixture() }
+                Tab("Home", systemImage: "house") { DenseHomeScrollFixture(populatedRowsFirst: true) }
                 Tab("Search", systemImage: "magnifyingglass", role: .search) { EmptyView() }
             })
         case "view.downloads":

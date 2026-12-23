@@ -107,6 +107,7 @@ struct PlozziOSHomeEditor: View {
     let content: HomeViewModel.Content
     let presentations: [HomePresentationRow]
     let heroItem: MediaItem?
+    var rowMotion: Namespace.ID? = nil
     let done: (HomeRowID?) -> Void
 
     private enum Sheet: Hashable, Identifiable {
@@ -125,6 +126,7 @@ struct PlozziOSHomeEditor: View {
     }
 
     @Environment(\.themePalette) private var palette
+    @Environment(\.plozziOSUsesVerticalToolbar) private var usesVerticalToolbar
     @Environment(\.plozzMetrics) private var metrics
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -196,9 +198,17 @@ struct PlozziOSHomeEditor: View {
             ToolbarItem(placement: .topBarLeading) {
                 let hasExisting = !rows.sections.disabled.isEmpty || session.isEntering || inventory.isLoading
                     || !inventory.libraryFailures.isEmpty || !inventory.serverFailures.isEmpty
-                let addLabel = HStack(spacing: 6) {
-                    Image(systemName: "plus").accessibilityHidden(true)
-                    Text("Add row")
+                // A horizontal Add button creates a second toolbar on Duo. Its
+                // top inset vanishes before the rows can animate back to Home.
+                let addLabel = Group {
+                    if usesVerticalToolbar {
+                        Label("Add row", systemImage: "plus").labelStyle(.iconOnly)
+                    } else {
+                        HStack(spacing: 6) {
+                            Image(systemName: "plus").accessibilityHidden(true)
+                            Text("Add row")
+                        }
+                    }
                 }
                 .font(.body.weight(.medium))
                 Group {
@@ -226,6 +236,7 @@ struct PlozziOSHomeEditor: View {
                 }
                 .accessibilityIdentifier("home-edit-add")
             }
+            .plozziOSPageActions()
             ToolbarItem(placement: .topBarTrailing) {
                 Button("Home options", systemImage: "slider.horizontal.3") { sheet = .options }
                     .accessibilityIdentifier("home-edit-options")
@@ -422,6 +433,10 @@ struct PlozziOSHomeEditor: View {
                     }
                 }
             }
+            .modifier(HomeRowMotion(
+                id: choice.id, namespace: !lifted && presentation?.showsHomeMedia == true ? rowMotion : nil,
+                featured: presentation?.appearance.style == .featured
+            ))
             .onGeometryChange(for: CGRect?.self) { geometry in
                 arriving ? geometry.frame(in: .global) : nil
             } action: { frame in

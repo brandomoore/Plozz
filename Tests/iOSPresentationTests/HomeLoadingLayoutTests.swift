@@ -752,6 +752,38 @@ final class HomeLoadingLayoutTests: XCTestCase {
         }
     }
 
+    func testEditHomeKeepsThePaintedPosterWidthAcrossThePhoneBreakpoint() async throws {
+        let fixture = try Fixture()
+        let (items, cleanup) = try cachedRailPosters()
+        defer { cleanup(); fixture.close() }
+        let model = HomeViewModel(accounts: [], profileNamespace: fixture.profileID)
+        defer { model.invalidate() }
+        let choice = try XCTUnwrap(HomeRowChoice.shared.first { $0.id == .global(.watchlist) })
+        let row = HomePresentationRow(choice: choice, source: .home(HomeRow(kind: .watchlist, items: items)))
+        for width: CGFloat in [390, 430] {
+            var widths: [CGFloat] = []
+            for editing in [false, true] {
+                fixture.mount(ScrollView {
+                    if editing {
+                        PlozziOSHomeEditCard(title: choice.displayName, identifier: "watchlist", moving: false) {
+                        } remove: {} preview: { heading in
+                            PlozziOSHomeRowPreview(
+                                title: heading, presentation: row, emptyMessage: nil, appModel: fixture.app, viewModel: model
+                            )
+                        } actions: { EmptyView() }
+                    } else {
+                        PlozziOSHomeMediaRail(title: choice.displayName, items: items, style: .poster, appModel: fixture.app)
+                    }
+                }.environment(\.plozzArtworkSettings, ArtworkSettings(preference: .library)), width: width)
+                try await fixture.settle()
+                let runs = try blueArtworkRuns(in: renderedImage(fixture.window), y: 140)
+                let first = try XCTUnwrap(runs.first)
+                widths.append(first.upperBound - first.lowerBound)
+            }
+            XCTAssertEqual(widths[0], widths[1], accuracy: 1, "Editing resized the first poster at \(width) pt.")
+        }
+    }
+
     func testRenderedTouchHomeArtworkWidthsAndPeeks() async throws {
         enum Rail { case poster, episode, series, release }
         let fixture = try Fixture()
