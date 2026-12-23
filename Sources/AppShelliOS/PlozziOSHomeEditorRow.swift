@@ -58,6 +58,46 @@ struct HomeEditMotion: GeometryEffect {
 
 extension EnvironmentValues {
     @Entry var usesHomeRailWidth = false
+    @Entry var homeHeroMotion: Namespace.ID?
+}
+
+enum HomeHeroPart: Hashable {
+    case artwork, title
+}
+
+struct HomeHeroMatch: ViewModifier {
+    @Environment(\.homeHeroMotion) private var namespace
+    let part: HomeHeroPart
+    var destination = false
+
+    func body(content: Content) -> some View {
+        if let namespace {
+            if destination {
+                // Only move the preview. Moving the live logo too doubles it during the handoff.
+                content.background {
+                    Color.clear.matchedGeometryEffect(id: part, in: namespace, properties: .position)
+                }
+            } else {
+                content.matchedGeometryEffect(
+                    id: part, in: namespace, properties: .position,
+                    anchor: part == .artwork ? .topLeading : .center
+                )
+            }
+        } else {
+            content
+        }
+    }
+}
+
+struct HomeEditorChrome: ViewModifier {
+    @Environment(\.usesHomeRailWidth) private var expanded
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content.animation(reduceMotion ? nil : .easeOut(duration: 0.12)) {
+            $0.opacity(expanded ? 0 : 1)
+        }
+    }
 }
 
 struct HomeEditorTransition: Transition {
@@ -104,7 +144,7 @@ struct HomeRowMotion: ViewModifier {
                 .padding(.leading, x)
                 .padding(.top, y)
         } else {
-            content
+            content.modifier(HomeEditorChrome())
         }
     }
 }
@@ -116,6 +156,7 @@ struct PlozziOSHomeEditCard<Preview: View, Actions: View>: View {
     var pinned = false
     var rotating = false
     var emptyMessage: Text?
+    var clipsPreview = true
     let edit: () -> Void
     let remove: () -> Void
     @ViewBuilder let preview: (Text) -> Preview
@@ -129,18 +170,24 @@ struct PlozziOSHomeEditCard<Preview: View, Actions: View>: View {
         let side = PlozziOSPageHeaderLayout.actionDiameter
         let animates = moving && !reduceMotion && scenePhase == .active
         let shape = RoundedRectangle(cornerRadius: MobileSettingsMetrics.groupCornerRadius)
-        preview(heading)
+        let card = preview(heading)
             .homePreviewPresentation(isShowcase: false)
             .allowsHitTesting(false)
             .accessibilityHidden(true)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(HomeEditCardLayout.contentInset)
-            .clipShape(shape)
-            .homeEditCardSurface()
+        Group {
+            if clipsPreview { card.clipShape(shape) }
+            else { card }
+        }
+            .background {
+                Color.clear.homeEditCardSurface().modifier(HomeEditorChrome())
+            }
             .overlay {
                 if moving {
                     shape.strokeBorder(.primary.opacity(0.14), lineWidth: 1)
                         .allowsHitTesting(false)
+                        .modifier(HomeEditorChrome())
                 }
             }
             .overlay {
@@ -166,6 +213,7 @@ struct PlozziOSHomeEditCard<Preview: View, Actions: View>: View {
                 .accessibilityLabel(Text("Remove \(title) from Home"))
                 .accessibilityIdentifier("home-remove-\(identifier)")
                 .padding([.leading, .top], -HomeEditCardLayout.top)
+                .modifier(HomeEditorChrome())
             }
             .modifier(HomeEditJiggle(active: animates, identifier: identifier))
             .padding(.horizontal, PlozziOSPageHeaderLayout.horizontalInset)
@@ -286,11 +334,11 @@ struct PlozziOSHomeHeroPreview: View {
                 .font(PlozziOSMediaRailLayout.headingFont)
                 .plozzForeground(.primary)
                 .frame(minHeight: item == nil ? MobileSettingsMetrics.rowMinHeight : nil)
+                .modifier(HomeEditorChrome())
             if let item {
                 PlozziOSHomeHeroStill(item: item, spoilers: spoilers)
                     .id(item.stablePresentationID)
                     .environment(\.plozzArtworkArea, .home)
-                    .clipShape(RoundedRectangle(cornerRadius: metrics.borderlessLandscapeCornerRadius))
             }
         }
     }

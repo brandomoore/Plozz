@@ -66,11 +66,17 @@ final class HomeScrollGestureTests: XCTestCase {
         XCTAssertTrue(hero.wait(for: \.isHittable, toEqual: true, timeout: 8))
         XCTAssertFalse(app.buttons["home-hero-play"].exists)
         XCTAssertFalse(app.buttons["home-hero-artwork-detail"].exists)
-        checkMinuteHero(app, minimumSpan: 0.7)
+        // The vertical toolbar is outside the card, but inside the app screenshot.
+        let previewSpan = 0.85 * hero.frame.width / app.frame.width
+        let previewRows = checkMinuteHero(app, minimumSpan: previewSpan)
         tap("home-edit-done")
         let original = app.buttons["home-hero-artwork-detail"].firstMatch
         XCTAssertTrue(original.wait(for: \.isHittable, toEqual: true, timeout: 8))
         XCTAssertEqual(original.value as? String, "Striped Horizon")
+        if app.frame.height > app.frame.width {
+            let homeRows = checkMinuteHero(app, minimumSpan: 0.7)
+            XCTAssertGreaterThan(homeRows, previewRows, "Done should expand the painted preview into the Home hero")
+        }
     }
 
     func testEditHomeAddsCustomAndExistingRowsFromLeadingToolbarMenu() {
@@ -483,11 +489,15 @@ final class HomeScrollGestureTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(overlaps, 2, "Require multiple independent in-motion row AND artwork deliveries")
     }
 
-    private func checkMinuteHero(_ app: XCUIApplication, minimumSpan: Double = 0) {
+    @discardableResult
+    private func checkMinuteHero(_ app: XCUIApplication, minimumSpan: Double = 0) -> Int {
         let shot = app.screenshot(), w = 96, h = 144
         let a = XCTAttachment(screenshot: shot)
         a.name = "minute-painted-hero"; a.lifetime = .keepAlways; add(a)
-        guard let image = shot.image.cgImage else { return XCTFail("No hero screenshot") }
+        guard let image = shot.image.cgImage else {
+            XCTFail("No hero screenshot")
+            return 0
+        }
         var rgba = [UInt8](repeating: 0, count: w*h*4)
         let matches = rgba.withUnsafeMutableBytes { raw -> Int in
             guard let c = CGContext(data: raw.baseAddress, width: w, height: h, bitsPerComponent: 8,
@@ -514,6 +524,7 @@ final class HomeScrollGestureTests: XCTestCase {
             }.count
         }
         XCTAssertGreaterThan(matches, 8, "Shipping hero did not paint the local striped backdrop")
+        return matches
     }
 
     private func snapshot(_ inspect: XCUIElement) -> [String: Int] {

@@ -392,9 +392,10 @@ struct PlozziOSHomeEditor: View {
                 .padding(.horizontal, PlozziOSPageHeaderLayout.horizontalInset)
                 .padding(.top, HomeEditCardLayout.gap)
                 .padding(.bottom, HomeEditCardLayout.bottom)
+                .modifier(HomeEditorChrome())
             }
             if hero.settings.isEnabled {
-                PlozziOSHomeEditCard(title: Text("Hero"), identifier: "hero", moving: false) {
+                PlozziOSHomeEditCard(title: Text("Hero"), identifier: "hero", moving: false, clipsPreview: false) {
                     sheet = .hero
                 } remove: {
                     hero.settings.isEnabled = false

@@ -1556,9 +1556,21 @@ private struct PlozziOSHeroBackdrop: View {
 
 /// The editor shows the current Home slide, without carousel, playback or action controls.
 struct PlozziOSHomeHeroStill: View {
+    static func previewHeight(for sizeClass: UserInterfaceSizeClass?) -> CGFloat {
+        sizeClass == .compact ? 240 : 280
+    }
+
     let item: MediaItem
     let spoilers: SpoilerSettings
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.usesHomeRailWidth) private var expanding
+    @Environment(\.homeHeroMotion) private var motion
+    @Environment(\.plozzMetrics) private var metrics
+    @Environment(\.homeRailToolbarInset) private var toolbarInset
+    @Environment(\.plozziOSHeroContainerHeight) private var containerHeight
+    @Environment(\.plozziOSUsesVerticalToolbar) private var usesVerticalToolbar
+    @Environment(\.plozziOSIsRunningOnMac) private var isRunningOnMac
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.locale) private var locale
     @Environment(HeroTrailerController.self) private var trailerController
     @Environment(PlozziOSAppModel.self) private var appModel
@@ -1574,7 +1586,12 @@ struct PlozziOSHomeHeroStill: View {
         let item = subject
         let presentation = HeroPresentation(item: item, artworkStyle: style, surface: .home)
         let settings = appModel.settings.hero.settings
-        let height: CGFloat = style == .compactPortrait ? 240 : 280
+        let expanded = expanding && motion != nil
+        let extendsArtwork = PlozziOSHeroMetrics.extendsArtwork(style: style, surfaceRole: .home)
+        let height = expanded ? PlozziOSHeroMetrics.height(
+            style: style, surfaceRole: .home, dynamicTypeSize: dynamicTypeSize,
+            containerHeight: containerHeight, isRunningOnMac: isRunningOnMac, usesVerticalToolbar: usesVerticalToolbar
+        ) : Self.previewHeight(for: sizeClass)
         ZStack {
             if !spoilers.shouldHideThumbnail(for: item) {
                 PlozziOSHeroBackdrop(
@@ -1586,8 +1603,19 @@ struct PlozziOSHomeHeroStill: View {
                     },
                     sharedResolutionIdentity: nil, style: style, itemID: item.id, height: height,
                     showsScrim: true, showsTrailer: false, appliesFadeMask: false,
+                    extendsArtwork: extendsArtwork,
                     ignoresHorizontalSafeArea: false, surfaceRole: .home, trailerController: trailerController
                 )
+                .mask {
+                    PlozziOSHeroFadeMask(extendsArtwork: extendsArtwork, upwardExtension: 0.20)
+                        .background(Color.white.opacity(expanded ? 0 : 1))
+                }
+                .frame(height: height)
+                .clipShape(RoundedRectangle(cornerRadius: expanded ? 0 : metrics.borderlessLandscapeCornerRadius))
+                .modifier(HomeHeroMatch(part: .artwork))
+                .padding(.horizontal, expanded ? -HomeEditCardLayout.previewInset : 0)
+                .padding(.trailing, expanded ? -toolbarInset : 0)
+                .frame(height: Self.previewHeight(for: sizeClass), alignment: .top)
             }
             PlozziOSHeroMetadata(
                 presentation: presentation, style: style, mode: .home,
@@ -1597,9 +1625,11 @@ struct PlozziOSHomeHeroStill: View {
             .environment(\.plozziOSHeroLogoSize, settings.logoSize)
             .multilineTextAlignment(style == .compactPortrait ? .center : .leading)
             .plozziOSHeroForegroundPlacement(style: style, logoSize: settings.logoSize)
+            .padding(.horizontal, expanded ? -HomeEditCardLayout.previewInset : 0)
+            .padding(.trailing, expanded ? -toolbarInset : 0)
         }
         .frame(maxWidth: .infinity)
-        .frame(height: height)
+        .frame(height: Self.previewHeight(for: sizeClass))
         .heroArtworkSource(id: item.id)
         .heroArtworkScope()
     }
@@ -3312,6 +3342,7 @@ struct PlozziOSHeroMetadata: View {
                             .lineLimit(2)
                     }
                     .accessibilityLabel(Text(titlePresentation.title))
+                    .modifier(HomeHeroMatch(part: .title, destination: content != .identity))
                     .accessibilityAddTraits(.isHeader)
                     .onPreferenceChange(SettledDetailTitleID.self) { settledTitleID = $0 }
                 }

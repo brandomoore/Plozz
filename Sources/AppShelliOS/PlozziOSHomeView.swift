@@ -954,6 +954,7 @@ struct PlozziOSHomeView: View {
         )
         let hasMedia = heroSlotState == .content || presentationRows.contains(where: \.showsHomeMedia)
         let selectedHero = displayHeroItems.first { heroPinnedItemIDs.contains($0.id) } ?? displayHeroItems.first
+        let heroMotion = reduceMotion || heroSlotState != .content ? nil : homeRowMotion
         let scroll = PlozziOSHomeScrollView(
             heroActive: heroSlotState != .hidden, showsPageActions: usesScrollingPageActions,
             editViewport: homeViewport,
@@ -1011,6 +1012,8 @@ struct PlozziOSHomeView: View {
                     pullModel: heroPullModel
                 )
                 .environment(\.plozzArtworkArea, .home)
+                .background { Color.clear.modifier(HomeHeroMatch(part: .artwork)) }
+                .environment(\.homeHeroMotion, heroMotion)
                 // Warm every slide's logo as soon as the carousel exists.
                 //
                 // `HeroLogoArtwork` shows the styled title while the logo
@@ -1191,6 +1194,7 @@ struct PlozziOSHomeView: View {
                     homeEditSession = nil
                 }
                 .id(ObjectIdentifier(visibility))
+                .environment(\.homeHeroMotion, heroMotion)
                 .zIndex(1)
                 .transition(HomeEditorTransition(reduceMotion: reduceMotion))
             } else {
