@@ -347,7 +347,7 @@ let package = Package(
         .target(
             name: "AppShellMac",
             dependencies: [
-                "CoreModels", "CoreNetworking", "FeatureAuthCore", "ProviderJellyfin", "ProviderPlex", "ProviderSilo",
+                "CoreModels", "CoreNetworking", "CrashReporting", "FeatureAuthCore", "ProviderJellyfin", "ProviderPlex", "ProviderSilo",
                 "MediaTransportCore", "EnginePlozzigenMac", "ProviderSubsonic", "MediaDownloads", "DownloadRuntime", "CoreSecureStore",
                 "ProviderIPTV", "IPTVGuideRuntime", "ProviderShare", "FeatureShareOnboarding", "ShareRuntimeCore",
                 "SharedRendering", "FeatureDiscoveryCore", "FeatureLiveTVCore", "FeatureSearchCore", "HeroKit", "MetadataKit",

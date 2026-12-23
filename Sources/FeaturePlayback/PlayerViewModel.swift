@@ -1591,11 +1591,8 @@ public final class PlayerViewModel {
 
             var request = resolved.request
             if isCinemaPreview {
-                request.suppressOrdinaryWatchReporting = true
-                request.item.isExtra = true
-                request.item.isTrailer = cinemaSession?.current?.isTrailer == true
-                request.chapters = []
-                request.startPosition = resumeOverride ?? startPositionOverride ?? 0
+                request.configureCinemaPreview(isTrailer: cinemaSession?.current?.isTrailer == true,
+                                               startPosition: resumeOverride ?? startPositionOverride ?? 0)
             }
             if let history = provider.trackerWatchHistory, history.enabled, !request.suppressOrdinaryWatchReporting {
                 request.item = history.project(request.item)

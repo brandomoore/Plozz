@@ -2,6 +2,7 @@
 import AppKit
 import CoreModels
 import CoreNetworking
+import CrashReporting
 import SharedRendering
 import SwiftUI
 
@@ -50,19 +51,20 @@ struct MacLanguagePicker: View {
 }
 
 struct MacSupportSettings: View {
-    let notes: ReleaseNotesModel
-    static let searchEntries: [SettingsSearchEntry] = [
+    @Environment(MacSession.self) private var session
+    static let helpEntries: [SettingsSearchEntry] = [
         .init("report-a-problem", page: .diagnostics, title: "Report a Problem", keywords: "bug GitHub issue"),
         .init("send-feedback", page: .diagnostics, title: "Send Feedback", keywords: "contact email"),
-        .init("discord", page: .diagnostics, title: "Join Discord", keywords: "community support"),
+        .init("discord", page: .diagnostics, title: "Join Discord", keywords: "community support")
+    ]
+    static let searchEntries: [SettingsSearchEntry] = [
+        .init("send-diagnostics", page: .diagnostics, title: "Send Diagnostics", keywords: "Report code",
+              preferredQueries: ["Report code"]),
         .init("recent-activity", page: .diagnostics, title: "Recent Activity", keywords: "diagnostics logs copy troubleshooting"),
         .init("mac-playback-diagnostics-overlay", page: .diagnostics, title: "Playback Diagnostics Overlay",
               keywords: "video codec bitrate buffer dropped frames memory stats"),
         .init("mac-home-performance-overlay", page: .diagnostics, title: "Home Performance Overlay",
-              keywords: "diagnostics FPS hitches thermal memory stats"),
-        .init("release-notes", page: .releaseNotes, title: "Release Notes", keywords: "updates changes version"),
-        .init("attributions", page: .diagnostics, title: "Attributions", keywords: "credits licenses open source acknowledgments"),
-        .init("privacy-policy", page: .diagnostics, title: "Privacy Policy", keywords: "data protection")
+              keywords: "diagnostics FPS hitches thermal memory stats")
     ]
 
     // Never put a diagnostic payload into a browser URL or an email draft.
@@ -70,11 +72,8 @@ struct MacSupportSettings: View {
     static let feedbackURL = URL(string: "mailto:hello@plozz.app?subject=Plozz%20Feedback")
 
     @State private var showingActivity = false
-    @State private var showingNotes = false
-    @State private var showingAttributions = false
 
     var body: some View {
-        let version = AppVersionIdentity.current
         Form {
             MacSettingsSection(title: "Get Help", systemImage: "questionmark.circle") {
                 Link("Report a Problem", destination: Self.reportURL).macSetting("report-a-problem")
@@ -83,28 +82,200 @@ struct MacSupportSettings: View {
                 }
                 Link("Join Discord", destination: AppLinks.discord).macSetting("discord")
             }
-            MacSettingsSection(title: "Diagnostics", systemImage: "ladybug") {
-                MacDiagnosticControls()
-                LabeledContent("Version") { Text(verbatim: version.displayVersion) }
-                LabeledContent("Build") { Text(verbatim: version.displayBuild) }
-                Button("Recent Activity") { showingActivity = true }
-                    .macSetting("recent-activity")
+            if session.canShareDiagnostics {
+                MacDiagnosticSubmission(session: session, configured: session.crashReporter.isConfigured) { note in
+                    session.applyDiagnosticSharing()
+                    return await CrashDiagnostics.send(note: note)
+                }
+                MacSettingsSection(title: "Diagnostics", systemImage: "ladybug") {
+                    MacDiagnosticControls()
+                    Button("Recent Activity") { showingActivity = true }
+                        .macSetting("recent-activity")
+                }
             }
-            MacSettingsSection(title: "About", systemImage: "info.circle") {
+        }
+        .sheet(isPresented: $showingActivity) { MacRecentActivity() }
+    }
+}
+
+struct MacAboutSettings: View {
+    @Environment(MacSession.self) private var session
+    let notes: ReleaseNotesModel
+    static let searchEntries: [SettingsSearchEntry] = [
+        .init("mac-about", page: .releaseNotes, title: "About", keywords: "Version", preferredQueries: ["Build"]),
+        .init("release-notes", page: .releaseNotes, title: "Release Notes", keywords: "updates changes version"),
+        .init("attributions", page: .diagnostics, title: "Attributions", keywords: "credits licenses open source acknowledgments"),
+        .init("privacy-policy", page: .diagnostics, title: "Privacy Policy", keywords: "data protection")
+    ]
+    @State private var showingNotes = false
+    @State private var showingAttributions = false
+
+    var body: some View {
+        let version = AppVersionIdentity.current
+        Form {
+            Section {
+                LabeledContent("Version") { Text(verbatim: version.displayVersion).textSelection(.enabled) }
+                    .macSetting("mac-about")
+                LabeledContent("Build") { Text(verbatim: version.displayBuild).textSelection(.enabled) }
+            }
+            Section {
                 Button("Release Notes") { showingNotes = true }
                     .macSetting("release-notes")
-                Toggle("Show release notes on startup", isOn: Binding(
-                    get: { notes.showsOnStartup }, set: notes.setShowsOnStartup
-                ))
-                .macSetting("release-notes-startup")
+                if session.canManageProfiles {
+                    Toggle("Show release notes on startup", isOn: Binding(
+                        get: { notes.showsOnStartup }, set: notes.setShowsOnStartup
+                    ))
+                    .toggleStyle(MacSettingsSwitchStyle())
+                    .macSetting("release-notes-startup")
+                }
                 Button("Attributions") { showingAttributions = true }
                     .macSetting("attributions")
                 Link("Privacy Policy", destination: AppLinks.privacyPolicy).macSetting("privacy-policy")
             }
         }
-        .sheet(isPresented: $showingActivity) { MacRecentActivity() }
         .sheet(isPresented: $showingNotes) { MacReleaseNotes(model: notes) }
         .sheet(isPresented: $showingAttributions) { MacAttributions() }
+    }
+}
+
+extension MacSession {
+    struct DiagnosticContext: Equatable {
+        let enabled: Bool
+        let providers: [String]
+    }
+
+    var canShareDiagnostics: Bool {
+        canManageProfiles && activeProfile?.isKids == false && viewer?.profileID == profileID
+    }
+
+    var diagnosticContext: DiagnosticContext {
+        let enabled = diagnosticSharing.isEnabled && canShareDiagnostics && !offlineMode
+        return DiagnosticContext(enabled: enabled, providers: enabled ? Set(accounts.map(\.server.provider.displayName)).sorted() : [])
+    }
+
+    func applyDiagnosticSharing() {
+        let context = diagnosticContext
+        let version = AppVersionIdentity.current
+        crashReporter.apply(enabled: context.enabled, context: .make(
+            bundleIdentifier: Bundle.main.bundleIdentifier ?? "com.thatcube.Plozz",
+            version: version.marketingVersion, build: version.build, providers: context.providers,
+            environment: AppReleaseChannel.current.crashReportEnvironment
+        ))
+    }
+}
+
+struct MacDiagnosticSubmission: View {
+    let session: MacSession
+    let configured: Bool
+    let submit: @MainActor (String) async -> DiagnosticSubmission
+    @State private var consent = false
+    @State private var message = ""
+    @State private var sending = false
+    @State private var result: DiagnosticSubmission?
+
+    var body: some View {
+        let note = CrashDiagnostics.normalizedNote(message)
+        MacSettingsSection(title: "Send Diagnostics", systemImage: "paperplane") {
+            Toggle(isOn: Binding(get: { session.diagnosticSharing.isEnabled }, set: { enabled in
+                if enabled { consent = true } else { setSharing(false) }
+            })) { Text(SettingsCopy.shareDiagnostics) }
+            .disabled(!configured)
+            .macSetting("diagnostic-sharing")
+            .alert(Text(SettingsCopy.shareDiagnostics), isPresented: $consent) {
+                Button { setSharing(true) } label: { Text(SettingsCopy.enableDiagnosticSharing) }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text(SettingsCopy.automaticDiagnostics) + Text(verbatim: "\n\n") + Text(SettingsCopy.automaticDiagnosticsExclusions)
+            }
+            if !configured {
+                Text(SettingsCopy.diagnosticSharingUnavailable)
+            } else if session.offlineMode {
+                Text("Offline Mode")
+            } else {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(SettingsCopy.diagnosticsMessage)
+                    TextField(text: $message, prompt: Text(SettingsCopy.diagnosticsPrompt), axis: .vertical) {
+                        Text(SettingsCopy.diagnosticsMessage)
+                    }
+                    .labelsHidden()
+                    .textFieldStyle(.roundedBorder)
+                    .lineLimit(2...4)
+                    .disabled(sending)
+                    .onChange(of: message) { if !message.isEmpty { result = nil } }
+                    if !message.isEmpty, note == nil { Text(SettingsCopy.diagnosticsDescriptionRequired) }
+                }
+                .padding(.vertical, 4)
+                HStack {
+                    Text(SettingsCopy.manualDiagnostics).font(.callout).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer()
+                    Button {
+                        guard let note, !sending, session.diagnosticContext.enabled, let viewer = session.viewer else { return }
+                        sending = true
+                        result = nil
+                        Task {
+                            defer { sending = false }
+                            guard session.viewer === viewer, session.diagnosticContext.enabled else { return }
+                            let delivery = await submit(note)
+                            guard session.viewer === viewer, session.diagnosticContext.enabled else { return }
+                            if delivery.isSent { message = "" }
+                            result = delivery
+                        }
+                    } label: {
+                        if sending { ProgressView().controlSize(.small) }
+                        else { Text("Send") }
+                    }
+                    .disabled(sending || note == nil || !session.diagnosticContext.enabled)
+                }
+                if !session.diagnosticSharing.isEnabled {
+                    Text(SettingsCopy.diagnosticSharingRequired).foregroundStyle(.secondary)
+                } else if let result {
+                    MacDiagnosticResult(result: result)
+                }
+            }
+        }
+        .macSetting("send-diagnostics")
+        .onChange(of: session.diagnosticContext.enabled) { result = nil }
+    }
+
+    private func setSharing(_ enabled: Bool) {
+        guard session.canShareDiagnostics, session.crashReporter.isConfigured else { return }
+        session.diagnosticSharing.isEnabled = enabled
+        session.applyDiagnosticSharing()
+    }
+}
+
+struct MacDiagnosticResult: View {
+    let result: DiagnosticSubmission
+    @State private var copied = false
+
+    var body: some View {
+        switch result {
+        case .failed:
+            Text(SettingsCopy.diagnosticSubmissionFailed)
+        case .sent(let reference), .unconfirmed(let reference), .reportWithoutMessage(let reference):
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Text("Report code")
+                    Text(verbatim: reference.code).font(.title2.monospaced().weight(.semibold))
+                        .textSelection(.enabled).speechSpellsOutCharacters()
+                    Spacer()
+                    Button {
+                        NSPasteboard.general.prepareForNewContents(with: .currentHostOnly)
+                        copied = NSPasteboard.general.setString(reference.code, forType: .string)
+                    } label: { Text(copied ? "Copied" : "Copy code") }
+                }
+                if case .unconfirmed = result {
+                    Text("Couldn’t confirm delivery. Check your connection and try again.")
+                } else if case .reportWithoutMessage = result {
+                    Text("Diagnostics arrived, but your message wasn’t confirmed. Try again.")
+                } else {
+                    Text("Include this code in your bug report.")
+                }
+                Link("Create bug report on GitHub", destination: reference.issueDraftURL)
+            }
+            .padding(.vertical, 6)
+        }
     }
 }
 

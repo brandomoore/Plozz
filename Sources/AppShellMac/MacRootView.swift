@@ -4,6 +4,7 @@ import CloudSyncRuntime
 import CoreModels
 import CoreNetworking
 import CoreSecureStore
+import CrashReporting
 import DownloadRuntime
 import EnginePlozzigenMac
 import FeatureAuthCore
@@ -814,6 +815,8 @@ public final class MacSession {
     let voice = MacVoiceRequests()
     let setupInvitations = MacSetupInvitations()
     @ObservationIgnored lazy var releaseNotes = ReleaseNotesModel.shared
+    let diagnosticSharing: CrashReportingSettingsModel
+    let crashReporter = CrashReportingController()
     let homeWidgets: HomeWidgetPublisher
     let downloadNotifications: DownloadNotificationNavigation
     @ObservationIgnored var downloadNotificationGeneration: UUID?
@@ -1016,6 +1019,7 @@ public final class MacSession {
          metadata: MacMetadataRuntime? = nil, discovery: MacDiscovery.Configuration? = nil,
          downloadNotifications: DownloadNotificationNavigation? = nil, homeWidgetStore: HomeWidgetStore? = nil) {
         homeWidgets = HomeWidgetPublisher(store: homeWidgetStore)
+        diagnosticSharing = CrashReportingSettingsModel(store: CrashReportingSettingsStore(defaults: defaults))
         self.downloadNotifications = downloadNotifications ?? DownloadNotificationNavigation()
         self.metadata = metadata ?? MacMetadataRuntime(defaults: defaults)
         discoveryConfiguration = discovery
@@ -2858,6 +2862,7 @@ public struct MacRootView: View {
         content.task(id: session.player == nil) {
             if session.player == nil { session.restore() }
         }
+        .onChange(of: session.diagnosticContext, initial: true) { session.applyDiagnosticSharing() }
         .task(id: MacProfilePortraits.Scope(session)) {
             await session.portraits.load(session)
         }
@@ -3330,12 +3335,13 @@ public struct MacPlaybackSettings: View {
         case general
         case appearance, libraries, playback, subtitles, trackers, trailersAndMusic, liveTV, downloads
         case navigation, ratingsAndSpoilers, editHome, libraryPresentation, detail, musicPlayer
-        case profiles, sync, language, metadata, support, seerr
+        case profiles, sync, language, metadata, support, about, seerr
 
         var title: Text {
             switch self {
             case .general: Text("General")
             case .support: Text("Help & Diagnostics")
+            case .about: Text("About")
             case .metadata: Text("Metadata Providers")
             case .libraryPresentation: Text(SettingsCopy.libraries)
             case .musicPlayer: Text("Music player")
@@ -3349,6 +3355,7 @@ public struct MacPlaybackSettings: View {
             switch self {
             case .general: "gearshape"
             case .support: "questionmark.circle"
+            case .about: "info.circle"
             case .metadata: SettingsSearchPage.metadata.symbol
             case .libraryPresentation: "books.vertical"
             case .musicPlayer: "music.note"
@@ -3382,7 +3389,7 @@ public struct MacPlaybackSettings: View {
         case .general: updates != nil && !session.switchingProfile && !session.needsUnlock && session.activeProfile?.isKids != true
         case .appearance, .playback: true
         case .navigation: !session.switchingProfile && (MacNavigationSettings.canEdit(session) || session.viewer?.discovery?.authorized == true)
-        case .support: session.canManageProfiles && session.activeProfile?.isKids == false
+        case .support, .about: session.viewer != nil && !session.switchingProfile && session.activeProfile?.isKids == false
         case .downloads: session.library?.downloadSources.isEmpty == false && !session.switchingProfile
         case .editHome: session.library != nil && session.canManageProfiles
         case .libraries: session.store != nil && session.canManageProfiles
@@ -3410,7 +3417,7 @@ public struct MacPlaybackSettings: View {
             return SidebarGroup(title: section.title, pages: pages.filter(isAvailable))
         }
         groups.append(SidebarGroup(title: SettingsCopy.everyone, pages: [.general, .profiles, .sync, .metadata].filter(isAvailable)))
-        if isAvailable(.support) { groups.append(SidebarGroup(title: "About", pages: [.support])) }
+        if isAvailable(.support) { groups.append(SidebarGroup(title: "About", pages: [.support, .about])) }
         return groups.filter { !$0.pages.isEmpty }
     }
 
@@ -3442,7 +3449,9 @@ public struct MacPlaybackSettings: View {
         case .language:
             if let viewer = session.viewer { Form { MacLanguagePicker(model: viewer.appLanguage) } }
         case .support:
-            MacSupportSettings(notes: session.releaseNotes)
+            MacSupportSettings()
+        case .about:
+            MacAboutSettings(notes: session.releaseNotes)
         case .metadata:
             MacMetadataSettings(session: session)
         case .navigation:

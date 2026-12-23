@@ -92,9 +92,14 @@ struct MacSettingsCatalog {
             nativeEntries.append(.init("sources-add-source", page: .accountLibraries, title: SettingsCopy.addSource,
                                        keywords: "Account", preferredQueries: ["Connect a server"]))
         }
+        if !profile.isKids {
+            add(.support, MacSupportSettings.helpEntries.map(\.id))
+            add(.about, MacAboutSettings.searchEntries.map(\.id))
+            nativeEntries += MacSupportSettings.helpEntries + MacAboutSettings.searchEntries
+        }
         if canManage && !profile.isKids {
-            add(.support, MacSupportSettings.searchEntries.map(\.id))
-            add(.support, ["release-notes-startup"])
+            add(.support, MacSupportSettings.searchEntries.map(\.id) + ["diagnostic-sharing"])
+            add(.about, ["release-notes-startup"])
             nativeEntries += MacSupportSettings.searchEntries
             add(.profiles, ["manage-profiles", "add-profile"])
             nativeEntries.append(.init("manage-profiles", page: .profiles, title: "Manage Profiles", keywords: "kids parental PIN accounts"))
@@ -349,10 +354,31 @@ struct MacSettingsNavigation<Destination: View>: View {
                     MacSettingsIdentity(session: session, profile: profile)
                 }
                 ScrollViewReader { proxy in
-                    MacSettingsSidebar(groups: groups, selection: selection)
+                    MacSettingsSidebar(groups: groups.filter { !$0.pages.contains(.about) }, selection: selection)
                         .onChange(of: visible?.page, initial: true) { _, page in
                             if let page { proxy.scrollTo(page) }
                         }
+                }
+                if pages.contains(.about) {
+                    Divider()
+                    VStack(spacing: 2) {
+                        ForEach([Page.support, .about], id: \.self) { page in
+                            Button { selection.wrappedValue = page } label: {
+                                HStack(spacing: 8) {
+                                    Image(systemName: page.icon).frame(width: 21).accessibilityHidden(true)
+                                    page.title.fixedSize(horizontal: false, vertical: true)
+                                }
+                                .padding(.horizontal, 8)
+                                .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
+                                .contentShape(.rect)
+                                .background(.primary.opacity(visible?.page == page ? 0.12 : 0), in: .rect(cornerRadius: 8))
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityAddTraits(visible?.page == page ? .isSelected : [])
+                            .accessibilityIdentifier("settings-category-\(page.rawValue)")
+                        }
+                    }
+                    .padding(8)
                 }
             }
             .frame(width: 200)

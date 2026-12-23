@@ -1,7 +1,22 @@
 import CoreModels
+import CoreNetworking
 import Foundation
 
 extension JellyfinProvider {
+    public func cinemaFeatureLibraryID(for itemID: String) async throws -> String? {
+        guard Self.validCinemaID(itemID), Self.validCinemaID(session.userID) else { return nil }
+        let views = Set(try await client.userViews(userID: session.userID).map(\.Id))
+        return try await cinemaAncestor(of: itemID, views: views)
+    }
+
+    private func cinemaAncestor(of id: String, views: Set<String>) async throws -> String? {
+        try Task.checkCancellation()
+        let ancestors = try await client.ancestorIDs(of: id, userID: session.userID)
+        let matches = views.intersection(ancestors)
+        guard matches.count == 1, let library = matches.first, !library.isEmpty else { return nil }
+        return library
+    }
+
     public func cinemaPreviews(
         for item: MediaItem, trailerCount _: Int, requiresLibraryID: Bool
     ) async throws -> [CinemaPreview] {
@@ -26,6 +41,7 @@ extension JellyfinProvider {
             clips.append((clip, parent))
         }
 
+        PlozzLog.playback.debug("Cinema intros returned=\(intros.count) eligible=\(clips.count)")
         // ParentId can also identify a physical folder. Only an exact, readable
         // movie record can supply the trailer's actions, never the clip's title.
         let parentIDs = clips.compactMap(\.parentID).prefix(50)
@@ -61,9 +77,7 @@ extension JellyfinProvider {
                 continue
             }
             do {
-                let ancestors = try await client.ancestorIDs(of: record.Id, userID: session.userID)
-                let matches = views.intersection(ancestors)
-                if matches.count == 1, let library = matches.first {
+                if let library = try await cinemaAncestor(of: record.Id, views: views) {
                     movies.append(map(item: record).taggingLibrary(library))
                 }
             } catch AppError.notFound { continue }
@@ -89,7 +103,12 @@ extension BaseItemDto {
         // The intros projection can omit the inventory. PlaybackInfo negotiates
         // the clip on demand; never open a playback session just to build a list.
         guard let sources = MediaSources else { return true }
-        return !sources.isEmpty && sources.allSatisfy(\.isLocalCinemaSource)
+        if sources.isEmpty {
+            // An empty projection is not a playback decision. Require positive
+            // local evidence here and still check the negotiated source at play.
+            return LocationType == "FileSystem" && MediaType == "Video"
+        }
+        return sources.allSatisfy(\.isLocalCinemaSource)
     }
 }
 

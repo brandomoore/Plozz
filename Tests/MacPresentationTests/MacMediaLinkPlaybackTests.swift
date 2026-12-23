@@ -562,6 +562,49 @@ final class MacMediaLinkPlaybackTests: XCTestCase {
         return try XCTUnwrap(URL(string: url.absoluteString + (play ? "?play" : "")))
     }
 
+    func testEmbyServerIntroPlaysBeforeFeatureWithSparseInventory() async throws {
+        let session = try await makeSession(previews: true, provider: .emby)
+        let root = try XCTUnwrap(session.library)
+        let movie = try await root.provider.item(id: "direct").taggingSource(root.account.id)
+        root.playback.settings.cinemaPreviews = .init(source: .server)
+        let host = NSHostingView(rootView: MacRootView(session: session))
+        let window = offscreenWindow(size: .init(width: 960, height: 540))
+        window.contentView = host
+        window.orderBack(nil)
+        defer { session.cancelPreparation(); session.closePlayer(); window.close() }
+        session.play(movie)
+        try await wait("No Emby playback") { session.cinema.player != nil || !session.busy }
+        let intro = try XCTUnwrap(session.cinema.player)
+        XCTAssertNil(session.player)
+        XCTAssertNil(intro.request?.reportingIdentity)
+        XCTAssertEqual(intro.volume, 0)
+        try await wait("Emby bumper did not decode") {
+            intro.engine.hasFirstFrameReadyForDisplay && intro.engine.currentTime > 0
+        }
+        session.cinema.finished(intro)
+        try await wait("Emby feature did not start") { session.player != nil }
+        XCTAssertEqual(session.player?.request?.reportingIdentity?.0, movie.id)
+    }
+
+    func testEmbyAutomaticVerifiesSparseFeatureBeforePlayingPreRoll() async throws {
+        let session = try await makeSession(previews: true, provider: .emby)
+        let root = try XCTUnwrap(session.library)
+        root.home.setEnabled(false, for: "\(root.account.id):private")
+        let movie = try await root.provider.item(id: "direct").taggingSource(root.account.id)
+        XCTAssertNil(movie.libraryID)
+        root.playback.settings.cinemaPreviews = .init(source: .automatic)
+        session.play(movie)
+        try await wait("No playback decision") { session.cinema.player != nil || !session.busy }
+        XCTAssertNotNil(session.cinema.player)
+        XCTAssertNil(session.player)
+        session.cancelPreparation()
+        try await wait("Preview did not stop") { session.cinema.player == nil && !session.busy }
+        root.home.setEnabled(false, for: "\(root.account.id):movies")
+        session.play(movie)
+        try await wait("Hidden library decision did not finish") { session.cinema.player != nil || !session.busy }
+        XCTAssertNil(session.cinema.player)
+    }
+
     func testPreviewSkipsToFeatureWithoutHistoryAndCancelNeverStartsFeature() async throws {
         let session = try await makeSession(previews: true)
         let root = try XCTUnwrap(session.library)
@@ -748,6 +791,7 @@ final class MacMediaLinkPlaybackTests: XCTestCase {
     }
 
     private func makeSession(previews: Bool = false, advertised: Bool = false, live: Bool = false,
+                             provider: ProviderKind = .jellyfin,
                              searched: XCTestExpectation? = nil, widgets: HomeWidgetStore? = nil,
                              storage: InMemorySecureStore = InMemorySecureStore()) async throws -> MacSession {
         actor Watchlist {
@@ -762,6 +806,21 @@ final class MacMediaLinkPlaybackTests: XCTestCase {
         let movie = try Data(contentsOf: movieURL())
         let listener = try LoopbackHTTPServer { request in
             let path = request.target.prefix { $0 != "?" }
+            if provider == .emby, previews {
+                switch path {
+                case "/Users/viewer/Views":
+                    return .json(#"{"Items":[{"Id":"movies","Type":"CollectionFolder"},{"Id":"private","Type":"CollectionFolder"}]}"#)
+                case "/Items/direct/Ancestors":
+                    return .json(#"[{"Id":"movies"}]"#)
+                case "/Users/viewer/Items/direct/Intros":
+                    return .json(#"{"Items":[{"Id":"intro","Type":"Video","MediaType":"Video","LocationType":"FileSystem","Path":"/intros/opening.mp4","MediaSources":[]}]}"#)
+                case "/Users/viewer/Items/intro":
+                    return .json(#"{"Id":"intro","Name":"Opening","Type":"Video","MediaType":"Video","LocationType":"FileSystem","MediaSources":[]}"#)
+                case "/Items/intro/PlaybackInfo":
+                    return .json(#"{"MediaSources":[{"Id":"local","Protocol":"File","Container":"mp4","SupportsDirectPlay":true}]}"#)
+                default: break
+                }
+            }
             if request.target.contains("searchTerm=coastline") { searched?.fulfill() }
             if live {
                 switch path {
@@ -843,7 +902,7 @@ final class MacMediaLinkPlaybackTests: XCTestCase {
         }
         session.restore { AccountStore(secureStore: storage) }
         session.choosingServer = true
-        let server = MediaServer(id: suite, name: "Cinema", baseURL: try await listener.start(), provider: .jellyfin)
+        let server = MediaServer(id: suite, name: "Cinema", baseURL: try await listener.start(), provider: provider)
         try session.connect(UserSession(server: server, userID: "viewer", userName: "Viewer", deviceID: "test", accessToken: "fixture"))
         let viewer = try XCTUnwrap(session.viewer)
         try session.moveSetup(viewer, to: .lockOffer)
