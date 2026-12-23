@@ -4,6 +4,7 @@ import FeatureAuthCore
 import SwiftUI
 import XCTest
 @testable import AppShellMac
+@testable import PlozzMac
 
 @MainActor
 final class MacNavigationSettingsTests: XCTestCase {
@@ -145,7 +146,7 @@ final class MacNavigationSettingsTests: XCTestCase {
         XCTAssertEqual(MacNavigationPlan(library: root).resolvedSelection(.home), .allLibraries)
     }
 
-    func testNavigationEditorAndSearchRetireForKidsAndLockedProfiles() async throws {
+    func testNavigationIsPersonalForKidsAndUnavailableWhileLocked() async throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -163,15 +164,21 @@ final class MacNavigationSettingsTests: XCTestCase {
         XCTAssertEqual(MacSettingsCatalog(session: session).pages["navigation-order"], .navigation)
         session.addProfile(named: "Child", kids: true)
         XCTAssertTrue(try XCTUnwrap(session.activeProfile).isKids)
-        XCTAssertNotNil(session.library)
-        XCTAssertFalse(MacNavigationSettings.canEdit(session))
+        let child = try XCTUnwrap(session.library)
+        XCTAssertTrue(MacNavigationSettings.canEdit(session))
         let childPages = Set(settings.sidebarGroups.flatMap(\.pages))
-        XCTAssertTrue(childPages.isDisjoint(with: [.navigation, .downloads, .seerr, .profiles, .sync, .metadata, .support, .about]))
+        XCTAssertTrue(childPages.isDisjoint(with: [.downloads, .seerr, .profiles, .sync, .metadata, .support, .about]))
         XCTAssertFalse(session.canShareDiagnostics)
         XCTAssertNil(MacSettingsCatalog(session: session).pages["send-diagnostics"])
-        XCTAssertTrue(childPages.isSuperset(of: [.playback, .ratingsAndSpoilers, .language]))
-        XCTAssertNil(MacSettingsCatalog(session: session).pages["navigation-order"])
+        XCTAssertTrue(childPages.isSuperset(of: [.navigation, .playback, .ratingsAndSpoilers, .language]))
+        XCTAssertTrue(MacSettingsCatalog(session: session).entries.contains { $0.id == "navigation-order" })
+        let plan = MacNavigationPlan(library: child)
+        XCTAssertTrue(plan.move(Key.searchKey, to: Key.homeKey, session: session, library: child))
+        XCTAssertEqual(MacNavigationPlan(library: child).destinations.first, .search)
+        let stale = MacNavigationPlan(library: child)
         session.select(profile: adult)
+        XCTAssertFalse(stale.move(Key.homeKey, to: Key.searchKey, session: session, library: child))
+        XCTAssertEqual(MacNavigationPlan(library: try XCTUnwrap(session.library)).destinations.first, .home)
         try await session.setProfilePIN("1234")
         session.lockCurrentProfile()
         XCTAssertTrue(session.needsUnlock)
@@ -472,6 +479,48 @@ final class MacNavigationSettingsTests: XCTestCase {
         try await waitForLayout { sidebar.columns == .all && !split.isSubviewCollapsed(column) }
     }
 
+    func testMainWindowAcceptsFirstSidebarDragForKidsProfile() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let session = try connectedSession(defaults: defaults)
+        session.addProfile(named: "Child", kids: true)
+        XCTAssertTrue(try XCTUnwrap(session.activeProfile).isKids)
+        let root = try XCTUnwrap(session.library)
+        root.loaded = true
+        root.hero.settings.isEnabled = false
+        root.viewer.step = nil
+        session.choosingServer = false
+        PlozzMacApp.hostedWindow.session = session
+        defer { PlozzMacApp.hostedWindow.session = nil; root.deactivate() }
+        let deadline = ContinuousClock.now + .seconds(4)
+        while session.playbackWindow == nil, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let window = try XCTUnwrap(session.playbackWindow)
+        let host = try XCTUnwrap(window.contentView)
+        let originalFrame = window.frame
+        defer {
+            window.alphaValue = 0
+            window.ignoresMouseEvents = true
+            window.setFrame(originalFrame, display: false)
+        }
+        window.setFrameOrigin(.init(x: (NSScreen.screens.map(\.frame.maxX).max() ?? 0) + 100, y: 0))
+        window.ignoresMouseEvents = false
+        window.alphaValue = 1
+        window.makeKeyAndOrderFront(nil)
+        while navigationGrip(Key.searchKey, in: host) == nil, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let grip = try XCTUnwrap(navigationGrip(Key.searchKey, in: host))
+        let table = try XCTUnwrap(grip.enclosingScrollView?.documentView as? NSTableView)
+        let row = table.convert(table.rect(ofRow: 1), to: nil)
+        try await drag(window, from: CGPoint(x: row.midX, y: row.midY), by: row.height,
+                       library: root, target: Key.homeKey)
+        XCTAssertEqual(MacNavigationPlan(library: root).sections.enabled.first, Key.searchKey)
+        XCTAssertEqual(table.selectedRow, 1)
+    }
+
     func testMountedSidebarKeepsSelectionThroughReorderAndRecoversWhenHidden() async throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -550,7 +599,10 @@ final class MacNavigationSettingsTests: XCTestCase {
                 location: CGPoint(x: point.x, y: point.y + distance * fraction),
                 modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
                 windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
-            window.sendEvent(event)
+            NSApp.postEvent(event, atStart: true)
+            let queued = try XCTUnwrap(window.nextEvent(matching: [.leftMouseDown, .leftMouseDragged, .leftMouseUp],
+                                                       until: .distantPast, inMode: .default, dequeue: true))
+            NSApp.sendEvent(queued)
         }
         let initial = MacNavigationPlan(library: library).sections
         try send(.leftMouseDown, 0)

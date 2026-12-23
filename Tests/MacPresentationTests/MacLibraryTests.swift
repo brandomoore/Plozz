@@ -731,6 +731,7 @@ final class MacLibraryTests: XCTestCase {
         session.plexHome.client = { PlexAuthClient(deviceProfile: .init(clientIdentifier: $0), http: http) }
         try session.addPlexProfile(.init(id: "adult", name: "Adult", requiresPIN: true), from: source)
         let pending = try XCTUnwrap(session.plexHome.pending)
+        XCTAssertFalse(MacNavigationSettings.canEdit(session))
         XCTAssertFalse(owner.available)
         let challenge = try await session.advancePlexSwitch(pending, challenge: nil, pin: "")
         _ = try await session.advancePlexSwitch(pending, challenge: challenge, pin: "1234")
@@ -738,6 +739,8 @@ final class MacLibraryTests: XCTestCase {
         XCTAssertTrue(downloads.available)
         XCTAssertEqual(downloads.account.userID, "adult")
         XCTAssertFalse(session.canOpenFile)
+        XCTAssertFalse(session.canManageProfiles)
+        XCTAssertTrue(MacNavigationSettings.canEdit(session))
         XCTAssertFalse(owner.available)
         let item = MediaItem(id: "movie", title: "Movie", kind: .movie, sourceAccountID: source.id)
         let record = DownloadedMediaRecord(

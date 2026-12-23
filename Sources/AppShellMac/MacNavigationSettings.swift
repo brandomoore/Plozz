@@ -160,10 +160,8 @@ struct MacNavigationSettings: View {
     let session: MacSession
 
     static func canEdit(_ session: MacSession) -> Bool {
-        guard let library = session.library, library.active, session.viewer === library.viewer,
-              session.profileID == library.profileID, session.canManageProfiles,
-              session.activeProfile?.isKids == false else { return false }
-        return true
+        guard !session.switchingProfile, let library = session.library, library.active else { return false }
+        return session.viewer === library.viewer && session.activeProfile?.id == library.profileID
     }
 
     var body: some View {

@@ -157,6 +157,9 @@ struct MacNavigationGrip: NSViewRepresentable {
         private var dragging = false
         private var scrollY: CGFloat { enclosingScrollView?.contentView.bounds.minY ?? 0 }
 
+        override var mouseDownCanMoveWindow: Bool { false }
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
         override func mouseDown(with event: NSEvent) {
             guard input?.reorder.lift == nil else { return }
             start = event.locationInWindow.y

@@ -393,8 +393,9 @@ hosted tests never construct a CloudKit container.
 **Appearance** stores artwork overrides, card presentation and Circadian Mode
 per profile. **Metadata Providers** controls household provider order, the
 optional Keychain-backed TMDB key and cache budgets. Library artwork remains
-the fallback when an online lookup fails. **App Navigation** changes sidebar
-visibility and order without granting library access. Drag a shortcut by
+the fallback when an online lookup fails. **App Navigation** lets each viewer,
+including Kids and Plex Home viewers, customize their own sidebar without
+changing library access or other profiles. Drag a shortcut by
 its handle to reorder it, or choose **Move Up** or **Move Down** from its
 context menu. Library rows show the server and user only when more than
 one account contributes libraries.
