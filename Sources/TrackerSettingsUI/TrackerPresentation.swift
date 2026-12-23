@@ -55,15 +55,13 @@ package struct TrackerMark: View {
                     .resizable()
                     .interpolation(.high)
                     .scaledToFit()
-                    .background {
-                        // Simkl's touch icon cuts the S out of its dark tile.
-                        if page == .simkl { Color.white.padding(size * 0.1) }
-                    }
             } else {
                 Image(systemName: "link").resizable().scaledToFit().padding(size * 0.23)
+                    .background(.primary.opacity(0.08))
             }
         }
         .frame(width: size, height: size)
+        .clipShape(.rect(cornerRadius: size * 0.24, style: .continuous))
         .accessibilityHidden(true)
     }
 }

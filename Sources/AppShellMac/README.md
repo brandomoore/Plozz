@@ -351,8 +351,10 @@ system tinting: [Trakt](https://avatars.githubusercontent.com/u/5060045?v=4),
 [MyAnimeList](https://myanimelist.net/img/common/pwa/mal-icon-192x192.png),
 [Last.fm](https://www.last.fm/static/images/lastfm_avatar_applemusic.b06eb8ad89be.png)
 and [PublicMetaDB](https://publicmetadb.com/favicon.svg) (rasterized at 240 px).
-Simkl's transparent letter sits over white in both appearances. These marks
-belong to their respective owners and identify compatible services.
+The bundled tiles extend the original backgrounds to balance the spacing around
+each mark. Simkl's cutout stays white in both appearances. `TrackerMark` applies
+the same rounded corners to every tile, including the MDBList link symbol.
+These marks belong to their respective owners and identify compatible services.
 
 **Use only trackers for watch history** replaces server watch history, not
 the library or the Watchlist. Only matched playable titles can resume.
