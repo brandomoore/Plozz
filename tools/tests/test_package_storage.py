@@ -293,7 +293,7 @@ print(json.dumps(dict(result="Passed", totalTestCount=1, passedTests=1, failedTe
         self.assertIn(f"MODULE_CACHE_DIR={expected_mod}", first)
         self.assertIn("COMPILER_INDEX_STORE_ENABLE=NO", first)
         self.assertIn("DEBUG_INFORMATION_FORMAT=dwarf", first)
-        self.assertEqual(first[first.index("-jobs") + 1], "5")
+        self.assertEqual(first[first.index("-jobs") + 1], "10")
 
         other = self.root / "second-checkout"
         shutil.copytree(self.root / "tools", other / "tools")
@@ -371,6 +371,34 @@ print(json.dumps(dict(result="Passed", totalTestCount=1, passedTests=1, failedTe
             self.assertEqual(first.returncode, 0)
             self.assertEqual(second.returncode, 0, errors)
             self.assertIn("-derivedDataPath", output)
+
+    def test_host_build_slot_scales_jobs_down_when_second_build_overlaps(self):
+        (self.root / "Plozz.xcodeproj").mkdir()
+        (self.root / "Plozz.xcodeproj/project.pbxproj").touch()
+        slot_env = {**self.env, "PLOZZ_MAX_CONCURRENT_BUILDS": "2"}
+        options = dict(cwd=self.root, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        with subprocess.Popen(
+            ["bash", "tools/xcbuild.sh", "macos"],
+            stdin=subprocess.PIPE,
+            env={**slot_env, "HOLD": "1"},
+            **options,
+        ) as first:
+            try:
+                self.assertTrue(select.select([first.stdout], [], [], 5)[0])
+                self.assertIn("Incremental Debug", first.stdout.readline())
+                self.assertTrue(select.select([first.stdout], [], [], 5)[0])
+                first_flags = json.loads(first.stdout.readline())
+                self.assertEqual(first_flags[first_flags.index("-jobs") + 1], "10")
+
+                second = self.build("ios", PLOZZ_MAX_CONCURRENT_BUILDS="2")
+                self.assertEqual(second.returncode, 0, second.stderr)
+                second_flags = json.loads(
+                    next(line for line in second.stdout.splitlines() if line.startswith("["))
+                )
+                self.assertEqual(second_flags[second_flags.index("-jobs") + 1], "6")
+            finally:
+                first.communicate(input="\n", timeout=5)
+            self.assertEqual(first.returncode, 0)
 
 
 if __name__ == "__main__":
