@@ -22,8 +22,9 @@
             {"text": "iPad dims its screen when controls hide during playback on an external display.", "platforms": ["iOS"]},
             {"text": "Playback can continue through brief interruptions to a wired display connection.", "platforms": ["iOS"]},
             {"text": "Updated how downloads are handled when you set a speed limit.", "platforms": ["iOS"]},
-            {"text": "Smoother navigation in the player and lighter controls on older Apple TVs.", "platforms": ["tvOS"]},
-            {"text": "Updated Showcase navigation, focused artwork and spacing for Upcoming captions.", "platforms": ["tvOS"]},
+            {"text": "Improved player performance, especially on older Apple TVs, with fewer stutters as you move through controls and menus.", "platforms": ["tvOS"]},
+            {"text": "Improved Home performance on older Apple TVs, with smoother scrolling through Continue Watching in Showcase.", "platforms": ["tvOS"]},
+            {"text": "Updated focused artwork and spacing for Upcoming captions.", "platforms": ["tvOS"]},
             {"text": "Improved HDMI audio recovery and Dolby Vision playback with compatible audio settings.", "platforms": ["tvOS"]},
             {"text": "Improved compatibility with Emby intros.", "platforms": ["iOS", "tvOS"]}
           ]
