@@ -28,6 +28,8 @@ ranks them with a shared policy.
   match is stronger than the best video match; otherwise it follows the first
   video row. Single-column layouts preview up to three music hits. The Music
   filter follows Movies and TV Shows and shows all returned music matches.
+  Music cards restore protected artwork through the result's own account at
+  display time. Albums use the same artwork preference and fallback as album detail.
   Music-only results show the full list directly. Songs start
   the audio player; artists, albums and playlists open on the Search stack.
   Plex, Jellyfin and Emby support audio playlist search; Subsonic/Navidrome

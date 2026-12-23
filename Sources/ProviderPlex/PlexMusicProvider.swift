@@ -95,7 +95,14 @@ extension PlexProvider: MusicSearchProvider {
         }
         var page = MusicPage(
             artists: hits("artist", mapArtist, artwork: \.artworkURL),
-            albums: hits("album", mapAlbum, artwork: \.artworkURL),
+            albums: hits("album", { row in
+                var album = mapAlbum(row)
+                // A sparse hub can omit the cover even when the album has one.
+                if row.thumb?.isEmpty != false {
+                    album.artworkURL = imageURL(itemID: album.id, kind: .primary, maxWidth: Self.artworkWidth)
+                }
+                return album
+            }, artwork: \.artworkURL),
             tracks: hits("track", mapTrack, artwork: \.artworkURL),
             playlists: hits("playlist", mapPlaylist, artwork: \.artworkURL)
         )

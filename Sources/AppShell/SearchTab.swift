@@ -195,7 +195,7 @@ struct SearchTab: View {
                submittedTerm: $dictatedTerm, onSelectPerson: { hit in
                    path.append(PersonRoute(person: hit.person, sourceAccountID: hit.accountID, searchSources: hit.sources))
                }, musicCard: { hit in
-                   AnyView(MusicSearchResultView(hit: hit) { openMusic(hit) })
+                   AnyView(MusicSearchResultView(hit: hit, accounts: accounts) { openMusic(hit) })
                }) { browsing in
                 DiscoverBrowseView(model: DiscoverRuntime.makeModel(
                     namespace: libraryPreferencesNamespace, accounts: accounts, identitySources: identitySources,

@@ -45,7 +45,7 @@ struct MusicSearchFixture: View {
             PlozziOSSearchResults(sections: [
                 .init(kind: .topResults, items: items),
                 .init(kind: .notInLibrary, items: Array(items.prefix(2)))
-            ], selection: .topResults, headerHeight: 0,
+            ], selection: .topResults, headerHeight: 0, musicAccounts: [],
             recordItem: { _ in }, openPerson: { _ in }, openMusic: { _ in }, onSelect: { _ in })
         }
         .environment(appModel)
@@ -90,10 +90,10 @@ struct MusicSearchFixture: View {
     @ViewBuilder private var results: some View {
         #if os(tvOS)
         SearchView(viewModel: model, isActive: true, hasBrowse: false, musicCard: { hit in
-            AnyView(MusicSearchResultView(hit: hit) { open(hit) })
+            AnyView(MusicSearchResultView(hit: hit, accounts: context.accounts) { open(hit) })
         }, browse: { _ in EmptyView() }, onSelect: { _ in })
         #else
-        PlozziOSSearchResults(sections: model.state.value ?? [], selection: scope, headerHeight: 0,
+        PlozziOSSearchResults(sections: model.state.value ?? [], selection: scope, headerHeight: 0, musicAccounts: context.accounts,
                               recordItem: { _ in }, openPerson: { _ in }, openMusic: open, onSelect: { scope = $0 })
             .task { await model.search() }
         #endif
@@ -164,9 +164,18 @@ struct ArtistProvider: MediaProvider, MusicSearchProvider {
 
     func searchMusic(query: String, limit: Int, libraryIDs: [String]?) async throws -> MusicPage {
         guard query.hasPrefix("Aurora"), libraryIDs == ["records"] else { return MusicPage() }
+        var result = album
+        result.artworkURL = Self.albumResource
         return MusicPage(artists: [.init(id: "artist", name: "Aurora", artworkURL: Self.artwork)],
-                         albums: [album], tracks: try await tracks(in: "album"),
+                         albums: [result], tracks: try await tracks(in: "album"),
                          playlists: [.init(id: "list", title: "Aurora Essentials", artworkURL: Self.artwork)])
+    }
+
+    private static let albumResource = URL(string: "https://music.invalid/album/cover")!
+    private static let albumCover = image(symbol: "opticaldisc", color: .systemPink, height: 180)
+    func ownsPersistedImageURL(_ url: URL) -> Bool { url == Self.albumResource }
+    func reauthenticatedImageURL(_ url: URL, maxWidth: Int?) -> URL? {
+        ownsPersistedImageURL(url) ? Self.albumCover : nil
     }
 
     private static let artwork = image(symbol: "music.mic", color: .systemIndigo, height: 180)
