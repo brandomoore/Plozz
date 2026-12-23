@@ -31,6 +31,7 @@ struct SkipSegmentButton: View {
     let onPlayPause: () -> Void
     @FocusState private var focused: Bool
     @Environment(\.plozzReducePanelGlass) private var reducePanelGlass
+    @Environment(\.plozzReduceTransparency) private var reduceTransparency
 
     var body: some View {
         VStack {
@@ -119,16 +120,20 @@ struct SkipSegmentButton: View {
         .padding(.horizontal, 28)
         .padding(.vertical, 14)
 
-        if reducePanelGlass {
-            label
-                .plozzFrostedBackground(Capsule(style: .continuous))
-                .plozzFrostedBorder(Capsule(style: .continuous))
-        } else if #available(iOS 26.0, tvOS 26.0, *) {
+        if #available(iOS 26.0, tvOS 26.0, *), !reducePanelGlass, !reduceTransparency {
             label.background { PlayerNativeGlassSurface(Capsule(style: .continuous)) }
         } else {
-            label.background(
-                Capsule(style: .continuous).fill(.ultraThinMaterial)
-            )
+            #if os(tvOS)
+            label.background(Capsule().fill(PlozzFrostedSurface.playerFill(reduceTransparency: reduceTransparency)))
+            #else
+            if reducePanelGlass {
+                label
+                    .plozzFrostedBackground(Capsule(style: .continuous))
+                    .plozzFrostedBorder(Capsule(style: .continuous))
+            } else {
+                label.background(Capsule(style: .continuous).fill(.ultraThinMaterial))
+            }
+            #endif
         }
     }
 }
@@ -161,13 +166,22 @@ private struct RemainingRing: View {
 /// High-contrast pill that reads clearly over any frame, brightening on focus.
 private struct SkipButtonStyle: ButtonStyle {
     let focused: Bool
+    @Environment(\.playerUsesNativeGlass) private var nativeGlass
+    @Environment(\.plozzReduceTransparency) private var reduceTransparency
+
+    private var restingFill: Color {
+        #if os(tvOS)
+        if !nativeGlass { return PlozzFrostedSurface.playerFill(reduceTransparency: reduceTransparency) }
+        #endif
+        return .black.opacity(0.55)
+    }
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .foregroundStyle(focused ? Color.black : Color.white)
             .background(
                 Capsule(style: .continuous)
-                    .fill(focused ? Color.white : Color.black.opacity(0.55))
+                    .fill(focused ? Color.white : restingFill)
             )
             .overlay(
                 Capsule(style: .continuous)

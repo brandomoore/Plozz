@@ -98,6 +98,10 @@ final class LiveTVInitialLoadingHostedTests: XCTestCase {
         try await exerciseLoading(pinned: false)
     }
 
+    func testLegacyPreloadPublishesCatalogBeforeMountingGuideAndRetainsItAfterVisit() async throws {
+        try await exerciseLoading(pinned: false, preload: true)
+    }
+
     func testPinnedRailKeepsLiveTVInPlaceAcrossLoadingStages() async throws {
         try await exerciseLoading(pinned: true)
     }
@@ -148,7 +152,7 @@ final class LiveTVInitialLoadingHostedTests: XCTestCase {
         XCTAssertEqual(state.mounts, expected)
     }
 
-    private func exerciseLoading(pinned: Bool, changesSafeArea: Bool = false) async throws {
+    private func exerciseLoading(pinned: Bool, changesSafeArea: Bool = false, preload: Bool = false) async throws {
         let profileID = ProfileStore.defaultProfileID
         let definitions = InitialLibraryDefinitions()
         let cache = LibraryChannelSnapshotStore(databaseURL: nil)
@@ -184,19 +188,26 @@ final class LiveTVInitialLoadingHostedTests: XCTestCase {
             profile: Profile(id: profileID, name: "Fixture"), parentalPIN: nil, activeAccountIDs: ["account"]
         )
         let geometry = LiveTVLoadingGeometry()
-        let page = LiveTVPrototypeView(
-            viewSettingsStore: viewSettings,
-            sourceStore: sources,
-            onExpandedChange: geometry.setNavigationSuppressed,
-            profileID: profileID, preferencesNamespace: name,
-            libraryService: cold,
-            libraryHistory: LibraryChannelHistorySettings(defaults: defaults),
-            sourceApprovalContext: { approval }
-        ) { _ in Color.black }
-        let host = UIHostingController(rootView: LiveTVPinnedLoadingFixture(pinned: pinned, geometry: geometry, content: page)
-            .environment(\.observesPrototypeLayout, true)
-            .environment(\.themePalette, .dark)
-            .environment(\.colorScheme, .dark))
+        let home = HomeLiveTVModel(profileID: profileID)
+        func page(active: Bool) -> some View {
+            let guide = LiveTVPrototypeView(
+                isActive: active, preloadsCatalog: preload,
+                viewSettingsStore: viewSettings,
+                sourceStore: sources,
+                onExpandedChange: geometry.setNavigationSuppressed,
+                profileID: profileID, preferencesNamespace: name,
+                libraryService: cold,
+                libraryHistory: LibraryChannelHistorySettings(defaults: defaults),
+                sourceApprovalContext: { approval },
+                homeModel: preload ? home : nil, homeAuthorizationID: "fixture"
+            ) { _ in Color.black }
+            return LiveTVPinnedLoadingFixture(pinned: pinned, geometry: geometry, content: guide)
+                .environment(\.plozzHardwareTier, preload ? .legacy : .standard)
+                .environment(\.observesPrototypeLayout, true)
+                .environment(\.themePalette, .dark)
+                .environment(\.colorScheme, .dark)
+        }
+        let host = UIHostingController(rootView: page(active: !preload))
         window.rootViewController = host
         window.makeKeyAndVisible()
         let sampling = Task { @MainActor in
@@ -212,6 +223,40 @@ final class LiveTVInitialLoadingHostedTests: XCTestCase {
             window.rootViewController = nil
             previous?.makeKeyAndVisible()
             defaults.removePersistentDomain(forName: name)
+        }
+        if preload {
+            // A completed empty external lineup replaces stale Home cards even
+            // while the guide is hidden. The saved library supplies the guide.
+            let route = HomeLiveTVRoute(profileID: profileID, channelID: "old", sourceID: "old",
+                                        sourceAuthorizationID: "old", serverAuthorizationID: "fixture")
+            home.publish(.init(channels: [.init(route: route, name: "Old", sourceName: "Old", number: 1)]))
+            try await cold.load()
+            geometry.cacheReady = true
+            let deadline = ContinuousClock.now + .seconds(5)
+            while !home.snapshot.isEmpty, ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            XCTAssertTrue(home.snapshot.isEmpty)
+            window.layoutIfNeeded()
+            geometry.recordPresentation(in: window)
+            XCTAssertNil(geometry.guide)
+            XCTAssertNil(geometry.presentedFrames["content"])
+            host.rootView = page(active: true)
+            let visibleDeadline = ContinuousClock.now + .seconds(5)
+            while geometry.guide?.visibleCells.first == nil, ContinuousClock.now < visibleDeadline {
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            let guide = try XCTUnwrap(geometry.guide)
+            XCTAssertTrue(try text(in: window).contains("Saved movie channel"))
+            host.rootView = page(active: false)
+            window.layoutIfNeeded()
+            await Task.yield()
+            XCTAssertTrue(guide.window === window)
+            host.rootView = page(active: true)
+            window.layoutIfNeeded()
+            geometry.recordPresentation(in: window)
+            XCTAssertTrue(geometry.guide === guide)
+            return
         }
         if pinned {
             try await Task.sleep(for: .milliseconds(100))

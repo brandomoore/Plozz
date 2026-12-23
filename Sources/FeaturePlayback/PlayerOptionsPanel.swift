@@ -690,7 +690,11 @@ struct PlayerOptionsPanel: View {
             if rows.isEmpty {
                 emptyRow("No subtitles")
             } else {
+                #if os(tvOS)
+                PlayerMenuRowStack(rows: rows, palette: palette, focus: $focus, subtitleTracks: true)
+                #else
                 PlayerMenuRowStack(rows: rows, palette: palette, focus: $focus)
+                #endif
             }
             // The divider sets the download row apart; with nothing to download
             // it would only be a line under the last track.

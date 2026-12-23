@@ -7,14 +7,70 @@ import XCTest
 
 @MainActor
 final class PlayerSurfaceAppearanceHostedTests: XCTestCase {
-    func testChapterCardsMatchCastGlassAndStageEdges() async throws {
+    private func foregroundScene() async throws -> UIWindowScene {
         let deadline = ContinuousClock.now + .seconds(5)
         while !UIApplication.shared.connectedScenes.contains(where: { $0.activationState == .foregroundActive }),
               ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(20))
         }
-        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        return try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
             .first { $0.activationState == .foregroundActive })
+    }
+
+    #if os(tvOS)
+    func testRestingPlayerCardsMatchControlsAndTrackWithoutGlass() async throws {
+        let scene = try await foregroundScene()
+        let previous = scene.windows.first(where: \.isKeyWindow)
+        let window = UIWindow(windowScene: scene)
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+            previous?.makeKeyAndVisible()
+        }
+
+        for (tier, solid) in [(HardwarePerformanceTier.legacy, false), (.standard, false), (.standard, true)] {
+            let state = SurfaceState()
+            state.reduced = solid
+            let probe = SurfaceProbe()
+            window.rootViewController = UIHostingController(rootView:
+                SurfaceFixture(state: state, probe: probe)
+                    .environment(\.plozzHardwareTier, tier)
+                    .environment(\.plozzReducePanelGlass, true)
+            )
+            window.makeKeyAndVisible()
+            var levels: [Double] = []
+            for backdrop in [Color.black, .white, .orange] {
+                state.backdrop = backdrop
+                let image = try await capture(window)
+                func fill(_ name: String) throws -> [UInt8] {
+                    let frame = try XCTUnwrap(probe.frames[name], name)
+                    return try pixels(image, rect: CGRect(
+                        x: frame.minX.rounded() + 10, y: frame.midY.rounded() - 2, width: 4, height: 4
+                    ))
+                }
+                let track = try fill("track")
+                levels.append(luminance(track))
+                for name in ["tab", "circle", "native-button", "card", "panel"] {
+                    let sample = try fill(name)
+                    XCTAssertEqual(track.count, sample.count)
+                    let difference = zip(track, sample).map { abs(Int($0) - Int($1)) }.max()
+                    XCTAssertLessThanOrEqual(try XCTUnwrap(difference), 3,
+                                             "\(name) must match the track over \(backdrop), \(tier), solid=\(solid).")
+                }
+            }
+            XCTAssertGreaterThan(levels[0], 0.15)
+            XCTAssertLessThan(levels[1], 0.46, "Keep white foregrounds readable even over a white frame.")
+            if solid {
+                XCTAssertEqual(levels[0], levels[1], accuracy: 0.01)
+            } else {
+                XCTAssertGreaterThan(levels[1] - levels[0], 0.05, "Performance mode must still pass some video through.")
+            }
+        }
+    }
+    #endif
+
+    func testChapterCardsMatchCastGlassAndStageEdges() async throws {
+        let scene = try await foregroundScene()
         let previous = scene.windows.first(where: \.isKeyWindow)
         let window = UIWindow(windowScene: scene)
         defer {
@@ -107,13 +163,7 @@ final class PlayerSurfaceAppearanceHostedTests: XCTestCase {
     }
 
     func testPlayerSurfacesInheritAppearanceAndUseUntintedNativeGlass() async throws {
-        let deadline = ContinuousClock.now + .seconds(5)
-        while !UIApplication.shared.connectedScenes.contains(where: { $0.activationState == .foregroundActive }),
-              ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(20))
-        }
-        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-            .first { $0.activationState == .foregroundActive })
+        let scene = try await foregroundScene()
         let previous = scene.windows.first(where: \.isKeyWindow)
         let window = UIWindow(windowScene: scene)
         window.frame = CGRect(x: 0, y: 0, width: 1024, height: 768)

@@ -237,6 +237,7 @@ public struct PlozzMetrics: Equatable, Sendable {
     /// derives from real text styles so it tracks Dynamic Type natively.
     public let resumeChipFontSize: CGFloat
     public let resumeChipInset: CGFloat
+    let releaseCaptionInset: CGFloat
     public let resumeChipBarWidth: CGFloat
     public let resumeChipBarHeight: CGFloat
     /// Edge length of the trailing accessory (download state) on a resume chip.
@@ -771,6 +772,12 @@ public struct PlozzMetrics: Equatable, Sendable {
         #endif
         self.resumeChipFontSize = (baseChipFont * densityScale).rounded()
         self.resumeChipInset = (baseChipInset * densityScale).rounded()
+        #if os(tvOS)
+        // Match the touch footer's 12 pt at TV scale, with room for the native focus lift.
+        self.releaseCaptionInset = (scaled(.subheadline, 24) * densityScale).rounded()
+        #else
+        self.releaseCaptionInset = resumeChipInset
+        #endif
         self.resumeChipBarWidth = (baseChipBarWidth * densityScale).rounded()
         // Floored: a sub-pixel bar disappears entirely at micro density.
         self.resumeChipBarHeight = max((baseChipBarHeight * densityScale).rounded(), 3)

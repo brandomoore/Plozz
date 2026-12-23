@@ -273,21 +273,8 @@ struct MarqueeText: View {
         textWidth - containerWidth > 1 && containerWidth > Self.fade * 2
     }
 
-    /// Opaque unless the text overflows; then it feathers the edges the text runs
-    /// past — the trailing one always, since at rest there is always more text
-    /// that way, and the leading one only in proportion to how far the marquee
-    /// has actually travelled.
-    ///
-    /// Tied to `scrolled` rather than to focus: on focus alone the leading edge
-    /// dimmed the moment the card lit up, while the text was still sitting at its
-    /// start with nothing hidden behind it.
-    ///
-    /// Laid out as three bands rather than as gradient stops or a blended
-    /// punch-out: a band is flush against the border by construction, so the fade
-    /// is guaranteed to reach fully transparent exactly where the text leaves the
-    /// label — which neither of the other two spellings could promise. The
-    /// leading band's WIDTH carries the animation, growing from nothing as the
-    /// text travels.
+    /// Fade only the overflowing edge at each stop. A permanent trailing fade
+    /// hides the last letters even when the marquee has reached the end.
     @ViewBuilder
     private func fadeMask(scrolled: CGFloat) -> some View {
         if overflows {
@@ -296,7 +283,7 @@ struct MarqueeText: View {
                     .frame(width: Self.fade * scrolled)
                 Color.black
                 LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing)
-                    .frame(width: Self.fade)
+                    .frame(width: Self.fade * (1 - scrolled))
             }
         } else {
             Color.black

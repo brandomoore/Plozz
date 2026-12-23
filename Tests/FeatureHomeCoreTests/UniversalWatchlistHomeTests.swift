@@ -1,9 +1,26 @@
 import CoreModels
+import Observation
 import XCTest
 @testable import FeatureHomeCore
 
 @MainActor
 final class UniversalWatchlistHomeTests: XCTestCase {
+    func testUnchangedDurableWatchlistDoesNotRebuildHome() {
+        let item = MediaItem(id: "saved", title: "Saved", kind: .movie, watchlistAliasID: MediaAliasID())
+        let handler = UniversalWatchlistHomeHandler(items: [item])
+        let model = HomeViewModel(
+            accounts: [], contentStore: UniversalWatchlistHomeStore(content: .init(watchlist: [item])),
+            mediaItemActionHandler: handler
+        )
+        XCTAssertEqual(model.state.value?.watchlist.map(\.id), ["saved"])
+        withObservationTracking {
+            _ = model.state
+        } onChange: {
+            XCTFail("An unchanged watchlist invalidated Home")
+        }
+        model.refreshDurableWatchlist()
+    }
+
     func testCachedProviderWatchlistIsReplacedByDurableAliasOrder() {
         let oldProviderFavorite = MediaItem(
             id: "old",
@@ -442,6 +459,34 @@ final class UniversalWatchlistHomeTests: XCTestCase {
             return XCTFail("Expected cached content")
         }
         XCTAssertEqual(content.watchlist.first?.posterURL, signed)
+    }
+
+    func testLaunchHeroRestoresCandidateArtworkTogetherBeforeSelection() throws {
+        var settings = HeroSettings.default
+        settings.sources = [.featured]
+        settings.maxItems = 1
+        let store = InMemoryHomeContentStore()
+        let candidates = ["missing", "available", "other"].map { MediaItem(id: $0, title: $0, kind: .movie) }
+        store.saveHeroCandidatePool(.init(buckets: [.init(source: .featured, items: candidates)]),
+                                    for: .init(settings: settings))
+        var batches: [[String]] = []
+        let handler = UniversalWatchlistHomeHandler(items: []) { items in
+            batches.append(items.map(\.id))
+            return items.map { item in
+                var restored = item
+                if item.id == "available" { restored.backdropURL = URL(string: "https://example.com/art.jpg") }
+                return restored
+            }
+        }
+        let home = HomeViewModel(accounts: [], layoutStore: InMemoryHomeLayoutStore(),
+                                 contentStore: store, mediaItemActionHandler: handler)
+        batches.removeAll()
+        let selected = try XCTUnwrap(home.cachedHeroItems(for: settings))
+        XCTAssertEqual(selected.map(\.id), ["available"])
+        XCTAssertEqual(batches.first, candidates.map(\.id))
+        let calls = batches.count
+        XCTAssertEqual(home.cachedHeroItems(for: settings), selected)
+        XCTAssertEqual(batches.count, calls)
     }
 
     func testCacheRefreshBurstsPublishNewestSnapshotOnlyAfterNavigationSettles() async throws {

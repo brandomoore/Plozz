@@ -95,8 +95,8 @@ struct CastPanelView: View {
     /// The stage's own size, so a card's frame can be expressed as a fraction.
     @State private var panelSize: CGSize = .zero
 
-    private var faceWidth: CGFloat {
-        MediaRailViewport(width: panelSize.width, spacing: metrics.columnSpacing)
+    private func faceWidth(in width: CGFloat) -> CGFloat {
+        MediaRailViewport(width: width, spacing: metrics.columnSpacing)
             .slot(preferred: metrics.castCardWidth, sideMargin: metrics.castHeadshotSideSpace, rounding: .up)
     }
 
@@ -323,7 +323,7 @@ struct CastPanelView: View {
         // the reported focus scale is deliberately not applied.
         let collapsed = openedCardFrame ?? CGRect(
             x: 0, y: 0,
-            width: faceWidth,
+            width: faceWidth(in: panelSize.width),
             height: metrics.cardHeight
         )
         let radius = isExpanded
@@ -433,7 +433,15 @@ struct CastPanelView: View {
         if metrics.isVertical {
             castList
         } else {
-            faceRow
+            #if os(tvOS)
+            // Size the lazy row on its first layout, before the drill's panelSize arrives.
+            GeometryReader { geometry in
+                faceRow(faceWidth: faceWidth(in: geometry.size.width))
+            }
+            .frame(height: metrics.cardHeight)
+            #else
+            faceRow(faceWidth: faceWidth(in: panelSize.width))
+            #endif
         }
     }
 
@@ -480,25 +488,20 @@ struct CastPanelView: View {
         }
     }
 
-    private var faceRow: some View {
+    private func faceRow(faceWidth: CGFloat) -> some View {
         ScrollView(.horizontal, showsIndicators: false) {
             // The row stays mounted beneath the detail, retaining its viewport
             // and return target without realizing every offscreen glass card.
             LazyHStack(spacing: metrics.columnSpacing) {
                 ForEach(Array(people.enumerated()), id: \.element.id) { index, person in
                     Button { openDetail(person, at: index) } label: {
-                        CastFaceCard(
-                            person: person,
-                            width: faceWidth,
-                            focused: focus == .castMember(index)
-                        )
+                        CastFaceCard(person: person, width: faceWidth)
                     }
                     // The same treatment as the Up Next card — the shared style
                     // for a card floating over live video, rather than the
                     // browsing-card glass, whose light fill changes the card's
                     // colour against arbitrary footage.
                     .buttonStyle(PlayerOverVideoCardStyle(
-                        focused: focus == .castMember(index),
                         cornerRadius: metrics.panelCornerRadius,
                         focusScale: CastFaceCard.focusScale,
                         // No depress. This card is what the detail pane grows
@@ -569,9 +572,9 @@ struct CastPanelView: View {
 private struct CastFaceCard: View {
     @Environment(\.playerControlForeground) private var foreground
     @Environment(\.playerCardMetrics) private var metrics
+    @Environment(\.isFocused) private var focused
     let person: MediaPerson
     let width: CGFloat
-    let focused: Bool
 
     /// The labels' own inset, which is narrower — they may run closer to the
     /// card's edge than the circle does.
