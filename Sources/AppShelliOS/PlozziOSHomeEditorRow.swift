@@ -294,6 +294,7 @@ struct PlozziOSHomeHeroPreview: View {
 /// or an interactive browse action under the editor's tap target.
 struct PlozziOSHomeRowPreview: View {
     @Environment(\.usesHomeRailWidth) private var usesHomeRailWidth
+    @Environment(\.homeRailToolbarInset) private var toolbarInset
     @Environment(\.plozziOSHomeViewportWidth) private var pageWidth
     let title: Text
     let presentation: HomePresentationRow?
@@ -313,9 +314,10 @@ struct PlozziOSHomeRowPreview: View {
                     featured: presentation.appearance.style == .featured, sizeClass: sizeClass, metrics: metrics
                 )
                 let outset = HomeEditCardLayout.previewInset + PlozziOSPageHeaderLayout.horizontalInset - inset
+                let homeWidth = pageWidth + toolbarInset
                 preview(presentation)
-                    .environment(\.homeRailColumnViewport, pageWidth > 0 ? pageWidth : nil)
-                    .environment(\.plozziOSHomeViewportWidth, usesHomeRailWidth ? pageWidth : max(0, pageWidth - outset))
+                    .environment(\.homeRailColumnViewport, pageWidth > 0 ? homeWidth : nil)
+                    .environment(\.plozziOSHomeViewportWidth, usesHomeRailWidth ? homeWidth : max(0, pageWidth - outset))
                     .padding(.leading, -inset)
                     .padding(.trailing, -HomeEditCardLayout.contentInset)
                     .environment(\.plozzLandscapeTitleLogo, presentation.appearance.titleLogo)

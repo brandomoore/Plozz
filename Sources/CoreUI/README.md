@@ -74,6 +74,8 @@ scaled card sample. TV uses `MediaRowView`; mobile Home and the preview share
 `PlozziOSHomeRailLayout`, `PlozziOSMediaSection` and `PlozziOSMediaRailScroll`.
 Edit Home chooses the column count at Home's width, then fits the artwork and
 quarter-poster peek inside the narrower card so padding never drops a column.
+On phones with a trailing vertical toolbar, Home measures through to the screen
+edge behind the toolbar, while editor cards end before it.
 Featured Home rows and previews share `FeaturedMediaRowPresentation` and
 `FeaturedCardControl`, while HeroUI retains trailer ownership. Preview routing,
 playback and context actions are inert without disabling/dimming the cards;

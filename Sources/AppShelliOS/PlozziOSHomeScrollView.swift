@@ -116,7 +116,7 @@ struct PlozziOSHomeScrollView<Hero: View, Rows: View, PageActions: View>: View {
         // SwiftUI starts moving them out of their editor cards.
         GeometryReader { proxy in
             styledScroll(safeAreaTop: showsPageActions ? proxy.safeAreaInsets.top : 0)
-                .environment(\.plozziOSHomeViewportWidth, proxy.size.width)
+                .homeRailViewport(width: proxy.size.width, toolbarInset: usesVerticalToolbar ? proxy.safeAreaInsets.trailing : 0)
         }
         .background {
             if showsPageActions {
@@ -179,6 +179,14 @@ struct PlozziOSHomeScrollView<Hero: View, Rows: View, PageActions: View>: View {
                     .frame(width: 0, height: 0)
             }
         }
+    }
+}
+
+extension View {
+    func homeRailViewport(width: CGFloat, toolbarInset: CGFloat, editing: Bool = false) -> some View {
+        // Home draws under the toolbar; editor cards stop at the safe area.
+        environment(\.homeRailToolbarInset, toolbarInset)
+            .environment(\.plozziOSHomeViewportWidth, editing ? width : width + toolbarInset)
     }
 }
 

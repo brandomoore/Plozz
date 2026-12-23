@@ -762,8 +762,9 @@ final class HomeLoadingLayoutTests: XCTestCase {
         let row = HomePresentationRow(choice: choice, source: .home(HomeRow(kind: .watchlist, items: items)))
         for (width, rtl, style, columns): (CGFloat, Bool, CardStyle, Int) in [
             (360, false, .borderless, 2), (390, false, .borderless, 3), (402, false, .framed, 3),
-            (430, true, .borderless, 3), (768, false, .borderless, 4)
+            (430, true, .borderless, 3), (466, false, .borderless, 4), (768, false, .borderless, 4)
         ] {
+            let editorWidth = width == 466 ? width - 84 : width
             fixture.mount(ScrollView {
                 PlozziOSHomeEditCard(title: choice.displayName, identifier: "watchlist", moving: false) {
                 } remove: {} preview: { heading in
@@ -772,17 +773,17 @@ final class HomeLoadingLayoutTests: XCTestCase {
                     )
                 } actions: { EmptyView() }
             }
-            .environment(\.plozziOSHomeViewportWidth, width)
+            .homeRailViewport(width: editorWidth, toolbarInset: width - editorWidth, editing: true)
             .environment(\.layoutDirection, rtl ? .rightToLeft : .leftToRight)
             .environment(\.plozzCardStyle, style)
-            .environment(\.plozzArtworkSettings, ArtworkSettings(preference: .library)), width: width)
+            .environment(\.plozzArtworkSettings, ArtworkSettings(preference: .library)), width: editorWidth)
             try await fixture.settle()
             let runs = try blueArtworkRuns(in: renderedImage(fixture.window), y: 140)
             let logical = rtl ? runs.reversed().map { (width - $0.upperBound)..<(width - $0.lowerBound) } : runs
             let first = try XCTUnwrap(logical.first)
             let last = try XCTUnwrap(logical.last)
             XCTAssertEqual(logical.count, columns + 1, "Editor changed Home's poster count at \(width) pt")
-            XCTAssertEqual(last.upperBound, width - PlozziOSPageHeaderLayout.horizontalInset, accuracy: 1)
+            XCTAssertEqual(last.upperBound, editorWidth - PlozziOSPageHeaderLayout.horizontalInset, accuracy: 1)
             XCTAssertEqual(last.upperBound - last.lowerBound, (first.upperBound - first.lowerBound) / 4, accuracy: 1.5)
         }
     }
@@ -797,7 +798,7 @@ final class HomeLoadingLayoutTests: XCTestCase {
                             kind: .digital, interests: [.watchlist])
         }
         for (width, rtl, density): (CGFloat, Bool, UIDensity) in [
-            (390, false, .micro), (390, false, .standard), (600, false, .standard),
+            (390, false, .micro), (390, false, .standard), (466, false, .standard), (600, false, .standard),
             (768, false, .standard), (1194, false, .standard), (390, true, .standard)
         ] {
             for cardStyle in [CardStyle.borderless, .framed] {
@@ -821,7 +822,7 @@ final class HomeLoadingLayoutTests: XCTestCase {
                         .environment(\.layoutDirection, rtl ? .rightToLeft : .leftToRight)
                         .environment(\.plozzCardStyle, cardStyle)
                         .environment(\.plozzArtworkSettings, ArtworkSettings(preference: .library))
-                        .environment(\.plozziOSHomeViewportWidth, width),
+                        .homeRailViewport(width: width == 466 ? 382 : width, toolbarInset: width == 466 ? 84 : 0),
                         width: width
                     )
                     try await fixture.settle()
@@ -859,6 +860,7 @@ final class HomeLoadingLayoutTests: XCTestCase {
                     let peek = last.upperBound - last.lowerBound
                     print("RAIL_INK viewport=\(width) rtl=\(rtl) style=\(cardStyle) rail=\(rail) density=\(density) n=\(logical.count-1) full=\(paintedWidth) peek=\(peek)")
                     XCTAssertGreaterThanOrEqual(runs.count, 2)
+                    if rail == .poster, width == 466 { XCTAssertEqual(logical.count - 1, 4) }
                     if rail == .poster || UIDevice.current.userInterfaceIdiom != .phone {
                         XCTAssertEqual(last.upperBound, width, accuracy: 1)
                         XCTAssertEqual(peek, paintedWidth / 4, accuracy: 1.5)

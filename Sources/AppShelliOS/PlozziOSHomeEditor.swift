@@ -173,7 +173,9 @@ struct PlozziOSHomeEditor: View {
         GeometryReader { proxy in
             // Resolve both endpoints before the first matched row is drawn.
             positionedEditor(rows)
-                .environment(\.plozziOSHomeViewportWidth, proxy.size.width)
+                .homeRailViewport(
+                    width: proxy.size.width, toolbarInset: usesVerticalToolbar ? proxy.safeAreaInsets.trailing : 0, editing: true
+                )
         }
         .onAppear {
             guard let request = searchRequest, !request.revealed else { return }
