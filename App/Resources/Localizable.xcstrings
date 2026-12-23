@@ -211551,6 +211551,7 @@
       }
     },
     "Applies when playback starts or resumes. Controls you reopen stay visible for %@." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -211783,6 +211784,7 @@
       }
     },
     "Applies when playback starts, resumes or pauses. Controls you reopen stay visible for %@." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -237628,6 +237630,7 @@
       }
     },
     "Available Now" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -299270,6 +299273,238 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "請查看 AV 擴大機是否顯示 %@。這段 5.1 測試音訊不包含 Dolby Atmos。"
+          }
+        }
+      }
+    },
+    "Check your receiver for DTS-HD. Listen for each of the eight speakers as it lights up." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "تحقّق من ظهور DTS-HD على جهاز الاستقبال. استمع إلى كل من مكبرات الصوت الثمانية عندما يضيء رمزه."
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Проверете дали ресивърът показва DTS-HD. Слушайте всяка от осемте тонколони, когато иконата ѝ светне."
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "রিসিভারে DTS-HD দেখাচ্ছে কি না দেখুন। আটটি স্পিকারের প্রতিটির আইকন জ্বলে উঠলে সেটির শব্দ শুনুন।"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Comprova si el receptor indica DTS-HD. Escolta cadascun dels vuit altaveus quan se n'il·lumini la icona."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Zkontrolujte, zda přijímač ukazuje DTS-HD. Poslechněte si každý z osmi reproduktorů, když se rozsvítí jeho ikona."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Kontrollér, om din receiver viser DTS-HD. Lyt efter hver af de otte højttalere, når dens ikon lyser op."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Prüfe, ob dein Receiver DTS-HD anzeigt. Achte auf den Ton aus jedem der acht Lautsprecher, wenn sein Symbol aufleuchtet."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ελέγξτε αν ο δέκτης σας εμφανίζει DTS-HD. Ακούστε καθένα από τα οκτώ ηχεία όταν ανάβει το εικονίδιό του."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Comprueba que tu receptor muestre DTS-HD. Escucha cada uno de los ocho altavoces cuando se ilumine su icono."
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "بررسی کنید که گیرنده DTS-HD را نشان دهد. با روشن شدن نماد هر یک از هشت بلندگو، به صدای آن گوش دهید."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tarkista, että vastaanottimessa näkyy DTS-HD. Kuuntele kutakin kahdeksasta kaiuttimesta, kun sen kuvake syttyy."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vérifiez que votre ampli affiche DTS-HD. Écoutez chacune des huit enceintes lorsque son icône s’allume."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ודאו שמופיע DTS-HD ברסיבר. האזינו לכל אחד משמונת הרמקולים כשהסמל שלו נדלק."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "रिसीवर पर DTS-HD देखें। आठों स्पीकर में से हर एक का आइकन जलने पर उसकी आवाज़ सुनें।"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Provjerite prikazuje li prijemnik DTS-HD. Slušajte svaki od osam zvučnika dok mu svijetli ikona."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ellenőrizze, hogy a vevőerősítő DTS-HD-t jelez-e. Figyelje meg mind a nyolc hangszóró hangját, amikor az ikonja világít."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Pastikan receiver menampilkan DTS-HD. Dengarkan kedelapan speaker satu per satu saat ikonnya menyala."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Verifica che il ricevitore indichi DTS-HD. Ascolta ciascuno degli otto altoparlanti quando si illumina la sua icona."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "レシーバーのDTS-HD表示を確認してください。8つのスピーカーアイコンが点灯するたびに、対応する音を確認してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "리시버에 DTS-HD가 표시되는지 확인하세요. 스피커 아이콘 8개가 차례로 켜질 때 해당 스피커의 소리를 확인하세요."
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Pastikan penerima memaparkan DTS-HD. Dengar setiap satu daripada lapan pembesar suara apabila ikonnya menyala."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Se etter DTS-HD på receiveren. Lytt til hver av de åtte høyttalerne når ikonet lyser."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Controleer of je receiver DTS-HD aangeeft. Luister naar elk van de acht luidsprekers wanneer het bijbehorende pictogram oplicht."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Sprawdź, czy amplituner wyświetla DTS-HD. Posłuchaj każdego z ośmiu głośników, gdy zaświeci się jego ikona."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Confira se o receiver indica DTS-HD. Ouça cada uma das oito caixas de som quando seu ícone acender."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Verifică dacă receptorul indică DTS-HD. Ascultă fiecare dintre cele opt difuzoare când i se aprinde pictograma."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Проверьте, отображается ли DTS-HD на ресивере. Прислушайтесь к каждому из восьми динамиков, когда загорается его значок."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Skontrolujte, či prijímač zobrazuje DTS-HD. Počúvajte každý z ôsmich reproduktorov, keď sa rozsvieti jeho ikona."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Preverite, ali sprejemnik prikazuje DTS-HD. Poslušajte vsakega od osmih zvočnikov, ko zasveti njegova ikona."
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Proverite da li risiver prikazuje DTS-HD. Poslušajte svaki od osam zvučnika kada zasvetli njegova ikona."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Kontrollera att receivern visar DTS-HD. Lyssna på var och en av de åtta högtalarna när dess ikon tänds."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ตรวจสอบว่ารีซีฟเวอร์แสดง DTS-HD ฟังเสียงจากลำโพงทั้งแปดตัวทีละตัวเมื่อไอคอนของลำโพงนั้นสว่างขึ้น"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Alıcınızda DTS-HD göstergesini kontrol edin. Sekiz hoparlörün her birini, simgesi yandığında dinleyin."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Перевірте, чи показує ресивер DTS-HD. Послухайте кожен із восьми динаміків, коли засвічується його значок."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "دیکھیں کہ آپ کا ریسیور DTS-HD دکھا رہا ہے۔ آٹھوں اسپیکروں میں سے ہر ایک کی آواز اس کا آئیکن روشن ہونے پر سنیں۔"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Kiểm tra xem bộ thu có hiển thị DTS-HD không. Lắng nghe từng loa trong số tám loa khi biểu tượng tương ứng sáng lên."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "检查功放是否显示 DTS-HD。八个扬声器图标依次亮起时，聆听对应扬声器的声音。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "確認擴大機是否顯示 DTS-HD。八個揚聲器圖示依序亮起時，聆聽對應揚聲器的聲音。"
           }
         }
       }
@@ -430183,6 +430418,238 @@
         }
       }
     },
+    "DTS-HD (high bitrate, 8-channel)" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "DTS-HD (معدل بت مرتفع، 8 قنوات)"
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "DTS-HD (висок битрейт, 8 канала)"
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "DTS-HD (উচ্চ বিটরেট, 8 চ্যানেল)"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "DTS-HD (taxa de bits alta, 8 canals)"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "DTS-HD (vysoký datový tok, 8 kanálů)"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "DTS-HD (høj bithastighed, 8 kanaler)"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "DTS-HD (hohe Bitrate, 8 Kanäle)"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "DTS-HD (υψηλός ρυθμός μετάδοσης, 8 κανάλια)"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "DTS-HD (alta tasa de bits, 8 canales)"
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "DTS-HD (نرخ بیت بالا، ۸ کانال)"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "DTS-HD (suuri bittinopeus, 8 kanavaa)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "DTS-HD (débit élevé, 8 canaux)"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "DTS-HD (קצב סיביות גבוה, 8 ערוצים)"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "DTS-HD (उच्च बिटरेट, 8-चैनल)"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "DTS-HD (visoka brzina prijenosa, 8 kanala)"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "DTS-HD (nagy bitráta, 8 csatorna)"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "DTS-HD (bitrate tinggi, 8 kanal)"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "DTS-HD (bitrate elevato, 8 canali)"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "DTS-HD（高ビットレート、8チャンネル）"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "DTS-HD(고비트레이트, 8채널)"
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "DTS-HD (kadar bit tinggi, 8 saluran)"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "DTS-HD (høy bithastighet, 8 kanaler)"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "DTS-HD (hoge bitsnelheid, 8 kanalen)"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "DTS-HD (wysoka przepływność, 8 kanałów)"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "DTS-HD (alta taxa de bits, 8 canais)"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "DTS-HD (rată de biți ridicată, 8 canale)"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "DTS-HD (высокий битрейт, 8 каналов)"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "DTS-HD (vysoký dátový tok, 8 kanálov)"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "DTS-HD (visoka bitna hitrost, 8 kanalov)"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "DTS-HD (visok protok, 8 kanala)"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "DTS-HD (hög bithastighet, 8 kanaler)"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "DTS-HD (บิตเรตสูง, 8 ช่องสัญญาณ)"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "DTS-HD (yüksek bit hızı, 8 kanal)"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "DTS-HD (високий бітрейт, 8 каналів)"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "DTS-HD (زیادہ بٹ ریٹ، 8 چینل)"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "DTS-HD (tốc độ bit cao, 8 kênh)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "DTS-HD（高码率，8 声道）"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "DTS-HD（高位元率，8 聲道）"
+          }
+        }
+      }
+    },
     "DTS-HD passthrough" : {
       "comment" : "Playback diagnostics label indicating DTS-HD audio can be sent through without decoding.",
       "localizations" : {
@@ -558376,6 +558843,7 @@
       }
     },
     "For DTS-HD soundtracks, including those with DTS:X." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -593617,6 +594085,7 @@
       }
     },
     "Hide Watched" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -597792,6 +598261,702 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "在 PublicMetaDB 的「接下來觀看」「進度」和「行事曆」中隱藏此影集，不刪除觀看紀錄。記錄另一集的觀看情況或將此影集加入清單，可能會自動取消棄追。Plozz 不會變更媒體伺服器的狀態。"
+          }
+        }
+      }
+    },
+    "High bitrate" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "معدل بت مرتفع"
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Висок битрейт"
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "উচ্চ বিটরেট"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Taxa de bits alta"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vysoký datový tok"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Høj bithastighed"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Hohe Bitrate"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Υψηλός ρυθμός μετάδοσης"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Alta tasa de bits"
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "نرخ بیت بالا"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Suuri bittinopeus"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Débit élevé"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "קצב סיביות גבוה"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "उच्च बिटरेट"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Visoka brzina prijenosa"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nagy bitráta"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Bitrate tinggi"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Bitrate elevato"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "高ビットレート"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "고비트레이트"
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Kadar bit tinggi"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Høy bithastighet"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Hoge bitsnelheid"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Wysoka przepływność"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Alta taxa de bits"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Rată de biți ridicată"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Высокий битрейт"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vysoký dátový tok"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Visoka bitna hitrost"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Visok protok"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Hög bithastighet"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "บิตเรตสูง"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Yüksek bit hızı"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Високий бітрейт"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "زیادہ بٹ ریٹ"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tốc độ bit cao"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "高码率"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "高位元率"
+          }
+        }
+      }
+    },
+    "High bitrate (7.1 test)" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "معدل بت مرتفع (اختبار 7.1)"
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Висок битрейт (тест 7.1)"
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "উচ্চ বিটরেট (7.1 পরীক্ষা)"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Taxa de bits alta (prova de 7.1)"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vysoký datový tok (test 7.1)"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Høj bithastighed (7.1-test)"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Hohe Bitrate (7.1-Test)"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Υψηλός ρυθμός μετάδοσης (δοκιμή 7.1)"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Alta tasa de bits (prueba 7.1)"
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "نرخ بیت بالا (آزمایش 7.1)"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Suuri bittinopeus (7.1-testi)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Débit élevé (test 7.1)"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "קצב סיביות גבוה (בדיקת 7.1)"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "उच्च बिटरेट (7.1 परीक्षण)"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Visoka brzina prijenosa (test 7.1)"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nagy bitráta (7.1-es teszt)"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Bitrate tinggi (uji 7.1)"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Bitrate elevato (test 7.1)"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "高ビットレート（7.1テスト）"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "고비트레이트(7.1 테스트)"
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Kadar bit tinggi (ujian 7.1)"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Høy bithastighet (7.1-test)"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Hoge bitsnelheid (7.1-test)"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Wysoka przepływność (test 7.1)"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Alta taxa de bits (teste 7.1)"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Rată de biți ridicată (test 7.1)"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Высокий битрейт (тест 7.1)"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vysoký dátový tok (test 7.1)"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Visoka bitna hitrost (preizkus 7.1)"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Visok protok (test 7.1)"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Hög bithastighet (7.1-test)"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "บิตเรตสูง (ทดสอบ 7.1)"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Yüksek bit hızı (7.1 testi)"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Високий бітрейт (тест 7.1)"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "زیادہ بٹ ریٹ (7.1 ٹیسٹ)"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tốc độ bit cao (kiểm tra 7.1)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "高码率（7.1 测试）"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "高位元率（7.1 測試）"
+          }
+        }
+      }
+    },
+    "High bitrate uses eight HDMI channels. Some receivers may play loud static." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "يستخدم معدل البت المرتفع ثماني قنوات HDMI. قد تُصدر بعض أجهزة الاستقبال تشويشًا صاخبًا."
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Високият битрейт използва осем HDMI канала. Някои ресивъри може да възпроизведат силно пращене."
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "উচ্চ বিটরেট আটটি HDMI চ্যানেল ব্যবহার করে। কিছু রিসিভার থেকে বিকট খসখস শব্দ হতে পারে।"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "La taxa de bits alta utilitza vuit canals HDMI. Alguns receptors poden emetre soroll estàtic molt fort."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vysoký datový tok využívá osm kanálů HDMI. Některé přijímače mohou přehrávat hlasitý šum."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Høj bithastighed bruger otte HDMI-kanaler. Nogle receivere kan udsende kraftig statisk støj."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Bei hoher Bitrate werden acht HDMI-Kanäle genutzt. Manche Receiver können dabei lautes Rauschen ausgeben."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ο υψηλός ρυθμός μετάδοσης χρησιμοποιεί οκτώ κανάλια HDMI. Ορισμένοι δέκτες ενδέχεται να αναπαράγουν δυνατά παράσιτα."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "La alta tasa de bits usa ocho canales HDMI. Algunos receptores pueden emitir ruido estático a gran volumen."
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "نرخ بیت بالا از هشت کانال HDMI استفاده می‌کند. بعضی گیرنده‌ها ممکن است صدای بلند خش‌خش پخش کنند."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Suurella bittinopeudella käytetään kahdeksaa HDMI-kanavaa. Joistakin vastaanottimista voi kuulua voimakasta kohinaa."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Le débit élevé utilise huit canaux HDMI. Certains amplis peuvent émettre de forts parasites."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "בקצב סיביות גבוה נעשה שימוש בשמונה ערוצי HDMI. רסיברים מסוימים עלולים להשמיע רעש סטטי חזק."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "उच्च बिटरेट में HDMI के आठ चैनल इस्तेमाल होते हैं। कुछ रिसीवर से तेज़ खरखराहट सुनाई दे सकती है।"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Visoka brzina prijenosa koristi osam HDMI kanala. Neki prijemnici mogu reproducirati glasan šum."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "A nagy bitráta nyolc HDMI-csatornát használ. Egyes vevőerősítőkön hangos sistergés hallatszhat."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Bitrate tinggi menggunakan delapan kanal HDMI. Beberapa receiver mungkin mengeluarkan derau statis yang keras."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Il bitrate elevato usa otto canali HDMI. Alcuni ricevitori potrebbero emettere un forte fruscio."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "高ビットレートはHDMIの8チャンネルを使用します。一部のレシーバーでは大きなノイズが出る場合があります。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "고비트레이트는 HDMI 채널 8개를 사용합니다. 일부 리시버에서 큰 잡음이 발생할 수 있습니다."
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Kadar bit tinggi menggunakan lapan saluran HDMI. Sesetengah penerima mungkin mengeluarkan hingar statik yang kuat."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Høy bithastighet bruker åtte HDMI-kanaler. Enkelte receivere kan spille av kraftig sus."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Hoge bitsnelheid gebruikt acht HDMI-kanalen. Sommige receivers kunnen harde ruis weergeven."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Wysoka przepływność wykorzystuje osiem kanałów HDMI. Niektóre amplitunery mogą odtwarzać głośny szum."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "A alta taxa de bits usa oito canais HDMI. Alguns receivers podem emitir chiado alto."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Rata de biți ridicată folosește opt canale HDMI. Unele receptoare pot emite un fâșâit puternic."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Высокий битрейт использует восемь каналов HDMI. Некоторые ресиверы могут издавать громкий шипящий шум."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vysoký dátový tok používa osem kanálov HDMI. Niektoré prijímače môžu vydávať hlasný šum."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Visoka bitna hitrost uporablja osem kanalov HDMI. Nekateri sprejemniki lahko predvajajo glasen šum."
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Visok protok koristi osam HDMI kanala. Neki risiveri mogu da emituju glasan šum."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Hög bithastighet använder åtta HDMI-kanaler. Vissa receivrar kan spela upp kraftigt brus."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "โหมดบิตเรตสูงใช้ช่องสัญญาณ HDMI แปดช่อง รีซีฟเวอร์บางรุ่นอาจส่งเสียงซ่าดังมาก"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Yüksek bit hızı sekiz HDMI kanalı kullanır. Bazı alıcılarda yüksek sesli parazit oluşabilir."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Високий бітрейт використовує вісім каналів HDMI. Деякі ресивери можуть відтворювати гучний шум."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "زیادہ بٹ ریٹ میں HDMI کے آٹھ چینل استعمال ہوتے ہیں۔ کچھ ریسیورز سے بہت تیز خرخراہٹ سنائی دے سکتی ہے۔"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tốc độ bit cao sử dụng tám kênh HDMI. Một số bộ thu có thể phát tiếng rè lớn."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "高码率模式使用八个 HDMI 声道，部分功放可能会发出很响的沙沙噪声。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "高位元率模式使用八個 HDMI 聲道，部分擴大機可能會發出很大的沙沙雜音。"
           }
         }
       }
@@ -745392,6 +746557,7 @@
       }
     },
     "My Requests" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -1232824,6 +1233990,238 @@
         }
       }
     },
+    "Standard (5.1 test)" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "قياسي (اختبار 5.1)"
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Стандартен (тест 5.1)"
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "সাধারণ (5.1 পরীক্ষা)"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Estàndard (prova de 5.1)"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Standardní (test 5.1)"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Standard (5.1-test)"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Standard (5.1-Test)"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Τυπική (δοκιμή 5.1)"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Estándar (prueba 5.1)"
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "استاندارد (آزمایش 5.1)"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vakio (5.1-testi)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Standard (test 5.1)"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "רגיל (בדיקת 5.1)"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "मानक (5.1 परीक्षण)"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Standardno (test 5.1)"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Normál (5.1-es teszt)"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Standar (uji 5.1)"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Standard (test 5.1)"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "標準（5.1テスト）"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "표준(5.1 테스트)"
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Standard (ujian 5.1)"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Standard (5.1-test)"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Standaard (5.1-test)"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Standardowy (test 5.1)"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Padrão (teste 5.1)"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Standard (test 5.1)"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Стандартный (тест 5.1)"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Štandardný (test 5.1)"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Standardno (preizkus 5.1)"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Standardni (test 5.1)"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Standard (5.1-test)"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "มาตรฐาน (ทดสอบ 5.1)"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Standart (5.1 testi)"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Стандартний (тест 5.1)"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "معیاری (5.1 ٹیسٹ)"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tiêu chuẩn (kiểm tra 5.1)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "标准（5.1 测试）"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "標準（5.1 測試）"
+          }
+        }
+      }
+    },
     "Standard (AC-3, E-AC-3, DTS core)" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -1235381,6 +1236779,238 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "開啟多畫面前，請先播放一個頻道。"
+          }
+        }
+      }
+    },
+    "Start at low volume. High bitrate uses eight HDMI channels and may cause loud static on incompatible receivers." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ابدأ بمستوى صوت منخفض. يستخدم معدل البت المرتفع ثماني قنوات HDMI وقد يسبب تشويشًا صاخبًا على أجهزة الاستقبال غير المتوافقة."
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Започнете с ниска сила на звука. Високият битрейт използва осем HDMI канала и може да причини силно пращене при несъвместими ресивъри."
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "কম ভলিউমে শুরু করুন। উচ্চ বিটরেট আটটি HDMI চ্যানেল ব্যবহার করে এবং অসামঞ্জস্যপূর্ণ রিসিভার থেকে বিকট খসখস শব্দ হতে পারে।"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Comença amb el volum baix. La taxa de bits alta utilitza vuit canals HDMI i pot provocar soroll estàtic molt fort en receptors incompatibles."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Začněte s nízkou hlasitostí. Vysoký datový tok využívá osm kanálů HDMI a na nekompatibilních přijímačích může způsobit hlasitý šum."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Start ved lav lydstyrke. Høj bithastighed bruger otte HDMI-kanaler og kan give kraftig statisk støj på inkompatible receivere."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Starte mit niedriger Lautstärke. Bei hoher Bitrate werden acht HDMI-Kanäle genutzt, was bei inkompatiblen Receivern lautes Rauschen verursachen kann."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ξεκινήστε με χαμηλή ένταση. Ο υψηλός ρυθμός μετάδοσης χρησιμοποιεί οκτώ κανάλια HDMI και μπορεί να προκαλέσει δυνατά παράσιτα σε μη συμβατούς δέκτες."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Empieza con un volumen bajo. La alta tasa de bits usa ocho canales HDMI y puede provocar ruido estático a gran volumen en receptores incompatibles."
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "با صدای کم شروع کنید. نرخ بیت بالا از هشت کانال HDMI استفاده می‌کند و ممکن است در گیرنده‌های ناسازگار صدای بلند خش‌خش ایجاد کند."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Aloita pienellä äänenvoimakkuudella. Suurella bittinopeudella käytetään kahdeksaa HDMI-kanavaa, mikä voi aiheuttaa voimakasta kohinaa yhteensopimattomilla vastaanottimilla."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Commencez à faible volume. Le débit élevé utilise huit canaux HDMI et peut provoquer de forts parasites sur les amplis incompatibles."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "התחילו בעוצמת קול נמוכה. בקצב סיביות גבוה נעשה שימוש בשמונה ערוצי HDMI, מה שעלול לגרום לרעש סטטי חזק ברסיברים לא תואמים."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "कम वॉल्यूम से शुरू करें। उच्च बिटरेट में HDMI के आठ चैनल इस्तेमाल होते हैं और असंगत रिसीवर पर तेज़ खरखराहट हो सकती है।"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Počnite s niskom glasnoćom. Visoka brzina prijenosa koristi osam HDMI kanala i može uzrokovati glasan šum na nekompatibilnim prijemnicima."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Kezdje alacsony hangerővel. A nagy bitráta nyolc HDMI-csatornát használ, és nem kompatibilis vevőerősítőkön hangos sistergést okozhat."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Mulai dengan volume rendah. Bitrate tinggi menggunakan delapan kanal HDMI dan dapat menimbulkan derau statis yang keras pada receiver yang tidak kompatibel."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Inizia con il volume basso. Il bitrate elevato usa otto canali HDMI e può causare un forte fruscio sui ricevitori non compatibili."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "低い音量で始めてください。高ビットレートはHDMIの8チャンネルを使用し、非対応のレシーバーでは大きなノイズが出る場合があります。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "낮은 볼륨으로 시작하세요. 고비트레이트는 HDMI 채널 8개를 사용하며, 호환되지 않는 리시버에서 큰 잡음이 발생할 수 있습니다."
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Mulakan dengan kelantangan rendah. Kadar bit tinggi menggunakan lapan saluran HDMI dan boleh menyebabkan hingar statik yang kuat pada penerima yang tidak serasi."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Start med lavt volum. Høy bithastighet bruker åtte HDMI-kanaler og kan gi kraftig sus på inkompatible receivere."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Begin met een laag volume. Hoge bitsnelheid gebruikt acht HDMI-kanalen en kan harde ruis veroorzaken op niet-compatibele receivers."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Zacznij od niskiej głośności. Wysoka przepływność wykorzystuje osiem kanałów HDMI i może powodować głośny szum w niezgodnych amplitunerach."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Comece com o volume baixo. A alta taxa de bits usa oito canais HDMI e pode causar chiado alto em receivers incompatíveis."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Începe cu volumul redus. Rata de biți ridicată folosește opt canale HDMI și poate provoca un fâșâit puternic pe receptoarele incompatibile."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Начните с низкой громкости. Высокий битрейт использует восемь каналов HDMI и может вызвать громкий шипящий шум на несовместимых ресиверах."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Začnite pri nízkej hlasitosti. Vysoký dátový tok používa osem kanálov HDMI a na nekompatibilných prijímačoch môže spôsobiť hlasný šum."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Začnite pri nizki glasnosti. Visoka bitna hitrost uporablja osem kanalov HDMI in lahko na nezdružljivih sprejemnikih povzroči glasen šum."
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Počnite sa niskom jačinom zvuka. Visok protok koristi osam HDMI kanala i može da izazove glasan šum na nekompatibilnim risiverima."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Börja med låg volym. Hög bithastighet använder åtta HDMI-kanaler och kan orsaka kraftigt brus på inkompatibla receivrar."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "เริ่มด้วยระดับเสียงเบา โหมดบิตเรตสูงใช้ช่องสัญญาณ HDMI แปดช่อง และอาจทำให้รีซีฟเวอร์ที่ไม่รองรับส่งเสียงซ่าดังมาก"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Düşük ses düzeyiyle başlayın. Yüksek bit hızı sekiz HDMI kanalı kullanır ve uyumsuz alıcılarda yüksek sesli parazite neden olabilir."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Почніть із низької гучності. Високий бітрейт використовує вісім каналів HDMI і може спричинити гучний шум на несумісних ресиверах."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "کم آواز سے شروع کریں۔ زیادہ بٹ ریٹ میں HDMI کے آٹھ چینل استعمال ہوتے ہیں اور غیر موافق ریسیورز سے بہت تیز خرخراہٹ سنائی دے سکتی ہے۔"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Bắt đầu ở âm lượng thấp. Tốc độ bit cao sử dụng tám kênh HDMI và có thể gây tiếng rè lớn trên bộ thu không tương thích."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "请先调低音量。高码率模式使用八个 HDMI 声道，不兼容的功放可能会发出很响的沙沙噪声。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "請先調低音量。高位元率模式使用八個 HDMI 聲道，不相容的擴大機可能會發出很大的沙沙雜音。"
           }
         }
       }
@@ -1276970,6 +1278600,238 @@
         }
       }
     },
+    "Test DTS-HD" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "اختبار DTS-HD"
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Тест на DTS-HD"
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "DTS-HD পরীক্ষা করুন"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Prova DTS-HD"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Otestovat DTS-HD"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Test DTS-HD"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "DTS-HD testen"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Δοκιμή DTS-HD"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Probar DTS-HD"
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "آزمایش DTS-HD"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Testaa DTS-HD-ääntä"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tester DTS-HD"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "בדיקת DTS-HD"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "DTS-HD की जाँच करें"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Testiraj DTS-HD"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "DTS-HD tesztelése"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Uji DTS-HD"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Prova DTS-HD"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "DTS-HDをテスト"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "DTS-HD 테스트"
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Uji DTS-HD"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Test DTS-HD"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "DTS-HD testen"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Przetestuj DTS-HD"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Testar DTS-HD"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Testează DTS-HD"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Проверить DTS-HD"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Otestovať DTS-HD"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Preizkusi DTS-HD"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Testiraj DTS-HD"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Testa DTS-HD"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ทดสอบ DTS-HD"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "DTS-HD testi yap"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Перевірити DTS-HD"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "DTS-HD ٹیسٹ کریں"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Kiểm tra DTS-HD"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "测试 DTS-HD"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "測試 DTS-HD"
+          }
+        }
+      }
+    },
     "Test heights" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -1277199,6 +1279061,238 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "測試高位喇叭"
+          }
+        }
+      }
+    },
+    "Test standard or high bitrate for DTS-HD soundtracks. High bitrate can carry DTS:X on compatible receivers." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "اختبر الوضع القياسي أو معدل البت المرتفع للمسارات الصوتية بتنسيق DTS-HD. يمكن لمعدل البت المرتفع نقل DTS:X إلى أجهزة الاستقبال المتوافقة."
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Тествайте стандартния режим или високия битрейт за звукови писти DTS-HD. Високият битрейт може да пренася DTS:X към съвместими ресивъри."
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "DTS-HD সাউন্ডট্র্যাকের জন্য সাধারণ বা উচ্চ বিটরেট মোড পরীক্ষা করুন। উচ্চ বিটরেটে সামঞ্জস্যপূর্ণ রিসিভারে DTS:X পাঠানো যায়।"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Prova el mode estàndard o la taxa de bits alta per a pistes d'àudio DTS-HD. La taxa de bits alta pot transmetre DTS:X a receptors compatibles."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Otestujte standardní režim nebo vysoký datový tok pro zvukové stopy DTS-HD. Vysoký datový tok umožňuje přenos DTS:X do kompatibilních přijímačů."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Test standard eller høj bithastighed til DTS-HD-lydspor. Høj bithastighed kan overføre DTS:X til kompatible receivere."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Teste DTS-HD-Tonspuren im Standardmodus oder mit hoher Bitrate. Mit hoher Bitrate kann DTS:X an kompatible Receiver übertragen werden."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Δοκιμάστε την τυπική λειτουργία ή τον υψηλό ρυθμό μετάδοσης για κομμάτια ήχου DTS-HD. Ο υψηλός ρυθμός μετάδοσης μπορεί να μεταφέρει DTS:X σε συμβατούς δέκτες."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Prueba el modo estándar o la alta tasa de bits con pistas DTS-HD. La alta tasa de bits permite transmitir DTS:X a receptores compatibles."
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "حالت استاندارد یا نرخ بیت بالا را برای ترک‌های صوتی DTS-HD آزمایش کنید. نرخ بیت بالا می‌تواند DTS:X را به گیرنده‌های سازگار منتقل کند."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Testaa DTS-HD-ääniraitoja vakiotilassa tai suurella bittinopeudella. Suurella bittinopeudella voidaan välittää DTS:X-ääntä yhteensopiville vastaanottimille."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Testez le mode standard ou le débit élevé pour les pistes DTS-HD. Le débit élevé peut transmettre DTS:X aux amplis compatibles."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "בדקו פסי קול של DTS-HD במצב רגיל או בקצב סיביות גבוה. קצב סיביות גבוה יכול להעביר DTS:X ברסיברים תואמים."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "DTS-HD साउंडट्रैक के लिए मानक या उच्च बिटरेट का परीक्षण करें। संगत रिसीवर पर उच्च बिटरेट से DTS:X भेजा जा सकता है।"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Testirajte standardni način ili visoku brzinu prijenosa za DTS-HD zvučne zapise. Visoka brzina prijenosa može prenositi DTS:X na kompatibilnim prijemnicima."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Próbálja ki a normál vagy a nagy bitrátájú módot DTS-HD-hangsávokkal. A nagy bitrátájú mód kompatibilis vevőerősítőkön DTS:X-et is továbbíthat."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Uji mode standar atau bitrate tinggi untuk trek audio DTS-HD. Bitrate tinggi dapat membawa DTS:X pada receiver yang kompatibel."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Prova la modalità standard o a bitrate elevato per le tracce DTS-HD. Il bitrate elevato può trasmettere DTS:X sui ricevitori compatibili."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "DTS-HD音声で標準モードまたは高ビットレートモードをテストします。対応するレシーバーでは、高ビットレートでDTS:Xを伝送できます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "DTS-HD 사운드트랙을 표준 또는 고비트레이트로 테스트하세요. 호환 리시버에서는 고비트레이트로 DTS:X를 전송할 수 있습니다."
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Uji mod standard atau kadar bit tinggi untuk runut bunyi DTS-HD. Kadar bit tinggi boleh membawa DTS:X pada penerima yang serasi."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Test standard eller høy bithastighet for DTS-HD-lydspor. Høy bithastighet kan overføre DTS:X til kompatible receivere."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Test standaard of hoge bitsnelheid voor DTS-HD-soundtracks. Hoge bitsnelheid kan DTS:X overdragen naar compatibele receivers."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Przetestuj tryb standardowy lub wysoką przepływność dla ścieżek DTS-HD. Wysoka przepływność pozwala przesyłać DTS:X do zgodnych amplitunerów."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Teste os modos padrão ou de alta taxa de bits em faixas de áudio DTS-HD. A alta taxa de bits pode transmitir DTS:X em receivers compatíveis."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Testează modul standard sau cel cu rată de biți ridicată pentru pistele audio DTS-HD. Rata de biți ridicată poate transmite DTS:X pe receptoare compatibile."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Проверьте стандартный режим или режим с высоким битрейтом для дорожек DTS-HD. В режиме с высоким битрейтом возможна передача DTS:X на совместимые ресиверы."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Pre zvukové stopy DTS-HD otestujte štandardný režim alebo vysoký dátový tok. Pri vysokom dátovom toku možno prenášať DTS:X do kompatibilných prijímačov."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Za zvočne sledi DTS-HD preizkusite standardni način ali visoko bitno hitrost. Način z visoko bitno hitrostjo lahko prenaša DTS:X v združljive sprejemnike."
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Za DTS-HD zvučne zapise testirajte standardni režim ili režim visokog protoka. Visok protok može da prenosi DTS:X na kompatibilnim risiverima."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Testa standard eller hög bithastighet för DTS-HD-ljudspår. Hög bithastighet kan överföra DTS:X till kompatibla receivrar."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ทดสอบโหมดมาตรฐานหรือบิตเรตสูงสำหรับแทร็กเสียง DTS-HD โหมดบิตเรตสูงสามารถส่ง DTS:X ไปยังรีซีฟเวอร์ที่รองรับได้"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "DTS-HD ses parçaları için standart veya yüksek bit hızını test edin. Yüksek bit hızı, uyumlu alıcılara DTS:X iletebilir."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Для звукових доріжок DTS-HD перевірте стандартний режим або режим високого бітрейту. Високий бітрейт дає змогу передавати DTS:X на сумісні ресивери."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "DTS-HD ساؤنڈ ٹریکس کے لیے معیاری یا زیادہ بٹ ریٹ آزمائیں۔ زیادہ بٹ ریٹ کے ذریعے موافق ریسیورز تک DTS:X پہنچایا جا سکتا ہے۔"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Thử chế độ tiêu chuẩn hoặc tốc độ bit cao với các bản âm thanh DTS-HD. Chế độ tốc độ bit cao có thể truyền DTS:X đến bộ thu tương thích."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "测试 DTS-HD 音轨的标准或高码率模式。高码率模式可将 DTS:X 传输至兼容的功放。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "測試 DTS-HD 音軌的標準或高位元率模式。高位元率模式可將 DTS:X 傳送至相容的擴大機。"
           }
         }
       }

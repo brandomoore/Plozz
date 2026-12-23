@@ -777,6 +777,12 @@ Match the soundtrack:
 Dolby Digital Plus (E-AC-3) and Dolby TrueHD can carry Dolby Atmos; DTS-HD can
 carry DTS:X. All switches are independent. With both DTS options on, Plozz
 prefers DTS-HD for compatible tracks and can fall back to the DTS core.
+The DTS-HD switch and its Test button both present Standard and High bitrate
+together. Testing either mode leaves the saved choice alone until confirmation.
+Turning DTS-HD off clears the high-bitrate choice. With DTS-HD enabled, detected
+DTS:X tracks decode when eight-channel transport is unavailable.
+Standard DTS-HD tests 5.1. The high-bitrate test uses a 7.1 DTS-HD MA track
+with separate rear right and rear left cues and requires eight-channel transport.
 The 5.1 samples test the formats, not Atmos or DTS:X. Check
 the receiver's input signal, not its listening mode, as well as the sound.
 Select a format to toggle it, or press Right to reach **Test** even when the format

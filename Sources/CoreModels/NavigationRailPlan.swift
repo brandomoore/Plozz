@@ -163,6 +163,15 @@ public enum NavigationDestinationDefaults {
 }
 
 public enum NavigationRailPlan {
+    /// Filter cached discovery against the current profile before resolving any routes.
+    public static func includedLibraries(
+        _ libraries: [AggregatedLibrary], accountIDs: Set<String>, visibility: HomeLibraryVisibility
+    ) -> [AggregatedLibrary] {
+        libraries.filter {
+            accountIDs.contains($0.accountID) && visibility.isEnabled($0.key) && !$0.isRetiredCollectionShortcut
+        }
+    }
+
     /// Every key offered by Settings' shared navigation arranger. Built-ins are
     /// present even with no connected libraries so a temporarily-offline server
     /// cannot make Home, Search, Settings, or another app destination disappear

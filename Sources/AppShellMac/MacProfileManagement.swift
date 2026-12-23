@@ -7,7 +7,6 @@ struct MacProfilesSettings: View {
     let session: MacSession
     @State private var adding = false
     @State private var managing = false
-    @State private var plexSelection: (PlexHomeUser, Account, MacViewer)?
 
     var body: some View {
         Form {
@@ -23,7 +22,17 @@ struct MacProfilesSettings: View {
         }
         .disabled(session.player != nil || session.busy || session.switchingProfile)
         .sheet(isPresented: $adding) { MacNewProfile(session: session) }
-        .sheet(isPresented: $managing, onDismiss: {
+        .modifier(MacManageProfilesSheet(session: session, managing: $managing))
+    }
+}
+
+struct MacManageProfilesSheet: ViewModifier {
+    let session: MacSession
+    @Binding var managing: Bool
+    @State private var plexSelection: (PlexHomeUser, Account, MacViewer)?
+
+    func body(content: Content) -> some View {
+        content.sheet(isPresented: $managing, onDismiss: {
             guard let (user, account, viewer) = plexSelection else { return }
             plexSelection = nil
             guard session.viewer === viewer else { return }
@@ -33,6 +42,7 @@ struct MacProfilesSettings: View {
             MacProfileManagement(session: session) { user, account in
                 if let viewer = session.viewer { plexSelection = (user, account, viewer) }
             }
+            .macSheetSurface(settings: true)
         }
     }
 }
@@ -451,10 +461,10 @@ private struct MacProfileLibraries: View {
         let sources = session.accounts.filter { selected.contains($0.id) && edit.canEditLibraries(of: $0) }
         ForEach(sources) { account in
             if let owner = session.library?.source(account.id), !owner.libraries.isEmpty {
-                let libraries = owner.accountLibraries
+                let libraries = owner.sourceChoices
                 Section {
                     ForEach(libraries) { entry in
-                        Toggle(isOn: Binding(get: { changes[entry.key] ?? access.isEnabled(entry.key) },
+                        Toggle(isOn: Binding(get: { changes[entry.key] ?? access.isVisibleOnHome(entry) },
                                              set: { changes[entry.key] = $0 })) {
                             entry.library.displayName
                         }

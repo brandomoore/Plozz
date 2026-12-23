@@ -48,6 +48,7 @@ public struct RetainedFullscreenWorkspace<Content: View>: UIViewControllerRepres
                 .environment(\.gradientBackgroundsEnabled, environment.gradientBackgroundsEnabled)
                 .environment(\.plozzReduceTransparency, environment.plozzReduceTransparency)
                 .environment(\.plozzReducePanelGlass, environment.plozzReducePanelGlass)
+                .environment(\.plozzHardwareTier, environment.plozzHardwareTier)
                 .environment(\.plozzHDRDisplayActive, environment.plozzHDRDisplayActive)
                 .environment(\.plozzNavigationContentInset, environment.plozzNavigationContentInset)
                 .environment(\.plozzTopNavigationContentInsets, environment.plozzTopNavigationContentInsets)

@@ -9,6 +9,38 @@ import SharedRendering
 import SwiftUI
 import UniformTypeIdentifiers
 
+extension View {
+    func macServerSheet(_ session: MacSession, in window: MacSession.ServerSheet) -> some View {
+        sheet(isPresented: Binding(get: { session.serverSheet == window }, set: { presented in
+            if !presented, session.serverSheet == window { session.serverSheet = nil }
+        }), onDismiss: {
+            guard !session.choosingServer else { return }
+            session.initialProvider = nil
+            session.cloud.suggestedServer = nil
+            session.cloud.refreshPending()
+        }) {
+            if let store = session.store, let owner = session.viewer {
+                MacSignIn(deviceID: store.deviceID(), connect: { user in
+                    guard session.serverSheet == window, session.viewer === owner else { throw AppError.accessRestricted }
+                    try session.connect(user)
+                }, connectMany: { users in
+                    guard session.serverSheet == window, session.viewer === owner else { throw AppError.accessRestricted }
+                    try session.connectServers(users)
+                }, initialProvider: session.initialProvider, suggestedServer: session.cloud.suggestedServer) { prepare in
+                    guard session.serverSheet == window, session.viewer === owner else { throw AppError.accessRestricted }
+                    try session.connectShare(prepare)
+                }
+                .onChange(of: session.viewer.map(ObjectIdentifier.init)) {
+                    if session.serverSheet == window { session.serverSheet = nil }
+                }
+                .onDisappear {
+                    if session.serverSheet == window { session.serverSheet = nil }
+                }
+            }
+        }
+    }
+}
+
 struct MacSignIn: View {
     let deviceID: String
     let connect: (UserSession) throws -> Void

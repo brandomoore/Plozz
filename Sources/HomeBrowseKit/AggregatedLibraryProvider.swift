@@ -64,7 +64,7 @@ public final class AggregatedLibraryProvider: MediaLibraryQueryProviding, Librar
     public let session: UserSession
     public let trackerWatchHistory: TrackerWatchHistory?
 
-    let sources: [AggregatedLibrarySource]
+    package let sources: [AggregatedLibrarySource]
     let inventoryCounts = InventoryCounts()
     let queryRecovery = QueryRecovery()
     let inventoryServerInfo: [String: SourceServerInfo]
@@ -876,12 +876,12 @@ public final class AggregatedLibraryProvider: MediaLibraryQueryProviding, Librar
         let targets = sources.filter { wanted.contains($0.sourceKey) }
         guard !targets.isEmpty else { return [] }
 
-        typealias BatchResult = (sourceKey: String, accountID: String, page: MediaPage?, error: AppError?)
+        typealias BatchResult = (sourceKey: String, source: AggregatedLibrarySource, page: MediaPage?, error: AppError?)
         let results: [BatchResult] = await withTaskGroup(of: BatchResult.self) { group in
             for source in targets {
                 group.addTask {
                     if await cache.isExhausted(source.sourceKey) {
-                        return (source.sourceKey, source.accountID, nil, nil)
+                        return (source.sourceKey, source, nil, nil)
                     }
                     let offset = await cache.offset(for: source.sourceKey)
                     let request = PageRequest(
@@ -903,13 +903,13 @@ public final class AggregatedLibraryProvider: MediaLibraryQueryProviding, Librar
                                 page: request
                             )
                         }
-                        return (source.sourceKey, source.accountID, page, nil)
+                        return (source.sourceKey, source, page, nil)
                     } catch is CancellationError {
-                        return (source.sourceKey, source.accountID, nil, .cancelled)
+                        return (source.sourceKey, source, nil, .cancelled)
                     } catch let error as AppError {
-                        return (source.sourceKey, source.accountID, nil, error)
+                        return (source.sourceKey, source, nil, error)
                     } catch {
-                        return (source.sourceKey, source.accountID, nil, .unknown(""))
+                        return (source.sourceKey, source, nil, .unknown(""))
                     }
                 }
             }
@@ -936,7 +936,7 @@ public final class AggregatedLibraryProvider: MediaLibraryQueryProviding, Librar
         for result in results {
             guard let page = result.page else {
                 if result.error != nil {
-                    PlozzLog.app.error("Aggregation: page unavailable for account \(result.accountID)")
+                    PlozzLog.app.error("Aggregation: page unavailable for account \(result.source.accountID)")
                 }
                 // No page this round: the source was either already exhausted
                 // (short-circuited above without a fetch) or hit a transient
@@ -966,7 +966,7 @@ public final class AggregatedLibraryProvider: MediaLibraryQueryProviding, Librar
             guard !page.items.isEmpty else { continue }
             produced.insert(result.sourceKey)
             await cache.enqueue(
-                page.items.map { $0.taggingSource(result.accountID) },
+                page.items.map { $0.taggingSource(result.source.accountID).taggingLibrary($0.libraryID ?? result.source.containerID) },
                 for: result.sourceKey
             )
         }

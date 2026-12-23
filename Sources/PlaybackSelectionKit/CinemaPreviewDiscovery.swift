@@ -33,7 +33,6 @@ public final class CinemaPreviewDiscovery {
         guard settings.isEnabled, !isKids, !history.profileID.isEmpty, startPosition == 0, Self.isFeature(item),
               item.kind == .movie ? settings.playBefore != .episodes : settings.playBefore != .movies,
               let owner = item.sourceAccountID, item.selectedSourceAccountID.map({ $0 == owner }) != false,
-              scope.allows(accountID: owner, libraryID: item.libraryID),
               let origin = accounts.first(where: { $0.account.id == owner }), Self.isOnlineVideo(origin)
         else { return [] }
         try checkCurrent()
@@ -43,6 +42,8 @@ public final class CinemaPreviewDiscovery {
             libraries: settings.libraries, metadata: metadata,
             checkCurrent: { try self.checkCurrent() }
         )
+        guard let item = try await catalog.authorizedFeature(item, on: origin) else { return [] }
+        try checkCurrent()
         var result: [CinemaPreview] = []
         let kind = origin.provider.kind
         if settings.source == .discover || settings.source == .mixed {

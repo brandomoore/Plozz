@@ -1558,6 +1558,20 @@ public final class ProfilesModel {
             unconfirmedAccountSelectionProfileIDs.insert(profileID)
             throw AccountSelectionError.unavailable
         }
+        try applySourceChanges(adding: adding, removing: removing, previous: previous, for: profileID)
+    }
+
+    /// A profile editor has an explicit selection, not a legacy household fallback.
+    /// Never apply a stale draft over a membership changed by another device.
+    package func editSourceMemberships(adding: [String], removing: Set<String>, for profile: Profile,
+                                       expected: [String]) throws {
+        try confirmPersistedProfile(profile)
+        guard try store.readActiveAccountIDs(forProfile: profile.id) == expected,
+              storedActiveAccountIDs(for: profile.id) == expected else { throw AccountSelectionError.unavailable }
+        try applySourceChanges(adding: adding, removing: removing, previous: expected, for: profile.id)
+    }
+
+    private func applySourceChanges(adding: [String], removing: Set<String>, previous: [String], for profileID: String) throws {
         var next = previous.filter { !removing.contains($0) }
         for id in adding where !next.contains(id) { next.append(id) }
         try writeMembership(next, for: profileID)

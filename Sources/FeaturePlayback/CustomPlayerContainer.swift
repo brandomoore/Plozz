@@ -121,7 +121,11 @@ struct CustomPlayerContainer: UIViewControllerRepresentable {
         controller.attachVideoSurface()
         controller.attachSubtitleOverlay(subtitleModel)
         if showsSharedControls {
-            controller.attachControls(themePalette: themePalette)
+            controller.attachControls(
+                themePalette: themePalette,
+                hardwareTier: context.environment.plozzHardwareTier,
+                reduceTransparency: context.environment.plozzReduceTransparency
+            )
         }
         return controller
     }
@@ -131,6 +135,11 @@ struct CustomPlayerContainer: UIViewControllerRepresentable {
         controller.setSuspendedByModal(!context.environment.isEnabled)
         if showsSharedControls { controller.autoHideMode = autoHideMode }
         controller.fitsInsideSafeArea = fitsInsideSafeArea
+        #if os(iOS)
+        let layout = context.environment.playerTabletopLayout
+        controller.videoPresentation.updateReflection(height: layout.reflectionHeight, tabletop: layout.isActive,
+                                                     horizontalFoldY: layout.horizontalFoldY)
+        #endif
     }
 
     static func dismantleUIViewController(_ controller: PlayerInputViewController, coordinator: ()) {
@@ -142,6 +151,9 @@ struct CustomPlayerContainer: UIViewControllerRepresentable {
 /// loading so engines that require an attached/windowed render target
 /// can initialize before playback reaches `.ready`.
 struct VideoSurfaceContainer: UIViewRepresentable {
+    #if os(iOS)
+    @Environment(\.playerTabletopLayout) private var tabletop
+    #endif
     @Environment(\.layoutDirection) private var layoutDirection
     @Environment(\.playbackReflectionColorScheme) private var reflectionColorScheme
     let engine: any VideoEngine
@@ -160,6 +172,13 @@ struct VideoSurfaceContainer: UIViewRepresentable {
 
     private func updateReflection(_ view: VideoPresentationView) {
         view.ambientMode = ambientMode
+        #if os(iOS)
+        if tabletop.isActive || tabletop.horizontalFoldY != nil {
+            view.updateReflection(height: tabletop.reflectionHeight, isActive: reflectionIsActive,
+                                  tabletop: tabletop.isActive, horizontalFoldY: tabletop.horizontalFoldY)
+            return
+        }
+        #endif
         view.updateReflection(
             height: reflectionHeight, topHeight: topReflectionHeight,
             leftWidth: layoutDirection == .rightToLeft ? trailingReflectionWidth : leadingReflectionWidth,
@@ -379,7 +398,7 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
     private var subtitleClock: CADisplayLink?
 
     private let playerInputView = PlayerInputView()
-    private let videoPresentation = VideoPresentationView(frame: .zero)
+    fileprivate let videoPresentation = VideoPresentationView(frame: .zero)
 
     init(
         engine: any VideoEngine, model: PlayerControlsModel, actions: PlayerActions,
@@ -646,7 +665,11 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
     /// becomes interactive) when `focusContext == .controlBar`. Otherwise its
     /// interaction is off so indirect-touch scrub pans flow to the surface and it
     /// can't steal focus.
-    func attachControls(themePalette: ThemePaletteBox) {
+    func attachControls(
+        themePalette: ThemePaletteBox,
+        hardwareTier: HardwarePerformanceTier = .standard,
+        reduceTransparency: Bool = false
+    ) {
         // A disc menu can replace this host while retaining the controls model.
         // Focus and panel state belong to this new host, not the retired one.
         model.controlBarVisible = false
@@ -694,7 +717,18 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
                 self.requestControlBarFocusUpdate()
             }
         )
-        let host = UIHostingController(rootView: themePalette.makeControls(model, actions, exitToSurface))
+        // None of the three independent hosts inherit the shell's presentation preferences.
+        func overlayHost(_ content: AnyView) -> UIHostingController<AnyView> {
+            #if os(tvOS)
+            UIHostingController(rootView: AnyView(content
+                .environment(\.plozzHardwareTier, hardwareTier)
+                .environment(\.plozzReduceTransparency, reduceTransparency)
+                .environment(\.plozzReducePanelGlass, hardwareTier.isLegacy || reduceTransparency)))
+            #else
+            UIHostingController(rootView: content)
+            #endif
+        }
+        let host = overlayHost(themePalette.makeControls(model, actions, exitToSurface))
         host.view.backgroundColor = .clear
         // Off until the viewer drops focus into the bar (swipe-down / Down).
         host.view.isUserInteractionEnabled = false
@@ -715,8 +749,8 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
 
         // Skip Intro/Credits overlay on top of the control bar. Off until a
         // segment becomes active and the viewer is on the scrub surface.
-        let skipHost = UIHostingController(
-            rootView: themePalette.makeSkipButton(
+        let skipHost = overlayHost(
+            themePalette.makeSkipButton(
                 model,
                 { [weak self] in self?.performSkip() },
                 { [weak self] destination in self?.dismissSkipButton(to: destination) },
@@ -733,8 +767,8 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
         skipButtonHost = skipHost
 
         // The card and segment button can coexist. Only the focused host accepts input.
-        let upNextCardHost = UIHostingController(
-            rootView: themePalette.makeUpNextCard(
+        let upNextCardHost = overlayHost(
+            themePalette.makeUpNextCard(
                 model,
                 { [weak self] in self?.playUpNext() },
                 { [weak self] destination in

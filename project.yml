@@ -79,6 +79,14 @@ targets:
   PlozzMac:
     type: application
     platform: macOS
+    postBuildScripts:
+      - &releaseStrings
+        name: Compile Release app localizations
+        script: |
+          if [ "$CONFIGURATION" = Release ]; then
+            python3 "$SRCROOT/tools/compile-localizations.py" app
+          fi
+        basedOnDependencyAnalysis: false
     deploymentTarget: "15.0"
     sources:
       - path: App/PlozzMac
@@ -145,6 +153,7 @@ targets:
         CODE_SIGN_ENTITLEMENTS: App/PlozzMac/PlozzMac.entitlements
         PRODUCT_NAME: Plozz
         PRODUCT_MODULE_NAME: PlozzMac
+        STRINGS_FILE_OUTPUT_ENCODING: binary
         GENERATE_INFOPLIST_FILE: YES
         TARGETED_DEVICE_FAMILY: ""
         LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/../Frameworks"
@@ -152,6 +161,9 @@ targets:
         ENABLE_USER_SELECTED_FILES: readonly
         ENABLE_OUTGOING_NETWORK_CONNECTIONS: YES
         ENABLE_INCOMING_NETWORK_CONNECTIONS: YES
+      configs: &appLocalizationSettings
+        Release:
+          EXCLUDED_SOURCE_FILE_NAMES: "$(inherited) Localizable.xcstrings"
     configFiles:
       Debug: Config/Secrets.xcconfig
       Release: Config/Secrets.xcconfig
@@ -176,6 +188,7 @@ targets:
       - path: Tests/DownloadPresentationSupport
       - path: Tests/FeatureHomeCoreTests/DiscoverBrowseModelTests.swift
       - path: Tests/AppRuntimeTests/DiscoverRuntimeTests.swift
+      - path: Tests/AppRuntimeTests/SeerCredentialSyncTests.swift
       - path: Tests/SeerServiceTests/SeerRecordingHTTPClient.swift
       - path: Tests/SeerServiceTests/SeerAccountConnectionsTests.swift
       - path: Tests/SeerServiceTests/SeerBrowseTests.swift
@@ -255,6 +268,7 @@ targets:
         script: '"$SRCROOT/tools/prepare-frame-ass-engine.sh" --verify-only'
         basedOnDependencyAnalysis: false
     postBuildScripts:
+      - *releaseStrings
       - name: Embed disc runtime
         script: python3 "$SRCROOT/tools/embed-disc-runtime.py"
         basedOnDependencyAnalysis: false
@@ -497,6 +511,7 @@ targets:
         # display-mode switch), so the linker's default `-dead_strip_dylibs`
         # otherwise drops it and the selector is unrecognized at runtime (crash).
         OTHER_LDFLAGS: "-Wl,-needed_framework,AVKit"
+      configs: *appLocalizationSettings
     configFiles:
       Debug: Config/Secrets.xcconfig
       Release: Config/Secrets.xcconfig
@@ -545,6 +560,7 @@ targets:
     type: application
     platform: iOS
     postBuildScripts:
+      - *releaseStrings
       - name: Embed disc runtime
         script: python3 "$SRCROOT/tools/embed-disc-runtime.py"
         basedOnDependencyAnalysis: false
@@ -697,6 +713,7 @@ targets:
         # Keep the static Shortcuts inventory aligned with the mobile music runtime.
         PLOZZ_MUSIC_INTENTS_testflight: PLOZZ_MUSIC_INTENTS
         SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) $(PLOZZ_MUSIC_INTENTS_$(PLOZZ_RELEASE_CHANNEL))"
+      configs: *appLocalizationSettings
     configFiles:
       Debug: Config/Secrets.xcconfig
       Release: Config/Secrets.xcconfig
@@ -723,11 +740,15 @@ targets:
           - "*.entitlements"
       - path: Sources/CoreModels/HomeWidgetSnapshot.swift
       - path: Sources/SharedRendering/ReleaseDayMark.swift
-      - path: App/Resources/Localizable.xcstrings
       - path: App/Privacy/Widgets/PrivacyInfo.xcprivacy
         buildPhase: resources
+    postBuildScripts: &widgetLocalization
+      - name: Compile widget localizations
+        script: python3 "$SRCROOT/tools/compile-localizations.py" widget
+        basedOnDependencyAnalysis: false
     settings:
       base:
+        SWIFT_EMIT_LOC_STRINGS: YES
         PRODUCT_BUNDLE_IDENTIFIER: com.thatcube.Plozz${PLOZZ_ID_SUFFIX}.Widgets
         PRODUCT_NAME: PlozzWidgets
         TARGETED_DEVICE_FAMILY: "1,2"
@@ -744,8 +765,10 @@ targets:
     platform: macOS
     deploymentTarget: "15.0"
     sources: *homeWidgetSources
+    postBuildScripts: *widgetLocalization
     settings:
       base:
+        SWIFT_EMIT_LOC_STRINGS: YES
         PRODUCT_BUNDLE_IDENTIFIER: "$(PLOZZ_MAC_APP_ID).Widgets"
         TARGETED_DEVICE_FAMILY: ""
         INFOPLIST_FILE: Widgets/Info.plist

@@ -147,6 +147,29 @@ struct MacHomeReleaseLifecycle: ViewModifier {
     }
 }
 
+struct MacUpcomingRail: View {
+    let library: MacLibrary
+    let source: HomePresentationRow.Source?
+    let name: String?
+    let appearance: HomeRowAppearance
+
+    var body: some View {
+        let width = appearance.style?.macWidth ?? FeaturedArtwork.releaseDesktopWidth
+        if case .releases(let releases) = source {
+            MacCardRail(title: Text("Upcoming"), customTitle: name, preferredWidth: width, browse: .page(.upcoming)) { width in
+                ForEach(releases) { release in
+                    MacUpcomingLink(release: release, library: library, appearance: appearance).frame(width: width)
+                }
+            }
+        } else if library.upcoming.isLoading {
+            let card = appearance.style.map {
+                MacPosterSkeleton(style: $0, titleLogo: appearance.titleLogo, showsSubtitle: true)
+            } ?? MacPosterSkeleton(layout: .artwork(aspect: 1 / FeaturedArtwork.releaseHeightRatio))
+            MacCardRail(title: Text("Upcoming"), customTitle: name, preferredWidth: width, loadingCard: card) { _ in EmptyView() }
+        }
+    }
+}
+
 struct MacUpcomingCard: View {
     let release: UpcomingRelease
     let appearance: HomeRowAppearance

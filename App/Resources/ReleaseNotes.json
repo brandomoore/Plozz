@@ -2,6 +2,80 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "id": "release/081",
+      "version": "2026.12.23",
+      "marketingVersion": "2026.12.23",
+      "build": 81,
+      "releasedAt": "2026-12-23",
+      "sections": [
+        {
+          "category": "New",
+          "items": [
+            {"text": "Watch videos and Live TV above the fold with playback controls below on iPhone Duo running iOS 27.1 or later.", "platforms": ["iOS"]},
+            {"text": "Choose and test Standard or High bitrate DTS-HD audio. Start at low volume. High bitrate can cause loud static on some receivers.", "platforms": ["tvOS"]},
+            {"text": "Sync approved Seerr API keys across devices with iCloud. Not available in child profiles.", "platforms": ["iOS", "tvOS"]}
+          ]
+        },
+        {
+          "category": "Updated",
+          "items": [
+            {"text": "iPad dims its screen when controls hide during playback on an external display.", "platforms": ["iOS"]},
+            {"text": "Playback can continue through brief interruptions to a wired display connection.", "platforms": ["iOS"]},
+            {"text": "Updated how downloads are handled when you set a speed limit.", "platforms": ["iOS"]},
+            {"text": "Improved player performance, especially on older Apple TVs, with fewer stutters as you move through controls and menus.", "platforms": ["tvOS"]},
+            {"text": "Improved Home performance on older Apple TVs, with smoother scrolling through Continue Watching in Showcase.", "platforms": ["tvOS"]},
+            {"text": "Updated focused artwork and spacing for Upcoming captions.", "platforms": ["tvOS"]},
+            {"text": "Improved HDMI audio recovery and Dolby Vision playback with compatible audio settings.", "platforms": ["tvOS"]},
+            {"text": "Improved compatibility with Emby intros.", "platforms": ["iOS", "tvOS"]}
+          ]
+        },
+        {
+          "category": "Fixed",
+          "items": [
+            {"text": "Auto-Lock could blank an external display during playback on iPad.", "platforms": ["iOS"]},
+            {"text": "Posters could jump or get cut off when leaving Edit Home.", "platforms": ["iOS"]},
+            {"text": "Player tabs could jump when switching panels in landscape on iPhone.", "platforms": ["iOS"]}
+          ]
+        }
+      ]
+    },
+    {
+      "id": "release/080.4",
+      "version": "2026.12.22",
+      "marketingVersion": "2026.12.20",
+      "build": "80.4",
+      "releasedAt": "2026-12-22",
+      "sections": [
+        {
+          "category": "New",
+          "items": [
+            {"text": "Move the pointer to the left edge to reveal the hidden sidebar. Drag shortcuts to reorder them.", "platforms": ["macOS"]},
+            {"text": "Press Escape to go back while browsing or using Settings.", "platforms": ["macOS"]},
+            {"text": "Sync Seerr API keys through iCloud after approval on a supported device. Browser sign-ins stay on that device.", "platforms": ["macOS"]}
+          ]
+        },
+        {
+          "category": "Updated",
+          "items": [
+            {"text": "Add servers, manage profile access and choose libraries in Settings → Sources.", "platforms": ["macOS"]},
+            {"text": "Centered Search, simpler Discover filters and smoother navigation between pages.", "platforms": ["macOS"]},
+            {"text": "All Libraries groups matching titles across servers.", "platforms": ["macOS"]},
+            {"text": "Video starts with controls hidden when auto-hide is on.", "platforms": ["macOS"]},
+            {"text": "More efficient downloads from media servers.", "platforms": ["macOS"]}
+          ]
+        },
+        {
+          "category": "Fixed",
+          "items": [
+            {"text": "Continue Watching disappearing briefly during refresh.", "platforms": ["macOS"]},
+            {"text": "Hard-to-read text after switching profiles or themes.", "platforms": ["macOS"]},
+            {"text": "Clipped posters in recent searches and a misplaced cursor during PIN entry.", "platforms": ["macOS"]},
+            {"text": "Profile selection getting stuck when a PIN-protected Plex Home profile needed to sign in again.", "platforms": ["macOS"]}
+          ]
+        }
+      ]
+    },
+    {
       "id": "release/080.3",
       "version": "2026.12.22",
       "marketingVersion": "2026.12.20",

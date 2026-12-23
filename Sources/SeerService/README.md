@@ -240,6 +240,14 @@ configured profiles and intentional disconnects remain untouched.
 Older peers cannot read the new profile-bound field and require
 manual Seerr setup; exporting a household-wide key would expand authorization.
 
+With iCloud Sync enabled, iPhone, iPad, Apple TV and Mac share API-key
+connections through a separate encrypted CloudKit zone and sealed local ledger.
+The source device must run a version with this channel and approve the sign-ins
+for its iCloud account. A matching non-Kids profile can restore a connection;
+key rotations and disconnects follow unchanged synced copies, not local edits.
+Cookie sessions stay on the device. iOS still reads older iCloud Keychain
+items, but no longer publishes Seerr credentials through that parallel path.
+
 Core regressions live in `Tests/SeerServiceTests/SeerAccountConnectionsTests.swift`;
 mobile layout and presentation coverage lives in
 `Tests/iOSPresentationTests/ProfileSeerrSetupPresentationTests.swift`.

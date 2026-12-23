@@ -889,11 +889,15 @@ headers when updating the vendored sources, and update sources, public headers,
 binary checksums, and bundled notices together.
 
 Plozz pins the playback-corrected
-[AetherEngine fork](https://github.com/brandomoore/AetherEngine/tree/bcf635ce6bb60780ec8dfa167c1eff5ffe351d80)
-at commit `bcf635ce6bb60780ec8dfa167c1eff5ffe351d80`, integrating upstream
+[AetherEngine fork](https://github.com/brandomoore/AetherEngine/tree/9573780a1f778f9bf2de12c8b85cd6301db38235)
+at commit `9573780a1f778f9bf2de12c8b85cd6301db38235`, integrating upstream
 **7.84.0** (`da31ca6ab0286ae2363c6a53b728f7379e81bd76`) and the HDMI
 passthrough changes through `8d0c3245ad55eb5d09149d535dd8d7c0db0b496e`,
-plus the [TrueHD timing and audio-session fixes](https://github.com/superuser404notfound/AetherEngine/pull/1371).
+plus the [TrueHD timing and audio-session fixes](https://github.com/superuser404notfound/AetherEngine/pull/1371)
+and selected upstream changes through `ab7e2e47` for transport fallback,
+clock recovery, remote resume and software-host Dolby Vision. Supported HEVC
+and AV1 sources can retain Dolby Vision metadata when bitstream output selects
+the software host. Profile 5 requires full-range metadata and hardware decode.
 Playback diagnostics show `AetherEngine v7.84.0`, read from the linked engine
 rather than a duplicated version constant. The exact fork commit remains in
 attributions because the upstream version does not identify Plozz's patches.
@@ -1616,13 +1620,14 @@ bridging is needed. Volume Boost and song identification do not process HDMI
 bursts. A receiver may take several seconds to lock after opening, seeking or
 resuming. A successful load does not establish what the receiver decoded.
 
-This is not a native compressed HDMI handoff. The [engine](https://github.com/brandomoore/AetherEngine/blob/bcf635ce6bb60780ec8dfa167c1eff5ffe351d80/Sources/AetherEngine/Audio/RemoteIOBurstOutput.swift)
+This is not a native compressed HDMI handoff. The [engine](https://github.com/brandomoore/AetherEngine/blob/9573780a1f778f9bf2de12c8b85cd6301db38235/Sources/AetherEngine/Audio/RemoteIOBurstOutput.swift)
 sends IEC 61937 bursts as linear PCM through Remote IO. The sample-buffer
-renderer keeps time without playing the bursts. The default path skips the
-silent media clip and waits 0.5 seconds for stereo or 2 seconds for eight
-channels to settle. It requests the HDMI clock using undocumented Audio Unit
-property `2024`. This is a compatibility and App Review risk, not a supported
-Apple passthrough API.
+renderer keeps time without playing the bursts. Stereo transport checks the
+HDMI clock and can use a short silent clip to restore it before sending audio.
+If the clock cannot be confirmed, playback falls back to decoding. Only
+eight-channel transports use the `BitstreamMediaClock` trait and undocumented
+Audio Unit property `2024`. This remains a compatibility and App Review risk,
+not a supported Apple passthrough API.
 
 Switching soundtracks rechecks eligibility. If Remote IO fails or the session
 rate or mode changes unexpectedly, the fork silences the failed output and
@@ -1634,9 +1639,13 @@ builds MAT frames for TrueHD. The engine keeps bursts contiguous through
 bitrate changes, uses access-unit timing to distinguish cuts from timestamp
 variation, and waits for a major sync after a seek.
 
-DTS-HD uses the stereo 192 kHz transport by
-default. The engine's optional eight-channel DTS-HD mode is not enabled by
-the ordinary DTS-HD switch. An oversized frame can lose its HD extension
+DTS-HD uses the stereo 192 kHz transport by default. Enabling DTS-HD or
+choosing **Test** presents Standard and High bitrate together. High bitrate
+requires explicit selection and resets when DTS-HD is turned off. Some receivers
+play static in this mode. Declining a test of the other mode leaves the saved mode intact.
+When DTS-HD is selected, detected DTS:X tracks decode rather than stepping
+down to a stereo transport. For other DTS-HD tracks, a refused eight-channel
+transport rebuilds the output for stereo. An oversized frame can lose its HD extension
 without forcing subsequent frames to stay on the core. If the route refuses
 192 kHz, the engine tries the DTS core only when DTS is also enabled.
 Neither the setting nor a stream-copy diagnostic guarantees lossless delivery
@@ -1649,10 +1658,13 @@ Music resumes only on request. Opening the test prompt does not interrupt it.
 The five format toggles use original 20-second 5.1 music samples, not library
 media. Each test requests just its own format, starts paused and muted, and
 requires the bitstream renderer before playing. Starting a test never changes
-the saved selection. Check the receiver’s reported input as well as the sound
+the saved selection. Standard DTS-HD tests 5.1 on a two-channel carrier.
+The high-bitrate test uses a 24-second DTS-HD MA 7.1 track on an eight-channel carrier.
+The player checks the active producer before unmuting and during playback,
+so a step down cannot confirm the wider transport. Check the receiver’s reported input as well as the sound
 before confirming. Stop, Back, interruption or a decoder fallback never count
-as confirmation. The 24-second, uncompressed 7.1 LPCM reference uses Apple
-playback and cannot enable passthrough. The output may be downmixed.
+as confirmation. Apple playback decodes the 24-second 7.1 FLAC reference to
+LPCM without enabling passthrough. The output may be downmixed.
 
 **Height speakers** sends a separate 28-second DTS-HD MA 5.1.4 track through
 the same HDMI-only bitstream path without enabling or disabling DTS-HD.
@@ -1681,6 +1693,12 @@ file was authored separately with the [ChimeraCraftHD XLL encoder](https://githu
 offline, not linked into Plozz. For a new score, pair each 512-sample block of
 the 48 kHz, 16-bit 5.1 master (L R C LFE Ls Rs) with its 768 kb/s DTS core
 frame, mux as Matroska and rerun the generator.
+
+For `Room-dtshd71.mka`, decode the 7.1 `Room-lpcm.flac` master in WAVE order
+(L R C LFE Lsr Rsr Ls Rs). Pair each 512-sample XLL block with a 768 kb/s
+5.1 core that folds each rear into its corresponding side at −3 dB.
+`--envelopes-only` checks the decoded master and reconstructs the original
+stream from all 2,250 high-bitrate bursts (`dtshd_rate` 768000).
 
 Export the ten-channel source with `python3 tools/generate-hdmi-samples.py
 --height-master .build/Height.wav`. The offline XLL encoder was adapted to

@@ -52,25 +52,31 @@ final class PlayerSkipMarkerTrackTests: XCTestCase {
     }
 
     func testFlatPerformanceTrackUsesAStaticFillAcrossAppAppearances() throws {
-        XCTAssertEqual(PlayerScrubTrackSurface.flatFillOpacity, 0.22)
         for height in [CGFloat(12), 20] {
-            for scheme in [ColorScheme.light, .dark] {
-                for background in [Color.black, .gray, .cyan] {
-                    let actual = try pixels(
+            for background in [Color.black, .gray, .cyan, .white] {
+                func rendered(_ scheme: ColorScheme) throws -> Pixels {
+                    try pixels(
                         PlayerScrubTrackSurface(height: height)
                             .frame(width: 320, height: 44)
                             .environment(\.plozzReducePanelGlass, true)
                             .environment(\.colorScheme, scheme)
                             .background(background)
                     )
-                    let reference = try pixels(
-                        Capsule().fill(.white.opacity(0.22)).frame(height: height)
-                            .frame(width: 320, height: 44)
-                            .background(background)
-                    )
-                    XCTAssertTrue(actual.bytes == reference.bytes,
-                                  "The fallback track uses the same static fill over video in either app appearance.")
                 }
+                let actual = try rendered(.dark)
+                XCTAssertTrue(try rendered(.light).bytes == actual.bytes)
+                #if os(tvOS)
+                let center = actual.rgb(x: 160, y: 22)
+                XCTAssertTrue(center.allSatisfy { (54...100).contains($0) },
+                              "Bright frames must not wash out the track; dark frames must not hide it.")
+                #else
+                let reference = try pixels(
+                    Capsule().fill(.white.opacity(0.22)).frame(height: height)
+                        .frame(width: 320, height: 44)
+                        .background(background)
+                )
+                XCTAssertTrue(actual.bytes == reference.bytes)
+                #endif
             }
         }
     }

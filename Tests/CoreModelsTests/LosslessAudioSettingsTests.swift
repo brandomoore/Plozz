@@ -3,6 +3,31 @@ import XCTest
 
 final class LosslessAudioSettingsTests: XCTestCase {
     #if os(tvOS)
+    func testDTSHDTestReviewChangesOnlyTheChosenMode() {
+        var choice = HDMIAudioPassthrough.standard
+        choice.applyTestChoice(.dtsHDHighBitRate, enabled: true)
+        XCTAssertTrue(choice.isSelected(.dtsHDHighBitRate))
+        choice.applyTestChoice(.encoded(.dtsHD), enabled: false)
+        XCTAssertTrue(choice.isSelected(.dtsHDHighBitRate))
+        choice.applyTestChoice(.encoded(.dtsHD), enabled: true)
+        XCTAssertFalse(choice.isSelected(.dtsHDHighBitRate))
+        choice.applyTestChoice(.dtsHDHighBitRate, enabled: false)
+        XCTAssertTrue(choice.isSelected(.encoded(.dtsHD)))
+        choice.applyTestChoice(.encoded(.dtsHD), enabled: false)
+        XCTAssertEqual(choice, .standard)
+    }
+
+    func testEightChannelDTSHDRequiresSeparateConsentAndClearsWhenDisabled() throws {
+        var choice = try XCTUnwrap(HDMIAudioPassthrough(rawValue: "includeLossless"))
+        XCTAssertFalse(choice.usesEightChannelDTSHD)
+        choice.setEightChannelDTSHD(true)
+        XCTAssertEqual(HDMIAudioPassthrough(rawValue: choice.rawValue), choice)
+        choice.formats.remove(.dtsHD)
+        choice.formats.insert(.dtsHD)
+        XCTAssertEqual(choice, .includeLossless)
+        XCTAssertNil(HDMIAudioPassthrough(rawValue: "DTS-HD,DTS-HD-HBR"))
+    }
+
     func testLegacyPresetsAndSelectiveReceiverFormats() throws {
         try withDefaults { defaults in
             let key = HDMIAudioPassthrough.storageKey

@@ -220,6 +220,7 @@ struct HomeTab: View {
     /// which is where it was always doing its real work: only the visible tab may
     /// consume a pending route, so the hidden one never pushes the same page.
     let isActiveTab: Bool
+    @Environment(\.plozzPrefersFlatCompositing) private var legacyTV
 
     @State private var path = NavigationPath()
     @State private var heroRequestFailure: SeerRequestFailure?
@@ -296,7 +297,27 @@ struct HomeTab: View {
         )
     }
 
+    /// A change in watchlist interests should restart the feed, not rebuild the navigation stack.
+    private struct UpcomingRefreshObserver: View {
+        let home: HomeViewModel
+        let scope: String
+        let isActive: Bool
+        let refresh: @MainActor () async -> Void
+
+        var body: some View {
+            Color.clear.frame(width: 0, height: 0)
+                .task(id: "\(scope)|\(home.upcoming.refreshRevision)|\(isActive)") {
+                    if isActive { await refresh() }
+                }
+        }
+    }
+
     private func refreshUpcoming() async {
+        let home = sharedHomeViewModel
+        let revision = home.upcoming.refreshRevision
+        let gate: StartupBackgroundWorkGate? = if case .home = root, legacyTV {
+            runtime.startupWorkGate
+        } else { nil }
         let scope = upcomingScopeKey
         let profileID = profilesModel?.activeProfileID
         let accounts = upcomingAccounts()
@@ -314,12 +335,17 @@ struct HomeTab: View {
                 && upcomingScopeKey == scope
                 && seer.requestIdentity == identity
         }
-        await sharedHomeViewModel.upcoming.refresh(
+        await home.upcoming.refresh(
             scope: scope, namespace: libraryPreferencesNamespace, cacheScope: cacheScope,
             rehydrate: { mediaItemActionHandler?.rehydratePersistedArtwork($0) ?? $0 },
             isCurrent: isCurrent
         ) { progress in
-            try await UpcomingFeedLoader.load(
+            if let gate {
+                await gate.waitUntilReleased()
+                try await home.waitForHomeNavigationToSettle()
+                guard await home.upcoming.refreshRevision == revision, await isCurrent() else { throw CancellationError() }
+            }
+            return try await UpcomingFeedLoader.load(
                 accounts: accounts, watchlist: saved, regionCode: region,
                 interval: UpcomingFeedLoader.window(),
                 requestedTitles: {
@@ -617,9 +643,9 @@ struct HomeTab: View {
                 itemDetail(for: item, libraryOrigin: nil)
             }
             .onChange(of: pendingTitleRoute) { _, _ in consumePendingTitleRoute() }
-            .task(id: "\(upcomingScopeKey)|\(sharedHomeViewModel.upcoming.refreshRevision)|\(isActiveTab)") {
-                guard isActiveTab else { return }
-                await refreshUpcoming()
+            .background {
+                UpcomingRefreshObserver(home: sharedHomeViewModel, scope: upcomingScopeKey,
+                                        isActive: isActiveTab, refresh: refreshUpcoming)
             }
             .onChange(of: scenePhase) { _, phase in
                 if phase == .active, isActiveTab { sharedHomeViewModel.upcoming.refreshIfStale() }

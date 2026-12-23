@@ -275,10 +275,10 @@ let package = Package(
         // Selective P7 conversion requires positive MEL/FEL evidence; unknown P7 keeps HDR10.
         // Buffered direct-rendering PCM supports audio-only sync correction without seeking.
         // 7.78.0 keeps Plozz's bounded native subtitle reads and gates MetalFX at tvOS 27.2.
-        localASSEngine.map { .package(path: $0, traits: ["DolbyVisionFelCurves"]) } ?? .package(
+        localASSEngine.map { .package(path: $0, traits: ["DolbyVisionFelCurves", "BitstreamMediaClock"]) } ?? .package(
             url: "https://github.com/brandomoore/AetherEngine",
-            revision: "bcf635ce6bb60780ec8dfa167c1eff5ffe351d80",
-            traits: ["DolbyVisionFelCurves"]
+            revision: "9573780a1f778f9bf2de12c8b85cd6301db38235",
+            traits: ["DolbyVisionFelCurves", "BitstreamMediaClock"]
         ),
         // NOTE: FFmpegBuild (FFmpeg n9.1 media libraries) and LibDovi (Dolby Vision
         // RPU parser) are transitive dependencies — AetherEngine declares and
@@ -347,7 +347,7 @@ let package = Package(
         .target(
             name: "AppShellMac",
             dependencies: [
-                "CoreModels", "CoreNetworking", "FeatureAuthCore", "ProviderJellyfin", "ProviderPlex", "ProviderSilo",
+                "CoreModels", "CoreNetworking", "CrashReporting", "FeatureAuthCore", "ProviderJellyfin", "ProviderPlex", "ProviderSilo",
                 "MediaTransportCore", "EnginePlozzigenMac", "ProviderSubsonic", "MediaDownloads", "DownloadRuntime", "CoreSecureStore",
                 "ProviderIPTV", "IPTVGuideRuntime", "ProviderShare", "FeatureShareOnboarding", "ShareRuntimeCore",
                 "SharedRendering", "FeatureDiscoveryCore", "FeatureLiveTVCore", "FeatureSearchCore", "HeroKit", "MetadataKit",
@@ -640,7 +640,7 @@ let package = Package(
             name: "CloudSyncRuntime",
             dependencies: [
                 "CoreModels", "CoreNetworking", "CoreSecureStore", "FeatureAuthCore", "FeatureSyncCloud",
-                "FeatureLiveTVCore", "FeatureWatchlistCore", "FeatureSyncSetup", "ProviderSilo", "TraktService"
+                "FeatureLiveTVCore", "FeatureWatchlistCore", "FeatureSyncSetup", "ProviderSilo", "TraktService", "SeerService"
             ]
         ),
 
@@ -1186,7 +1186,7 @@ let package = Package(
         .testTarget(
             name: "AppRuntimeTests",
             dependencies: [
-                "CloudSyncRuntime",
+                "CloudSyncRuntime", "SeerService",
                 "AppRuntime", "TrackerRuntime", "CoreModels", "FeatureAuthCore", "CrashReporting", "FeatureHomeCore", "FeatureSearchCore",
                 .target(name: "FeatureHome", condition: .when(platforms: [.tvOS])),
                 "FeatureSyncCloud", "MediaTransportCore", "ProviderShare", "TestSupportPerformance", "TestSupportNetworking"

@@ -13,6 +13,7 @@ public struct PlayerTouchGestureSurface: UIViewRepresentable {
     // Playback lifetime only: temporary gesture suppression must not restore brightness.
     let isActive: Bool
     let hidesPointer: Bool
+    let dimsDevice: Bool
     let canSeek: Bool
     let canBoost: Bool
     let canZoom: Bool
@@ -30,7 +31,7 @@ public struct PlayerTouchGestureSurface: UIViewRepresentable {
     public init(
         state: PlayerTouchGestureState, shortcutsEnabled: Bool,
         levelsEnabled: Bool = false, isActive: Bool = true,
-        hidesPointer: Bool = false,
+        hidesPointer: Bool = false, dimsDevice: Bool = false,
         canSeek: Bool, canBoost: Bool, canZoom: Bool,
         shortcutExclusion: CGRect? = nil,
         onTap: @escaping () -> Void,
@@ -44,6 +45,7 @@ public struct PlayerTouchGestureSurface: UIViewRepresentable {
         self.levelsEnabled = levelsEnabled
         self.isActive = isActive
         self.hidesPointer = hidesPointer
+        self.dimsDevice = dimsDevice
         self.canSeek = canSeek
         self.canBoost = canBoost
         self.canZoom = canZoom
@@ -60,7 +62,7 @@ public struct PlayerTouchGestureSurface: UIViewRepresentable {
     }
 
     public func makeUIView(context: Context) -> UIView {
-        let view = UIView()
+        let view = GestureView()
         view.backgroundColor = .clear
         view.isMultipleTouchEnabled = true
         context.coordinator.install(in: view)
@@ -72,7 +74,50 @@ public struct PlayerTouchGestureSurface: UIViewRepresentable {
     }
 
     public static func dismantleUIView(_ view: UIView, coordinator: Coordinator) {
+        (view as? GestureView)?.dimmer = nil
         coordinator.cancel()
+    }
+
+    private final class GestureView: UIView {
+        var dimmer: PlayerTouchLevelControl? {
+            didSet {
+                guard oldValue !== dimmer else { return }
+                oldValue?.restoreAfterDimming()
+                observeWindow()
+            }
+        }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            observeWindow()
+        }
+
+        private func observeWindow() {
+            NotificationCenter.default.removeObserver(self, name: UIWindow.didResignKeyNotification, object: nil)
+            NotificationCenter.default.removeObserver(self, name: UIWindow.didBecomeKeyNotification, object: nil)
+            if dimmer != nil, let window {
+                for name in [UIWindow.didResignKeyNotification, UIWindow.didBecomeKeyNotification] {
+                    NotificationCenter.default.addObserver(self, selector: #selector(updateDimming), name: name, object: window)
+                }
+            }
+            updateDimming()
+        }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            updateDimming()
+        }
+
+        @objc private func updateDimming() {
+            guard let dimmer else { return }
+            guard let window, window.isKeyWindow, let scene = window.windowScene,
+                  scene.session.role == .windowApplication, scene.activationState == .foregroundActive,
+                  window.bounds.size == scene.screen.bounds.size, bounds.size == window.bounds.size else {
+                dimmer.restoreAfterDimming()
+                return
+            }
+            dimmer.dim(scene.screen)
+        }
     }
 
     @MainActor
@@ -135,6 +180,10 @@ public struct PlayerTouchGestureSurface: UIViewRepresentable {
             let pointerChanged = self.owner.hidesPointer != owner.hidesPointer
             self.owner = owner
             if pointerChanged { pointer?.invalidate() }
+            if let view = pan.view as? GestureView {
+                view.dimmer = owner.isActive && owner.dimsDevice && UIDevice.current.userInterfaceIdiom == .pad
+                    && !ProcessInfo.processInfo.isiOSAppOnMac ? levelControl : nil
+            }
             let enabled = owner.shortcutsEnabled && owner.isActive && !UIAccessibility.isVoiceOverRunning
             hold.isEnabled = enabled && owner.canBoost
             pinch.isEnabled = enabled && owner.canZoom

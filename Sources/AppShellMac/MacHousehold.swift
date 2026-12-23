@@ -162,7 +162,7 @@ final class MacHousehold {
                   changed.isSubset(of: Set(editable.map(\.id))),
                   !kids || profile.isKids || hasOtherManager else { throw AppError.accessRestricted }
             let available = Set(editable.filter { selected.contains($0.id) && canEditLibraries(of: $0) }.flatMap {
-                session.library?.source($0.id)?.accountLibraries.map(\.key) ?? []
+                session.library?.source($0.id)?.sourceChoices.map(\.key) ?? []
             })
             guard Set(libraryChanges.keys).isSubset(of: available) else { throw AppError.accessRestricted }
             // Server photos are available only through the active viewer's
@@ -186,9 +186,8 @@ final class MacHousehold {
                     try model.confirmPersistedProfile(updated)
                 }
                 if !changed.isEmpty {
-                    let ids = previous.filter(selected.contains) + added.map(\.id)
-                    model.setActiveAccountIDs(ids, for: profile.id)
-                    guard try model.confirmedSourceMembership(for: profile.id) == ids else { throw AppError.invalidResponse }
+                    try model.editSourceMemberships(adding: added.map(\.id), removing: Set(previous).subtracting(selected),
+                                                    for: updated, expected: previous)
                 }
             } catch {
                 if profile.id == session.profileID && accessChanged { session.suspendCloudViewer() }

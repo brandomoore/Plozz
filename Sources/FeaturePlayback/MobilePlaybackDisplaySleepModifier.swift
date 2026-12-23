@@ -13,12 +13,13 @@ import SwiftUI
 @MainActor
 struct MobilePlaybackDisplaySleepModifier: ViewModifier {
     let playbackActive: Bool
-    @Environment(\.scenePhase) private var scenePhase
+    let sceneIsActive: Bool
     @State private var isVisible = false
     @State private var wakeLease: DisplayWakeLease
 
-    init(playbackActive: Bool, wakeLease: DisplayWakeLease? = nil) {
+    init(playbackActive: Bool, sceneIsActive: Bool, wakeLease: DisplayWakeLease? = nil) {
         self.playbackActive = playbackActive
+        self.sceneIsActive = sceneIsActive
         _wakeLease = State(initialValue: wakeLease ?? DisplayWakeLease())
     }
 
@@ -29,7 +30,7 @@ struct MobilePlaybackDisplaySleepModifier: ViewModifier {
                 updateWakeLease()
             }
             .onChange(of: playbackActive) { _, _ in updateWakeLease() }
-            .onChange(of: scenePhase) { _, _ in updateWakeLease() }
+            .onChange(of: sceneIsActive) { _, _ in updateWakeLease() }
             .onDisappear {
                 isVisible = false
                 wakeLease.allowSleep()
@@ -40,7 +41,7 @@ struct MobilePlaybackDisplaySleepModifier: ViewModifier {
         wakeLease.keepAwake(MobilePlaybackDisplaySleepPolicy.shouldStayAwake(
             playbackActive: playbackActive,
             isVisible: isVisible,
-            sceneIsActive: scenePhase == .active
+            sceneIsActive: sceneIsActive
         ))
     }
 }

@@ -156,6 +156,15 @@ public struct MediaRowView: View {
     private var stagedPosterShelf: StagedPosterShelf? {
         presentation == .poster && !showsSeriesArtwork ? stagedShelf : nil
     }
+    @Environment(\.plozzPrefersFlatCompositing) private var prefersFlatCompositing
+    @Environment(\.plozzCardCaptionIsShowcase) private var isShowcase
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    private var isLegacyShowcaseResume: Bool {
+        showsResumeChip && onCardFocused != nil && isShowcase && prefersFlatCompositing
+    }
+    private var usesResumeWindow: Bool {
+        isLegacyShowcaseResume && !voiceOver && !hasWidePersonalVideoSlots && defaultFocusID == nil
+    }
 
     public enum Presentation: Equatable, Sendable {
         case poster
@@ -326,6 +335,18 @@ public struct MediaRowView: View {
 
     @Environment(\.plozzMetrics) private var metrics
     @State private var activity = MediaRowActivity()
+    @State private var resumeWindowAnchor: String?
+    private static let resumeWindowStep = 8
+    private var resumeAnchorIndex: Int {
+        resumeWindowAnchor.flatMap { itemIndexByID[$0] } ?? 0
+    }
+    private var resumeWindowCenter: Int {
+        let anchor = resumeAnchorIndex
+        // A history refresh can reorder the focused item while its detail is open.
+        if let id = coveredFocusID ?? activity.lastFocusedID, let index = itemIndexByID[id],
+           abs(index - anchor) >= Self.resumeWindowStep { return index }
+        return anchor
+    }
     /// The card focus was on when this row's page was covered — see `isCovered`.
     @State private var coveredFocusID: String?
     @Namespace private var episodeEntrySpace
@@ -663,6 +684,22 @@ public struct MediaRowView: View {
         }?.stablePresentationID ?? suppliedID
     }
 
+    @ViewBuilder
+    private func rowElement(_ element: PresentationElement) -> some View {
+        switch element {
+        case .item(let item):
+            tappableCard(for: item)
+        case .loadingPlaceholder(let index):
+            if index == 0, reservesLoadingFocus, items.isEmpty {
+                loadingFocusEntry.frame(width: cardSlotWidth)
+            } else {
+                loadingPlaceholder
+                    .frame(width: cardSlotWidth)
+                    .opacity(episodeEntry == nil ? 1 : 0)
+            }
+        }
+    }
+
     public var body: some View {
         if !items.isEmpty || !liveChannels.isEmpty || loadingPlaceholderCount > 0 || episodeEntry != nil
             || onSeeAll != nil || onBrowse != nil {
@@ -687,26 +724,29 @@ public struct MediaRowView: View {
                             metrics: layoutMetrics,
                             leadingInset: cardsLeadingInset, trailingInset: cardsTrailingInset
                         ) {
-                            ForEach(Self.presentationElementsFromUniqueItems(
+                            let elements = Self.presentationElementsFromUniqueItems(
                                 items,
                                 loadingPlaceholderCount: max(
                                     loadingPlaceholderCount,
                                     episodeEntry != nil && items.isEmpty ? 1 : 0
                                 )
-                            )) { element in
-                                switch element {
-                                case .item(let item):
-                                    tappableCard(for: item)
-                                case .loadingPlaceholder(let index):
-                                    if index == 0, reservesLoadingFocus, items.isEmpty {
-                                        loadingFocusEntry
-                                            .frame(width: cardSlotWidth)
-                                    } else {
-                                        loadingPlaceholder
-                                            .frame(width: cardSlotWidth)
-                                            .opacity(episodeEntry == nil ? 1 : 0)
-                                    }
+                            )
+                            if usesResumeWindow {
+                                // Crossing a lazy group can consume a remote press on its
+                                // focus filler. Keep both neighbours in one stable stack
+                                // and reserve the exact scroll width of the omitted cards.
+                                let center = resumeWindowCenter
+                                let radius = 2 * Self.resumeWindowStep
+                                let start = max(0, center - radius)
+                                let end = min(elements.count, center + radius)
+                                let pitch = cardSlotWidth + layoutMetrics.cardSpacing
+                                HStack(spacing: layoutMetrics.cardSpacing) {
+                                    ForEach(elements[start..<end]) { rowElement($0) }
                                 }
+                                .padding(.leading, CGFloat(start) * pitch)
+                                .padding(.trailing, CGFloat(elements.count - end) * pitch)
+                            } else {
+                                ForEach(elements) { rowElement($0) }
                             }
                             ForEach(liveChannels) { channel in
                                 HomeLiveTVCard(channel: channel, width: cardSlotWidth, isPoster: presentation == .poster) { focused in
@@ -1533,6 +1573,10 @@ public struct MediaRowView: View {
         // strand the focus indicator. The gate now re-arms only on `focusResetToken`
         // (focus actually left the row, up to the season bar).
         guard let newValue else { return }
+        if usesResumeWindow, let index = itemIndexByID[newValue],
+           abs(index - resumeAnchorIndex) >= Self.resumeWindowStep {
+            resumeWindowAnchor = newValue
+        }
         if !activity.hasBrowsedSinceTargetChange { activity.hasBrowsedSinceTargetChange = true }
         if let direction = stagedPosterShelf?.takeDirection(in: layoutDirection), let item = itemByID[newValue] {
             prefetchArtwork(around: item, browseDirection: direction)
@@ -1603,7 +1647,10 @@ public struct MediaRowView: View {
             onFocusChange?(item)
         }
         activity.pendingReport = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.08, execute: work)
+        // On A10X, a repeat can arrive after 80 ms. Coalesce the hero work,
+        // not the native focus change or selection of the current card.
+        let delay = isLegacyShowcaseResume ? 0.28 : 0.08
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
     }
 
     /// Warms the focused card's DETAIL BACKDROP at preview size, so opening it
@@ -1615,7 +1662,7 @@ public struct MediaRowView: View {
     ///
     /// Three things keep this from becoming the kind of unbounded work that
     /// overheats the device: it runs only for the card focus SETTLES on (the same
-    /// 0.08s coalescing the hero report uses, so holding RIGHT through a row warms
+    /// coalescing the hero report uses, so holding RIGHT through a row warms
     /// one image rather than fifty), only at `.heroPreview` — 768px, a fraction of
     /// the 2000px the page eventually shows — and only once per card. The cache
     /// itself also skips anything already resident or in flight, and decodes off

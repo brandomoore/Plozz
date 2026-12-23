@@ -1,5 +1,15 @@
 import Foundation
 
+extension PlaybackRequest {
+    package mutating func configureCinemaPreview(isTrailer: Bool, startPosition: TimeInterval) {
+        self.startPosition = startPosition
+        suppressOrdinaryWatchReporting = true
+        item.isExtra = true
+        item.isTrailer = isTrailer
+        chapters = []
+    }
+}
+
 /// The playable file and the title it advertises have different identities.
 /// A server bumper may have neither a trailer classification nor a parent.
 public struct CinemaPreview: Sendable {

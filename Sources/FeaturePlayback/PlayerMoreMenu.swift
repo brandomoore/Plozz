@@ -483,6 +483,7 @@ public enum PlayerMoreMenu {
 }
 
 public struct PlayerMoreMenuButton: View {
+    @Environment(\.playerTabletopControls) private var tabletop
     public let model: PlayerControlsModel
     public let availability: PlayerMoreMenuAvailability
     public let presentation: PlayerMenuPresentation
@@ -516,7 +517,7 @@ public struct PlayerMoreMenuButton: View {
                 (actions.cinema?.watchlistAction != nil || actions.cinema?.canRequest == true)) {
                 PlayerGlassControlGroup { controls(sections, separateTracks: separateTracks) }
                     .background(alignment: .topTrailing) {
-                        if separateTracks, sections.contains(where: { $0.kind == nil }) {
+                        if !tabletop, separateTracks, sections.contains(where: { $0.kind == nil }) {
                             // Keep the native menu's origin outside the glass capsule so
                             // UIKit doesn't expand the menu over the whole control row.
                             PlayerOverflowSurface(origin: overflowOrigin)
@@ -536,7 +537,7 @@ public struct PlayerMoreMenuButton: View {
     }
 
     private func controls(_ sections: [PlayerMenuSection], separateTracks: Bool) -> some View {
-        HStack(spacing: 0) {
+        HStack(spacing: tabletop ? 8 : 0) {
             if layout == .consolidated {
                 PlayerNativeSectionMenu(
                     model: model, availability: availability, presentation: presentation, section: nil,
@@ -552,7 +553,7 @@ public struct PlayerMoreMenuButton: View {
                 if sections.contains(where: { $0.kind == nil }) {
                     PlayerNativeSectionMenu(
                         model: model, availability: availability, presentation: presentation, section: nil,
-                        settingsOnly: true, overflowOrigin: separateTracks ? overflowOrigin : nil,
+                        settingsOnly: true, overflowOrigin: separateTracks && !tabletop ? overflowOrigin : nil,
                         identifier: identifier("settings"), actions: actions
                     )
                 }
@@ -581,6 +582,7 @@ private struct PlayerNativeSectionMenu: View {
     let actions: PlayerMoreMenuActions
     @Environment(\.locale) private var locale
     @Environment(\.mediaRequestAnchor) private var requestAnchor
+    @Environment(\.playerTabletopControls) private var tabletop
 
     var body: some View {
         let kind = section?.kind ?? (settingsOnly ? .settings : .playbackOptions)
@@ -619,7 +621,9 @@ private struct PlayerNativeSectionMenu: View {
             circadian: section == nil ? model.circadian?.settings : nil,
             audio: kind == .audio || kind == .playbackOptions ? model : nil
         )
-        .frame(width: 44, height: 44)
+        .frame(width: tabletop ? 64 : 44, height: tabletop ? 54 : 44)
+        .tabletopPressBounds(cornerRadius: 14, enabled: tabletop)
+        .id(tabletop)
         .id(presentation.generation)
     }
 }

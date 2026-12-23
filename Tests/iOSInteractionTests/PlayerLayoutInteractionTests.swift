@@ -3,6 +3,223 @@ import XCTest
 
 @MainActor
 final class PlayerLayoutInteractionTests: XCTestCase {
+    private func playbackOptions(in app: XCUIApplication) -> XCUIElement {
+        app.buttons.matching(NSPredicate(
+            format: "identifier IN %@", ["player-playback-options", "player-settings"]
+        )).firstMatch
+    }
+
+    func testClassicTabletopUsesTileInsetAndCentersTransportBetweenRows() {
+        continueAfterFailure = false
+        let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.PresentationHost")
+        defer { app.terminate() }
+        var headerPositions: [CGFloat] = []
+        for classic in [true, false] {
+            app.launchArguments = ["--player-layout-fixture", "--tabletop-menu", "--populated-player",
+                                   "-AppleLanguages", "(en)"]
+            if classic { app.launchArguments.append("--tabletop-original-controls") }
+            app.launch()
+            let close = app.buttons["Close player"]
+            XCTAssertTrue(close.waitForExistence(timeout: 10))
+            headerPositions.append(close.frame.minY)
+            if classic {
+                let options = playbackOptions(in: app)
+                let center = (close.frame.maxY + options.frame.minY) / 2
+                for label in ["Jump back", "Play", "Jump forward"] {
+                    XCTAssertEqual(app.buttons[label].frame.midY, center, accuracy: 2)
+                }
+            }
+            app.terminate()
+        }
+        XCTAssertEqual(headerPositions[0], headerPositions[1], accuracy: 1)
+    }
+
+    func testTabletopScrubbingKeepsBothRowsAndExpandsAroundTheFinger() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.PresentationHost")
+        defer { app.terminate() }
+        app.launchArguments = ["--player-layout-fixture", "--populated-player", "--tabletop-menu",
+                               "--scrubbing", "-AppleLanguages", "(en)"]
+        app.launch()
+        let scrubber = app.descendants(matching: .any)["player-timeline-scrubber"].firstMatch
+        XCTAssertTrue(scrubber.waitForExistence(timeout: 10))
+        let play = app.buttons["Play"]
+        let info = app.buttons["Info"]
+        let center = scrubber.frame.midY
+        let upper = play.frame
+        let lower = info.frame
+        XCTAssertGreaterThanOrEqual(lower.height, 44)
+        scrubber.coordinate(withNormalizedOffset: .init(dx: 0.4, dy: 0.5)).press(
+            forDuration: 0.2, thenDragTo: scrubber.coordinate(withNormalizedOffset: .init(dx: 0.7, dy: 0.5))
+        )
+        XCTAssertEqual(scrubber.frame.midY, center, accuracy: 1)
+        XCTAssertGreaterThan(play.frame.maxY, upper.maxY)
+        XCTAssertLessThan(info.frame.minY, lower.minY)
+        XCTAssertGreaterThanOrEqual(app.frame.maxY - info.frame.maxY, 44)
+        info.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 1))
+            .withOffset(.init(dx: 0, dy: 22)).tap()
+        XCTAssertTrue(play.waitForNonExistence(timeout: 3))
+    }
+
+    func testLandscapePlayerPanelsKeepTheSameHeight() {
+        continueAfterFailure = false
+        let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.PresentationHost")
+        defer { app.terminate() }
+        app.launchArguments = ["--player-layout-fixture", "--all-player-tabs", "--capture-player-landscape",
+                               "-AppleLanguages", "(en)"]
+        app.launch()
+        let info = app.buttons["player-tab-info"]
+        XCTAssertTrue(info.waitForExistence(timeout: 10))
+        XCTAssertGreaterThan(app.frame.width, app.frame.height)
+        info.tap()
+        XCTAssertTrue(app.buttons["Restart"].waitForExistence(timeout: 3))
+        let top = info.frame.minY
+        let panel = app.otherElements["player-info-panel"].firstMatch
+        XCTAssertTrue(panel.waitForExistence(timeout: 3))
+        let infoFrame = panel.frame
+        XCTAssertGreaterThan(infoFrame.height, 0)
+        capture(app, name: "Landscape Info")
+        let resume = app.otherElements.matching(NSPredicate(
+            format: "identifier BEGINSWITH %@", "player-continue-watching-"
+        )).firstMatch
+        for (id, card) in [("chapters", app.buttons["player-chapter-1"]),
+                           ("cast", app.buttons["player-cast-face-actor"]),
+                           ("continue-watching", resume)] {
+            let tab = app.buttons["player-tab-\(id)"]
+            tab.tap()
+            XCTAssertTrue(tab.isSelected)
+            XCTAssertEqual(tab.frame.minY, top, accuracy: 1, id)
+            XCTAssertTrue(card.waitForExistence(timeout: 3), id)
+            XCTAssertEqual(card.frame.minY, infoFrame.minY, accuracy: 1, id)
+            XCTAssertEqual(card.frame.height, infoFrame.height, accuracy: 1, id)
+            capture(app, name: "Landscape panel \(id)")
+        }
+    }
+
+    func testTabletopTabsRiseAboveCardsAndReturnOnDismissal() {
+        continueAfterFailure = false
+        let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.PresentationHost")
+        defer { app.terminate() }
+        app.launchArguments = ["--player-layout-fixture", "--populated-player", "--tabletop-menu", "--all-player-tabs",
+                               "-AppleLanguages", "(en)"]
+        app.launch()
+        let info = app.buttons["Info"]
+        let cast = app.buttons["Cast"]
+        let play = app.buttons["Play"]
+        XCTAssertTrue(play.waitForExistence(timeout: 10))
+        let anchors = [app.buttons["Close player"], playbackOptions(in: app), info, cast]
+        let frames = anchors.map(\.frame)
+        let original = play.frame
+        let tabs = ["info", "chapters", "cast", "episodes", "playlist", "continue-watching"].map {
+            app.buttons["player-tab-\($0)"]
+        }
+        for tab in tabs {
+            XCTAssertTrue(tab.exists)
+            if app.frame.width >= 669 {
+                XCTAssertTrue(tab.isHittable, tab.identifier)
+                XCTAssertLessThanOrEqual(tab.frame.maxX, app.frame.maxX)
+            }
+        }
+        info.tap()
+        let timeline = app.descendants(matching: .any)["player-timeline-scrubber"].firstMatch
+        XCTAssertTrue(play.waitForNonExistence(timeout: 3))
+        XCTAssertFalse(timeline.exists)
+        for id in ["tabletop-brightness", "tabletop-volume"] {
+            XCTAssertFalse(app.descendants(matching: .any)[id].firstMatch.exists)
+        }
+        let raised = anchors.map(\.frame)
+        XCTAssertEqual(raised.prefix(2), frames.prefix(2))
+        XCTAssertLessThan(info.frame.minY, frames[2].minY)
+        let panel = app.otherElements["player-info-panel"].firstMatch
+        XCTAssertTrue(panel.waitForExistence(timeout: 3))
+        XCTAssertGreaterThan(info.frame.minY, frames[0].maxY + 8)
+        XCTAssertEqual(panel.frame.minY, info.frame.maxY + 12, accuracy: 1)
+        XCTAssertEqual(panel.frame.maxY, frames[2].maxY, accuracy: 1)
+        XCTAssertEqual(cast.frame.minY, info.frame.minY, accuracy: 1)
+        let stats = app.buttons["Playback Info"]
+        XCTAssertTrue(stats.isHittable)
+        XCTAssertLessThan(stats.frame.maxY, frames[2].maxY)
+        cast.tap()
+        let face = app.buttons["player-cast-face-actor"]
+        XCTAssertTrue(face.waitForExistence(timeout: 3))
+        XCTAssertGreaterThan(face.frame.minY, cast.frame.maxY)
+        XCTAssertEqual(anchors.map(\.frame), raised)
+        XCTAssertFalse(play.exists)
+        cast.tap()
+        XCTAssertTrue(play.wait(for: \.frame, toEqual: original, timeout: 3))
+        XCTAssertEqual(anchors.map(\.frame), frames)
+        info.tap()
+        XCTAssertTrue(info.wait(for: \.frame, toEqual: raised[2], timeout: 3))
+        info.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 1))
+            .withOffset(.init(dx: 0, dy: frames[2].maxY - raised[2].maxY + 22)).tap()
+        XCTAssertTrue(play.wait(for: \.frame, toEqual: original, timeout: 3))
+        XCTAssertEqual(anchors.map(\.frame), frames)
+    }
+
+    func testTabletopMoreMenuKeepsThePlaybackRowInPlace() throws {
+        let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.PresentationHost")
+        defer { app.terminate() }
+        app.launchArguments = [
+            "--player-layout-fixture", "--populated-player", "--tabletop-menu",
+            "--capture-player-landscape", "-AppleLanguages", "(en)"
+        ]
+        app.launch()
+        let brightness = app.descendants(matching: .any)["tabletop-brightness"].firstMatch
+        XCTAssertTrue(app.buttons["Close player"].waitForExistence(timeout: 10))
+        XCTAssertTrue(brightness.waitForExistence(timeout: 5))
+        let volume = app.descendants(matching: .any)["tabletop-volume"].firstMatch
+        let row = [brightness, app.buttons["Jump back"], app.buttons["Jump forward"], volume]
+        let frames = row.map(\.frame)
+        XCTAssertTrue(frames.allSatisfy { !$0.isEmpty })
+        brightness.tap()
+        XCTAssertTrue(brightness.isSelected)
+        XCTAssertEqual(row.map(\.frame), frames)
+        playbackOptions(in: app).tap()
+        XCTAssertTrue(app.buttons["Zoom"].waitForExistence(timeout: 5))
+        XCTAssertEqual(row.map(\.frame), frames)
+    }
+
+    func testTabletopBrightnessSupportsContinuousAndTwoTouchAdjustment() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.PresentationHost")
+        defer { app.terminate() }
+        app.launchArguments = ["--player-layout-fixture", "--tabletop-levels", "-AppleLanguages", "(en)"]
+        app.launch()
+        let brightness = app.descendants(matching: .any)["tabletop-brightness"].firstMatch
+        let volume = app.descendants(matching: .any)["tabletop-volume"].firstMatch
+        XCTAssertTrue(brightness.waitForExistence(timeout: 10))
+        for tile in [brightness, volume] {
+            XCTAssertTrue(try XCTUnwrap(tile.value as? String).contains("%"))
+            XCTAssertFalse(tile.isSelected)
+        }
+        XCTAssertLessThan(brightness.frame.maxX, volume.frame.minX)
+        let originalFrame = brightness.frame
+        XCTAssertEqual(originalFrame.height, 160, accuracy: 1)
+        XCTAssertEqual(volume.frame.height, originalFrame.height, accuracy: 1)
+        func point(_ y: CGFloat) -> XCUICoordinate {
+            brightness.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: y))
+        }
+        point(0.5).press(forDuration: 0.1, thenDragTo: point(-0.6))
+        XCTAssertEqual(brightness.frame, originalFrame)
+        XCTAssertEqual(brightness.value as? String, "100%")
+        XCTAssertTrue(brightness.isSelected)
+        XCTAssertTrue(brightness.wait(for: \.isSelected, toEqual: false, timeout: 5))
+        XCTAssertEqual(brightness.value as? String, "100%")
+        brightness.tap()
+        XCTAssertTrue(brightness.isSelected)
+        XCTAssertEqual(brightness.frame, originalFrame)
+        XCTAssertNotNil(brightness.value as? String)
+        point(0.25).press(forDuration: 0.1, thenDragTo: point(0.75))
+        let percent = try XCTUnwrap(brightness.value as? String)
+        XCTAssertEqual(brightness.frame, originalFrame)
+        XCTAssertEqual(try XCTUnwrap(Int(percent.filter(\.isNumber))), 25, accuracy: 2)
+        let volumeFrame = volume.frame
+        volume.tap()
+        XCTAssertTrue(volume.isSelected || app.staticTexts["Volume unavailable"].exists)
+        XCTAssertEqual(volume.frame, volumeFrame)
+        XCTAssertEqual(brightness.frame, originalFrame)
+    }
+
     func testVolumeBoostStaysOpenAndChecksOnlyAppliedLevels() {
         continueAfterFailure = false
         let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.PresentationHost")
@@ -61,9 +278,7 @@ final class PlayerLayoutInteractionTests: XCTestCase {
                                "--circadian-schedule", "--circadian-always-on",
                                "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
-        let more = app.buttons.matching(NSPredicate(
-            format: "identifier IN %@", ["player-playback-options", "player-settings"]
-        )).firstMatch
+        let more = playbackOptions(in: app)
         XCTAssertTrue(more.waitForExistence(timeout: 10))
         more.tap()
         app.buttons["Circadian Mode"].tap()

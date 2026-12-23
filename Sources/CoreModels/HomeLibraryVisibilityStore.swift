@@ -563,6 +563,13 @@ public final class HomeLibraryVisibilityModel {
 
     // MARK: - Per-library mutation
 
+    @discardableResult
+    public func setIncluded(_ included: Bool, library: AggregatedLibrary, choices: [AggregatedLibrary]) -> Bool {
+        guard choices.contains(library), isVisibleOnHome(library) != included else { return false }
+        setEnabled(included, for: library.key)
+        return true
+    }
+
     /// Turns a library on/off and persists immediately.
     public func setEnabled(_ enabled: Bool, for key: String) {
         visibility.setEnabled(enabled, for: key)

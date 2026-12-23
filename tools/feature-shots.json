@@ -1,4 +1,8 @@
 {
+  "home-editor-exit": {
+    "title": "Leaving Edit Home",
+    "duo": ["view.home-editor", "tap home-profile-menu", "tap home-profile-edit", "tap home-edit-done", "wait home-profile-menu"]
+  },
   "downloads": {
     "title": "Downloads",
     "mobile": ["view.downloads", "wait Pause All"]

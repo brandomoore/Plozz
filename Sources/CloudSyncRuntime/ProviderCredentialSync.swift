@@ -47,6 +47,12 @@ public final class ProviderCredentialSync {
         fileprivate let cloudAccountID: String
         fileprivate let authority: String
         fileprivate let credentialDigests: [String: Data]
+        fileprivate var seerProfiles: [String] = []
+
+        public var sourceNames: String {
+            (accounts.map { "\($0.server.name) — \($0.userName)" } + seerProfiles.map { "Seerr — \($0)" })
+                .joined(separator: "\n")
+        }
 
         fileprivate func matchesSignIns(_ current: [Account]) -> Bool {
             accounts.count == current.count && accounts.allSatisfy { expected in
@@ -89,7 +95,14 @@ public final class ProviderCredentialSync {
     private var latestSequence: UInt64?
     private var needsReconciliation = false
     private var cloudAccountID: String?
-    public private(set) var publicationPermission: PublicationPermission?
+    private var serverPermission: PublicationPermission?
+    private var seerSync: SeerCredentialSync?
+    public var publicationPermission: PublicationPermission? {
+        if let serverPermission { return serverPermission }
+        guard let request = seerSync?.permission, request.account == cloudAccountID else { return nil }
+        return .init(id: request.id, accounts: [], cloudAccountID: request.account, authority: authority.value,
+                     credentialDigests: request.digests, seerProfiles: request.profiles)
+    }
     public private(set) var isRestoringSignIn = false
     nonisolated private static let stateKey = "provider-credentials.v2"
     private static let resetKey = "com.plozz.providerSyncResetPending.v1"
@@ -131,6 +144,11 @@ public final class ProviderCredentialSync {
         self.onProgress = onProgress
         self.enroll = enroll
         self.discard = discard
+    }
+
+    public func seerChannel(_ sync: SeerCredentialSync, in directory: URL) -> CloudConfigSyncService.ChannelConfiguration {
+        seerSync = sync
+        return sync.channel(in: directory)
     }
 
     public func channel(stateFileURL: URL) -> CloudConfigSyncService.ChannelConfiguration {
@@ -232,7 +250,8 @@ public final class ProviderCredentialSync {
         authorityConfirmed = false
         latestSequence = nil
         cloudAccountID = nil
-        publicationPermission = nil
+        serverPermission = nil
+        seerSync?.reset()
         verificationFence.renew()
     }
 
@@ -262,6 +281,7 @@ public final class ProviderCredentialSync {
 
     public func eraseLocalState() throws {
         cancel()
+        try seerSync?.eraseLocalState()
         try storage.removeValue(for: Self.stateKey)
     }
 
@@ -320,6 +340,9 @@ public final class ProviderCredentialSync {
     public func resolvePublicationPermission(_ request: PublicationPermission, allow: Bool) -> Bool {
         guard enabled(), canRestore(), publicationPermission == request,
               cloudAccountID == request.cloudAccountID, authority.value == request.authority else { return false }
+        if !request.seerProfiles.isEmpty {
+            return seerSync?.resolve(id: request.id, allow: allow) == true
+        }
         publicationGeneration &+= 1
         do {
             let current = accounts.loadAccounts()
@@ -347,7 +370,7 @@ public final class ProviderCredentialSync {
                 }
             }
             try save(state)
-            publicationPermission = nil
+            serverPermission = nil
             try refreshPublicationPermission()
             return true
         } catch {
@@ -357,21 +380,21 @@ public final class ProviderCredentialSync {
     }
 
     private func refreshPublicationPermission() throws {
-        guard enabled(), cloudAccountID != nil else { publicationPermission = nil; return }
+        guard enabled(), cloudAccountID != nil else { serverPermission = nil; return }
         updatePublicationPermission(try publicationReader().read(fallback: nil))
     }
 
     private func updatePublicationPermission(_ result: PublicationRead) {
-        guard let cloudAccountID else { publicationPermission = nil; return }
+        guard let cloudAccountID else { serverPermission = nil; return }
         let unowned = result.unowned
         let digests = result.digests
-        guard !unowned.isEmpty else { publicationPermission = nil; return }
+        guard !unowned.isEmpty else { serverPermission = nil; return }
         // Discovery can refresh names and routes while the native alert still
         // holds its original request. Keep that request for unchanged sign-ins.
-        if let pending = publicationPermission, pending.matchesSignIns(unowned),
+        if let pending = serverPermission, pending.matchesSignIns(unowned),
            pending.cloudAccountID == cloudAccountID, pending.authority == authority.value,
            pending.credentialDigests == digests { return }
-        publicationPermission = .init(
+        serverPermission = .init(
             id: UUID(), accounts: unowned, cloudAccountID: cloudAccountID,
             authority: authority.value, credentialDigests: digests)
     }

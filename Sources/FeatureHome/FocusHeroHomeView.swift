@@ -483,6 +483,7 @@ struct FocusHeroHomeView<RowContent: View>: View {
     @Environment(\.plozzArtworkPolicy) private var artworkPolicy
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    @Environment(\.plozzPrefersFlatCompositing) private var legacyTV
 
     // Reads nothing from `model`: this body builds the rows, and must not run
     // again when the pinned row or the hero title changes.
@@ -571,7 +572,7 @@ struct FocusHeroHomeView<RowContent: View>: View {
             } : nil,
             backReturnsToHero: featuredHero != nil,
             stagesRowViews: featuredHero != nil && !voiceOver,
-            allowsIdlePreparation: isFrontmost && scenePhase == .active
+            allowsIdlePreparation: isFrontmost && scenePhase == .active && !legacyTV
         )
         .ignoresSafeArea(.container, edges: .trailing)
         .environment(\.plozzRowTitleTightening, FocusHeroLayout.rowTitleTightening)

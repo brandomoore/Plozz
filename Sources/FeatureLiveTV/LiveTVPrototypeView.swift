@@ -88,6 +88,9 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
     @State private var sourceApplicationFailed = false
     @State private var reloadRequest = 0
     @State private var hasBeenActive = false
+    #if os(tvOS)
+    @Environment(\.plozzPrefersFlatCompositing) private var legacyTV
+    #endif
     @State private var pendingServerRefresh = false
     @State private var sheet: PrototypeSheet?
     @State private var isPortraitCanvas = false
@@ -1113,8 +1116,24 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
         }
     }
 
-    private var loadingContent: some View {
+    @ViewBuilder private var catalogPresentation: some View {
+        #if os(tvOS)
+        // Preload the lineup without laying out the hidden guide during Home entry.
+        // The load stays on the same host, and a visited guide retains its scroll position.
+        ZStack {
+            if isActive || hasBeenActive || !legacyTV {
+                presentedContent
+            } else {
+                Color.clear
+            }
+        }
+        #else
         presentedContent
+        #endif
+    }
+
+    private var loadingContent: some View {
+        catalogPresentation
         .onChange(of: isInitialCatalogLoading, initial: true) { _, loading in
             recordSourceDiagnostics(.guideState)
             HandoffDiagnostics.emit("LIVE_TV event=guideLoading loading=\(loading) channels=\(model.channels.count)")

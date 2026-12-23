@@ -628,15 +628,77 @@ final class MacDiscoveryTests: XCTestCase {
         http.stub(pathSuffix: "/discover/trending", json: """
             {"page":1,"totalPages":1,"totalResults":1,"results":[{"id":17,"mediaType":"movie","title":"Moonbeam"}]}
             """)
-        let window = offscreenWindow(size: .init(width: 920, height: 650))
+        let window = keyboardFixtureWindow(size: .init(width: 1040, height: 650))
+        window.styleMask.insert(.fullSizeContentView)
+        window.titleVisibility = .hidden
+        window.toolbarStyle = .unified
+        window.alphaValue = 1
         defer { window.close() }
-        let host = NSHostingView(rootView: NavigationStack {
-            MacSearchLanding(library: root, prompt: "Search", focusSearch: {})
-        }.environment(session))
+        let host = NSHostingView(rootView: MacBrowser(library: root).environment(session))
+        host.sizingOptions = []
         window.contentView = host
-        window.orderFront(nil)
+        window.makeKeyAndOrderFront(nil)
+        for kind in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
+            window.standardWindowButton(kind)?.isHidden = true
+        }
+        let point = try await renderedPoint("Search", in: host)
+        var target = host.hitTest(point)
+        while let view = target, !(view is NSTableView) { target = view.superview }
+        let table = try XCTUnwrap(target as? NSTableView)
+        let row = table.row(at: table.convert(point, from: nil))
+        XCTAssertGreaterThanOrEqual(row, 0)
+        table.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
         try await wait { http.sentPaths.filter { $0.contains("/discover/") }.count >= 5 }
         try await rendered("Moonbeam", in: host)
+        let frame = try XCTUnwrap(host.superview)
+        func field(in view: NSView) -> NSSearchField? {
+            if let field = view as? NSSearchField { return field }
+            return view.subviews.lazy.compactMap { field(in: $0) }.first
+        }
+        let search = try XCTUnwrap(field(in: frame))
+        let capsule = try XCTUnwrap(sequence(first: search as NSView, next: { $0.superview })
+            .first { $0.identifier?.rawValue == "browser-search-capsule" })
+        let input = search.convert(search.bounds, to: nil)
+        XCTAssertEqual(input.midX, host.bounds.midX, accuracy: 1)
+        let editor = try XCTUnwrap(search.currentEditor() as? NSTextView, "Selecting Search should start editing")
+        let cell = try XCTUnwrap(search.cell as? NSSearchFieldCell)
+        let icon = cell.searchButtonRect(forBounds: search.bounds)
+        let textOrigin = editor.convert(editor.textContainerOrigin, to: search).x
+            + (editor.textContainer?.lineFragmentPadding ?? 0)
+        XCTAssertGreaterThanOrEqual(textOrigin, icon.maxX)
+        try captureControl(try await compositedFixture(window), name: "Discovery-Focused")
+        let actions = try XCTUnwrap(window.toolbar?.visibleItems).filter { $0.view != nil }
+        XCTAssertEqual(actions.map(\.label), ["Filter"])
+        let filter = try XCTUnwrap(actions.first?.view)
+        let control = filter.convert(filter.bounds, to: nil)
+        XCTAssertGreaterThan(control.minX, input.maxX)
+        XCTAssertEqual(control.midY, input.midY, accuracy: 2)
+        XCTAssertEqual(control.height, capsule.bounds.height, accuracy: 1)
+        window.setContentSize(.init(width: 760, height: 650))
+        try await wait {
+            host.layoutSubtreeIfNeeded()
+            return abs(search.convert(search.bounds, to: nil).midX - 380) <= 1
+        }
+        let narrow = search.convert(search.bounds, to: nil)
+        XCTAssertEqual(narrow.midY, input.midY, accuracy: 2)
+        XCTAssertNotNil(search.currentEditor(), "Resizing should preserve editing")
+        XCTAssertTrue(window.makeFirstResponder(table))
+        try captureControl(try await compositedFixture(window), name: "Discovery-Narrow")
+        let pointInField = NSPoint(x: narrow.midX, y: narrow.midY)
+        let hit = try XCTUnwrap(host.superview?.hitTest(pointInField))
+        XCTAssertTrue(hit === search || hit.isDescendant(of: search), "\(hit)")
+        try queueClick(window, at: pointInField)
+        try await wait { search.currentEditor() != nil }
+        window.setContentSize(.init(width: 1040, height: 650))
+        try await wait { abs(search.convert(search.bounds, to: nil).midX - 520) <= 1 }
+        try await wait { abs(search.convert(search.bounds, to: nil).width - input.width) <= 1 }
+        let active = try XCTUnwrap(search.currentEditor() as? NSTextView)
+        active.insertText("Moonbeam", replacementRange: active.selectedRange())
+        XCTAssertEqual(search.stringValue, "Moonbeam")
+        try captureControl(try await compositedFixture(window), name: "Discovery-Typing")
+        active.insertText("", replacementRange: NSRange(location: 0, length: active.string.utf16.count))
+        XCTAssertTrue(window.makeFirstResponder(table))
+        try captureControl(try await compositedFixture(window), name: "Discovery-Toolbar")
         http.stub(pathSuffix: "/movie/17", json: #"{"mediaInfo":{"status":2}}"#)
         let item = MediaItem(id: "seer:movie:17", title: "Moonbeam", kind: .movie, locallyValidatedPlayableSource: false)
         let detail = NSHostingView(rootView: MacDiscoverDestination(library: root, route: .init(scope: scope, content: .title(item)))
@@ -726,9 +788,21 @@ final class MacDiscoveryTests: XCTestCase {
     }
 
     func testShowDownloadsBrowsesSeasonsBeforePreparingSelectedFiles() async throws {
+        try await verifyShowDownloads(provider: .jellyfin)
+    }
+
+    func testEmbyShowDownloadsKeepTheOpeningLibraryWhenAnotherLibraryIsHidden() async throws {
+        try await verifyShowDownloads(provider: .emby)
+    }
+
+    private func verifyShowDownloads(provider: ProviderKind) async throws {
         let http = SeerRecordingHTTPClient()
-        let session = try await fixture(http, seriesArt: coastArtwork())
+        let session = try await fixture(http, seriesArt: coastArtwork(), provider: provider)
         let root = try XCTUnwrap(session.library)
+        if provider == .emby {
+            root.home.setEnabled(false, for: "\(root.account.id):private")
+            http.stub(pathSuffix: "/tv/42", json: #"{"mediaInfo":{"status":5}}"#)
+        }
         try root.enableDownloads(profileID: session.profileID, store: DurableLocalStateStore(secureStore: InMemorySecureStore()))
         let downloads = try XCTUnwrap(root.downloads)
         let window = try seriesWindow(session)
@@ -736,7 +810,9 @@ final class MacDiscoveryTests: XCTestCase {
         let host = try XCTUnwrap(window.contentView)
         _ = try await renderedPoint("Hidden Bay", in: host)
         try await wait("Missing Downloads in toolbar") { toolbarFrame("detail-season-download", in: window) != nil }
-        XCTAssertNil(toolbarFrame("detail-season-requests", in: window), "The source has no request identity")
+        if provider == .jellyfin {
+            XCTAssertNil(toolbarFrame("detail-season-requests", in: window), "The source has no request identity")
+        }
         let button = try XCTUnwrap(toolbarFrame("detail-season-download", in: window))
         try queueClick(window, at: window.convertPoint(fromScreen: .init(x: button.midX, y: button.midY)))
         try await waitForSheet(window, open: true)
@@ -1010,6 +1086,7 @@ final class MacDiscoveryTests: XCTestCase {
         http.stub(pathSuffix: "/user", json: #"{"results":[{"id":10,"displayName":"Taylor"}]}"#)
         let host = NSHostingView(rootView: MacSeerSettings(discovery: discovery)
             .formStyle(.grouped).environment(\.locale, Locale(identifier: "en_US"))
+            .environment(\._accessibilityReduceMotion, true)
             .transaction { $0.disablesAnimations = true })
         host.sizingOptions = []
         let window = offscreenWindow(size: .init(width: 600, height: 600))

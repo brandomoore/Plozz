@@ -17,10 +17,17 @@ struct FeatureShot: View {
     var body: some View {
         switch name {
         #if os(iOS)
+        case "view.home-editor":
+            ready(TabView {
+                Tab("Home", systemImage: "house") { DenseHomeScrollFixture(populatedRowsFirst: true) }
+                Tab("Search", systemImage: "magnifyingglass", role: .search) { EmptyView() }
+            })
         case "view.downloads":
             ready(DownloadsInteractionFixture(pinnedArtwork: true))
         #endif
         #if os(tvOS)
+        case "view.player-legacy", "view.player-solid", "view.player-glass":
+            PlayerMotionReview(name: name, mounted: mounted)
         case "view.version-recovery":
             ready(PlaybackFailureFixture(versions: Self.recoveryVersions()))
         case "view.media-list", "view.media-list-rtl", "view.row-list", "view.watchlist-list":

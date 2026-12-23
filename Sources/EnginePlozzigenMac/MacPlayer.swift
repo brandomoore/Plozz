@@ -461,8 +461,7 @@ package final class MacPlayer {
     private var controlsVisibility: Bool?
     fileprivate var hasPresentedControls: Bool { controlsVisibility != nil }
     package var showsVideoControls: Bool {
-        controlsVisibility ?? (isMusic || panelSettings.controlsAutoHide == .never ||
-            PlaybackControlsDelay.seconds(after: .initialPresentation, in: deviceDefaults) > 0)
+        failed || (controlsVisibility ?? (isMusic || panelSettings.controlsAutoHide == .never))
     }
     // A seek requests controls immediately, even while their first layout is pending.
     var controls: Bool { showsVideoControls || seekReveal != nil }
@@ -860,7 +859,6 @@ package final class MacPlayer {
         case .ended, .idle: endActivity()
         case .error:
             failed = true
-            controlsVisibility = true
             stop()
             return
         default: break
@@ -876,8 +874,9 @@ package final class MacPlayer {
         }
         updateSongs()
         guard next != .seeking else { return }
-        if firstPresentation, !wasSeeking, next != .paused, !controls { return }
-        reveal(after: wasSeeking ? .interaction : firstPresentation ? .initialPresentation : .playPause)
+        // An engine seek to the resume position isn't a viewer interaction.
+        if firstPresentation, next != .paused, !controls { return }
+        reveal(after: wasSeeking || (firstPresentation && controlsVisibility == true) ? .interaction : .playPause)
     }
 
     func updateSongs() {
@@ -2480,7 +2479,7 @@ struct PlayerWindow: NSViewRepresentable {
 
         @objc private func windowResignedKey(_ notification: Notification) { restoreCursor() }
 
-        override func mouseEntered(with event: NSEvent) { mouseMoved(with: event) }
+        // Installing the tracking area under a stationary pointer also sends mouseEntered.
         override func mouseMoved(with event: NSEvent) {
             restoreCursor()
             player?.reveal()

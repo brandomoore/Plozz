@@ -175,6 +175,29 @@ final class PlayerTouchLevelTests: XCTestCase {
         }
     }
 
+    func testExternalDimmingPreservesGestureBrightnessAndRespectsOutsideChanges() throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        let view = UIView()
+        window.addSubview(view)
+        var brightness: CGFloat = 0.6
+        let control = PlayerTouchLevelControl(
+            readBrightness: { _ in brightness }, writeBrightness: { _, value in brightness = value }
+        )
+        try control.set(.brightness, value: 0.4, in: view)
+        control.dim(scene.screen)
+        control.dim(scene.screen)
+        XCTAssertEqual(brightness, 0)
+        XCTAssertEqual(try control.begin(.brightness, in: view), 0.4)
+        control.dim(scene.screen)
+        control.deactivate()
+        XCTAssertEqual(brightness, 0.6)
+        control.dim(scene.screen)
+        brightness = 0.8
+        control.deactivate()
+        XCTAssertEqual(brightness, 0.8)
+    }
+
     func testBrightnessRestoresOnTeardownButDoesNotOverwriteAnExternalChange() throws {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)

@@ -13,10 +13,27 @@ extension View {
         modifier(MacAppearance(model: model))
     }
 
+    /// Apply inside each split column, never above NavigationSplitView: an
+    /// explicit scheme there pins its AppKit hosts to their initial appearance.
+    func macContentScheme() -> some View {
+        modifier(MacContentScheme())
+    }
+
     func macSheetSurface(settings: Bool = false) -> some View {
         background { MacPageBackground(settings: settings) }
             .clipShape(.rect(cornerRadius: 20, style: .continuous))
             .presentationBackground(.clear)
+    }
+}
+
+private struct MacContentScheme: ViewModifier {
+    @Environment(\.themePalette) private var palette
+
+    func body(content: Content) -> some View {
+        let resolved: ColorScheme = palette.isLight ? .light : .dark
+        content.transformEnvironment(\.colorScheme) { scheme in
+            if scheme != resolved { scheme = resolved }
+        }
     }
 }
 
@@ -33,8 +50,6 @@ private struct MacAppearance: ViewModifier {
             .tint(palette.accent)
             .environment(\.themePalette, palette)
             .environment(\.gradientBackgroundsEnabled, model?.gradientEnabled ?? ThemeSettingsStore.defaultGradientEnabled)
-            // Let AppKit propagate the window appearance into both split-view columns.
-            // A local colorScheme override can leave native controls in the launch theme.
             .syncsWindowInterfaceStyle(theme.preferredColorScheme)
     }
 }
@@ -80,6 +95,7 @@ private struct MacSetupPage<Content: View>: View {
         .background { MacPageBackground() }
         .controlSize(.large)
         .tint(palette.accent)
+        .macContentScheme()
     }
 }
 
@@ -368,22 +384,10 @@ struct MacProviderMark: View {
 
 struct MacLibraryChoices: View {
     let library: MacLibrary
-    var onboarding = false
-    var canRename = true
-    var rename: ((MacLibrary) -> Void)?
 
     var body: some View {
         ForEach([library] + library.additional, id: \.account.id) { owner in
-            if let rename {
-                LabeledContent {
-                    Button("Rename source", systemImage: "pencil") { rename(owner) }
-                        .accessibilityHint(Text(verbatim: owner.sourceLabel))
-                        .disabled(!canRename)
-                } label: {
-                    Text(verbatim: owner.sourceName).font(.headline)
-                    Text(verbatim: "\(owner.account.server.provider.displayName) · \(owner.account.userName)")
-                }
-            } else if onboarding && !owner.accountLibraries.isEmpty {
+            if !owner.sourceChoices.isEmpty {
                 HStack {
                     Label { Text(verbatim: owner.sourceName) } icon: { Image(systemName: "server.rack") }
                         .font(.headline).accessibilityAddTraits(.isHeader)
@@ -392,24 +396,28 @@ struct MacLibraryChoices: View {
                         .font(.subheadline).foregroundStyle(.secondary)
                 }
                 Divider()
-            } else if !library.additional.isEmpty && !owner.accountLibraries.isEmpty {
-                Text(verbatim: owner.sourceLabel).font(.headline)
+                MacSourceLibraries(library: library, owner: owner)
             }
-            ForEach(owner.accountLibraries) { entry in
-                let section = entry.library
-                Toggle(isOn: Binding(get: { library.home.isEnabled(entry.key) }, set: {
-                    library.home.setEnabled($0, for: entry.key)
-                    library.recent = []
-                    library.revision = UUID()
-                })) {
-                    if onboarding {
-                        Label { section.displayName } icon: {
-                            Image(systemName: section.isMusic ? "music.note" : section.kind == .series ? "tv" : "film")
-                        }.frame(maxWidth: .infinity, alignment: .leading)
-                    } else {
-                        section.displayName
-                    }
-                }
+        }
+    }
+}
+
+struct MacSourceLibraries: View {
+    let library: MacLibrary
+    let owner: MacLibrary
+
+    var body: some View {
+        ForEach(owner.sourceChoices) { entry in
+            let section = entry.library
+            Toggle(isOn: Binding(get: { library.home.isVisibleOnHome(entry) }, set: {
+                guard library.source(owner.account.id) === owner,
+                      library.home.setIncluded($0, library: entry, choices: owner.sourceChoices) else { return }
+                library.recent = []
+                library.revision = UUID()
+            })) {
+                Label { section.displayName } icon: {
+                    Image(systemName: section.isMusic ? "music.note" : section.kind == .series ? "tv" : "film")
+                }.frame(maxWidth: .infinity, alignment: .leading)
             }
         }
     }
@@ -607,7 +615,7 @@ struct MacFirstRun: View {
                     Text("Choose libraries").font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
                     if let library = session.library {
                         if ([library] + library.additional).contains(where: { !$0.libraries.isEmpty }) {
-                            VStack(alignment: .leading) { MacLibraryChoices(library: library, onboarding: true) }
+                            VStack(alignment: .leading) { MacLibraryChoices(library: library) }
                                 .toggleStyle(MacSettingsSwitchStyle()).padding(20).frame(maxWidth: 420)
                                 .background(.regularMaterial, in: .rect(cornerRadius: 20))
                         }

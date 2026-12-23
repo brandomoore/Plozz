@@ -24,7 +24,6 @@ struct MacDiscoverRoute: Hashable {
     enum Content: Hashable {
         case title(MediaItem)
         case person(MediaPerson, Int?, [MediaItem])
-        case requests
     }
     let scope: MacDiscovery.Audience
     let content: Content
@@ -52,15 +51,6 @@ struct MacDiscoverBrowse: View {
     var body: some View {
         if discovery.permits(scope), let library = discovery.root {
             VStack(alignment: .leading, spacing: 18) {
-                HStack {
-                    Text("Discover").macRailHeading()
-                    Spacer()
-                    if discovery.seer.isConfigured {
-                        NavigationLink("My Requests", value: MacDiscoverRoute(scope: scope, content: .requests))
-                    }
-                    if let model { MacDiscoverFilters(model: model) }
-                    Button("Refresh", systemImage: "arrow.clockwise", action: reload).labelStyle(.iconOnly)
-                }.macPageControl().padding(.horizontal, MacRailLayout.inset)
                 if let model {
                     VStack(alignment: .leading, spacing: 18) {
                         ForEach(model.visibleRows) { row in
@@ -91,6 +81,11 @@ struct MacDiscoverBrowse: View {
                     MacPosterGridLoading(captionView: .search)
                 }
             }
+            .toolbar {
+                ToolbarItem(placement: .primaryAction) {
+                    if let model { MacDiscoverFilters(model: model) }
+                }
+            }
             .onAppear {
                 if model == nil || loadedLanguage != locale.identifier { reload() }
             }
@@ -114,18 +109,16 @@ private struct MacDiscoverFilters: View {
 
     var body: some View {
         Menu {
-            Picker("Library", selection: $model.filters.library) {
-                Text("All").tag(DiscoverFilters.Library.all)
-                Text("Available Now").tag(DiscoverFilters.Library.available)
-                Text("Not in Your Library").tag(DiscoverFilters.Library.missing)
-            }
-            Toggle("Hide Watched", isOn: $model.filters.hideWatched)
+            Toggle("Available now", isOn: $model.filters.availableNow)
+            Toggle("Not in Your Library", isOn: $model.filters.notInLibrary)
+            Toggle("Hide watched", isOn: $model.filters.hideWatched)
             if model.filters.activeCount > 0 {
                 Button("Clear Filters") { model.filters = .init() }
             }
         } label: {
             Label("Filter", systemImage: "line.3.horizontal.decrease")
-        }.fixedSize()
+        }.menuIndicator(.hidden).labelStyle(.iconOnly).fixedSize()
+        .accessibilityIdentifier("discover-filter")
     }
 }
 
@@ -297,21 +290,16 @@ struct MacDiscoverDestination: View {
                                 .padding(.vertical, MacPageLayout.verticalInset)
                         }
                     }
-                case .person, .requests:
+                case .person(let person, _, _):
                     ScrollView {
-                        let person: MediaPerson? = if case let .person(value, _, _) = route.content { value } else { nil }
-                        LazyVStack(alignment: .leading, spacing: person == nil ? MacPageLayout.spacing : MacPageLayout.sectionSpacing) {
-                            if let person {
-                                MacPersonHeader(person: person)
-                            } else {
-                                MacPageHeader(Text("My Requests"), count: resolved?.count)
-                            }
+                        LazyVStack(alignment: .leading, spacing: MacPageLayout.sectionSpacing) {
+                            MacPersonHeader(person: person)
                             if let resolved {
                                 if resolved.isEmpty {
                                     Text("No titles to show").padding(.horizontal, MacPageLayout.inset)
                                 } else {
                                     MacGrid(items: resolved, library: library, captionView: .search,
-                                            railTitle: person == nil ? nil : Text("Known for")) { item in
+                                            railTitle: Text("Known for")) { item in
                                         guard let path, discovery.permits(route.scope) else { return }
                                         library.openSearchItem(item, path: path)
                                     }
@@ -323,9 +311,6 @@ struct MacDiscoverDestination: View {
                 }
             }
             .task(id: retry) { await load(discovery) }
-            .onChange(of: discovery.seer.personalRequestsRevision) {
-                if case .requests = route.content { retry = UUID() }
-            }
         } else {
             ContentUnavailableView("Discover unavailable", systemImage: "film")
         }
@@ -339,7 +324,6 @@ struct MacDiscoverDestination: View {
             case .person:
                 MacCardRail(title: Text("Known for"), customTitle: nil,
                             loadingCard: .init(captionView: .search, showsSubtitle: true)) { _ in EmptyView() }
-            case .requests: MacPosterGridLoading(captionView: .search)
             }
         }
     }
@@ -364,9 +348,6 @@ struct MacDiscoverDestination: View {
                     identities.formUnion(keys)
                     return true
                 }
-            case .requests:
-                items = try await discovery.seer.personallyRequestedTitles(identity: discovery.seer.requestIdentity,
-                                                                            language: locale.identifier)
             }
             guard discovery.permits(route.scope) else { return }
             let matches = await discovery.match(items, scope: route.scope)

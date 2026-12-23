@@ -195,6 +195,28 @@ final class MetadataDiskCacheConcurrencyTests: XCTestCase {
 
     // MARK: - Ordered writes
 
+    func testLookupBurstSharesOneSnapshotWithAnAwaitedStore() async throws {
+        let directory = tempDir()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let io = InstrumentedFileIO()
+        let coding = CountingCoding()
+        let cache = MetadataDiskCache(directory: directory, fileIO: io, coding: coding)
+        let url = try XCTUnwrap(URL(string: "https://example.test/a.jpg"))
+        for i in 0..<24 {
+            await cache.storeForLookup(url, for: "item-\(i)")
+            let hit = await cache.cached("item-\(i)")
+            XCTAssertEqual(hit ?? nil, url)
+        }
+        await cache.store(nil, for: "missing")
+        XCTAssertEqual(coding.encodeCount, 1)
+        XCTAssertEqual(io.writeCount, 1)
+        let reopened = MetadataDiskCache(directory: directory)
+        let last = await reopened.cached("item-23")
+        let negative = await reopened.cached("missing")
+        XCTAssertEqual(last ?? nil, url)
+        XCTAssertTrue(negative != nil && negative! == nil)
+    }
+
     func testLookupBurstReturnsDuringBlockedWriteAndReopensLatestAnswers() async throws {
         let directory = tempDir()
         defer { try? FileManager.default.removeItem(at: directory) }

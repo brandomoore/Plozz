@@ -4,6 +4,7 @@ import CloudSyncRuntime
 import CoreModels
 import CoreNetworking
 import CoreSecureStore
+import CrashReporting
 import DownloadRuntime
 import EnginePlozzigenMac
 import FeatureAuthCore
@@ -814,6 +815,8 @@ public final class MacSession {
     let voice = MacVoiceRequests()
     let setupInvitations = MacSetupInvitations()
     @ObservationIgnored lazy var releaseNotes = ReleaseNotesModel.shared
+    let diagnosticSharing: CrashReportingSettingsModel
+    let crashReporter = CrashReportingController()
     let homeWidgets: HomeWidgetPublisher
     let downloadNotifications: DownloadNotificationNavigation
     @ObservationIgnored var downloadNotificationGeneration: UUID?
@@ -875,10 +878,18 @@ public final class MacSession {
     var failure: LocalizedStringResource?
     var importing = false
     @ObservationIgnored private var shareSetupMembership: Result<[String]?, Error>?
-    var choosingServer = false {
+    enum ServerSheet { case browser, settings }
+    var serverSheet: ServerSheet? {
         didSet {
-            guard choosingServer != oldValue else { return }
+            guard serverSheet != oldValue else { return }
             shareSetupMembership = choosingServer ? Result { try profiles.readActiveAccountIDs(forProfile: profileID) } : nil
+        }
+    }
+    var choosingServer: Bool {
+        get { serverSheet != nil }
+        set {
+            if !newValue { serverSheet = nil }
+            else if serverSheet == nil { serverSheet = .browser }
         }
     }
     var initialProvider: ProviderKind?
@@ -1008,6 +1019,7 @@ public final class MacSession {
          metadata: MacMetadataRuntime? = nil, discovery: MacDiscovery.Configuration? = nil,
          downloadNotifications: DownloadNotificationNavigation? = nil, homeWidgetStore: HomeWidgetStore? = nil) {
         homeWidgets = HomeWidgetPublisher(store: homeWidgetStore)
+        diagnosticSharing = CrashReportingSettingsModel(store: CrashReportingSettingsStore(defaults: defaults))
         self.downloadNotifications = downloadNotifications ?? DownloadNotificationNavigation()
         self.metadata = metadata ?? MacMetadataRuntime(defaults: defaults)
         discoveryConfiguration = discovery
@@ -1085,7 +1097,7 @@ public final class MacSession {
             guard selectableProfiles.contains(where: { $0.id == profileID }) else { return }
             if roster.count > 1, try profiles.readActiveAccountIDs(forProfile: profileID) == nil,
                try requiresExplicitMembership(roster) { return }
-            try activate(profileID)
+            try activate(profileID, restoring: true)
         } catch {
             store = nil
             // Restoration validates local membership before any provider request.
@@ -1122,7 +1134,7 @@ public final class MacSession {
     }
 
     private func activate(_ id: String, preferring accountID: String? = nil, verified: UnlockRequest? = nil,
-                          resolved: MacPlexHome.Switch? = nil) throws {
+                          resolved: MacPlexHome.Switch? = nil, restoring: Bool = false) throws {
         guard let store, player == nil else { throw AppError.accessRestricted }
         var current = try profiles.readProfiles()
         try validateHousehold(current)
@@ -1176,6 +1188,12 @@ public final class MacSession {
         let mapped = members.filter {
             target.homeUserBinding(forPlexAccount: $0.id) != nil || ($0.server.provider == .plex &&
                 (target.pendingIdentityAccountIDs.contains($0.id) || target.plexHomeImportIdentity?.ownerUserID == $0.userID))
+        }
+        // A Plex Home binding can arrive before its server sign-in. Keep the
+        // validated household available to sync without opening an owner session.
+        if restoring, target.playsAsPINProtectedPlexUser, mapped.isEmpty {
+            PlozzLog.auth.info("Mac Plex Home profile awaiting server sign-in; showing profile picker")
+            return
         }
         guard mapped.allSatisfy({ $0.server.provider == .plex }),
               !target.playsAsPINProtectedPlexUser || !mapped.isEmpty,
@@ -2723,6 +2741,7 @@ public struct MacRootView: View {
                         MacOfflineBrowser(library: library)
                     } else {
                         MacBrowser(library: library)
+                            .preference(key: SidebarWindowControls.self, value: true)
                             .modifier(MacAmbientScope(session: session, library: library))
                             .modifier(MacLiveGuideLifecycle(library: library))
                             .modifier(MacHomeReleaseLifecycle(library: library))
@@ -2843,6 +2862,7 @@ public struct MacRootView: View {
         content.task(id: session.player == nil) {
             if session.player == nil { session.restore() }
         }
+        .onChange(of: session.diagnosticContext, initial: true) { session.applyDiagnosticSharing() }
         .task(id: MacProfilePortraits.Scope(session)) {
             await session.portraits.load(session)
         }
@@ -2889,24 +2909,7 @@ public struct MacRootView: View {
             case .failure: session.failure = "Couldn’t open this file."
             }
         }
-        .sheet(isPresented: $session.choosingServer, onDismiss: {
-            session.initialProvider = nil
-            session.cloud.suggestedServer = nil
-            session.cloud.refreshPending()
-        }) {
-            if let store = session.store, let owner = session.viewer {
-                MacSignIn(deviceID: store.deviceID(), connect: { user in
-                    guard session.viewer === owner else { throw AppError.accessRestricted }
-                    try session.connect(user)
-                }, connectMany: { users in
-                    guard session.viewer === owner else { throw AppError.accessRestricted }
-                    try session.connectServers(users)
-                }, initialProvider: session.initialProvider, suggestedServer: session.cloud.suggestedServer) { prepare in
-                    guard session.viewer === owner else { throw AppError.accessRestricted }
-                    try session.connectShare(prepare)
-                }
-            }
-        }
+        .macServerSheet(session, in: .browser)
         .alert(Text(verbatim: "Plozz"), isPresented: Binding(get: { session.failure != nil }, set: { if !$0 { session.failure = nil } })) {
             Button("OK") { session.failure = nil }
         } message: {
@@ -2915,13 +2918,22 @@ public struct MacRootView: View {
         .macAppearance(session.appearance)
         .macAppearancePreferences(session.viewer)
         .macAppLanguage(session.viewer?.appLanguage)
-        .background(MacPlaybackWindow(session: session, hideBrowserToolbar: session.player?.isMusic == false || musicDock.presented != nil))
+        .backgroundPreferenceValue(SidebarWindowControls.self) { sidebar in
+            MacPlaybackWindow(session: session, sidebarControls: sidebar,
+                              hideBrowserToolbar: session.player?.isMusic == false || musicDock.presented != nil)
+        }
         .windowToolbarFullScreenVisibility(.onHover)
     }
 }
 
+private struct SidebarWindowControls: PreferenceKey {
+    static let defaultValue = false
+    static func reduce(value: inout Bool, nextValue: () -> Bool) { value = value || nextValue() }
+}
+
 private struct MacPlaybackWindow: NSViewRepresentable {
     let session: MacSession
+    let sidebarControls: Bool
     let hideBrowserToolbar: Bool
 
     func makeNSView(context: Context) -> WindowObserver {
@@ -2931,12 +2943,18 @@ private struct MacPlaybackWindow: NSViewRepresentable {
     }
 
     func updateNSView(_ view: WindowObserver, context: Context) {
+        view.sidebarControls = sidebarControls
         view.hideBrowserToolbar = hideBrowserToolbar
     }
 
     final class WindowObserver: NSView {
         private weak var hiddenToolbar: NSToolbar?
         weak var session: MacSession?
+        var sidebarControls = false {
+            didSet {
+                if oldValue != sidebarControls { Task { @MainActor [weak self] in self?.updateChrome() } }
+            }
+        }
         var hideBrowserToolbar = false {
             didSet {
                 // SwiftUI reconciles the split view's toolbar at the end of its view update.
@@ -2946,6 +2964,7 @@ private struct MacPlaybackWindow: NSViewRepresentable {
 
         override func viewWillMove(toWindow newWindow: NSWindow?) {
             restoreToolbar()
+            if sidebarControls { setTitlebarButtonsHidden(false) }
             NotificationCenter.default.removeObserver(self, name: NSWindow.didExitFullScreenNotification, object: window)
             super.viewWillMove(toWindow: newWindow)
         }
@@ -2960,16 +2979,22 @@ private struct MacPlaybackWindow: NSViewRepresentable {
         }
 
         @objc private func updateChrome() {
-            guard hideBrowserToolbar, let window else { restoreToolbar(); return }
+            guard let window else { return }
             // SwiftUI's .toolbar(.hidden) hides the entire titlebar in a Window scene,
             // including the traffic lights. Hide only the browser's NSToolbar.
-            if let toolbar = window.toolbar, toolbar.isVisible {
+            if !hideBrowserToolbar {
+                restoreToolbar()
+            } else if let toolbar = window.toolbar, toolbar.isVisible {
                 hiddenToolbar = toolbar
                 toolbar.isVisible = false
             }
-            guard !window.styleMask.contains(.fullScreen) else { return }
+            setTitlebarButtonsHidden(sidebarControls && !hideBrowserToolbar)
+        }
+
+        private func setTitlebarButtonsHidden(_ hidden: Bool) {
+            guard let window, !window.styleMask.contains(.fullScreen) else { return }
             for kind in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
-                if let button = window.standardWindowButton(kind), button.isHidden { button.isHidden = false }
+                if let button = window.standardWindowButton(kind), button.isHidden != hidden { button.isHidden = hidden }
             }
         }
 
@@ -3040,6 +3065,21 @@ struct MacVersionChoice: View {
     }
 }
 
+private struct MacPINInsertionPoint: NSViewRepresentable {
+    let color: Color
+
+    func makeNSView(context: Context) -> NSTextInsertionIndicator {
+        let indicator = NSTextInsertionIndicator()
+        indicator.automaticModeOptions = []
+        indicator.displayMode = .automatic
+        return indicator
+    }
+
+    func updateNSView(_ indicator: NSTextInsertionIndicator, context: Context) {
+        indicator.color = NSColor(color)
+    }
+}
+
 struct MacPINField: View {
     let label: LocalizedStringResource
     @Binding var pin: String
@@ -3066,6 +3106,9 @@ struct MacPINField: View {
                 .tint(segmented ? Color.clear : palette.accent)
                 .focusEffectDisabled(segmented)
                 .focused($focused)
+                // Keep the native editor hit-testable while suppressing AppKit's
+                // fallback insertion color, which can ignore a clear tint.
+                .opacity(segmented ? 0.02 : 1)
                 .onChange(of: pin) { previous, value in
                     guard !variableLength else { return }
                     if value.count > ProfileLock.pinLength || !value.allSatisfy({ $0.isASCII && $0.isNumber }) {
@@ -3090,6 +3133,11 @@ struct MacPINField: View {
                                     }
                                     .overlay {
                                         if index < pin.count { Circle().fill(palette.primaryText).frame(width: 10, height: 10) }
+                                        if active {
+                                            MacPINInsertionPoint(color: palette.primaryText)
+                                                .frame(width: 2, height: 22)
+                                                .offset(x: index < pin.count ? 10 : 0)
+                                        }
                                     }
                                     .frame(width: 38, height: 44)
                             }
@@ -3287,12 +3335,13 @@ public struct MacPlaybackSettings: View {
         case general
         case appearance, libraries, playback, subtitles, trackers, trailersAndMusic, liveTV, downloads
         case navigation, ratingsAndSpoilers, editHome, libraryPresentation, detail, musicPlayer
-        case profiles, sync, language, metadata, support, seerr
+        case profiles, sync, language, metadata, support, about, seerr
 
         var title: Text {
             switch self {
             case .general: Text("General")
             case .support: Text("Help & Diagnostics")
+            case .about: Text("About")
             case .metadata: Text("Metadata Providers")
             case .libraryPresentation: Text(SettingsCopy.libraries)
             case .musicPlayer: Text("Music player")
@@ -3305,7 +3354,8 @@ public struct MacPlaybackSettings: View {
         var icon: String {
             switch self {
             case .general: "gearshape"
-            case .support: "questionmark.circle"
+            case .support: SettingsSearchPage.diagnostics.symbol
+            case .about: "info.circle"
             case .metadata: SettingsSearchPage.metadata.symbol
             case .libraryPresentation: "books.vertical"
             case .musicPlayer: "music.note"
@@ -3339,9 +3389,10 @@ public struct MacPlaybackSettings: View {
         case .general: updates != nil && !session.switchingProfile && !session.needsUnlock && session.activeProfile?.isKids != true
         case .appearance, .playback: true
         case .navigation: !session.switchingProfile && (MacNavigationSettings.canEdit(session) || session.viewer?.discovery?.authorized == true)
-        case .support: session.canManageProfiles && session.activeProfile?.isKids == false
+        case .support, .about: session.viewer != nil && !session.switchingProfile && session.activeProfile?.isKids == false
         case .downloads: session.library?.downloadSources.isEmpty == false && !session.switchingProfile
-        case .editHome, .libraries: session.library != nil && session.canManageProfiles
+        case .editHome: session.library != nil && session.canManageProfiles
+        case .libraries: session.store != nil && session.canManageProfiles
         case .trailersAndMusic, .libraryPresentation: session.library != nil && !session.switchingProfile
         case .musicPlayer: session.musicPlayer != nil && session.library?.hasMusicLibrary == true && !session.switchingProfile
         case .liveTV: session.canManageProfiles && (session.library?.liveTVChoices.isEmpty == false ||
@@ -3366,7 +3417,7 @@ public struct MacPlaybackSettings: View {
             return SidebarGroup(title: section.title, pages: pages.filter(isAvailable))
         }
         groups.append(SidebarGroup(title: SettingsCopy.everyone, pages: [.general, .profiles, .sync, .metadata].filter(isAvailable)))
-        if isAvailable(.support) { groups.append(SidebarGroup(title: "About", pages: [.support])) }
+        if isAvailable(.support) { groups.append(SidebarGroup(title: "About", pages: [.support, .about])) }
         return groups.filter { !$0.pages.isEmpty }
     }
 
@@ -3376,13 +3427,16 @@ public struct MacPlaybackSettings: View {
             settings(page, target: target, tracker: tracker)
         }
         .id(session.viewer.map(ObjectIdentifier.init))
+        .macServerSheet(session, in: .settings)
         .formStyle(.grouped)
+        .disclosureGroupStyle(MacSettingsDisclosureStyle())
         .frame(minWidth: 760, idealWidth: 800, minHeight: session.viewer == nil ? 320 : 480,
                idealHeight: session.viewer == nil ? 360 : 620)
         .environment(session)
         .macMediaPreferences(session.viewer)
         .scrollContentBackground(.hidden)
         .background { MacPageBackground(settings: true) }
+        .macContentScheme()
         .macAppearance(session.appearance)
         .macAppearancePreferences(session.viewer)
         .macAppLanguage(session.viewer?.appLanguage)
@@ -3395,7 +3449,9 @@ public struct MacPlaybackSettings: View {
         case .language:
             if let viewer = session.viewer { Form { MacLanguagePicker(model: viewer.appLanguage) } }
         case .support:
-            MacSupportSettings(notes: session.releaseNotes)
+            MacSupportSettings()
+        case .about:
+            MacAboutSettings(notes: session.releaseNotes)
         case .metadata:
             MacMetadataSettings(session: session)
         case .navigation:
@@ -3424,8 +3480,10 @@ public struct MacPlaybackSettings: View {
             if let library = session.library {
                 MacHomeSettings(library: library, ratingsExpanded: target?.id.hasPrefix("hero-rating-source") == true)
             }
-        case .libraries, .liveTV:
-            if let library = session.library { MacLibrarySettings(session: session, library: library, live: page == .liveTV) }
+        case .libraries:
+            MacSourcesSettings(session: session, searchTarget: target?.id)
+        case .liveTV:
+            if let library = session.library { MacLiveTVSettings(session: session, library: library) }
         case .trailersAndMusic:
             if let viewer = session.viewer {
                 MacAmbientSettings(session: session, background: viewer.heroBackground, theme: viewer.themeMusic)
@@ -3476,22 +3534,49 @@ struct MacSettingsSwitchStyle: ToggleStyle {
     }
 }
 
+struct MacSettingsRowLabel<Icon: View, Title: View>: View {
+    @ViewBuilder let icon: Icon
+    @ViewBuilder let title: Title
+
+    var body: some View {
+        HStack(spacing: 8) {
+            icon.frame(width: 20).accessibilityHidden(true)
+            title
+        }
+        .frame(maxWidth: .infinity, minHeight: 24, alignment: .leading)
+        .contentShape(.rect)
+    }
+}
+
 struct MacSettingsDisclosureStyle: DisclosureGroupStyle {
     func makeBody(configuration: Configuration) -> some View {
-        Button { configuration.isExpanded.toggle() } label: {
-            HStack {
-                configuration.label
-                Spacer()
-                Image(systemName: configuration.isExpanded ? "chevron.down" : "chevron.forward")
-                    .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                    .accessibilityHidden(true)
-            }
-            .frame(minHeight: 24)
-            .contentShape(.rect)
-        }
-        .buttonStyle(.plain)
-        .accessibilityValue(configuration.isExpanded ? Text("Expanded") : Text("Collapsed"))
+        Header(configuration: configuration)
         if configuration.isExpanded { configuration.content }
+    }
+
+    private struct Header: View {
+        let configuration: DisclosureGroupStyleConfiguration
+        @Environment(\.layoutDirection) private var direction
+        @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+        var body: some View {
+            Button {
+                withAnimation(reduceMotion ? nil : .smooth(duration: 0.22)) {
+                    configuration.isExpanded.toggle()
+                }
+            } label: {
+                MacSettingsRowLabel {
+                    Image(systemName: "chevron.down")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .rotationEffect(.degrees(configuration.isExpanded ? 0 : (direction == .rightToLeft ? 90 : -90)))
+                } title: {
+                    configuration.label
+                }
+            }
+            .buttonStyle(.plain)
+            .accessibilityValue(configuration.isExpanded ? Text("Expanded") : Text("Collapsed"))
+        }
     }
 }
 
@@ -3624,41 +3709,13 @@ private struct MacScreenPreferences: View {
     }
 }
 
-struct MacLibrarySettings: View {
+private struct MacLiveTVSettings: View {
     let session: MacSession
     let library: MacLibrary
-    let live: Bool
-    @State private var rename: Rename?
-    @State private var failed = false
-
-    private struct Rename: Identifiable {
-        let household: MacHousehold
-        let account: Account
-        let name: String
-        var id: String { account.id }
-    }
 
     var body: some View {
         Form {
-            if !live, session.library === library, session.canManageProfiles {
-                MacSettingsSection(title: "Included libraries", systemImage: "rectangle.stack") {
-                    let canRename = !session.busy && session.player == nil && !session.choosingServer &&
-                        !session.importing && !session.cloud.status.isRecovering
-                    MacLibraryChoices(library: library, canRename: canRename) { owner in
-                        do {
-                            guard session.library === library, library.source(owner.account.id) === owner else {
-                                throw AppError.accessRestricted
-                            }
-                            rename = Rename(household: try MacHousehold(session: session), account: owner.account,
-                                            name: owner.sourceName)
-                            failed = false
-                        } catch { failed = true }
-                    }
-                    if failed { Text("Couldn’t update this source. Reopen Sources and try again.") }
-                }
-                .macSetting("profile-library-inclusion")
-            }
-            if live {
+            if session.library === library, session.canManageProfiles {
                 MacSettingsSection(title: "Live TV", systemImage: "antenna.radiowaves.left.and.right") {
                     ForEach(library.liveTVChoices, id: \.account.id) { owner in
                         Toggle(isOn: Binding(get: { !owner.liveTVHidden }, set: { enabled in
@@ -3687,15 +3744,10 @@ struct MacLibrarySettings: View {
                 }
             }
         }
-        .sheet(item: $rename) { edit in
-            MacSourceNameEditor(name: edit.name) { name in
-                try edit.household.renameSource(edit.account, to: name, in: session)
-            }
-        }
     }
 }
 
-private struct MacSourceNameEditor: View {
+struct MacSourceNameEditor: View {
     @State var name: String
     let save: (String) throws -> Void
     @Environment(\.dismiss) private var dismiss
@@ -3873,9 +3925,9 @@ private struct MacControlsDelay: View {
             }
             Group {
                 if mode == .whilePlayingOrPaused {
-                    Text("Applies when playback starts, resumes or pauses. Controls you reopen stay visible for \(manualDelay).")
+                    Text("Applies when you pause or resume. Controls you open stay visible for \(manualDelay).")
                 } else {
-                    Text("Applies when playback starts or resumes. Controls you reopen stay visible for \(manualDelay).")
+                    Text("Applies when you resume playback. Controls you open stay visible for \(manualDelay).")
                 }
             }
             .font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)

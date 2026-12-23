@@ -92,6 +92,7 @@ public actor MetadataDiskCache {
     private var revision = 0
     /// Returns the revision attempted, even if persistence failed.
     private var writer: Task<Int, Never>?
+    private var scheduledWrite: Task<Void, Never>?
     private var persistedRevision = 0
 
     /// The on-disk cache filename carries a schema version. **Bump this whenever
@@ -169,7 +170,7 @@ public actor MetadataDiskCache {
         let ttl = url == nil ? negativeTTL : positiveTTL
         revision += 1
         entries[key] = Entry(url: url?.absoluteString, expires: Date().addingTimeInterval(ttl), storedRevision: revision)
-        startWriterIfNeeded()
+        scheduleLookupWrite()
     }
 
     /// The current serialized size of the cache in bytes (Step 6 diagnostics). It
@@ -240,6 +241,19 @@ public actor MetadataDiskCache {
         }
     }
 
+    // A fixed window from the first lookup batches artwork bursts without
+    // starving eviction during continuous browsing. Explicit flushes bypass it.
+    private func scheduleLookupWrite() {
+        guard fileURL != nil, writer == nil, scheduledWrite == nil else { return }
+        scheduledWrite = Task(priority: .utility) {
+            do { try await Task.sleep(for: .milliseconds(250)) }
+            catch { return }
+            guard !Task.isCancelled else { return }
+            scheduledWrite = nil
+            startWriterIfNeeded()
+        }
+    }
+
     private func startWriterIfNeeded() {
         guard let fileURL, writer == nil, persistedRevision < revision else { return }
         writer = Task(priority: .utility) { await writeLatest(to: fileURL) }
@@ -249,8 +263,11 @@ public actor MetadataDiskCache {
     /// flush can retry a failed snapshot without requiring another mutation.
     func flush() async {
         let target = revision
-        startWriterIfNeeded()
-        while persistedRevision < target, let writer {
+        while persistedRevision < target {
+            scheduledWrite?.cancel()
+            scheduledWrite = nil
+            startWriterIfNeeded()
+            guard let writer else { return }
             if await writer.value >= target { return }
         }
     }
@@ -272,7 +289,7 @@ public actor MetadataDiskCache {
         }
         if result.didWrite { persistedRevision = rev }
         writer = nil
-        if revision > rev { startWriterIfNeeded() }
+        if revision > rev { scheduleLookupWrite() }
         return rev
     }
 

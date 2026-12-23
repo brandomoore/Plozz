@@ -12,7 +12,7 @@ import ShareRuntimeCore
 import SwiftUI
 import UniformTypeIdentifiers
 
-@MainActor private enum MusicLayout {
+@MainActor enum MusicLayout {
     static let trackNumberWidth: CGFloat = 28
     static let sectionSpacing: CGFloat = 24
     static let gridSpacing: CGFloat = 18
@@ -945,15 +945,8 @@ private struct MacMusicHome: View {
                 switch model.state {
                 case .idle, .loading:
                     ForEach(sections.filter { $0 != .browse }, id: \.self) { section in
-                        MacCardRail(title: Text(section.title), customTitle: nil) { width in
-                            ForEach(0..<10, id: \.self) { _ in
-                                VStack(alignment: .leading, spacing: MusicLayout.rowInset) {
-                                    RoundedRectangle(cornerRadius: section == .artists ? width / 2 : CardGeometry.radius)
-                                        .fill(.quaternary).frame(width: width, height: width)
-                                    Text("Loading music…").font(.headline).redacted(reason: .placeholder)
-                                }
-                            }
-                        }
+                        MacCardRail(title: Text(section.title), customTitle: nil,
+                                    loadingCard: .init(layout: .music(artist: section == .artists))) { _ in EmptyView() }
                     }
                     .accessibilityHidden(true).allowsHitTesting(false)
                 case .empty:

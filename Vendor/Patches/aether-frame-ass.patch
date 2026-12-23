@@ -1,8 +1,8 @@
 diff --git a/Sources/AetherEngine/AetherEngine+Loading.swift b/Sources/AetherEngine/AetherEngine+Loading.swift
-index dc469817..4aec36a0 100644
+index 921a9a5a..f9dc5bcc 100644
 --- a/Sources/AetherEngine/AetherEngine+Loading.swift
 +++ b/Sources/AetherEngine/AetherEngine+Loading.swift
-@@ -2584,6 +2584,7 @@ extension AetherEngine {
+@@ -2652,6 +2652,7 @@ extension AetherEngine {
          isLive: Bool = false,
          dvrWindowSeconds: Double? = nil,
          preopenedDemuxer: Demuxer?,
@@ -10,7 +10,7 @@ index dc469817..4aec36a0 100644
          requiresDeinterlaceWarmup: Bool,
          inverseTelecine: Bool = false,
          autostarts: Bool,
-@@ -2784,6 +2785,25 @@ extension AetherEngine {
+@@ -2853,6 +2854,25 @@ extension AetherEngine {
          // playhead-paced drainer reads it exactly like the HLS session's store.
          let packetStore = SubtitlePacketStore()
          self.softwareSubtitlePacketStore = packetStore
@@ -36,7 +36,7 @@ index dc469817..4aec36a0 100644
          host.preserveASSMarkupForSubtitleTap = loadedOptions.preserveASSMarkup
          host.teletextPageForSubtitleTap = loadedOptions.teletextPage
          host.subtitleTapSink = { idx, pkt, tb, assembleSplitSets in
-@@ -3628,6 +3648,7 @@ extension AetherEngine {
+@@ -3715,6 +3735,7 @@ extension AetherEngine {
                      isLive: loadedOptions.isLive,
                      dvrWindowSeconds: loadedOptions.dvrWindowSeconds,
                      preopenedDemuxer: customPreopened,
@@ -162,10 +162,10 @@ index 1a63b8f9..163ad02d 100644
              while !Task.isCancelled {
                  let originPaced = OriginRequestBudget.shared.isPaced(url)
 diff --git a/Sources/AetherEngine/AetherEngine.swift b/Sources/AetherEngine/AetherEngine.swift
-index 8e91f740..a0fb5752 100644
+index f156440b..777ace1c 100644
 --- a/Sources/AetherEngine/AetherEngine.swift
 +++ b/Sources/AetherEngine/AetherEngine.swift
-@@ -1290,9 +1290,14 @@ public final class AetherEngine: ObservableObject {
+@@ -1293,9 +1293,14 @@ public final class AetherEngine: ObservableObject {
  
      /// Updates software subtitle composition without reopening media or shifting the A/V clock.
      /// Non-finite values are ignored. Takes effect on the next composited video frame.
@@ -180,7 +180,7 @@ index 8e91f740..a0fb5752 100644
          softwareHost?.updateSubtitleCompositor(cues: subtitleCues + secondarySubtitleCues,
              enabled: pictureInPictureActive, delaySeconds: seconds)
          EngineLog.emit("[AetherEngine] software subtitle delay=\(seconds)s", category: .engine)
-@@ -1337,6 +1342,7 @@ public final class AetherEngine: ObservableObject {
+@@ -1340,6 +1345,7 @@ public final class AetherEngine: ObservableObject {
              #endif
              updatePictureFit()
              nativeHost?.pictureInPictureActive = pictureInPictureActive
@@ -188,7 +188,7 @@ index 8e91f740..a0fb5752 100644
              // SW-PiP Phase C: flip the frame compositor with the PiP state so subtitles appear in the
              // window and never double-draw under the fullscreen host overlay.
              softwareHost?.updateSubtitleCompositor(cues: subtitleCues + secondarySubtitleCues, enabled: pictureInPictureActive, delaySeconds: softwareSubtitleDelaySeconds)
-@@ -1982,6 +1988,7 @@ public final class AetherEngine: ObservableObject {
+@@ -1993,6 +1999,7 @@ public final class AetherEngine: ObservableObject {
      #endif
      /// SW-host sessions have no HLSVideoEngine; their tap fills this store instead.
      var softwareSubtitlePacketStore: SubtitlePacketStore?
@@ -196,7 +196,7 @@ index 8e91f740..a0fb5752 100644
      var subtitleDrainDecoders: [SubtitleChannel: EmbeddedSubtitleDecoder] = [:]
      var subtitleDrainCursors: [SubtitleChannel: SubtitleDrainCursor] = [:]
      /// #271: monotonic timestamp of the previous drain tick, so a tick that ran long is not read as
-@@ -2123,7 +2130,9 @@ public final class AetherEngine: ObservableObject {
+@@ -2134,7 +2141,9 @@ public final class AetherEngine: ObservableObject {
      /// Active primary embedded subtitle stream index (matches TrackInfo.id), or nil when subtitles are off or
      /// a sidecar (not an embedded track) is active. Mirrors `activeAudioTrackIndex` so a host picker reflects
      /// the track auto-selected by `LoadOptions.preferredSubtitleLanguages` (#73) as well as host `selectSubtitleTrack` calls.
@@ -207,7 +207,7 @@ index 8e91f740..a0fb5752 100644
  
      /// ASS script header ([Script Info] + [V4+ Styles] + [Events] Format line) for the primary sidecar, or nil.
      /// Populated when `LoadOptions.preserveASSMarkup` is set and the file is ASS/SSA; `subtitleCues` then carry
-@@ -7451,6 +7460,33 @@ public final class AetherEngine: ObservableObject {
+@@ -7493,6 +7502,33 @@ public final class AetherEngine: ObservableObject {
              EngineLog.emit(line, category: .engine)
          }
          sourceUpscalePlan = upscaleDecision.plan
@@ -241,7 +241,7 @@ index 8e91f740..a0fb5752 100644
          sourceSoftwareOnlyForUpscale = sourceUpscalePlan != nil && !useSoftwarePath
          if sourceUpscalePlan != nil { useSoftwarePath = true }
          // #957: the same place and the same reason as the upscale route. The two never both take a source:
-@@ -7660,6 +7696,7 @@ public final class AetherEngine: ObservableObject {
+@@ -7703,6 +7739,7 @@ public final class AetherEngine: ObservableObject {
                      isLive: options.isLive,
                      dvrWindowSeconds: options.dvrWindowSeconds,
                      preopenedDemuxer: probeOpened ? probe : nil,
@@ -249,7 +249,7 @@ index 8e91f740..a0fb5752 100644
                      requiresDeinterlaceWarmup: requiresDeinterlaceWarmup,
                      inverseTelecine: inverseTelecine,
                      autostarts: Self.loadPerformsAutostart(options),
-@@ -8624,6 +8661,10 @@ public final class AetherEngine: ObservableObject {
+@@ -8667,6 +8704,10 @@ public final class AetherEngine: ObservableObject {
              // silently extends one run over the whole offset, which is exactly the claim
              // `SubtitleHarvestCoverage` exists to refuse.
              let landingSource = host.sourceSeconds(forSession: clockTarget)
@@ -260,7 +260,7 @@ index 8e91f740..a0fb5752 100644
              softwareSubtitlePacketStore?.noteHarvestAnchor(.pump, at: landingSource)
              // AE#1022: the landing read goes out with the seek, not with the first drain tick after
              // it, which comes only once the landed frame has prerolled (measured 0.67 s). The ground
-@@ -11176,6 +11217,7 @@ public final class AetherEngine: ObservableObject {
+@@ -11225,6 +11266,7 @@ public final class AetherEngine: ObservableObject {
          softwareHost?.stopDetachingTeardown(detachAudioStop: !finalTeardown).finishInBackground()
          softwarePiPSource = nil
          softwareHost = nil
@@ -268,7 +268,7 @@ index 8e91f740..a0fb5752 100644
  
          // Clear audioHost so music<->video handoffs start from a clean slate; the engine is a process-wide
          // singleton and a lingering host would keep the old synchronizer alive under the next session.
-@@ -11298,6 +11340,8 @@ public final class AetherEngine: ObservableObject {
+@@ -11347,6 +11389,8 @@ public final class AetherEngine: ObservableObject {
          resetSubtitleOCRState()                // Phase D
          resetBitmapTextRecognition()           // AE#1114
          subtitleDrainTargets.removeAll()
@@ -302,10 +302,10 @@ index ca122487..1d4d840b 100644
      /// `BPS` tag; otherwise 0. Factored out so the codecpar-vs-tag precedence is unit-testable without a fixture.
      static func resolveBitrate(codecparBitrate: Int64, bpsTag: String?) -> Int64 {
 diff --git a/Sources/AetherEngine/Native/SoftwarePlaybackHost.swift b/Sources/AetherEngine/Native/SoftwarePlaybackHost.swift
-index 5d1545f6..80113a3d 100644
+index e52be510..0820f2ba 100644
 --- a/Sources/AetherEngine/Native/SoftwarePlaybackHost.swift
 +++ b/Sources/AetherEngine/Native/SoftwarePlaybackHost.swift
-@@ -349,6 +349,8 @@ final class SoftwarePlaybackHost {
+@@ -350,6 +350,8 @@ final class SoftwarePlaybackHost {
      // MARK: - Internals
  
      private let renderer: SampleBufferRenderer
@@ -314,7 +314,7 @@ index 5d1545f6..80113a3d 100644
      /// Swapped per codec at load(): SoftwareVideoDecoder for AV1 and unsupported hardware formats, HardwareVideoDecoder for H.264/HEVC/VP9/AV1 DV. Protocol keeps the demux loop codec-agnostic.
      private var videoDecoder: any VideoDecodingPipeline
      private var audioDecoder: (any SoftwareAudioProducing)?
-@@ -3409,6 +3411,8 @@ final class SoftwarePlaybackHost {
+@@ -3454,6 +3456,8 @@ final class SoftwarePlaybackHost {
          vodPacketReadAhead = nil
          directLiveReadAhead?.close()
          directLiveReadAhead = nil
@@ -324,10 +324,10 @@ index 5d1545f6..80113a3d 100644
  
          if let extractor = stillExtractorSlot.reset() {
 diff --git a/Sources/AetherEngine/Renderer/SampleBufferRenderer.swift b/Sources/AetherEngine/Renderer/SampleBufferRenderer.swift
-index fa0db493..27ff75fe 100644
+index 1f557deb..57622aff 100644
 --- a/Sources/AetherEngine/Renderer/SampleBufferRenderer.swift
 +++ b/Sources/AetherEngine/Renderer/SampleBufferRenderer.swift
-@@ -34,6 +34,8 @@ final class SampleBufferRenderer: @unchecked Sendable {
+@@ -35,6 +35,8 @@ final class SampleBufferRenderer: @unchecked Sendable {
      /// SW-PiP Phase C: composites active subtitle cues into frames while PiP is active (the system
      /// window renders only this layer, the host overlay cannot reach it).
      let subtitleCompositor = SubtitleFrameCompositor()
@@ -336,7 +336,7 @@ index fa0db493..27ff75fe 100644
  
      /// B-frame reorder buffer: collects decoder output, flushes to display layer in ascending PTS order. Third tuple slot carries per-frame HDR10+ T.35 SEI bytes, paired through the reorder to kCMSampleAttachmentKey_HDR10PlusPerFrameData.
      private let reorderLock = NSLock()
-@@ -710,6 +712,7 @@ final class SampleBufferRenderer: @unchecked Sendable {
+@@ -730,6 +732,7 @@ final class SampleBufferRenderer: @unchecked Sendable {
          let pts: CMTime
          let hdr10PlusData: Data?
          let analysisGeneration: UInt64?
@@ -344,7 +344,7 @@ index fa0db493..27ff75fe 100644
          let nextPTS: CMTime?
          let displayOrderSpacing: [Double]?
      }
-@@ -756,7 +759,7 @@ final class SampleBufferRenderer: @unchecked Sendable {
+@@ -776,7 +779,7 @@ final class SampleBufferRenderer: @unchecked Sendable {
              let next = heldHandovers.removeFirst()
              reorderLock.unlock()
              flushFrame(pixelBuffer: next.pixelBuffer, pts: next.pts, hdr10PlusData: next.hdr10PlusData,
@@ -353,7 +353,7 @@ index fa0db493..27ff75fe 100644
                         nextPTS: next.nextPTS, displayOrderSpacing: next.displayOrderSpacing, bypassesHold: true)
              released += 1
          }
-@@ -802,6 +805,7 @@ final class SampleBufferRenderer: @unchecked Sendable {
+@@ -822,6 +825,7 @@ final class SampleBufferRenderer: @unchecked Sendable {
      func recoverAfterSuspensionIfNeeded() {
          let status = resumeQueue?.status() ?? queueStatus
          guard status == .failed else { return }
@@ -361,7 +361,7 @@ index fa0db493..27ff75fe 100644
          activePictureTimeline.invalidate()
          EngineLog.emit("[Renderer] AE#870 queue target failed while paused (\(queueError?.localizedDescription ?? "nil")), flushing before the feeder resumes", category: .swPlayback)
          if let resumeQueue {
-@@ -950,8 +954,9 @@ final class SampleBufferRenderer: @unchecked Sendable {
+@@ -970,8 +974,9 @@ final class SampleBufferRenderer: @unchecked Sendable {
              // #407: the successor is already held, so its timestamp is the frame's exact duration at
              // no extra latency. Read before the unlock, since enqueue() runs on the decode thread.
              let next = reorderBuffer.first?.1
@@ -372,7 +372,7 @@ index fa0db493..27ff75fe 100644
              reorderLock.lock()
          }
  
-@@ -996,10 +1001,11 @@ final class SampleBufferRenderer: @unchecked Sendable {
+@@ -1016,10 +1021,11 @@ final class SampleBufferRenderer: @unchecked Sendable {
          let floor = arrivalFloor?.floor
          let generation = _flushGeneration
          let analysisGeneration = activePictureTimeline.generation(at: ptsSeconds)
@@ -385,7 +385,7 @@ index fa0db493..27ff75fe 100644
          if let raised = step.raisedFloor, #available(visionOS 1.1, *) {
              let source = CMTime(seconds: raised, preferredTimescale: 90_000)
              // A flush in between dropped this promise along with the frames it covered; setting it
-@@ -1072,6 +1078,7 @@ final class SampleBufferRenderer: @unchecked Sendable {
+@@ -1095,6 +1101,7 @@ final class SampleBufferRenderer: @unchecked Sendable {
          gateReorderLead = 0   // a seek relearns the lead from the new position
          // #311: everything reported before this point describes frames that are now gone.
          _flushGeneration = SampleBufferRenderer.flushGenerations.next()
@@ -393,7 +393,7 @@ index fa0db493..27ff75fe 100644
          // Invalidate the format description cache; the next load() may open a stream with different colorimetry at the same resolution.
          cachedFormatDesc = nil
          cachedFormatKey = nil
-@@ -1090,6 +1097,7 @@ final class SampleBufferRenderer: @unchecked Sendable {
+@@ -1113,6 +1120,7 @@ final class SampleBufferRenderer: @unchecked Sendable {
              videoRenderer.presentationTimeExpectation = .none
          }
          let remaining = reorderBuffer
@@ -401,7 +401,7 @@ index fa0db493..27ff75fe 100644
          reorderBuffer.removeAll()
          if let newest = remaining.last { _lastReleasedPtsSeconds = CMTimeGetSeconds(newest.1) }
          reorderLock.unlock()
-@@ -1099,7 +1107,7 @@ final class SampleBufferRenderer: @unchecked Sendable {
+@@ -1122,7 +1130,7 @@ final class SampleBufferRenderer: @unchecked Sendable {
              // media that is the frame that stays on screen, and a length is exactly what it must not
              // have.
              let next = i + 1 < remaining.count ? remaining[i + 1].1 : nil
@@ -410,7 +410,7 @@ index fa0db493..27ff75fe 100644
          }
      }
  
-@@ -1109,13 +1117,14 @@ final class SampleBufferRenderer: @unchecked Sendable {
+@@ -1132,13 +1140,14 @@ final class SampleBufferRenderer: @unchecked Sendable {
      /// path, where consecutive handovers are in decode order and their gaps say nothing about cadence:
      /// it lists the timestamps that this frame made contiguous, in the order they will be shown.
      private func flushFrame(pixelBuffer: CVPixelBuffer, pts: CMTime, hdr10PlusData: Data?,
@@ -427,7 +427,7 @@ index fa0db493..27ff75fe 100644
                  reorderLock.unlock()
                  return
              }
-@@ -1124,7 +1133,10 @@ final class SampleBufferRenderer: @unchecked Sendable {
+@@ -1147,7 +1156,10 @@ final class SampleBufferRenderer: @unchecked Sendable {
          #if DEBUG
          beforeActivePictureHandoverForTesting?()
          #endif
@@ -439,7 +439,7 @@ index fa0db493..27ff75fe 100644
          reorderLock.lock()
          let timeline = _timeline
          reorderLock.unlock()
-@@ -1165,6 +1177,7 @@ final class SampleBufferRenderer: @unchecked Sendable {
+@@ -1188,6 +1200,7 @@ final class SampleBufferRenderer: @unchecked Sendable {
                  loggedRequiresFlushAtEnqueue = true
                  EngineLog.emit("[Renderer] queue target requires a flush at enqueue #\(enqueueCount + 1) (status=\(statusName)), flushing", category: .swPlayback)
              }
@@ -447,7 +447,7 @@ index fa0db493..27ff75fe 100644
              target.flush()
              reorderLock.lock()
              _pendingPresentation.removeAll()
-@@ -1179,9 +1192,16 @@ final class SampleBufferRenderer: @unchecked Sendable {
+@@ -1202,7 +1215,8 @@ final class SampleBufferRenderer: @unchecked Sendable {
              loggedNotReady = true
              EngineLog.emit("[Renderer] isReadyForMoreMediaData=false at enqueue #\(enqueueCount + 1) status=\(statusName)", category: .swPlayback)
          }
@@ -456,6 +456,11 @@ index fa0db493..27ff75fe 100644
 +                                 { target.enqueue(sampleBuffer) }) else { return }
          let accepted = queueFlushReasonNow() == nil
          reorderLock.lock()
+         if let surface = CVPixelBufferGetIOSurface(outputBuffer)?.takeUnretainedValue() {
+@@ -1213,6 +1227,12 @@ final class SampleBufferRenderer: @unchecked Sendable {
+                 if dolbyVisionBySurface.count > 32 { dolbyVisionBySurface.removeFirst() }
+             }
+         }
 +        if accepted, loggedUpscaledArtworkGeneration != stamp,
 +           case .images(let images)? = art, let raster = images.first?.canvasSize,
 +           raster.width < CGFloat(CVPixelBufferGetWidth(outputBuffer)) {
@@ -629,7 +634,7 @@ index 00000000..7242061f
 +    }
 +}
 diff --git a/Sources/AetherEngine/Renderer/SubtitleFrameCompositor.swift b/Sources/AetherEngine/Renderer/SubtitleFrameCompositor.swift
-index 3d5d2f00..4a23b60a 100644
+index a4d0177b..713dc0e8 100644
 --- a/Sources/AetherEngine/Renderer/SubtitleFrameCompositor.swift
 +++ b/Sources/AetherEngine/Renderer/SubtitleFrameCompositor.swift
 @@ -93,6 +93,10 @@ final class SubtitleFrameCompositor: @unchecked Sendable {
@@ -643,7 +648,7 @@ index 3d5d2f00..4a23b60a 100644
      private var pool: CVPixelBufferPool?
      private var poolFormat: (width: Int, height: Int, pixelFormat: OSType)?
  
-@@ -183,16 +187,21 @@ final class SubtitleFrameCompositor: @unchecked Sendable {
+@@ -183,15 +187,21 @@ final class SubtitleFrameCompositor: @unchecked Sendable {
      }
  
      /// Render thread. Returns the input buffer untouched on passthrough or ANY failure.
@@ -656,7 +661,6 @@ index 3d5d2f00..4a23b60a 100644
          let style = self.style
          lock.unlock()
 -        guard enabled else { return buffer }
--
 -        let active = Self.activeCues(in: cues, at: ptsSeconds, delaySeconds: delay)
 +        let active: [SubtitleCue]
 +        if let supplied {
@@ -669,7 +673,7 @@ index 3d5d2f00..4a23b60a 100644
          guard !active.isEmpty else {
              lock.lock(); cachedKey = nil; cachedOverlay = nil; lock.unlock()
              return buffer
-@@ -200,12 +209,28 @@ final class SubtitleFrameCompositor: @unchecked Sendable {
+@@ -206,12 +216,28 @@ final class SubtitleFrameCompositor: @unchecked Sendable {
  
          let width = CVPixelBufferGetWidth(buffer)
          let height = CVPixelBufferGetHeight(buffer)
@@ -700,7 +704,7 @@ index 3d5d2f00..4a23b60a 100644
              overlay = cacheHit
          } else {
              guard let rendered = Self.renderOverlay(for: active, frameWidth: CGFloat(width), frameHeight: CGFloat(height),
-@@ -213,9 +238,9 @@ final class SubtitleFrameCompositor: @unchecked Sendable {
+@@ -219,9 +245,9 @@ final class SubtitleFrameCompositor: @unchecked Sendable {
                  logFailureOnce("overlay render failed")
                  return buffer
              }
@@ -712,7 +716,7 @@ index 3d5d2f00..4a23b60a 100644
              cachedOverlay = overlay
              _overlaysRendered += 1
              lock.unlock()
-@@ -230,14 +255,31 @@ final class SubtitleFrameCompositor: @unchecked Sendable {
+@@ -236,14 +262,31 @@ final class SubtitleFrameCompositor: @unchecked Sendable {
          // content shows at coded size and HDR drops to SDR for as long as a cue is up. Carried
          // before the render too, because CoreImage picks the YCbCr matrix from the destination.
          Self.carryAttachments(from: buffer, to: output)
