@@ -145,7 +145,7 @@ def app_store_builds(apple, *, with_notes=False):
     return releases
 
 
-def available_builds(apple, minimum, *, platforms=PLATFORMS):
+def available_builds(apple, minimum, *, platforms=PLATFORMS, mac_minimum=None):
     apps, _ = apple_collection(apple, "/apps", {"filter[bundleId]": BUNDLE, "limit": 200})
     app = only(apps, "Plozz App Store Connect app")
     groups, _ = apple_collection(apple, f"/apps/{quote(app['id'], safe='')}/betaGroups", {"limit": 200})
@@ -187,7 +187,7 @@ def available_builds(apple, minimum, *, platforms=PLATFORMS):
             continue
         version = related(build, "preReleaseVersion", included)
         platform = version["platform"]
-        if platform not in platforms:
+        if platform not in platforms or (platform == "MAC_OS" and mac_minimum and parts < mac_minimum):
             continue
         detail = related(build, "buildBetaDetail", included)
         if detail.get("externalBuildState") != "IN_BETA_TESTING":
@@ -314,7 +314,8 @@ def announcement(release, catalog, github_releases, *, roadmap_enabled=False):
 
 def synchronize(discord, apple, github, catalog, minimum, *, publish=False, roadmap_enabled=False):
     channel = inspect_channel(discord)
-    releases = available_builds(apple, minimum)
+    mac_floor = os.environ.get("TESTFLIGHT_DISCORD_MIN_MAC_BUILD")
+    releases = available_builds(apple, minimum, mac_minimum=NOTES.build_parts(mac_floor) if mac_floor else minimum)
     github_releases = github.pages(f"/repos/{BRIDGE.REPO}/releases")
     messages = BRIDGE.thread_messages(discord, CHANNEL)
     for release in releases:
@@ -323,7 +324,10 @@ def synchronize(discord, apple, github, catalog, minimum, *, publish=False, road
         key = f"testflight:{release['marketing']}:{'.'.join(map(str, NOTES.build_parts(release['build'])))}"
         if publish:
             BRIDGE.discord_upsert(discord, channel, messages, key, embed)
-        print(json.dumps({"build": release["build"], "platforms": sorted(release["platforms"]), "mode": "sync" if publish else "check", "announcement": embed}))
+        records = BRIDGE.discord_records(messages, key)
+        print(json.dumps({"build": release["build"], "platforms": sorted(release["platforms"]),
+                          "mode": "sync" if publish else "check", "message_id": records[0]["id"] if records else None,
+                          "announcement": embed}))
     print(f"Verified {len(releases)} externally available TestFlight releases.")
 
 

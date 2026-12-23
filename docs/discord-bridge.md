@@ -514,7 +514,9 @@ Setup:
    checks effective role/channel/member permissions before reading history.
 3. Set repository variable `TESTFLIGHT_DISCORD_MIN_BUILD` to the first build
    that should be announced (initial deployment: `56`). Earlier builds are
-   excluded to prevent a backlog of old announcements.
+   excluded to prevent a backlog of old announcements. The workflow also sets
+   `TESTFLIGHT_DISCORD_MIN_MAC_BUILD` to `80.4`, the first Mac announcement,
+   so enabling Mac support does not post the four earlier betas.
 4. Merge the workflow to `main`, then manually run it in `check` mode. This
    verifies both services and logs the proposed public messages without posting.
 5. Set `TESTFLIGHT_DISCORD_ENABLED=true` and run `sync`. Disable that variable to

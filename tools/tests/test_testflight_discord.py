@@ -180,6 +180,18 @@ class AvailabilityTests(unittest.TestCase):
         self.assertIn("**Updated**\n• Mac sidebar improvements.", embed["description"])
         self.assertNotIn("TV and mobile only", embed["description"])
 
+    def test_mac_rollout_skips_the_backlog_without_hiding_other_platforms_or_future_builds(self):
+        discord = Discord()
+        apple = Apple(build("MAC_OS", "80.3"), build("MAC_OS", "80.4"), build("IOS", "79.5"))
+        with patch.dict(os.environ, {"TESTFLIGHT_DISCORD_MIN_MAC_BUILD": "80.4"}):
+            sync(discord, Apple(build("IOS", "79.5")))
+            sync(discord, apple)
+            self.assertEqual(len(discord.writes), 2)
+            self.assertIn("80.4", discord.messages[-1]["embeds"][0]["title"])
+            sync(discord, Apple(*apple.builds, build("MAC_OS", "80.10")))
+            self.assertEqual(len(discord.writes), 3)
+            self.assertIn("80.10", discord.messages[-1]["embeds"][0]["title"])
+
     def test_uploaded_internal_only_expired_and_old_builds_do_not_announce(self):
         cases = [
             build(external="READY_FOR_BETA_SUBMISSION"),
