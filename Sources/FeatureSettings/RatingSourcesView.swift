@@ -119,7 +119,8 @@ private struct RatingSourceChoices: View {
                 let shown = unseen.filter { !expanded || settings.isEnabled($0, for: category) }
                 SettingsSectionGroup {
                     Button {
-                        withAnimation(reduceMotion ? nil : UnavailableRatingSourcesLabel.motion) {
+                        withAnimation(reduceMotion ? nil : expanded ? UnavailableRatingSourcesLabel.collapse
+                                                                    : UnavailableRatingSourcesLabel.motion) {
                             expandedOverride = !expanded
                         }
                     } label: {
@@ -138,6 +139,7 @@ private struct RatingSourceChoices: View {
                     if expanded {
                         #if os(iOS)
                         preview(unseen, id: "rating-preview-other")
+                            .revealsRatingScores()
                             .containerValue(\.settingsRowTransition, reduceMotion ? .identity : UnavailableRatingSourcesLabel.scores)
                         #endif
                         Group {

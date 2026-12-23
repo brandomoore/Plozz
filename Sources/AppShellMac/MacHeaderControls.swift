@@ -155,7 +155,8 @@ private struct MacRatingSources: View {
                                               assets: .main, expanded: expanded)
                     .ratingDisclosureMotion(assets: .main)
             }
-            .disclosureGroupStyle(MacSettingsDisclosureStyle(animation: UnavailableRatingSourcesLabel.motion))
+            .disclosureGroupStyle(MacSettingsDisclosureStyle(animation: UnavailableRatingSourcesLabel.motion,
+                                                             collapse: UnavailableRatingSourcesLabel.collapse))
         }
     }
 

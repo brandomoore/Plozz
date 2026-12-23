@@ -3549,9 +3549,11 @@ struct MacSettingsRowLabel<Icon: View, Title: View>: View {
 
 struct MacSettingsDisclosureStyle: DisclosureGroupStyle {
     var animation: Animation = .smooth(duration: 0.22)
+    var collapse: Animation?
 
     func makeBody(configuration: Configuration) -> some View {
-        Header(configuration: configuration, animation: animation)
+        Header(configuration: configuration,
+               animation: configuration.isExpanded ? collapse ?? animation : animation)
         if configuration.isExpanded { configuration.content }
     }
 

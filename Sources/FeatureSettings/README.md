@@ -865,7 +865,8 @@ Opening the picker samples recent titles from active sources, not the full catal
 including those switched off. The marks fit beside the title before wrapping
 below it. On Apple TV, expanding reveals scores on that same line when space
 allows. On iPhone and iPad, enabled icons move into the preview below the title.
-Scores fade in beside the icons. Only switched-off icons fade away.
+Each score slides out from behind its icon as the icon settles. On collapse, the
+scores tuck away before the icons travel back. Only switched-off icons fade away.
 The server or tracker requirement and switches follow the preview.
 Reduce Motion switches states immediately. Settings search opens
 the row for a missing source. Each open section previews its own enabled sources

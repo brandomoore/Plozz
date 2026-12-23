@@ -9,6 +9,7 @@ package enum RatingSourceMetrics {
 
 private extension EnvironmentValues {
     @Entry var collectsRatingMarks = false
+    @Entry var revealsRatingScores = false
 }
 
 private struct RatingMarkPositions: PreferenceKey {
@@ -64,14 +65,49 @@ package extension View {
                 .accessibilityHidden(true)
             }
     }
+
+    /// Scores in this view slide out from behind their icons when they appear.
+    func revealsRatingScores() -> some View {
+        environment(\.revealsRatingScores, true)
+    }
+
+    func ratingScoreReveal(distance: CGFloat) -> some View {
+        modifier(RatingScoreReveal(distance: distance))
+    }
+}
+
+private struct RatingScoreReveal: ViewModifier {
+    // Starts as the icons cover the last few percent of their glide.
+    static let emerge = Animation.smooth(duration: 0.3).delay(0.26)
+
+    let distance: CGFloat
+    @Environment(\.revealsRatingScores) private var reveals
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var shown = false
+
+    func body(content: Content) -> some View {
+        if reveals && !reduceMotion {
+            content
+                .offset(x: shown ? 0 : -distance)
+                .opacity(shown ? 1 : 0)
+                // Clip at the icon side so the score emerges from behind it.
+                .mask { Rectangle().padding(.vertical, -distance) }
+                .onAppear { withAnimation(Self.emerge) { shown = true } }
+        } else {
+            content
+        }
+    }
 }
 
 package struct UnavailableRatingSourcesLabel: View {
     package static let motion = Animation.timingCurve(0.35, 0, 0.22, 1, duration: 0.34)
+    private static let scoreExit = 0.08
+    /// Scores tuck away before the icons travel back, mirroring their entrance.
+    package static let collapse = motion.delay(scoreExit)
     package static let reveal = AnyTransition.offset(y: -10).combined(with: .opacity)
     package static let scores = AnyTransition.asymmetric(
-        insertion: .opacity.animation(.easeOut(duration: 0.12).delay(0.31)),
-        removal: .opacity.animation(.easeOut(duration: 0.06))
+        insertion: .opacity,
+        removal: .opacity.animation(.easeOut(duration: scoreExit))
     )
 
     let ratings: [ExternalRating]
@@ -141,6 +177,7 @@ package struct UnavailableRatingSourcesLabel: View {
                             #elseif os(tvOS)
                             .font(.caption.weight(.medium)).monospacedDigit()
                             #endif
+                            .ratingScoreReveal(distance: size * 0.5)
                             .transition(reduceMotion ? .identity : Self.scores)
                     }
                 }
@@ -152,6 +189,7 @@ package struct UnavailableRatingSourcesLabel: View {
                 #endif
             }
         }
+        .revealsRatingScores()
     }
 
     private func name(for rating: ExternalRating) -> Text {

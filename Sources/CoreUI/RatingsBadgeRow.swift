@@ -156,6 +156,7 @@ public struct RatingBadge: View {
                 // certificate and capability chips this sits beside. At
                 // `.secondary` the score read as disabled next to them.
                 .plozzForeground(.primary)
+                .ratingScoreReveal(distance: iconSize * textScale * 0.5)
         }
         // Preserve each icon + score as one indivisible badge. Without this,
         // SwiftUI compresses the numeric text first when several ratings share a
