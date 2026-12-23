@@ -442,7 +442,7 @@ struct PlozziOSHomeView: View {
     }
 
     private var homeEditAnimation: Animation? {
-        reduceMotion ? nil : .smooth(duration: 0.46)
+        reduceMotion ? nil : HomeEditorTransition.motion
     }
 
     private var editHomeAction: (() -> Void)? {
@@ -1192,13 +1192,13 @@ struct PlozziOSHomeView: View {
                 }
                 .id(ObjectIdentifier(visibility))
                 .zIndex(1)
-                .transition(.opacity)
+                .transition(HomeEditorTransition(reduceMotion: reduceMotion))
             } else {
                 feed
                     .transition(.asymmetric(
                         // The opaque editor cards keep matched artwork visible
                         // while the newly exposed trailing edge comes into view.
-                        insertion: .opacity.animation(reduceMotion ? nil : .easeOut(duration: 0.16)),
+                        insertion: .opacity.animation(reduceMotion ? nil : HomeEditorTransition.reveal),
                         removal: .opacity.animation(reduceMotion ? nil : .easeIn(duration: 0.4))
                     ))
             }

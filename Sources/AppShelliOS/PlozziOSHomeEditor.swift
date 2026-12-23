@@ -170,7 +170,11 @@ struct PlozziOSHomeEditor: View {
         let loadID = session.isEntering ? nil : HomeSectionCatalogModel.loadID(
             libraries: libraries, accounts: accounts, visibility: visibility
         )
-        positionedEditor(rows)
+        GeometryReader { proxy in
+            // Resolve both endpoints before the first matched row is drawn.
+            positionedEditor(rows)
+                .environment(\.plozziOSHomeViewportWidth, proxy.size.width)
+        }
         .onAppear {
             guard let request = searchRequest, !request.revealed else { return }
             switch request.targetID {

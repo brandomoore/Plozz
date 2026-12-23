@@ -752,7 +752,7 @@ final class HomeLoadingLayoutTests: XCTestCase {
         }
     }
 
-    func testEditHomeKeepsThePaintedPosterWidthAcrossThePhoneBreakpoint() async throws {
+    func testEditHomeShowsAQuarterPosterAtTheCardEdge() async throws {
         let fixture = try Fixture()
         let (items, cleanup) = try cachedRailPosters()
         defer { cleanup(); fixture.close() }
@@ -760,27 +760,28 @@ final class HomeLoadingLayoutTests: XCTestCase {
         defer { model.invalidate() }
         let choice = try XCTUnwrap(HomeRowChoice.shared.first { $0.id == .global(.watchlist) })
         let row = HomePresentationRow(choice: choice, source: .home(HomeRow(kind: .watchlist, items: items)))
-        for width: CGFloat in [390, 430] {
-            var widths: [CGFloat] = []
-            for editing in [false, true] {
-                fixture.mount(ScrollView {
-                    if editing {
-                        PlozziOSHomeEditCard(title: choice.displayName, identifier: "watchlist", moving: false) {
-                        } remove: {} preview: { heading in
-                            PlozziOSHomeRowPreview(
-                                title: heading, presentation: row, emptyMessage: nil, appModel: fixture.app, viewModel: model
-                            )
-                        } actions: { EmptyView() }
-                    } else {
-                        PlozziOSHomeMediaRail(title: choice.displayName, items: items, style: .poster, appModel: fixture.app)
-                    }
-                }.environment(\.plozzArtworkSettings, ArtworkSettings(preference: .library)), width: width)
-                try await fixture.settle()
-                let runs = try blueArtworkRuns(in: renderedImage(fixture.window), y: 140)
-                let first = try XCTUnwrap(runs.first)
-                widths.append(first.upperBound - first.lowerBound)
+        for (width, rtl, style): (CGFloat, Bool, CardStyle) in [
+            (390, false, .borderless), (430, false, .framed), (430, true, .borderless), (768, false, .borderless)
+        ] {
+            fixture.mount(ScrollView {
+                PlozziOSHomeEditCard(title: choice.displayName, identifier: "watchlist", moving: false) {
+                } remove: {} preview: { heading in
+                    PlozziOSHomeRowPreview(
+                        title: heading, presentation: row, emptyMessage: nil, appModel: fixture.app, viewModel: model
+                    )
+                } actions: { EmptyView() }
             }
-            XCTAssertEqual(widths[0], widths[1], accuracy: 1, "Editing resized the first poster at \(width) pt.")
+            .environment(\.plozziOSHomeViewportWidth, width)
+            .environment(\.layoutDirection, rtl ? .rightToLeft : .leftToRight)
+            .environment(\.plozzCardStyle, style)
+            .environment(\.plozzArtworkSettings, ArtworkSettings(preference: .library)), width: width)
+            try await fixture.settle()
+            let runs = try blueArtworkRuns(in: renderedImage(fixture.window), y: 140)
+            let logical = rtl ? runs.reversed().map { (width - $0.upperBound)..<(width - $0.lowerBound) } : runs
+            let first = try XCTUnwrap(logical.first)
+            let last = try XCTUnwrap(logical.last)
+            XCTAssertEqual(last.upperBound, width - PlozziOSPageHeaderLayout.horizontalInset, accuracy: 1)
+            XCTAssertEqual(last.upperBound - last.lowerBound, (first.upperBound - first.lowerBound) / 4, accuracy: 1.5)
         }
     }
 

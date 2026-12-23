@@ -78,9 +78,10 @@ doesn't exercise folding or landscape.
 
 For `home-editor-exit`, record the active Duo panel continuously with
 `simctl io recordVideo` during the route. Follow the first two populated rows:
-posters should keep their size and brightness as the card outlines disappear
-and the rows move into place. The trailing artwork should extend behind the
-vertical toolbar without a final jump. A settled screenshot cannot show this.
+the card edge should show a quarter of the next poster. Artwork should stay
+bright as the outlines disappear and the rows move into place. The trailing
+artwork should extend behind the vertical toolbar without a final jump.
+A settled screenshot cannot show this.
 
 For the fastest handoff, reuse **already running** interactive probes on the
 same source. Start them with the recipe's `--fixture` and position each at

@@ -56,6 +56,27 @@ struct HomeEditMotion: GeometryEffect {
     }
 }
 
+private extension EnvironmentValues {
+    @Entry var usesHomeRailWidth = false
+}
+
+struct HomeEditorTransition: Transition {
+    let reduceMotion: Bool
+    static let motion = Animation.smooth(duration: 0.46)
+    static let reveal = Animation.easeOut(duration: 0.16).delay(0.26)
+
+    func body(content: Content, phase: TransitionPhase) -> some View {
+        let leaving = phase == .didDisappear
+        // Let the card cover the live posters while their sizes differ.
+        let fade = leaving ? Animation.easeIn(duration: 0.14).delay(0.32) : .easeOut(duration: 0.1)
+        return content
+            .environment(\.usesHomeRailWidth, !phase.isIdentity)
+            .animation(reduceMotion ? nil : fade) {
+                $0.opacity(phase.isIdentity ? 1 : 0)
+            }
+    }
+}
+
 struct HomeRowMotion: ViewModifier {
     let id: HomeRowID
     let namespace: Namespace.ID?
@@ -272,6 +293,7 @@ struct PlozziOSHomeHeroPreview: View {
 /// Keep the live row's card type and spoiler policy, but never mount a trailer
 /// or an interactive browse action under the editor's tap target.
 struct PlozziOSHomeRowPreview: View {
+    @Environment(\.usesHomeRailWidth) private var usesHomeRailWidth
     let title: Text
     let presentation: HomePresentationRow?
     let emptyMessage: Text?
@@ -285,14 +307,17 @@ struct PlozziOSHomeRowPreview: View {
     var body: some View {
         Group {
             if let presentation, presentation.showsHomeMedia {
-                // Keep the same poster count and sizes as Home, even when the
-                // card's insets would move the rail across a density breakpoint.
+                // Fit Home's quarter-poster peek to the card edge, not the page.
                 let inset = HomeEditCardLayout.railInset(
                     featured: presentation.appearance.style == .featured, sizeClass: sizeClass, metrics: metrics
                 )
+                let outset = HomeEditCardLayout.previewInset + PlozziOSPageHeaderLayout.horizontalInset - inset
                 preview(presentation)
+                    .transformEnvironment(\.plozziOSHomeViewportWidth) { width in
+                        if width > 0, !usesHomeRailWidth { width -= outset }
+                    }
                     .padding(.leading, -inset)
-                    .padding(.trailing, inset - 2 * HomeEditCardLayout.previewInset)
+                    .padding(.trailing, -HomeEditCardLayout.contentInset)
                     .environment(\.plozzLandscapeTitleLogo, presentation.appearance.titleLogo)
             } else {
                 VStack(alignment: .leading, spacing: PlozzTheme.Spacing.xxSmall) {
