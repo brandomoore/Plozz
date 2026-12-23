@@ -152,9 +152,9 @@ for channel, start, phrase in [(5, 12, [73, 71, 69]), (4, 14, [66, 64, 62])]:
         note(channel, start + beat, pitch, 2 - beat, level * gain)
     for bar in [0, 20]:
         note(channel, bar, 62 if channel == 5 else 69, 4, .24 * gain, pad=True)
-reference = OUTPUT / "Room-lpcm.wav"
+reference = OUTPUT / "Room-lpcm.flac"
 surround_pcm = np.rint(score * 32767).astype("<i2").tobytes()
-encode(reference, surround_pcm, "7.1", ["-c:a", "pcm_s16le"])
+encode(reference, surround_pcm, "7.1", ["-c:a", "flac", "-compression_level", "8"])
 surround_order = [0, 2, 1, 7, 5, 4, 6, 3]
 for name, path, channels in [
     ("lpcm", reference, surround_order),
@@ -163,6 +163,8 @@ for name, path, channels in [
     ("height", OUTPUT / "Room-height.mka", [0, 2, 1, 5, 4, 6, 7, 9, 8, 3]),
 ]:
     raw = subprocess.check_output(["ffmpeg", "-v", "error", "-xerror", "-i", str(path), "-f", "s16le", "pipe:1"])
+    if name == "lpcm" and raw != surround_pcm:
+        raise ValueError("The surround reference must decode to the exact 7.1 master")
     if name == "dtshd" and raw != pcm:
         raise ValueError("Re-author DTS-HD from the updated master before shipping")
     if name in ("height", "dtshd71"):

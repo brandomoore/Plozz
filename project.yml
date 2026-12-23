@@ -144,6 +144,7 @@ targets:
         CODE_SIGN_ENTITLEMENTS: App/PlozzMac/PlozzMac.entitlements
         PRODUCT_NAME: Plozz
         PRODUCT_MODULE_NAME: PlozzMac
+        STRINGS_FILE_OUTPUT_ENCODING: binary
         GENERATE_INFOPLIST_FILE: YES
         TARGETED_DEVICE_FAMILY: ""
         LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/../Frameworks"
@@ -723,11 +724,15 @@ targets:
           - "*.entitlements"
       - path: Sources/CoreModels/HomeWidgetSnapshot.swift
       - path: Sources/SharedRendering/ReleaseDayMark.swift
-      - path: App/Resources/Localizable.xcstrings
       - path: App/Privacy/Widgets/PrivacyInfo.xcprivacy
         buildPhase: resources
+    postBuildScripts: &widgetLocalization
+      - name: Compile widget localizations
+        script: python3 "$SRCROOT/tools/compile-widget-strings.py"
+        basedOnDependencyAnalysis: false
     settings:
       base:
+        SWIFT_EMIT_LOC_STRINGS: YES
         PRODUCT_BUNDLE_IDENTIFIER: com.thatcube.Plozz${PLOZZ_ID_SUFFIX}.Widgets
         PRODUCT_NAME: PlozzWidgets
         TARGETED_DEVICE_FAMILY: "1,2"
@@ -744,8 +749,10 @@ targets:
     platform: macOS
     deploymentTarget: "15.0"
     sources: *homeWidgetSources
+    postBuildScripts: *widgetLocalization
     settings:
       base:
+        SWIFT_EMIT_LOC_STRINGS: YES
         PRODUCT_BUNDLE_IDENTIFIER: "$(PLOZZ_MAC_APP_ID).Widgets"
         TARGETED_DEVICE_FAMILY: ""
         INFOPLIST_FILE: Widgets/Info.plist

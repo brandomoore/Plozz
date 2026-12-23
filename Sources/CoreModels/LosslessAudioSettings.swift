@@ -84,7 +84,7 @@ public enum HDMIAudioSample: Sendable, Hashable {
     }
 
     public func url(in bundle: Bundle) -> URL? {
-        bundle.url(forResource: assetName, withExtension: self == .lpcm ? "wav" : "mka", subdirectory: "HDMITests")
+        bundle.url(forResource: assetName, withExtension: self == .lpcm ? "flac" : "mka", subdirectory: "HDMITests")
     }
 }
 

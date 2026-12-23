@@ -28,8 +28,9 @@ Two things about it are non-obvious and cost real time to discover:
   2. It is pure build cost for shipping builds, which need nothing but the
      checked-in catalog.
 
-So it lives here and ONLY here. Do not thread it through deploy-tv.sh,
-run-tests.sh, fastlane or CI builds.
+So only this extraction build sets it globally. The two widget targets also
+emit their own keys for packaging; don't enable it across all app modules
+in deploy-tv.sh, run-tests.sh, fastlane or CI builds.
 
 STALE MARKING AND PLATFORM COVERAGE
 -----------------------------------

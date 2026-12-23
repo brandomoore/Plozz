@@ -20,6 +20,30 @@ SPEC = importlib.util.spec_from_file_location("freshness_sync", TOOLS / "l10n-sy
 SYNC = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(SYNC)
 
+WIDGET_SPEC = importlib.util.spec_from_file_location("widget_strings", TOOLS / "compile-widget-strings.py")
+WIDGET = importlib.util.module_from_spec(WIDGET_SPEC)
+WIDGET_SPEC.loader.exec_module(WIDGET)
+
+
+class WidgetStringTests(unittest.TestCase):
+    def test_only_active_widget_sources_and_architectures_contribute_keys(self):
+        with tempfile.TemporaryDirectory() as directory:
+            objects = Path(directory)
+            for arch in ("arm64", "x86_64"):
+                folder = objects / arch
+                folder.mkdir()
+                (folder / "Widgets.SwiftFileList").write_text('"/My App/Widgets/Card.swift"\n')
+                for source in ("Card", "Removed"):
+                    (folder / f"{source}.stringsdata").write_text(json.dumps({
+                        "tables": {"Localizable": [{"key": f"{source}-{arch}"}, {"key": "%@ left"}]}
+                    }))
+            self.assertEqual(WIDGET.widget_keys(objects, ["arm64"]), {"Card-arm64", "%@ left"})
+            self.assertEqual(WIDGET.widget_keys(objects, ["arm64", "x86_64"]),
+                             {"Card-arm64", "Card-x86_64", "%@ left"})
+            (objects / "arm64/Card.stringsdata").unlink()
+            with self.assertRaises(FileNotFoundError):
+                WIDGET.widget_keys(objects, ["arm64"])
+
 
 class ExtractionFreshnessTests(unittest.TestCase):
     def setUp(self):

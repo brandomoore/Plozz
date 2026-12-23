@@ -1663,8 +1663,8 @@ The high-bitrate test uses a 24-second DTS-HD MA 7.1 track on an eight-channel c
 The player checks the active producer before unmuting and during playback,
 so a step down cannot confirm the wider transport. Check the receiver’s reported input as well as the sound
 before confirming. Stop, Back, interruption or a decoder fallback never count
-as confirmation. The 24-second, uncompressed 7.1 LPCM reference uses Apple
-playback and cannot enable passthrough. The output may be downmixed.
+as confirmation. Apple playback decodes the 24-second 7.1 FLAC reference to
+LPCM without enabling passthrough. The output may be downmixed.
 
 **Height speakers** sends a separate 28-second DTS-HD MA 5.1.4 track through
 the same HDMI-only bitstream path without enabling or disabling DTS-HD.
@@ -1694,7 +1694,7 @@ offline, not linked into Plozz. For a new score, pair each 512-sample block of
 the 48 kHz, 16-bit 5.1 master (L R C LFE Ls Rs) with its 768 kb/s DTS core
 frame, mux as Matroska and rerun the generator.
 
-For `Room-dtshd71.mka`, use the 7.1 `Room-lpcm.wav` master in WAVE order
+For `Room-dtshd71.mka`, decode the 7.1 `Room-lpcm.flac` master in WAVE order
 (L R C LFE Lsr Rsr Ls Rs). Pair each 512-sample XLL block with a 768 kb/s
 5.1 core that folds each rear into its corresponding side at −3 dB.
 `--envelopes-only` checks the decoded master and reconstructs the original
