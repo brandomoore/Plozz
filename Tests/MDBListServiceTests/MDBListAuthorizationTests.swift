@@ -18,7 +18,7 @@ private func fields(_ request: RecordingHTTPClient.Sent) throws -> [String: Stri
     return Dictionary(uniqueKeysWithValues: (parts.queryItems ?? []).map { ($0.name, $0.value ?? "") })
 }
 
-private final class DeviceClock: @unchecked Sendable {
+final class DeviceClock: @unchecked Sendable {
     private let lock = NSLock()
     private var intervals: [TimeInterval] = []
     var now: Date { lock.withLock { Date(timeIntervalSince1970: intervals.reduce(0, +)) } }
@@ -313,11 +313,64 @@ final class MDBListAuthorizationTests: XCTestCase {
         XCTAssertFalse(service.isWatchlistEnabled)
     }
 
-    @MainActor
-    func testRateLimitIsNotRetriedAndRejectedBearerRetiresClient() async throws {
+    func testRateLimitPausesOtherEndpointsUntilRetryAfterAndDailyReset() async throws {
+        let clock = DeviceClock()
         let http = RecordingHTTPClient()
-        http.stub(pathSuffix: "/user", json: accountReply)
+        let client = MDBListClient(http: http, accessToken: "access", now: { clock.now })
+        http.stub(pathSuffix: "/lists/user", json: "{}", status: 429, headers: [
+            "Retry-After": "125", "X-RateLimit-Remaining": "400", "X-RateLimit-Reset": "86400"
+        ])
+        http.stub(pathSuffix: "/lists/user", json: "[1]", headers: [
+            "X-RateLimit-Remaining": "0", "X-RateLimit-Reset": "86400"
+        ])
+        http.stubEmpty(pathSuffix: "/sync/ratings")
+        do { let _: [Int] = try await client.get("/lists/user"); XCTFail("Expected rate limit") }
+        catch { XCTAssertEqual(error as? AppError, .rateLimited(retryAfter: 125)) }
+        clock.advance(120)
+        do { try await client.post("/sync/ratings", body: [1]); XCTFail("Expected local cooldown") }
+        catch { XCTAssertEqual(error as? AppError, .rateLimited(retryAfter: 5)) }
+        clock.advance(5)
+        let last: [Int] = try await client.get("/lists/user")
+        XCTAssertEqual(last, [1])
+        do { try await client.post("/sync/ratings", body: [1]); XCTFail("Expected exhausted daily quota") }
+        catch { XCTAssertEqual(error as? AppError, .rateLimited(retryAfter: 86_275)) }
+        clock.advance(86_275)
+        try await client.post("/sync/ratings", body: [1])
+        XCTAssertEqual(http.sentPaths, ["/lists/user", "/lists/user", "/sync/ratings"])
+    }
+
+    @MainActor
+    func testCooldownFollowsKnownAccountAcrossGrantsButNotAnotherAccount() async throws {
+        let http = RecordingHTTPClient()
+        http.stub(pathSuffix: "/user", json: #"{"user_id":1,"username":"viewer"}"#)
+        http.stub(pathSuffix: "/user", json: #"{"user_id":1,"username":"viewer"}"#)
+        http.stub(pathSuffix: "/user", json: #"{"user_id":2,"username":"other"}"#)
         http.stub(pathSuffix: "/lists/user", json: "{}", status: 429, headers: ["Retry-After": "125"])
+        http.stub(pathSuffix: "/lists/user", json: "[2]")
+        var tokens = TrackerTokens(accessToken: "access", refreshToken: "refresh", expiresAt: .distantFuture, accountIdentity: "first")
+        let store = InMemoryTrackerTokenStore(tokens: tokens)
+        let service = MDBListService(config: config, http: http, tokenStore: store, coordinator: .init())
+        for grant in ["first", "second"] {
+            tokens.accountIdentity = grant
+            try store.save(tokens)
+            await service.refreshStatus()
+            let client = try XCTUnwrap(service.client)
+            do { let _: [Int] = try await client.get("/lists/user"); XCTFail("Expected account cooldown") }
+            catch AppError.rateLimited {}
+        }
+        tokens.accountIdentity = "unrelated"
+        try store.save(tokens)
+        await service.refreshStatus()
+        let other = try XCTUnwrap(service.client)
+        let lists: [Int] = try await other.get("/lists/user")
+        XCTAssertEqual(lists, [2])
+        XCTAssertEqual(http.sentPaths, ["/user", "/lists/user", "/user", "/user", "/lists/user"])
+    }
+
+    @MainActor
+    func testFreeAccountSkipsEpisodeBreakdownAndRejectedBearerRetiresClient() async throws {
+        let http = RecordingHTTPClient()
+        http.stub(pathSuffix: "/user", json: #"{"username":"viewer","is_supporter":false}"#)
         http.stub(pathSuffix: "/lists/user", json: "{}", status: 401)
         let tokens = InMemoryTrackerTokenStore(tokens: .init(
             accessToken: "access", refreshToken: "refresh", expiresAt: .distantFuture, accountIdentity: "grant"
@@ -325,16 +378,15 @@ final class MDBListAuthorizationTests: XCTestCase {
         let service = MDBListService(config: config, http: http, tokenStore: tokens, coordinator: .init())
         await service.refreshStatus()
         let client = try XCTUnwrap(service.client)
-        do { let _: [Int] = try await client.get("/lists/user"); XCTFail("Expected rate limit") }
-        catch { XCTAssertEqual(error as? AppError, .rateLimited(retryAfter: 125)) }
-        XCTAssertNotNil(service.client)
+        let scores = try await client.episodeRatings(series: 7, season: 2, episode: 3)
+        XCTAssertTrue(scores.isEmpty)
         do { let _: [Int] = try await client.get("/lists/user"); XCTFail("Expected rejected bearer") }
         catch AppError.unauthorized {}
         XCTAssertNil(service.client)
         XCTAssertTrue(service.hasSavedConnection)
         do { try await client.validateConnection(); XCTFail("Rejected client still usable") }
         catch is CancellationError {}
-        XCTAssertEqual(http.sentPaths, ["/user", "/lists/user", "/lists/user"])
+        XCTAssertEqual(http.sentPaths, ["/user", "/lists/user"])
     }
 
     @MainActor

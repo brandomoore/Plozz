@@ -37,6 +37,7 @@ public final class MDBListService: TrackerHistorySyncReading {
     @ObservationIgnored private let tracking: TrackerActivationStore
     @ObservationIgnored private let watchlist: TrackerActivationStore
     @ObservationIgnored private var connection: Connection?
+    @ObservationIgnored private let quota = MDBListQuota()
     @ObservationIgnored private var disconnecting = false
     @ObservationIgnored private var statusTask: (id: UUID, scope: StatusScope, task: Task<Void, Never>)?
     @ObservationIgnored private var lastStatus: (scope: StatusScope, date: Date)?
@@ -45,7 +46,7 @@ public final class MDBListService: TrackerHistorySyncReading {
     private struct Connection {
         let identity: String
         let id: String
-        let client: MDBListClient
+        var client: MDBListClient
     }
 
     private struct StatusScope: Equatable {
@@ -299,16 +300,26 @@ public final class MDBListService: TrackerHistorySyncReading {
     private func finishConnection(
         _ tokens: TrackerTokens, store: any TrackerTokenStoring, version: UInt64
     ) async {
-        struct User: Decodable, Sendable { let username: String }
+        struct User: Decodable, Sendable {
+            let username: String
+            let user_id: Int?
+            let is_supporter: Bool?
+        }
+        let id = connectionID(for: tokens.stableAccountIdentity)
         let name: String
+        var isSupporter: Bool?
         var verified = false
         do {
-            let status = MDBListClient(http: auth.http, accessToken: tokens.accessToken) { [generation] in
+            let status = MDBListClient(
+                http: auth.http, accessToken: tokens.accessToken, quota: quota, quotaID: id, now: auth.now
+            ) { [generation] in
                 guard generation.current == version, store.load() == tokens else { throw CancellationError() }
             }
             let user: User = try await status.get("/user")
             guard !user.username.isEmpty else { throw AppError.invalidResponse }
+            if let account = user.user_id { await quota.identify(id, account: account) }
             name = user.username
+            isSupporter = user.is_supporter
             verified = true
         } catch {
             guard accepts(tokens, from: store, version: version) else { return }
@@ -337,15 +348,16 @@ public final class MDBListService: TrackerHistorySyncReading {
             let clientVersion = connection == nil ? version : generation.advance()
             let client = MDBListClient(
                 auth: auth, store: store, coordinator: coordinator,
-                identity: identity, generation: generation, version: clientVersion
+                identity: identity, generation: generation, version: clientVersion, quota: quota, quotaID: id
             ) { [weak self] token in
                 await self?.reject(token, version: clientVersion)
             }
-            connection = Connection(identity: identity, id: connectionID(for: identity), client: client)
+            connection = Connection(identity: identity, id: id, client: client)
             observedRatingProviders = [:]
             watchlistCache = nil
             connectionRevision &+= 1
         }
+        if let isSupporter { connection?.client.isSupporter = isSupporter }
         phase = .connected(username: name)
         let scope = StatusScope(store)
         let rotated = lastStatus.map { $0.scope.version != scope.version } ?? false

@@ -49,7 +49,7 @@ extension MDBListService {
             return try await client.sourceRatings(for: title)
         }
         // The show matrix is indexed by TMDb coordinates, not the library's display order.
-        guard let target = MDBListHistoryExportTarget(item: item),
+        guard client.isSupporter != false, let target = MDBListHistoryExportTarget(item: item),
               let series = target.ids.tmdb, let season = target.season, let episode = target.number,
               try await target.canScrobble(resolve: resolveTrackingEpisode) else { return [] }
         return try await client.episodeRatings(series: series, season: season, episode: episode)
@@ -58,8 +58,8 @@ extension MDBListService {
 
 public struct MDBListTitleState: Decodable, Sendable {
     let id: Int
-    private let rating: Double?
-    private let rating_precise: Double?
+    let rating: Double?
+    let rating_precise: Double?
     public let watchlist: Bool?
 
     public var personalRating: Double? { rating_precise ?? rating }
@@ -67,6 +67,12 @@ public struct MDBListTitleState: Decodable, Sendable {
 
 public extension MDBListClient {
     func titleState(for title: MDBListTitleIdentity) async throws -> MDBListTitleState {
+        try await stateCache.read(.init(viewer: viewer, kind: title.kind, id: title.tmdbID), client: self) {
+            try await fetchState(for: title)
+        }
+    }
+
+    private func fetchState(for title: MDBListTitleIdentity) async throws -> MDBListTitleState {
         struct Response: Decodable, Sendable {
             let type: String
             let provider: String
@@ -101,18 +107,19 @@ public extension MDBListClient {
             body: [title.bucket: [Change(ids: title.ids, rating: rating)]]
         )
         let count = rating == nil ? result.removed?[title.bucket] : result.updated?[title.bucket]
-        guard count == 1, result.errors?.isEmpty != false, result.warnings?.isEmpty != false else {
-            throw MDBListCatalogError.unconfirmedWrite
+        let confirmed = count == 1 && result.errors?.isEmpty != false && result.warnings?.isEmpty != false
+        await stateCache.update(kind: title.kind, tmdbID: title.tmdbID) { state in
+            confirmed ? .init(id: state.id, rating: rating, rating_precise: nil, watchlist: state.watchlist) : nil
         }
+        guard confirmed else { throw MDBListCatalogError.unconfirmedWrite }
+        try await validateConnection()
     }
 
     func sourceRatings(for title: MDBListTitleIdentity) async throws -> [ExternalRating] {
         guard title.kind != .episode else { throw MDBListCatalogError.missingTitle }
-        let response: MDBListMediaInfo = try await get("/tmdb/\(title.mediaType)/\(title.tmdbID)")
-        try response.requireMatch(id: title.tmdbID, type: title.mediaType)
-        guard response.ratings != nil || response.score != nil || response.score_average != nil else {
-            throw AppError.decoding
-        }
+        let response = try await mediaInfo(
+            id: title.tmdbID, kind: title.kind, episodes: title.kind == .series && isSupporter == true
+        )
         var ratings = (response.ratings ?? []).compactMap(\.external)
         if let score = MDBListRating.blend(response.score) { ratings.append(score) }
         if response.score_average != response.score,
@@ -123,11 +130,22 @@ public extension MDBListClient {
         return ratings.filter { seen.insert(RatingProviderID($0)).inserted }
     }
 
+    private func mediaInfo(id: Int, kind: MediaItemKind, episodes: Bool) async throws -> MDBListMediaInfo {
+        let key = MDBListRatingCache<MDBListMediaInfo>.Key(viewer: viewer, kind: kind, id: id, includesEpisodes: episodes)
+        return try await mediaCache.read(key, client: self) {
+            let type = kind == .series ? "show" : "movie"
+            let response: MDBListMediaInfo = try await get("/tmdb/\(type)/\(id)", query: episodes
+                ? [.init(name: "append_to_response", value: "episode_ratings")] : [])
+            try response.requireMatch(id: id, type: type)
+            guard response.ratings != nil || response.score != nil || response.score_average != nil
+                    || (episodes && response.episode_ratings != nil) else { throw AppError.decoding }
+            return response
+        }
+    }
+
     internal func episodeRatings(series: Int, season: Int, episode: Int) async throws -> [ExternalRating] {
-        let response: MDBListMediaInfo = try await get("/tmdb/show/\(series)", query: [
-            .init(name: "append_to_response", value: "episode_ratings")
-        ])
-        try response.requireMatch(id: series, type: "show")
+        guard isSupporter != false else { return [] }
+        let response = try await mediaInfo(id: series, kind: .series, episodes: true)
         guard let row = response.episode_ratings?.seasons.first(where: { $0.season_number == season })?
             .episodes.first(where: { $0.episode_number == episode }) else { return [] }
         func score(_ source: RatingSource, _ value: Double?, _ votes: Int?) -> ExternalRating? {
@@ -142,7 +160,7 @@ public extension MDBListClient {
     }
 }
 
-private struct MDBListMediaInfo: Decodable, Sendable {
+struct MDBListMediaInfo: Decodable, Sendable {
     struct IDs: Decodable { let tmdb: Int? }
     struct Matrix: Decodable {
         struct Season: Decodable {
@@ -193,7 +211,7 @@ private struct MDBListMediaInfo: Decodable, Sendable {
     }
 }
 
-private struct MDBListRating: Decodable, Sendable {
+struct MDBListRating: Decodable, Sendable {
     static let services = [
         "imdb", "tmdb", "tomatoes", "popcorn", "metacritic", "letterboxd", "trakt",
         "mdblist", "score_average", "rogerebert", "myanimelist"

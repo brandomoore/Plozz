@@ -24,8 +24,9 @@ retire it. The initial device request is never replayed automatically.
 
 The authenticated MDBList API requires `write` scope even to browse. It grants access to profile,
 lists, Watchlist, ratings, collection and playback information. The service
-uses bearer authentication, decodes only the username from `/user` and never
-puts credentials in a URL. See the [authentication contract](https://api.mdblist.com/docs/authentication/).
+uses bearer authentication and never puts credentials in a URL. The existing
+`/user` check supplies the username, account ID for quota sharing and Supporter
+status for episode scores. See the [authentication contract](https://api.mdblist.com/docs/authentication/).
 
 ## Grant lifecycle
 
@@ -83,6 +84,20 @@ identity across the server cache and direct responses.
 Episode scores require verified TMDb numbering and MDBList's per-episode
 breakdown (Supporters only). A show average never stands in for an episode.
 The personal rating uses the episode's own ID and doesn't require that breakdown.
+
+Opening a detail page can make two requests: one for all available source
+scores and one for personal rating and Watchlist state. Plozz doesn't scan the
+library for ratings. Concurrent reads share a request. Each connection keeps
+up to 64 score responses for 12 hours and 128 personal states for five minutes
+in memory, separated by viewer. Confirmed edits update cached state without
+extending its lifetime. For Supporters, one show response covers the series
+and its episodes. Known free accounts skip the episode breakdown.
+
+[MDBList limits](https://docs.mdblist.com/docs/api) apply across apps and
+devices. Authenticated requests pause on HTTP 429 (`Retry-After`) or when
+the daily remaining count reaches zero (`X-RateLimit-Reset`). Plozz shares
+that pause across known grants for the same account in the running service,
+without replaying requests or blocking fresh cache hits.
 
 ## Tracking and history
 

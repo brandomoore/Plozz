@@ -42,9 +42,10 @@ extension MDBListService {
     package func withCatalogClient<Value: Sendable>(
         connection: String, work: @MainActor (MDBListClient) async throws -> Value
     ) async throws -> Value {
-        guard connectionID == connection, let client, permitsTracking() else { throw CancellationError() }
+        guard connectionID == connection, var client, permitsTracking() else { throw CancellationError() }
         let revision = connectionRevision
         let viewer = trackingViewerScope()
+        client.viewer = viewer
         let validate: @MainActor @Sendable () throws -> Void = { [weak self] in
             guard let self, self.connectionRevision == revision, self.permitsTracking(), self.trackingViewerScope() == viewer else {
                 throw CancellationError()

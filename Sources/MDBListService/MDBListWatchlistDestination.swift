@@ -57,8 +57,15 @@ extension MDBListClient {
         let receipt: Receipt = try await post("/watchlist/items/\(included ? "add" : "remove")", body: body)
         let count = included ? receipt.added : (receipt.removed ?? receipt.deleted)
         let existing = included ? receipt.existing ?? 0 : 0
-        guard (receipt.not_found ?? 0) == 0, (0...items.count).contains(existing),
-              count == items.count - existing else { throw MDBListCatalogError.unconfirmedWrite }
+        let confirmed = (receipt.not_found ?? 0) == 0 && (0...items.count).contains(existing)
+            && count == items.count - existing
+        for item in items {
+            await stateCache.update(kind: item.kind, tmdbID: item.ids.tmdb) { state in
+                confirmed ? .init(id: state.id, rating: state.personalRating, rating_precise: nil, watchlist: included) : nil
+            }
+        }
+        guard confirmed else { throw MDBListCatalogError.unconfirmedWrite }
+        try await validateConnection()
     }
 }
 
