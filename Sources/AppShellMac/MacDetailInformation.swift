@@ -52,7 +52,7 @@ struct MacDetailInformation: View {
                                     ForEach(scores) { score in
                                         VStack(alignment: .leading, spacing: 8) {
                                             Text(verbatim: score.displayName).font(.subheadline).foregroundStyle(.secondary)
-                                            if score.providerDisplay != nil && score.source != .tmdb {
+                                            if score.ratingMarkText != nil {
                                                 Text(verbatim: score.displayValue).font(.headline)
                                             } else {
                                                 MacHeroScore(score: score, scale: scale).font(.headline)

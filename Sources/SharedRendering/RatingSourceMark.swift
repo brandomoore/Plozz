@@ -13,6 +13,17 @@ package enum RatingSourceMetrics {
     package static let iconToValue: CGFloat = 4
 }
 
+package extension ExternalRating {
+    var usesMDBListLogo: Bool {
+        source == .provider && providerDisplay?.sourceID == "mdblist"
+    }
+
+    var ratingMarkText: String? {
+        guard !usesMDBListLogo, source != .tmdb, source != .letterboxd, source != .metacritic else { return nil }
+        return providerDisplay?.name
+    }
+}
+
 #if os(macOS)
 package struct MacHeroScore: View {
     let score: ExternalRating
@@ -56,8 +67,10 @@ package struct RatingSourceMark<Critic: View>: View {
     }
 
     package var body: some View {
-        if let display = rating.providerDisplay, rating.source != .tmdb, rating.source != .letterboxd {
-            Text(verbatim: display.name)
+        if rating.usesMDBListLogo {
+            ratingArtwork("MDBListLogo", aspect: 1)
+        } else if let name = rating.ratingMarkText {
+            Text(verbatim: name)
                 .font(.system(size: size * 0.65, weight: .semibold))
                 .lineLimit(1)
                 .minimumScaleFactor(0.5)
@@ -93,12 +106,7 @@ package struct RatingSourceMark<Critic: View>: View {
             let base = rotten ? "RatingPopcornRotten" : "RatingPopcornFresh"
             ratingArtwork(palette.isLight ? base + "OnLight" : base, aspect: rotten ? 1.331 : 0.754)
         case .metacritic:
-            Text(String(Int(rating.value.rounded())))
-                .font(.system(size: size * 0.75, weight: .bold))
-                .monospacedDigit()
-                .foregroundStyle(.white)
-                .frame(width: size * 1.42, height: size * 1.42)
-                .background(metacriticColor, in: RoundedRectangle(cornerRadius: size / 4, style: .continuous))
+            ratingArtwork("MetacriticLogo", aspect: 1)
         case .critic:
             critic.font(.system(size: size * 0.78, weight: .semibold))
         }
@@ -117,12 +125,6 @@ package struct RatingSourceMark<Critic: View>: View {
         let mass = size * 0.95
         return artwork(name)
             .frame(width: mass * sqrt(aspect), height: mass / sqrt(aspect))
-    }
-
-    private var metacriticColor: Color {
-        if rating.value >= 61 { return Color(red: 0.40, green: 0.73, blue: 0.27) }
-        if rating.value >= 40 { return Color(red: 1.0, green: 0.80, blue: 0.0) }
-        return Color(red: 0.98, green: 0.27, blue: 0.20)
     }
 
     private static var starGold: Color { Color(red: 0.96, green: 0.77, blue: 0.13) }

@@ -699,7 +699,7 @@ final class MacHeroBadgeTests: XCTestCase {
     }
 
     @MainActor
-    func testServerTextOverridesKnownArtworkExceptTMDB() throws {
+    func testServerTextOverridesIMDbArtworkButNotTMDB() throws {
         let display = ExternalRating.ProviderDisplay(sourceID: "club", name: "Film Club", value: "7.7", order: 0)
         let tmdb = ExternalRating(source: .tmdb, value: 7.7, scale: .outOfTen)
         let imdb = ExternalRating(source: .imdb, value: 7.7, scale: .outOfTen)
@@ -711,6 +711,25 @@ final class MacHeroBadgeTests: XCTestCase {
         server.source = .tmdb
         XCTAssertEqual(try renderedScore(server), try renderedScore(tmdb))
         XCTAssertNotEqual(try renderedScore(server), custom)
+    }
+
+    @MainActor
+    func testHeroUsesSourceIdentityForMDBListAndShowsMetascoreOnce() throws {
+        var score = ExternalRating(source: .provider, value: 85, scale: .outOfHundred,
+                                   providerDisplay: .init(sourceID: "mdblist", name: "MDBList", value: "85/100"))
+        let branded = try renderedScore(score)
+        score.providerDisplay?.sourceID = "club"
+        XCTAssertNotEqual(try renderedScore(score), branded)
+        score.providerDisplay?.sourceID = "score_average"
+        score.providerDisplay?.name = "MDBList Average"
+        XCTAssertNotEqual(try renderedScore(score), branded)
+
+        var meta = ExternalRating(source: .metacritic, value: 81, scale: .outOfHundred)
+        let direct = try renderedScore(meta)
+        meta.providerDisplay = .init(sourceID: "metacritic", name: "Metacritic", value: "81/100", order: 0)
+        XCTAssertEqual(try renderedScore(meta), direct)
+        meta.value = 39
+        XCTAssertEqual(try renderedScore(meta), direct, "The logo must not render the raw score a second time.")
     }
 
     @MainActor
@@ -733,6 +752,8 @@ final class MacHeroBadgeTests: XCTestCase {
             .init(source: .rottenTomatoes, value: 39, scale: .percent),
             .init(source: .rottenTomatoesAudience, value: 84, scale: .percent),
             .init(source: .metacritic, value: 73, scale: .outOfHundred),
+            .init(source: .provider, value: 85, scale: .outOfHundred,
+                  providerDisplay: .init(sourceID: "mdblist", name: "MDBList", value: "85/100")),
             .init(source: .community, value: 8, scale: .outOfTen),
             .init(source: .critic, value: 86, scale: .percent),
             .init(source: .provider, value: 8, scale: .outOfTen,
@@ -762,6 +783,7 @@ final class MacHeroBadgeTests: XCTestCase {
             let variant = palette.isLight ? "OnLight" : ""
             for asset in ["RatingTomatoFresh", "RatingTomatoRotten", "RatingPopcornFresh" + variant,
                           "RatingPopcornRotten" + variant, "IMDbLogo", "TMDBPrimaryShortBlue",
+                          "MDBListLogo", "MetacriticLogo",
                           palette.isLight ? "AniListLogoOnLight" : "AniListLogoOnDark"] {
                 XCTAssertNotNil(NSImage(named: asset), asset)
             }

@@ -162,6 +162,13 @@ struct FeatureShot: View {
                 PersonalRatingMenu(rating: rating, running: false, failure: nil, setRating: { rating = $0 }, retry: {})
                     .controlSize(.large).tint(.primary)
                 #if !os(macOS)
+                RatingsBadgeRow(ratings: [
+                    .init(source: .imdb, value: 8.2, scale: .outOfTen),
+                    .init(source: .metacritic, value: 81, scale: .outOfHundred),
+                    .init(source: .letterboxd, value: 4.1, scale: .outOfFive),
+                    .init(source: .provider, value: 85, scale: .outOfHundred,
+                          providerDisplay: .init(sourceID: "mdblist", name: "MDBList", value: "85/100"))
+                ])
                 DetailInformationSections(item: MediaItem(id: "episode", title: "Pilot", kind: .episode), horizontalInset: 24)
                     .environment(\.detailInformationRatings, [
                         ExternalRating(source: .imdb, value: 8.4, scale: .outOfTen, ratingCount: 421),
