@@ -80,7 +80,9 @@ For `home-editor-exit`, record the active Duo panel continuously with
 `simctl io recordVideo` during the route. Follow the first two populated rows:
 the card edge should show a quarter of the next poster. Artwork should stay
 bright as the outlines disappear and the rows move into place. The trailing
-artwork should extend behind the vertical toolbar without a final jump.
+artwork should extend behind the vertical toolbar without a final jump. Track
+the partial poster frame by frame: the card edge must expand with the artwork,
+not cut through the last whole poster while the row grows.
 A settled screenshot cannot show this.
 
 For the fastest handoff, reuse **already running** interactive probes on the

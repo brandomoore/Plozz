@@ -753,6 +753,17 @@ final class HomeLoadingLayoutTests: XCTestCase {
     }
 
     func testEditHomeKeepsHomeColumnsAndShowsAQuarterPosterAtTheCardEdge() async throws {
+        struct ExpandingRow<Content: View>: View {
+            @Namespace private var motion
+            let content: Content
+
+            var body: some View {
+                content
+                    .modifier(HomeRowMotion(id: .global(.watchlist), namespace: motion, featured: false))
+                    .environment(\.usesHomeRailWidth, true)
+            }
+        }
+
         let fixture = try Fixture()
         let (items, cleanup) = try cachedRailPosters()
         defer { cleanup(); fixture.close() }
@@ -765,14 +776,13 @@ final class HomeLoadingLayoutTests: XCTestCase {
             (430, true, .borderless, 3), (466, false, .borderless, 4), (768, false, .borderless, 4)
         ] {
             let editorWidth = width == 466 ? width - 84 : width
-            fixture.mount(ScrollView {
-                PlozziOSHomeEditCard(title: choice.displayName, identifier: "watchlist", moving: false) {
-                } remove: {} preview: { heading in
-                    PlozziOSHomeRowPreview(
-                        title: heading, presentation: row, emptyMessage: nil, appModel: fixture.app, viewModel: model
-                    )
-                } actions: { EmptyView() }
-            }
+            let card = PlozziOSHomeEditCard(title: choice.displayName, identifier: "watchlist", moving: false) {
+            } remove: {} preview: { heading in
+                PlozziOSHomeRowPreview(
+                    title: heading, presentation: row, emptyMessage: nil, appModel: fixture.app, viewModel: model
+                )
+            } actions: { EmptyView() }
+            fixture.mount(ScrollView { card }
             .homeRailViewport(width: editorWidth, toolbarInset: width - editorWidth, editing: true)
             .environment(\.layoutDirection, rtl ? .rightToLeft : .leftToRight)
             .environment(\.plozzCardStyle, style)
@@ -785,6 +795,21 @@ final class HomeLoadingLayoutTests: XCTestCase {
             XCTAssertEqual(logical.count, columns + 1, "Editor changed Home's poster count at \(width) pt")
             XCTAssertEqual(last.upperBound, editorWidth - PlozziOSPageHeaderLayout.horizontalInset, accuracy: 1)
             XCTAssertEqual(last.upperBound - last.lowerBound, (first.upperBound - first.lowerBound) / 4, accuracy: 1.5)
+
+            if editorWidth < width {
+                // Observe the outgoing card alone, before the incoming feed can hide a clipped poster.
+                fixture.mount(ExpandingRow(content: card)
+                    .homeRailViewport(width: editorWidth, toolbarInset: width - editorWidth, editing: true)
+                    .environment(\.plozzArtworkSettings, ArtworkSettings(preference: .library))
+                    .frame(width: editorWidth)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading), width: width + 40)
+                try await fixture.settle()
+                let expanded = try blueArtworkRuns(in: renderedImage(fixture.window), y: 140)
+                XCTAssertEqual(expanded.count, columns + 1)
+                let whole = try XCTUnwrap(expanded.first)
+                let peek = try XCTUnwrap(expanded.last)
+                XCTAssertEqual(peek.upperBound - peek.lowerBound, (whole.upperBound - whole.lowerBound) / 4, accuracy: 1.5)
+            }
         }
     }
 

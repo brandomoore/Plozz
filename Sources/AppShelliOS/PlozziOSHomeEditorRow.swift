@@ -56,7 +56,7 @@ struct HomeEditMotion: GeometryEffect {
     }
 }
 
-private extension EnvironmentValues {
+extension EnvironmentValues {
     @Entry var usesHomeRailWidth = false
 }
 
@@ -81,6 +81,8 @@ struct HomeRowMotion: ViewModifier {
     let id: HomeRowID
     let namespace: Namespace.ID?
     let featured: Bool
+    @Environment(\.usesHomeRailWidth) private var usesHomeRailWidth
+    @Environment(\.homeRailToolbarInset) private var toolbarInset
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.plozzMetrics) private var metrics
 
@@ -91,7 +93,11 @@ struct HomeRowMotion: ViewModifier {
                 featured: featured, sizeClass: sizeClass, metrics: metrics
             )
             let y = HomeEditCardLayout.top + HomeEditCardLayout.contentInset
+            // Move the clip and the horizontal scroll viewport with the posters.
+            // The matched leading edge also travels x points toward the page edge.
+            let expansion = x + PlozziOSPageHeaderLayout.horizontalInset + toolbarInset
             content
+                .padding(.trailing, usesHomeRailWidth ? -expansion : 0)
                 .padding(.leading, -x)
                 .padding(.top, -y)
                 .matchedGeometryEffect(id: id, in: namespace, properties: .position, anchor: .topLeading)

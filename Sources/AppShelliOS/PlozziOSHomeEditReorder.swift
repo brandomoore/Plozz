@@ -17,6 +17,7 @@ struct HomeEditReorderScroll<Header: View, Card: View>: View {
     @ViewBuilder let card: (HomeRowChoice, Bool) -> Card
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.usesHomeRailWidth) private var usesHomeRailWidth
     @Environment(\.scenePhase) private var scenePhase
     @State private var position = ScrollPosition()
     @State private var geometry = Geometry()
@@ -65,6 +66,7 @@ struct HomeEditReorderScroll<Header: View, Card: View>: View {
                 end: end, cancel: { lift = nil }
             ))
         }
+        .scrollClipDisabled(usesHomeRailWidth)
         .scrollPosition($position)
         .onScrollGeometryChange(for: ScrollGeometry.self) { $0 } action: { previous, scroll in
             geometry.scroll = scroll
