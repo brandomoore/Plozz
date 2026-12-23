@@ -2692,6 +2692,9 @@ media details, restart/episode actions, and Playback Info (diagnostics); there i
 no duplicate Now Playing sheet. Audio controls appear only for alternate tracks
 or Dialog Enhance, on both mobile and tvOS. Info keeps its existing technical
 badges without a redundant audio/source-audio text row beneath them.
+When they do not fit beside the episode line, they move to a line of their own,
+and the lowest ranked badges give way first (`InfoBadgeFit`) before the row is
+hidden; the short landscape band on touch gives up a synopsis line for it.
 The shared Info card owns both its dark color scheme and dark badge palette:
 the native player host can inherit a Light browsing palette even though the
 playback surface remains dark. This local pairing keeps badges readable on TV

@@ -349,7 +349,6 @@ targets:
           - audio
           - remote-notification
         UIAppFonts:
-          - "Bungee-Regular.ttf"
           # Atkinson Hyperlegible (SIL OFL) — the default subtitle font. Designed
           # by the Braille Institute for maximum legibility and character
           # disambiguation (I/l/1, 0/O), which is exactly what 10-foot captions
@@ -631,7 +630,6 @@ targets:
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
         UIAppFonts:
-          - "Bungee-Regular.ttf"
           - "AtkinsonHyperlegible-Regular.ttf"
           - "AtkinsonHyperlegible-Italic.ttf"
           - "AtkinsonHyperlegible-Bold.ttf"

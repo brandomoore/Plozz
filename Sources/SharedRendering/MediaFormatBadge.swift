@@ -3,78 +3,116 @@ import CoreModels
 import SwiftUI
 
 package extension MediaBadge {
-    var compactDisplayLabel: String {  // l10n:content - technical format/codec names and standard abbreviations
+    /// The name a chip draws. Dolby Vision and Dolby Atmos are written out in full.
+    var chipLabel: String {  // l10n:content - technical format/codec names and standard abbreviations
         switch label {
-        case "Dolby Vision": "DV"
         case "Dolby Digital+": "DD+"
         case "Dolby Digital": "DD"
         case "Dolby TrueHD": "TrueHD"
-        case "Dolby Atmos": "Atmos"
         default: label
         }
     }
 
-    var compactFormatScale: CGFloat { 18 / (style == .prominent ? 22 : 26) }
+    /// The narrower names of the Mac detail row and the iPhone and iPad detail header, which
+    /// also shorten Vision and Atmos.
+    var compactDisplayLabel: String {  // l10n:content - technical format/codec names and standard abbreviations
+        switch label {
+        case "Dolby Vision": "DV"
+        case "Dolby Atmos": "Atmos"
+        default: chipLabel
+        }
+    }
+
+    var compactFormatScale: CGFloat { 18 / MediaBadgeChipStyle.Metrics.height }
 }
 
-/// Resolution, range and sound share one silhouette and scale across platforms.
+/// One text-only chip for every badge, shared across platforms: filled for resolution and a
+/// thin outline for everything else (an age rating included), at one height. Text and fill use
+/// the full ink and the outline is quieter. Colours and metrics live in `MediaBadgeChipStyle`.
 package struct MediaFormatBadge: View {
     let badge: MediaBadge
     let scale: CGFloat
-    private let labelFont: Font
-    private let detailFont: Font
+    private let reduceTransparency: Bool
+    private let focusInk: Color?
+    private let abbreviated: Bool
     @Environment(\.themePalette) private var palette
+    @Environment(\.colorSchemeContrast) private var colorSchemeContrast
+    @Environment(\.accessibilityReduceTransparency) private var systemReduceTransparency
 
-    package init(badge: MediaBadge, scale: CGFloat, font: (CGFloat, CGFloat) -> Font) {
+    /// - Parameters:
+    ///   - reduceTransparency: the app's own panel-glass preference, on top of the system one.
+    ///   - focusInk: the foreground of a focused, colour-inverted row, which replaces the
+    ///     palette ink so the chip stays visible there.
+    ///   - abbreviated: draw `compactDisplayLabel` instead of `chipLabel`.
+    package init(
+        badge: MediaBadge, scale: CGFloat, reduceTransparency: Bool = false, focusInk: Color? = nil,
+        abbreviated: Bool = false
+    ) {
         self.badge = badge
         self.scale = scale
-        labelFont = font(15 * scale, 650)
-        detailFont = font(12.5 * scale, 600)
+        self.reduceTransparency = reduceTransparency
+        self.focusInk = focusInk
+        self.abbreviated = abbreviated
     }
 
     package var body: some View {
-        let label = Text(verbatim: badge.compactDisplayLabel)
-            .font(labelFont)
-            .tracking(-0.2 * scale)
-            .lineLimit(1)
-            .environment(\.layoutDirection, .leftToRight)
-        if badge.style == .prominent {
-            label
-                .foregroundStyle(palette.backgroundBase)
-                .padding(.horizontal, 6 * scale)
-                .frame(height: 22 * scale)
-                .background(palette.primaryText, in:
-                    RoundedRectangle(cornerRadius: 6 * scale, style: .continuous))
-        } else {
-            HStack(spacing: 0) {
-                label
-                    .padding(.leading, 8 * scale)
-                    .padding(.trailing, (badge.detail?.isEmpty == false ? 4 : 8) * scale)
-                if let detail = badge.detail, !detail.isEmpty {
-                    Text(verbatim: detail)
-                        .font(detailFont)
-                        .monospacedDigit()
-                        .lineLimit(1)
-                        .padding(.leading, 4 * scale)
-                        .padding(.trailing, 7 * scale)
-                        .frame(height: 26 * scale)
-                        .background(palette.primaryText.opacity(0.11))
-                        .overlay(alignment: .leading) {
-                            Rectangle()
-                                .fill(palette.primaryText.opacity(0.28))
-                                .frame(width: scale)
-                        }
+        typealias Metrics = MediaBadgeChipStyle.Metrics
+        let isRating = badge.style == .rating
+        let rating = ContentRatingPresentation(badge.label)
+        let name = isRating ? rating.label : abbreviated ? badge.compactDisplayLabel : badge.chipLabel
+        let treatment = MediaBadgeChipStyle.treatment(for: badge)
+        let tokens = MediaBadgeChipStyle.tokens(
+            for: treatment,
+            isLight: palette.isLight,
+            increasedContrast: colorSchemeContrast == .increased,
+            reduceTransparency: reduceTransparency || systemReduceTransparency
+        )
+        let detail: String? = (badge.detail?.isEmpty == false) ? badge.detail : nil
+        let shape = RoundedRectangle(cornerRadius: Metrics.cornerRadius * scale, style: .continuous)
+        let strokeColor = focusInk?.opacity(tokens.border.alpha) ?? tokens.border.color
+        let fillColor = treatment == .solid ? (focusInk ?? tokens.fill.color) : tokens.fill.color
+        // A solid chip in a focused row is filled with the row ink, so its text is knocked out.
+        let inkColor = focusInk.map { treatment == .solid ? palette.primaryText : $0 } ?? tokens.text.color
+        return HStack(spacing: 0) {
+            HStack(spacing: 3 * scale) {
+                Text(verbatim: name)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .frame(maxWidth: isRating ? Metrics.maxTextWidth * scale : nil)
+                if isRating, rating.hasWarning {
+                    Image(systemName: "exclamationmark.triangle")
+                        .font(.system(size: Metrics.labelSize * 0.9 * scale, weight: .semibold))
                 }
             }
-            .foregroundStyle(palette.primaryText)
-            .frame(height: 26 * scale)
-            .background(badge.isAudio ? Color.clear : palette.primaryText.opacity(0.15))
-            .overlay {
-                Capsule().strokeBorder(palette.primaryText.opacity(0.72), lineWidth: scale)
+            .font(.system(size: Metrics.labelSize * scale, weight: treatment == .solid ? .heavy : .semibold))
+            .tracking(Metrics.tracking * scale)
+            .padding(.leading, Metrics.horizontalPadding * scale)
+            .padding(.trailing, (detail == nil ? Metrics.horizontalPadding : Metrics.detailPadding) * scale)
+            .frame(height: Metrics.height * scale)
+            if let detail {
+                Text(verbatim: detail)
+                    .font(.system(size: Metrics.detailSize * scale, weight: .semibold))
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .padding(.horizontal, Metrics.detailPadding * scale)
+                    .frame(height: Metrics.height * scale)
+                    .background(tokens.detailFill.color)
+                    .overlay(alignment: .leading) {
+                        Rectangle()
+                            .fill(strokeColor)
+                            .frame(width: tokens.borderWidth * scale * 0.5)
+                    }
             }
-            .clipShape(Capsule())
-            .environment(\.layoutDirection, .leftToRight)
         }
+        .foregroundStyle(inkColor)
+        .background(fillColor, in: shape)
+        .clipShape(shape)
+        .overlay {
+            if tokens.borderWidth > 0 {
+                shape.strokeBorder(strokeColor, lineWidth: tokens.borderWidth * scale)
+            }
+        }
+        .environment(\.layoutDirection, .leftToRight)
     }
 }
 #endif

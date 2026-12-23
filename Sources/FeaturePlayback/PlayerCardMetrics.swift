@@ -90,6 +90,8 @@ struct PlayerCardMetrics: Equatable {
     /// lozenge on a 152pt one.
     var panelCornerRadius: CGFloat
     /// How much to shrink the capability badges — see `mediaBadgeScale`.
+    /// The touch values apply to the 22-point chip: about 15 points tall on a
+    /// phone and 20 on a tablet.
     var badgeScale: CGFloat
     /// In the vertical layout, the height of one cast row.
     var castRowHeight: CGFloat
@@ -208,7 +210,7 @@ struct PlayerCardMetrics: Equatable {
         textColumnMaxWidth: .greatestFiniteMagnitude,
         overviewLineLimit: 3,
         panelCornerRadius: 20,
-        badgeScale: 0.58,
+        badgeScale: 0.69,
         castRowHeight: 0,
         detailChromeHeight: 58
     )
@@ -237,7 +239,7 @@ struct PlayerCardMetrics: Equatable {
         // A radius is only right relative to the box it rounds; 52 on a card this
         // narrow reads as a lozenge.
         panelCornerRadius: 20,
-        badgeScale: 0.58,
+        badgeScale: 0.69,
         castRowHeight: 58,
         detailChromeHeight: 58
     )
@@ -265,7 +267,7 @@ struct PlayerCardMetrics: Equatable {
         textColumnMaxWidth: .greatestFiniteMagnitude,
         overviewLineLimit: 6,
         panelCornerRadius: 30,
-        badgeScale: 0.78,
+        badgeScale: 0.92,
         castRowHeight: 76,
         detailChromeHeight: 84
     )

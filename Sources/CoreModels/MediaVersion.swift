@@ -423,7 +423,7 @@ public struct MediaVersion: Codable, Hashable, Identifiable, Sendable {
             let titleFacts = Set((title ?? "").components(separatedBy: " · "))
             let video = version.sourceMetadata?.video
             let codec = PlaybackDiagnostics.friendlyCodecName(video?.codec ?? version.videoCodec)
-            var formats = version.technicalBadges
+            var formats = version.technicalBadgesWithChannels
             for fact in version.audioFormatLabel?.components(separatedBy: " + ") ?? [] {
                 guard !formats.contains(where: {
                     $0.label == fact || $0.accessibilityText == fact || $0.detail == fact

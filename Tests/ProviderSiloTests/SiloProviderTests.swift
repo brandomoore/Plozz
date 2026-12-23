@@ -1131,7 +1131,10 @@ final class SiloProviderTests: XCTestCase {
       item.mediaInfo?.video?.height, 2160, "Detailed track dimensions outrank summary labels")
     XCTAssertTrue(item.technicalBadges.map(\.label).contains("HDR10"))
     XCTAssertTrue(item.technicalBadges.map(\.label).contains("4K"))
-    XCTAssertTrue(item.technicalBadges.map(\.accessibilityText).contains("Dolby Digital+ 5.1"))
+    XCTAssertTrue(item.technicalBadges.map(\.accessibilityText).contains("Dolby Digital+"),
+                  "The hero row hides the channel layout.")
+    XCTAssertTrue(item.versions.first?.technicalBadgesWithChannels.map(\.accessibilityText)
+        .contains("Dolby Digital+ 5.1") == true)
     XCTAssertEqual(item.versions.first?.technicalBadges, item.technicalBadges)
     let version = try XCTUnwrap(item.versions.first)
     XCTAssertEqual(version.audioLanguageNames(in: Locale(identifier: "en_US")), ["English", "French"])

@@ -303,10 +303,22 @@ public extension MediaSourceMetadata {
         )
     }
 
+    /// The same facts as ``technicalBadges`` with the audio channel layout kept
+    /// attached, for lists that spell out each source (the version picker).
+    var technicalBadgesWithChannels: [MediaBadge] {
+        Self.orderedTechnicalBadges(
+            resolution: resolutionBadge,
+            range: dynamicRangeBadges,
+            audio: audioBadges,
+            showsChannelLayout: true
+        )
+    }
+
     static func orderedTechnicalBadges(
         resolution: MediaBadge?,
         range: [MediaBadge],
-        audio: [MediaBadge]
+        audio: [MediaBadge],
+        showsChannelLayout: Bool = false
     ) -> [MediaBadge] {
         var badges: [MediaBadge] = []
         if let resolution { badges.append(resolution) }
@@ -317,7 +329,14 @@ public extension MediaSourceMetadata {
         } else {
             badges.append(contentsOf: range)
         }
-        badges.append(contentsOf: audio)
+        // Like Apple's TV app, the badge row names the audio format but not its
+        // channel layout; the layout stays in the audio picker and version lists.
+        for var badge in audio {
+            if showsChannelLayout { badges.append(badge); continue }
+            if badge.style == .audio, Self.channelRank(badge.label) > 0 { continue }
+            if Self.channelRank(badge.detail ?? "") > 0 { badge.detail = nil }
+            badges.append(badge)
+        }
         return badges
     }
     /// A surround-channel label (`7.1`, `5.1`) from a layout string or channel
@@ -354,6 +373,11 @@ public extension MediaVersion {
     /// default's media-info snapshot.
     var technicalBadges: [MediaBadge] {
         (sourceMetadata ?? flattenedSourceMetadata).technicalBadges
+    }
+
+    /// ``technicalBadges`` with the audio channel layout kept, for the picker.
+    var technicalBadgesWithChannels: [MediaBadge] {
+        (sourceMetadata ?? flattenedSourceMetadata).technicalBadgesWithChannels
     }
 }
 
@@ -616,7 +640,11 @@ public extension MediaSourceMetadata {
     /// capabilities rather than any one file's. Output order matches
     /// `MediaSourceMetadata.technicalBadges`: resolution, picture, then audio.
     /// Codec, channels, and spatial capability always come from the same source.
-    static func representativeTechnicalBadges(from sources: [MediaSourceMetadata]) -> [MediaBadge] {
+    /// The channel layout is dropped from the audio badges unless `showsChannelLayout` is set.
+    static func representativeTechnicalBadges(
+        from sources: [MediaSourceMetadata],
+        showsChannelLayout: Bool = false
+    ) -> [MediaBadge] {
         guard !sources.isEmpty else { return [] }
         var resolution: MediaBadge?
 
@@ -647,7 +675,8 @@ public extension MediaSourceMetadata {
         return orderedTechnicalBadges(
             resolution: resolution,
             range: rangeBadges,
-            audio: audio
+            audio: audio,
+            showsChannelLayout: showsChannelLayout
         )
     }
 

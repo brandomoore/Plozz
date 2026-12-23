@@ -5,6 +5,7 @@ import UIKit
 import XCTest
 @testable import CoreUI
 @testable import FeatureHome
+import SharedRendering
 
 @MainActor
 final class HeroForegroundRatingsStateTests: XCTestCase {
@@ -84,9 +85,12 @@ final class HeroForegroundRatingsStateTests: XCTestCase {
                            + paragraph.lineSpacing * CGFloat(description.numberOfLines - 1), accuracy: 1)
             XCTAssertEqual(metadata.font.pointSize, 23 * metadataScale)
             XCTAssertEqual(title.font.pointSize, 64 * scale)
-            XCTAssertEqual(certificate.font.pointSize, 18 * metadataScale)
-            XCTAssertEqual(certificate.layer.borderWidth, 3 * metadataScale)
-            XCTAssertEqual(certificate.frame.height, 36 * metadataScale)
+            // The rating chip is drawn from the same tokens as `MediaBadgeChip`.
+            typealias Chip = MediaBadgeChipStyle.Metrics
+            XCTAssertEqual(certificate.font.pointSize, Chip.labelSize * metadataScale, accuracy: 0.01)
+            XCTAssertEqual(certificate.layer.borderWidth, Chip.borderWidth * metadataScale, accuracy: 0.01)
+            XCTAssertEqual(certificate.layer.cornerRadius, Chip.cornerRadius * metadataScale, accuracy: 0.01)
+            XCTAssertEqual(certificate.frame.height, Chip.height * metadataScale, accuracy: 0.5)
             XCTAssertEqual(schedule.font.pointSize, 24 * metadataScale)
             XCTAssertEqual(schedule.frame.height, 52 * metadataScale)
             XCTAssertEqual(pills.frame, buttonsFrame)

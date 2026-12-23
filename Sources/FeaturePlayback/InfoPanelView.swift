@@ -59,6 +59,19 @@ struct InfoPanelView: View {
     @Environment(\.themePalette) private var palette
     @Environment(\.colorScheme) private var colorScheme
 
+    /// The technical badges have taken a line of their own (see `fittedMetaRow`).
+    @State private var metaStacked = false
+
+    /// The landscape touch band is short, so its synopsis gives up a line to a stacked
+    /// badge row. The TV card has room for both.
+    private var overviewLineLimit: Int {
+        #if os(iOS)
+        metaStacked && !model.infoCard.isTranscoding ? metrics.overviewLineLimit - 1 : metrics.overviewLineLimit
+        #else
+        metrics.overviewLineLimit
+        #endif
+    }
+
     private var badgePalette: ThemePalette {
         #if os(iOS)
         nativeGlass ? .dark : palette
@@ -268,20 +281,23 @@ struct InfoPanelView: View {
                     .fixedSize(horizontal: true, vertical: false)
             }
             if includingBadges, !model.infoCard.badges.isEmpty {
-                MediaBadgeRow(badges: model.infoCard.badges)
-                    .environment(\.themePalette, badgePalette)
-                    .environment(\.colorScheme, badgeColorScheme)
+                badgeRow(model.infoCard.badges)
             }
             Spacer(minLength: 0)
         }
     }
 
+    private func badgeRow(_ badges: [MediaBadge]) -> some View {
+        MediaBadgeRow(badges: badges)
+            .environment(\.themePalette, badgePalette)
+            .environment(\.colorScheme, badgeColorScheme)
+    }
+
     /// The bottom row's fallbacks, widest first.
     ///
     /// Everything on this row is `fixedSize`, so something has to be *removed*
-    /// rather than squeezed. Badges go first (they are repeated on the item's
-    /// detail page), then the release date, leaving season/episode + runtime —
-    /// the line that says where you are — as the one thing that always survives.
+    /// rather than squeezed. See `fittedMetaRow` for the badges; season/episode +
+    /// runtime, the line that says where you are, is what always survives.
     @ViewBuilder
     private var adaptiveMetaRow: some View {
         if model.infoCard.isTranscoding {
@@ -304,12 +320,56 @@ struct InfoPanelView: View {
                 }
             }
         } else {
+            fittedMetaRow
+        }
+    }
+
+    /// Badges beside the meta line when they fit, under it when they do not.
+    ///
+    /// The meta line shares a narrow column with the still and the action buttons, so
+    /// the chips for a 4K Dolby Vision Atmos file do not fit next to it. They take a
+    /// line of their own first, then lose the lowest ranked badge one at a time
+    /// (`InfoBadgeFit`), and only then the release date and the badges as a whole.
+    @ViewBuilder
+    private var fittedMetaRow: some View {
+        let fit = InfoBadgeFit(model.infoCard.badges)
+        if fit.badges.isEmpty {
             ViewThatFits(in: .horizontal) {
-                metaRow(includingBadges: true)
-                metaRow(includingBadges: false)
-                metaRow(includingBadges: false, includingRelease: false)
+                plainMetaRow(includingRelease: true)
+                plainMetaRow(includingRelease: false)
+            }
+        } else {
+            let keep = fit.stackedKeepCounts
+            ViewThatFits(in: .horizontal) {
+                inlineMetaRow
+                stackedMetaRow(badges: fit.keeping(keep[0]), includingRelease: true)
+                stackedMetaRow(badges: fit.keeping(keep[1]), includingRelease: true)
+                stackedMetaRow(badges: fit.keeping(keep[2]), includingRelease: true)
+                stackedMetaRow(badges: fit.keeping(keep[3]), includingRelease: true)
+                stackedMetaRow(badges: fit.keeping(keep[4]), includingRelease: true)
+                stackedMetaRow(badges: fit.keeping(keep[4]), includingRelease: false)
+                plainMetaRow(includingRelease: true)
+                plainMetaRow(includingRelease: false)
             }
         }
+    }
+
+    private var inlineMetaRow: some View {
+        metaRow(includingBadges: true)
+            .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { _ in metaStacked = false }
+    }
+
+    private func plainMetaRow(includingRelease: Bool) -> some View {
+        metaRow(includingBadges: false, includingRelease: includingRelease)
+            .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { _ in metaStacked = false }
+    }
+
+    private func stackedMetaRow(badges: [MediaBadge], includingRelease: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            metaRow(includingBadges: false, includingRelease: includingRelease)
+            badgeRow(badges)
+        }
+        .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { _ in metaStacked = true }
     }
 
     private func regularBody(thumbRadius: CGFloat, thumbHeight: CGFloat) -> some View {
@@ -351,7 +411,7 @@ struct InfoPanelView: View {
                         .foregroundStyle(foreground.opacity(0.82))
                         // Four lines now that the card is 40pt taller. Still a
                         // cap rather than a reservation — see the note above.
-                        .lineLimit(metrics.overviewLineLimit)
+                        .lineLimit(overviewLineLimit)
                         .truncationMode(.tail)
                         .padding(.top, 1)
                         .layoutPriority(1)

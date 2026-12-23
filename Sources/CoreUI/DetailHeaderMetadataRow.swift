@@ -118,7 +118,7 @@ public struct DetailHeaderMetadataRow: View {
                 FamilyGuidanceAgeBadge(age: familyGuidanceAge)
             }
             ForEach(Array(ratings.prefix(ratingCount))) { RatingBadge(rating: $0) }
-            ForEach(Array(badges.prefix(badgeCount))) { MetadataMediaBadgeChip(badge: $0) }
+            ForEach(Array(badges.prefix(badgeCount))) { MetadataMediaBadgeChip(badge: $0, abbreviated: true) }
             if showsDisclosure {
                 disclosureChevron.accessibilityHidden(
                     familyGuidanceAge != nil || ratingCount > 0 || badgeCount > 0

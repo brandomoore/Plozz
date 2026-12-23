@@ -4,6 +4,7 @@ import UIKit
 import Observation
 import CoreModels
 import CoreUI
+import SharedRendering
 
 @MainActor
 @Observable
@@ -219,12 +220,17 @@ final class HeroForegroundUIView: UIView {
         metadataLabel.font = .systemFont(ofSize: PlozzTypography.heroMetadata.scaled(by: scale).pointSize, weight: .medium)
         overviewLabel.font = .systemFont(ofSize: PlozzTypography.heroDescription.scaled(by: textScale).pointSize)
         applyOverviewText()
-        ratingLabel.font = UIFont(name: "Bungee-Regular", size: 18 * scale)
-            ?? .systemFont(ofSize: 18 * scale, weight: .semibold)
-        ratingLabel.layer.borderWidth = 3 * scale
-        ratingLabel.layer.cornerRadius = 6 * scale
-        ratingLabel.insets = UIEdgeInsets(top: 0, left: 11 * scale, bottom: 0, right: 11 * scale)
-        ratingLabel.fixedHeight = 36 * scale
+        // The rating chip uses the same tokens as `MediaBadgeChip`, so this UIKit hero and the
+        // SwiftUI fallback draw the same chip.
+        typealias Chip = MediaBadgeChipStyle.Metrics
+        ratingLabel.font = .systemFont(ofSize: Chip.labelSize * scale, weight: .semibold)
+        ratingLabel.layer.cornerRadius = Chip.cornerRadius * scale
+        ratingLabel.layer.cornerCurve = .continuous
+        ratingLabel.layer.borderWidth = ratingChipTokens().borderWidth * scale
+        ratingLabel.insets = UIEdgeInsets(
+            top: 0, left: Chip.horizontalPadding * scale, bottom: 0, right: Chip.horizontalPadding * scale
+        )
+        ratingLabel.fixedHeight = Chip.height * scale
         ratingLabel.invalidateIntrinsicContentSize()
         scheduleLabel.font = .systemFont(ofSize: PlozzTypography.heroSchedule.scaled(by: scale).pointSize, weight: .semibold)
         scheduleLabel.insets = UIEdgeInsets(top: 0, left: 18 * scale, bottom: 0, right: 18 * scale)
@@ -263,10 +269,21 @@ final class HeroForegroundUIView: UIView {
         }
     }
 
+    private func ratingChipTokens() -> MediaBadgeChipStyle.Tokens {
+        MediaBadgeChipStyle.tokens(
+            for: .outlined,
+            isLight: traitCollection.userInterfaceStyle == .light,
+            increasedContrast: traitCollection.accessibilityContrast == .high,
+            reduceTransparency: UIAccessibility.isReduceTransparencyEnabled
+        )
+    }
+
     private func applyThemeColors() {
         let primary = HeroForegroundGlass.primaryInk()
         titleLabel.textColor = primary
-        ratingLabel.textColor = primary
+        let chip = ratingChipTokens()
+        ratingLabel.textColor = chip.text.uiColor
+        ratingLabel.layer.borderWidth = chip.borderWidth * metadataScale
         // Year / runtime sit alongside the certificate chip and the ratings,
         // which are full strength, so a dimmer tier made them look faded next to
         // their own row. The description is the one thing here that should stay
@@ -276,8 +293,7 @@ final class HeroForegroundUIView: UIView {
 
         scheduleLabel.textColor = primary
         scheduleLabel.backgroundColor = HeroForegroundGlass.flatFill()
-        let resolvedPrimary = primary.resolvedColor(with: traitCollection)
-        ratingLabel.layer.borderColor = resolvedPrimary.withAlphaComponent(0.65).cgColor
+        ratingLabel.layer.borderColor = chip.border.uiColor.cgColor
         scheduleLabel.layer.borderColor = HeroForegroundGlass.flatBorder()
             .resolvedColor(with: traitCollection).cgColor
         let shadow = traitCollection.userInterfaceStyle == .light ? UIColor.white : UIColor.black
@@ -679,7 +695,7 @@ final class HeroForegroundUIView: UIView {
             let labelHeight = metadataLabel.isHidden ? 0 : metadataLabel.sizeThatFits(
                 CGSize(width: textWidth, height: .greatestFiniteMagnitude)
             ).height
-            let h = max(36 * scale, ceil(labelHeight))
+            let h = max(MediaBadgeChipStyle.Metrics.height * scale, ceil(labelHeight))
             if !ratingLabel.isHidden {
                 let ratingHeight = ratingLabel.intrinsicContentSize.height
                 ratingLabel.frame = CGRect(x: leading, y: y - (h + ratingHeight) / 2, width: ratingWidth, height: ratingHeight)

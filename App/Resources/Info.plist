@@ -119,7 +119,6 @@
 	<string>$(TRAKT_CLIENT_ID)</string>
 	<key>UIAppFonts</key>
 	<array>
-		<string>Bungee-Regular.ttf</string>
 		<string>AtkinsonHyperlegible-Regular.ttf</string>
 		<string>AtkinsonHyperlegible-Italic.ttf</string>
 		<string>AtkinsonHyperlegible-Bold.ttf</string>

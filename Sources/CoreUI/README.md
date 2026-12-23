@@ -1537,18 +1537,25 @@ Density, Dynamic Type, and the minimum height follow the same shared metric.
   scaled icon-to-value gap.
   Full Common Sense Media attribution remains in the guidance
   panel and accessibility label; the decorative mark is hidden from VoiceOver.
-- **Media badges** — Porcelain uses Outfit typography (bundled with its SIL OFL
-  license), filled resolution badges, and matching outlined capsules for dynamic
-  range and audio. Video-codec and dynamic-range capsules add a 15% foreground
-  tint (white in dark themes, dark in light themes); audio formats and language
-  capsules stay clear, with channel segments attached to their audio codec.
-  Only resolution receives a solid fill. Format names are ordinary text, not vendor logo drawings.
-  Refined compact uses 22-point resolution badges and 26-point other technical
-  badges with 15-point main text, short display
-  names (DV, DD+, DD, TrueHD, Atmos), and full source names in accessibility.
-  Mobile metadata wrappers retain an 18-point baseline height for both.
-  Resolution padding is 6 points; capsule outer padding is 8 points, with
-  4 points on either side of the channel divider and 7 after the channels.
+- **Media badges** — Text-only chips in the system typeface, drawn by
+  `SharedRendering`'s `MediaFormatBadge` (shared with Mac details) and styled by
+  its `MediaBadgeChipStyle`. Format names are ordinary text, not vendor logo drawings.
+  Every chip, the age rating included, has one height (22 points, 28 on TV)
+  and draws its text in the full white or black ink, so it matches the hero and
+  detail metadata text (the player Info card's meta line is quieter than its
+  chips). The outline is held at 60 %. Only resolution receives a
+  solid fill, with knocked-out text; dynamic range, audio, codecs, languages,
+  accessibility marks and the age rating are a thin outline (1 point, thicker
+  with Increase Contrast; Reduce Transparency makes the outline opaque). Channel
+  layouts and dynamic-range details ("7.1", "HDR10") attach to their chip behind a
+  hairline divider. Dolby Vision and Dolby Atmos are written out in full,
+  except in the narrower Mac detail row and the iPhone and iPad detail header
+  (DV, Atmos; their disclosure sheet writes them out); the other Dolby audio names
+  use their standard short forms (TrueHD, DD+, DD), with full source names in
+  accessibility. The TV home hero's UIKit rating chip reads the
+  same metrics and tokens. Hero and detail badge rows name the audio format but
+  not its channel layout (`technicalBadges`); the version picker keeps it
+  (`technicalBadgesWithChannels`). Mobile metadata wrappers use an 18-point height.
   Review scores and age recommendations use a 14-point scaled gap; certificates
   and formats use 12 points. Category boundaries use the larger adjacent gap.
   Compact wrappers scale that gap with the surrounding text, not the individual

@@ -605,7 +605,7 @@ final class MacHeroBadgeTests: XCTestCase {
                              versions: [original, alternate, unknown], selectedVersionID: alternate.id)
 
         XCTAssertEqual(MacHeroCopy.formats(for: item, version: nil).map(\.label), ["720p", "SDR"])
-        XCTAssertEqual(MacHeroCopy.formats(for: item, version: original).map(\.label), ["4K", "HDR10", "7.1"])
+        XCTAssertEqual(MacHeroCopy.formats(for: item, version: original).map(\.label), ["4K", "HDR10"])
         XCTAssertTrue(MacHeroCopy.formats(for: item, version: unknown).isEmpty)
         item.selectedVersionID = "removed"
         XCTAssertTrue(MacHeroCopy.formats(for: item, version: nil).isEmpty)
@@ -618,7 +618,7 @@ final class MacHeroBadgeTests: XCTestCase {
                              episodeNumber: 3, officialRating: "TV-G", genres: ["Adventure"], mediaInfo: metadata,
                              versions: [.init(id: "only", width: 3840)])
         XCTAssertEqual(MacHeroCopy.formats(for: item, version: nil).map(\.accessibilityText),
-                       ["4K", "Dolby Vision HDR10", "Dolby Digital+ 5.1"])
+                       ["4K", "Dolby Vision HDR10", "Dolby Digital+"])
         let copy = MacHeroCopy(item: item, detail: true, spoilers: .init(isEnabled: true))
         XCTAssertEqual(copy.facts, "S1 E3")
         item.mediaInfo = nil

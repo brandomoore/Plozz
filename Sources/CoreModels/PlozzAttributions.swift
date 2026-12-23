@@ -340,9 +340,7 @@ public enum PlozzAttributions {
             detail:
                 "The default subtitle typeface is Atkinson Hyperlegible, © 2020 "
                 + "Braille Institute of America, Inc., chosen for its legibility from "
-                + "a distance. UI accent type uses Bungee by David Jonathan Ross. "
-                + "Media badges use Outfit by The Outfit Project Authors "
-                + "(https://github.com/Outfitio/Outfit-Fonts). "
+                + "a distance. "
                 + "Other bundled subtitle fonts are Lexend by The Lexend Project "
                 + "Authors, Roboto by The Roboto Project Authors, Fredoka by "
                 + "The Fredoka Project Authors, and OpenDyslexic by Abbie Gonzalez. "

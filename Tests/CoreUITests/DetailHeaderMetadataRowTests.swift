@@ -83,7 +83,7 @@ final class DetailHeaderMetadataRowTests: XCTestCase {
                 }
                 if !badges.isEmpty {
                     HStack(spacing: 12 * scale) {
-                        ForEach(badges) { MetadataMediaBadgeChip(badge: $0) }
+                        ForEach(badges) { MetadataMediaBadgeChip(badge: $0, abbreviated: true) }
                     }
                 }
             }
@@ -213,6 +213,26 @@ final class DetailHeaderMetadataRowTests: XCTestCase {
                 XCTAssertGreaterThan(result.height, 0)
             }
         }
+    }
+
+    func testShortBadgeNamesKeepDolbyAtmosOnAPhoneWidthRow() throws {
+        let formats: [MediaBadge] = [
+            .init("4K", style: .prominent),
+            .init("Dolby Vision", style: .dolby, detail: "HDR10"),
+            .init("Dolby TrueHD", style: .dolby),
+            .init("Dolby Atmos", style: .dolby)
+        ]
+        let short = inline(ratings: [], badges: formats, age: nil, showsDisclosure: false)
+        let width = ceil(size(of: short, width: 4_000).width) + 1
+        let full = HStack(spacing: 12) {
+            ForEach(formats) { MetadataMediaBadgeChip(badge: $0) }
+        }.fixedSize()
+        XCTAssertGreaterThan(size(of: full, width: 4_000).width, width)
+        XCTAssertLessThanOrEqual(width, 320)
+        try assertSameRendering(
+            render(DetailHeaderMetadataRow(ratings: [], badges: formats), width: width),
+            render(referenceStaticRow(short), width: width), context: "short-names-fit"
+        )
     }
 
     func testSparseKorraMetadataRemainsOneLine() throws {
