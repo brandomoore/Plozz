@@ -1,5 +1,6 @@
 #if canImport(SwiftUI)
 import SwiftUI
+import TrackerSettingsUI
 import CoreModels
 import CoreNetworking
 import CoreUI
@@ -651,6 +652,7 @@ struct SeriesDetailView: View {
                 // sideways and shove focus off the left edge.
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .mdbListDetailRatings(for: series, spoilers: spoilerSettings)
             // The scroll view can focus a synthetic filler even while its real
             // controls are gated. Do not let early Down scroll through that gap.
             .scrollDisabled(holdsHeroFocusDuringEntrance)

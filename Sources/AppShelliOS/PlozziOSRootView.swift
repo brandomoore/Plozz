@@ -622,7 +622,6 @@ public struct PlozziOSRootView: View {
 
     private var appContent: some View {
         setupPresentationContent
-        .mdbListTitleActions(service: appModel.activeMDBListService)
         .environment(\.mdbListService, appModel.activeMDBListService)
         .plozzOpaqueNavigationChrome()
         .environment(contentRefreshCoordinator)

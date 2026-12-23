@@ -22,6 +22,7 @@ public struct DetailPageSettings: Codable, Equatable, Sendable {
     public var showsHeaderFamilyGuidance: Bool
     // Sparse overrides inherit pre-existing profile choices, including an empty selection.
     fileprivate var ratingChoices: [String: [String: Bool]] = [:]
+    fileprivate var providerOrder: [String] = []
     public var ratingSourceOrder: [RatingSource]
     public var enabledRatingSources: Set<RatingSource>
 
@@ -51,7 +52,7 @@ public struct DetailPageSettings: Codable, Equatable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case showsHeaderRatings, showsHeaderFamilyGuidance, ratingChoices, ratingSourceOrder, enabledRatingSources
-        case logoSize, textSize, seasonPickerStyle
+        case logoSize, textSize, seasonPickerStyle, providerOrder
     }
 
     public init(from decoder: Decoder) throws {
@@ -68,6 +69,7 @@ public struct DetailPageSettings: Codable, Equatable, Sendable {
             seasonPickerStyle: try values.decodeIfPresent(SeasonPickerStyle.self, forKey: .seasonPickerStyle) ?? .tabs
         )
         ratingChoices = try values.decodeIfPresent([String: [String: Bool]].self, forKey: .ratingChoices) ?? [:]
+        providerOrder = try values.decodeIfPresent([String].self, forKey: .providerOrder) ?? []
     }
 
     public var orderedSources: [RatingSource] {
@@ -83,6 +85,28 @@ public struct DetailPageSettings: Codable, Equatable, Sendable {
         ratingChoices[category.rawValue, default: [:]][provider.key] = enabled
     }
 
+    package func hasEnabledNamedProvider(for category: RatingCategory) -> Bool {
+        ratingChoices[category.rawValue]?.contains { $0.key.hasPrefix("provider:") && $0.value } == true
+    }
+
+    public func orderedProviders(_ providers: [RatingProviderID]) -> [RatingProviderID] {
+        let defaults = orderedSources.map(\.rawValue)
+        func rank(_ id: RatingProviderID) -> Int {
+            providerOrder.firstIndex(of: id.key) ?? (providerOrder.count + (defaults.firstIndex(of: id.source.rawValue) ?? defaults.count))
+        }
+        return providers.sorted { (rank($0), $0.key) < (rank($1), $1.key) }
+    }
+
+    public mutating func setProviderOrder(_ providers: [RatingProviderID]) {
+        let keys = providers.map(\.key)
+        // Keep positions for services that aren't available on this device.
+        let visible = Set(keys)
+        var remaining = keys.makeIterator()
+        providerOrder = providerOrder.map { visible.contains($0) ? remaining.next() ?? $0 : $0 }
+        providerOrder.append(contentsOf: remaining)
+        ratingSourceOrder = providers.map(\.source).filter { $0 != .provider } + [.provider]
+    }
+
     public func headerRatings(
         from available: [ExternalRating],
         kind: MediaItemKind = .movie,
@@ -94,10 +118,11 @@ public struct DetailPageSettings: Codable, Equatable, Sendable {
         let selected = available.filter {
             (!$0.source.isAnimeOnly || isAnime) && isEnabled(RatingProviderID($0), for: category)
         }
-        if available.contains(where: { $0.providerDisplay != nil }) {
+        if available.contains(where: { $0.providerDisplay?.order != nil }) {
             return selected.sorted { $0.sortRank < $1.sortRank }
         }
-        return orderedSources.compactMap { source in selected.first { $0.source == source } }
+        let scores = Dictionary(selected.map { (RatingProviderID($0), $0) }, uniquingKeysWith: { first, _ in first })
+        return orderedProviders(Array(scores.keys)).compactMap { scores[$0] }
     }
 
     public func headerFamilyGuidanceAge(from age: Double?, hidesRatings: Bool) -> Double? {
@@ -137,6 +162,7 @@ public final class DetailPageSettingsStore: DetailPageSettingsStoring, @unchecke
             seasonPickerStyle: (values["seasonPickerStyle"] as? String).flatMap(SeasonPickerStyle.init(rawValue:)) ?? .tabs
         )
         settings.ratingChoices = values["ratingChoices"] as? [String: [String: Bool]] ?? [:]
+        settings.providerOrder = values["providerOrder"] as? [String] ?? []
         return settings
     }
 
@@ -145,6 +171,7 @@ public final class DetailPageSettingsStore: DetailPageSettingsStoring, @unchecke
             "showsHeaderRatings": settings.showsHeaderRatings,
             "showsHeaderFamilyGuidance": settings.showsHeaderFamilyGuidance,
             "ratingChoices": settings.ratingChoices,
+            "providerOrder": settings.providerOrder,
             "ratingSourceOrder": settings.orderedSources.map(\.rawValue),
             "enabledRatingSources": settings.enabledRatingSources.map(\.rawValue).sorted(),
             "logoSize": settings.logoSize.rawValue,

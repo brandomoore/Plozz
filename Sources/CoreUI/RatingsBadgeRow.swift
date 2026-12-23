@@ -231,14 +231,17 @@ struct RatingValue: View {
     var body: some View {
         VStack(spacing: 4) {
             HStack(spacing: valueSpacing) {
-                RatingSourceIcon(rating: rating, size: iconSize)
-                    .frame(height: iconRowHeight)
+                if rating.source != .provider || rating.providerDisplay?.order != nil {
+                    RatingSourceIcon(rating: rating, size: iconSize)
+                        .frame(height: iconRowHeight)
+                }
                 Text(rating.displayValue)
                     .font(valueFont)
                     .plozzForeground(.primary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
             }
+            .frame(minHeight: iconRowHeight)
             subtitle
                 .frame(height: subtitleHeight)
         }

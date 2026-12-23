@@ -2,6 +2,12 @@
 import CoreModels
 import SwiftUI
 
+public extension EnvironmentValues {
+    @Entry var personalRatingMenu: PersonalRatingMenu? = nil
+    @Entry var supplementalRatings: [ExternalRating] = []
+    @Entry var detailInformationRatings: [ExternalRating]? = nil
+}
+
 package enum RatingSourceMetrics {
     package static let regularSize: CGFloat = 20
     package static let iconToValue: CGFloat = 4

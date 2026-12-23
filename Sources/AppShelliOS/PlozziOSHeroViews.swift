@@ -2505,6 +2505,7 @@ struct PlozziOSHomeHeroForeground: View {
 }
 
 struct PlozziOSDetailHeroForeground: View {
+    @Environment(\.personalRatingMenu) private var personalRatingMenu
     @State private var isVersionPickerPresented = false
     @State var sourceMenu = PlaybackSourceMenuState()
     @Environment(\.colorScheme) private var colorScheme
@@ -2825,9 +2826,16 @@ struct PlozziOSDetailHeroForeground: View {
             ForEach(inline) { extra in
                 inlineExtraButton(extra)
             }
+            ratingButton
             if hasSourceVersionOptions || !menu.isEmpty || fileBrowserAction != nil {
                 sourceVersionMenuButton(actions: menu, fileBrowserAction: fileBrowserAction)
             }
+        }
+    }
+
+    @ViewBuilder private var ratingButton: some View {
+        if let personalRatingMenu {
+            personalRatingMenu.buttonStyle(PlozziOSHeroActionButtonStyle(kind: .secondary))
         }
     }
 
@@ -2840,11 +2848,12 @@ struct PlozziOSDetailHeroForeground: View {
         ) {
             playActionButton(wrapsText: true)
             heroRequestButton
-            if !extras.isEmpty || hasSourceVersionOptions || fileBrowserAction != nil {
+            if !extras.isEmpty || personalRatingMenu != nil || hasSourceVersionOptions || fileBrowserAction != nil {
                 WrappingHStackLayout(alignment: style == .compactPortrait ? .center : .leading) {
                     ForEach(extras) { extra in
                         inlineExtraButton(extra)
                     }
+                    ratingButton
                     if hasSourceVersionOptions || fileBrowserAction != nil {
                         sourceVersionMenuButton(actions: [], fileBrowserAction: fileBrowserAction)
                     }
@@ -3548,10 +3557,13 @@ struct PlozziOSHeroMetadata: View {
         }
     }
 
+    @Environment(\.supplementalRatings) private var supplementalRatings
+
     private var effectiveRatings: [ExternalRating] {
         detailPageSettings.headerRatings(
             from: mode == .home ? rootPresentation.ratings
-                : HeroContentPolicy.ratings(focused: presentation, root: rootPresentation),
+                : HeroContentPolicy.ratings(focused: presentation, root: rootPresentation,
+                                            supplemental: supplementalRatings),
             kind: rootPresentation.kind, isAnime: rootPresentation.isAnime,
             hidesRatings: hidesRatings
         )

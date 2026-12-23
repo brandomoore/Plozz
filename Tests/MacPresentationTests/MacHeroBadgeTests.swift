@@ -557,6 +557,37 @@ final class MacHeroBadgeTests: XCTestCase {
     }
 
     @MainActor
+    func testDetailInformationRendersConnectedRatingsWithoutRequiringServerScores() throws {
+        let item = MediaItem(id: "film", title: "The Coast", kind: .movie, productionYear: 2025)
+        let scores: [ExternalRating] = [
+            .init(source: .letterboxd, value: 4, scale: .outOfFive),
+            .init(source: .provider, value: 85, scale: .outOfHundred,
+                  providerDisplay: .init(sourceID: "mdblist", name: "MDBList", value: "85/100")),
+            .init(source: .imdb, value: 8.2, scale: .outOfTen)
+        ]
+        func render(_ ratings: [ExternalRating], spoilers: SpoilerSettings = .default) throws -> NSBitmapImageRep {
+            let view = MacDetailInformation(item: item, version: nil, spoilers: spoilers)
+                .environment(\.detailInformationRatings, ratings)
+                .frame(width: 560).fixedSize(horizontal: true, vertical: true)
+                .foregroundStyle(ThemePalette.dark.primaryText).background(ThemePalette.dark.backgroundBase)
+                .environment(\.themePalette, .dark).environment(\.colorScheme, .dark)
+                .environment(\.locale, Locale(identifier: "en_US"))
+            let renderer = ImageRenderer(content: view)
+            renderer.scale = 2
+            return NSBitmapImageRep(cgImage: try XCTUnwrap(renderer.cgImage))
+        }
+        let shown = try render(scores)
+        let empty = try render([])
+        XCTAssertGreaterThan(shown.pixelsHigh, empty.pixelsHigh)
+        XCTAssertEqual(try render(scores, spoilers: .init(hideRatingsUntilWatched: true)).pixelsHigh, empty.pixelsHigh)
+        let shot = XCTAttachment(data: try XCTUnwrap(shown.representation(using: .png, properties: [:])),
+                                 uniformTypeIdentifier: "public.png")
+        shot.name = "Connected ratings"
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
+
+    @MainActor
     func testFullInformationPreservesAllScoresAndConcealsUnwatchedTitles() throws {
         var movie = MediaItem(id: "coast", title: "The Coast", kind: .movie, productionYear: 2025)
         movie.overview = "A lighthouse keeper follows a forgotten route across the bay."

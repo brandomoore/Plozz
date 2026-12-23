@@ -853,8 +853,10 @@ No artwork lookup is needed for these fictional previews.
 **Rating sources** selects individual header scores for Movies, TV Shows and Anime.
 Home (including Showcase) and detail headers keep separate profile preferences.
 Existing source switches and priority carry forward, but the numeric limit does not.
-On mobile, **Order** retains native reordering for detail scores. Explicit server
-order still wins. Full title information, spoiler protection and age guidance are independent.
+Connected MDBList scores appear with other detail scores, not in poster menus.
+Choose **Order** on mobile, **Rating order** on TV or the arrows on Mac. Named
+services have separate switches and positions. Explicit server order still wins.
+Spoiler protection and age guidance are independent.
 
 Opening the picker samples recent titles from active sources, not the full catalog.
 Each section starts with a preview of its own enabled sources for the chosen category.

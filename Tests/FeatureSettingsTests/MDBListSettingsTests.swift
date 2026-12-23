@@ -33,6 +33,7 @@ final class MDBListSettingsTests: XCTestCase {
         )
         let scope = "viewer:server"
         let publicKey = service.homeModelKey(scope: scope)
+        XCTAssertTrue(service.detailRatingProviders.isEmpty)
         XCTAssertNotEqual(publicKey, scope)
         var keys: Set<String> = [publicKey]
         for identity in ["first", "second"] {
@@ -42,6 +43,9 @@ final class MDBListSettingsTests: XCTestCase {
             ))
             http.stub(pathSuffix: "/user", json: #"{"username":"viewer"}"#)
             await service.refreshStatus()
+            XCTAssertEqual(service.detailRatingProviders[.init(.provider, service: "trakt")], "Trakt")
+            XCTAssertNil(service.detailRatingProviders[.init(.provider, service: "additional")])
+            service.observedRatingProviders[.init(.provider, service: "additional")] = "Additional"
             let key = service.homeModelKey(scope: scope)
             XCTAssertNotEqual(key, scope)
             XCTAssertTrue(keys.insert(key).inserted)
@@ -51,6 +55,7 @@ final class MDBListSettingsTests: XCTestCase {
         await service.setActiveProfile(namespace: "other")
         XCTAssertTrue(keys.insert(service.homeModelKey(scope: scope)).inserted)
         XCTAssertNil(service.connectionID)
+        XCTAssertTrue(service.detailRatingProviders.isEmpty)
     }
 }
 #endif

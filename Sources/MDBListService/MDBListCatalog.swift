@@ -44,8 +44,9 @@ extension MDBListService {
     ) async throws -> Value {
         guard connectionID == connection, let client, permitsTracking() else { throw CancellationError() }
         let revision = connectionRevision
+        let viewer = trackingViewerScope()
         let validate: @MainActor @Sendable () throws -> Void = { [weak self] in
-            guard let self, self.connectionRevision == revision, self.permitsTracking() else {
+            guard let self, self.connectionRevision == revision, self.permitsTracking(), self.trackingViewerScope() == viewer else {
                 throw CancellationError()
             }
         }

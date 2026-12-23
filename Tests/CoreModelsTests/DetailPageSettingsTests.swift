@@ -127,6 +127,29 @@ final class DetailPageSettingsTests: XCTestCase {
         XCTAssertEqual(settings.headerRatings(from: [first, second], isAnime: false, hidesRatings: false), [second])
     }
 
+    func testOnlineProvidersKeepTheirOwnPositionsAndCategoryChoicesAfterReload() throws {
+        let first = RatingProviderID(.provider, service: "trakt")
+        let second = RatingProviderID(.provider, service: "mdblist")
+        let sample = RatingAvailability().includingOnline([first: "Trakt", second: "MDBList"])
+        XCTAssertTrue(sample.found(first, category: .movies, online: []))
+        var settings = DetailPageSettings()
+        settings.setEnabled(false, provider: first, for: .shows)
+        let order = [first, RatingProviderID(.imdb), second]
+        settings.setProviderOrder(order)
+        let suite = "DetailPageSettingsTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = DetailPageSettingsStore(defaults: defaults, namespace: "viewer")
+        store.save(settings)
+        let restored = store.load()
+        XCTAssertEqual(Array(sample.providers(for: .shows, settings: restored).prefix(3)), order)
+        XCTAssertFalse(restored.isEnabled(first, for: .shows))
+        XCTAssertTrue(restored.isEnabled(first, for: .movies))
+        let preview = RatingAvailability.preview(order, names: sample.names)
+        XCTAssertEqual(restored.headerRatings(from: preview, kind: .episode, isAnime: false, hidesRatings: false)
+            .map(RatingProviderID.init), [.init(.imdb), second])
+    }
+
     func testProviderSelectedRatingsRetainServerOrderAndViewerVisibility() {
         let imdb = ExternalRating(
             source: .imdb, value: 80, scale: .outOfHundred,

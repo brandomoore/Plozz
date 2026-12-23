@@ -93,6 +93,81 @@ final class MDBListListRatingTests: XCTestCase {
         } catch MDBListCatalogError.unconfirmedWrite {}
     }
 
+    func testEpisodeScoresUseOnlyTheRequestedRowAndConvertHundredPointScores() async throws {
+        let http = RecordingHTTPClient()
+        let client = MDBListClient(http: http, accessToken: "fixture")
+        let matrix = """
+        {"ids":{"tmdb":7},"type":"show","ratings":[{"source":"imdb","value":9}],"episode_ratings":{"seasons":[
+          {"season_number":1,"episodes":[{"episode_number":3,"imdb_rating":95}]},
+          {"season_number":2,"episodes":[{"episode_number":1,"imdb_rating":88},
+            {"episode_number":3,"rating":80,"imdb_rating":73,"imdb_votes":42,"tmdb_rating":81,"tmdb_votes":8}]}
+        ]}}
+        """
+        http.stub(pathSuffix: "/tmdb/show/7", json: matrix)
+        http.stub(pathSuffix: "/tmdb/show/7", json: matrix)
+        http.stub(pathSuffix: "/tmdb/show/7", json: """
+        {"id":7,"episode_ratings":{"overall_average":84,"seasons":[]}}
+        """)
+        let scores = try await client.episodeRatings(series: 7, season: 2, episode: 3)
+        XCTAssertEqual(http.sent.first?.queryItems, [.init(name: "append_to_response", value: "episode_ratings")])
+        XCTAssertEqual(scores.prefix(2), [
+            ExternalRating(source: .imdb, value: 7.3, scale: .outOfTen, ratingCount: 42),
+            ExternalRating(source: .tmdb, value: 8.1, scale: .outOfTen, ratingCount: 8)
+        ])
+        XCTAssertEqual(scores.last?.displayName, "MDBList")
+        XCTAssertEqual(scores.last?.displayValue, "80/100")
+        let missing = try await client.episodeRatings(series: 7, season: 2, episode: 2)
+        XCTAssertTrue(missing.isEmpty)
+        let summary = try await client.episodeRatings(series: 7, season: 2, episode: 3)
+        XCTAssertTrue(summary.isEmpty)
+    }
+
+    func testNamedRatingsRemainDistinctAndUseKnownNativeOrNormalizedScales() async throws {
+        let http = RecordingHTTPClient()
+        let client = MDBListClient(http: http, accessToken: "fixture")
+        let item = MediaItem(id: "film", title: "Film", kind: .movie, providerIDs: ["TMDb": "9"])
+        http.stub(pathSuffix: "/tmdb/movie/9", json: """
+        {"ids":{"tmdb":9},"score":86,"score_average":89,"ratings":[
+          {"source":"trakt","value":78},{"source":"rogerebert","value":3,"score":null},
+          {"source":"myanimelist","score":82},{"source":"new_service","score":67},
+          {"source":" TRaKt ","score":89},{"source":"metacriticuser","value":null}]}
+        """)
+        let scores = try await client.sourceRatings(for: XCTUnwrap(MDBListTitleIdentity(item)))
+        XCTAssertEqual(scores.map(\.displayName), ["Trakt", "RogerEbert.com", "MyAnimeList", "new_service", "MDBList", "MDBList Average"])
+        XCTAssertEqual(scores.map(\.displayValue), ["78/100", "75/100", "82/100", "67/100", "86/100", "89/100"])
+        var settings = DetailPageSettings()
+        settings.setEnabled(false, provider: .init(scores[0]), for: .movies)
+        settings.setProviderOrder([.init(scores[3]), .init(.imdb), .init(scores[2])])
+        let visibility = MDBListRatingVisibility(item: item, settings: settings, spoilers: .default)
+        let existing = ExternalRating(source: .imdb, value: 8, scale: .outOfTen)
+        let full = visibility.informationScores(scores, existing: [existing])
+        XCTAssertEqual(full?.map(\.id), ["new_service", "imdb", "myanimelist", "mdblist", "rogerebert", "score_average"])
+    }
+
+    func testMediaInfoUsesNestedTMDbIDAndNormalizesProviderScores() async throws {
+        let http = RecordingHTTPClient()
+        let client = MDBListClient(http: http, accessToken: "fixture")
+        let title = try XCTUnwrap(MDBListTitleIdentity(MediaItem(
+            id: "film", title: "Film", kind: .movie, providerIDs: ["TMDb": "9"]
+        )))
+        http.stub(pathSuffix: "/tmdb/movie/9", json: """
+        {"ids":{"tmdb":9,"mdblist":"abc"},"type":"movie","ratings":[{"source":"other","value":"A+"},
+         {"source":"imdb","value":7.3,"votes":110},{"source":"tmdb","value":76,"score":76},
+         {"source":"letterboxd","value":8,"score":80}]}
+        """)
+        http.stub(pathSuffix: "/tmdb/movie/9", json: #"{"id":9,"ids":{"tmdb":10},"ratings":[]}"#)
+        let scores = try await client.sourceRatings(for: title)
+        XCTAssertEqual(scores, [
+            ExternalRating(source: .imdb, value: 7.3, scale: .outOfTen, ratingCount: 110),
+            ExternalRating(source: .tmdb, value: 7.6, scale: .outOfTen),
+            ExternalRating(source: .letterboxd, value: 4, scale: .outOfFive)
+        ])
+        do {
+            _ = try await client.sourceRatings(for: title)
+            XCTFail("Conflicting identity")
+        } catch MDBListCatalogError.missingTitle {}
+    }
+
     func testUnknownStateDoesNotMeanUnratedAndProviderScoresKeepTheirScales() async throws {
         let http = RecordingHTTPClient()
         let client = MDBListClient(http: http, accessToken: "fixture")

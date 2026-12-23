@@ -2695,7 +2695,7 @@ struct MacTitleActions: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .mdbListTitleActions(service: session.switchingProfile || session.offlineMode ? nil : session.library?.activeMDBList)
+            .environment(\.mdbListService, session.switchingProfile || session.offlineMode ? nil : session.library?.activeMDBList)
             .environment(session.viewer?.detailPage)
             .environment(session.viewer?.spoilers)
     }

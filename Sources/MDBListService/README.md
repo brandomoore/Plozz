@@ -71,12 +71,18 @@ Home keeps up to 128 API pages in memory per connection for 12 hours.
 **Trackers → MDBList → Refresh lists** expires both caches and requests a Home
 reload. A network outage can reuse an expired page; denied or missing lists cannot.
 
-Title actions require an unambiguous, item-level TMDb ID. Personal ratings
-use half steps from 1 to 10 for movies, shows and individual episodes. Movies
-and shows can also display attributed aggregate scores on request, respecting
-the profile's rating visibility, spoiler protection, source order and per-category selections.
-These scores never replace server metadata. Rating and Watchlist changes from
-the title's MDBList menu require a live connection.
+With a connected account and an unambiguous item-level TMDb ID, detail pages
+show a star for rating movies, shows and single episodes in half steps from
+1 to 10. The same control retains direct Watchlist actions for movies and shows.
+Attributed scores, MDBList's blended score and its unadjusted average (when
+different) fill gaps in the header and the Ratings section without replacing
+server scores. They follow the profile's spoiler protection, source order and
+visibility under **Movie & show details**.
+Server-curated ratings stay authoritative. Named services share the same
+identity across the server cache and direct responses.
+Episode scores require verified TMDb numbering and MDBList's per-episode
+breakdown (Supporters only). A show average never stands in for an episode.
+The personal rating uses the episode's own ID and doesn't require that breakdown.
 
 ## Tracking and history
 

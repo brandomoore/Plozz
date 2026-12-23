@@ -71,6 +71,20 @@ package final class MDBListCatalogOperation {
         running = false
         failure = nil
     }
+
+    var failureMessage: LocalizedStringResource? {
+        guard let failure else { return nil }
+        guard let error = failure as? MDBListCatalogError else {
+            return (failure as? AppError ?? .invalidResponse).userMessage
+        }
+        switch error {
+        case .invalidLink: return "Use a public list link like https://mdblist.com/lists/username/list-name."
+        case .privateList: return "Choose private lists from My Lists instead."
+        case .missingTitle: return "MDBList couldn’t match this title."
+        case .unconfirmedWrite: return "MDBList didn’t confirm the change. Refresh before trying again."
+        case .invalidPage, .invalidRating: return "Refresh to get the latest MDBList data."
+        }
+    }
 }
 
 package struct MDBListCatalogStatus: View {
@@ -79,24 +93,7 @@ package struct MDBListCatalogStatus: View {
 
     package var body: some View {
         if operation.running { ProgressView() }
-        if let failure = operation.failure {
-            if let error = failure as? MDBListCatalogError {
-                switch error {
-                case .invalidLink:
-                    Text("Use a public list link like https://mdblist.com/lists/username/list-name.")
-                case .privateList:
-                    Text("Choose private lists from My Lists instead.")
-                case .missingTitle:
-                    Text("MDBList couldn’t match this title.")
-                case .unconfirmedWrite:
-                    Text("MDBList didn’t confirm the change. Refresh before trying again.")
-                case .invalidPage, .invalidRating:
-                    Text("Refresh to get the latest MDBList data.")
-                }
-            } else {
-                Text((failure as? AppError ?? .invalidResponse).userMessage)
-            }
-        }
+        if let failure = operation.failureMessage { Text(failure) }
     }
 }
 #endif

@@ -20,6 +20,7 @@ public final class MDBListService: TrackerHistorySyncReading {
     public private(set) var codeLifetime: TimeInterval = 300
     public private(set) var verificationURLComplete: URL?
     public private(set) var connectionRevision: UInt64 = 0
+    package var observedRatingProviders: [RatingProviderID: String] = [:]
     @ObservationIgnored public var onConnectionChanged: (@MainActor @Sendable () -> Void)?
     @ObservationIgnored public var onHistorySyncDisconnect: (@MainActor () throws -> Void)?
     @ObservationIgnored public var makeHistoryExport: (@MainActor () throws -> TrackerHistoryExportSession<MDBListHistoryExportTarget>)?
@@ -341,6 +342,7 @@ public final class MDBListService: TrackerHistorySyncReading {
                 await self?.reject(token, version: clientVersion)
             }
             connection = Connection(identity: identity, id: connectionID(for: identity), client: client)
+            observedRatingProviders = [:]
             watchlistCache = nil
             connectionRevision &+= 1
         }
@@ -425,6 +427,7 @@ public final class MDBListService: TrackerHistorySyncReading {
         connectTask?.cancel()
         connectTask = nil
         connection = nil
+        observedRatingProviders = [:]
         verificationURLComplete = nil
         watchlistCache = nil
         connectionRevision &+= 1

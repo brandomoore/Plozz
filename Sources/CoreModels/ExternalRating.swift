@@ -11,7 +11,7 @@ public enum RatingSource: String, Codable, Sendable, Hashable, CaseIterable {
     case rottenTomatoesAudience
     /// Metacritic Metascore (0–100).
     case metacritic
-    /// Server-supplied Letterboxd average rating (0–5).
+    /// Letterboxd average rating (0–5).
     case letterboxd
     /// AniList weighted community score (0–100), shown as a percentage. The rating
     /// that actually matters for anime — sourced keyless from the AniList API.
@@ -212,6 +212,67 @@ public enum RatingScale: String, Codable, Sendable, Hashable {
     }
 }
 
+/// Shared source identities for direct ratings and server-supplied rating caches.
+package struct RatingServiceSource {
+    package let family: String
+    package let source: RatingSource
+    package let name: String
+
+    package init(_ key: String) {
+        switch key {
+        case "whatson_imdb", "simkl_imdb": family = "imdb"
+        case "whatson_tmdb": family = "tmdb"
+        case "whatson_trakt": family = "trakt"
+        case "whatson_tomatoes": family = "tomatoes"
+        case "whatson_popcorn", "audience": family = "popcorn"
+        case "whatson_metacritic": family = "metacritic"
+        case "metacriticus", "whatson_metacriticuser": family = "metacriticuser"
+        case "whatson_letterboxd": family = "letterboxd"
+        case "simkl_mal", "mal": family = "myanimelist"
+        case "score": family = "mdblist"
+        default: family = key
+        }
+        switch family {
+        case "tomatoes": source = .rottenTomatoes
+        case "popcorn": source = .rottenTomatoesAudience
+        default: source = RatingSource(rawValue: family) ?? .provider
+        }
+        name = Self.name(for: key, family: family, source: source)
+    }
+
+    private static func name(for key: String, family: String, source: RatingSource) -> String { // l10n:content — rating-service names
+        let name: String
+        switch family {
+        case "trakt": name = "Trakt"
+        case "metacriticuser": name = "Metacritic User"
+        case "senscritique": name = "SensCritique"
+        case "betaseries": name = "BetaSeries"
+        case "myanimelist": name = "MyAnimeList"
+        case "tvmaze": name = "TVmaze"
+        case "mdblist": name = "MDBList"
+        case "score_average": name = "MDBList Average"
+        case "simkl": name = "Simkl"
+        case "whatson": name = "WhatsOn"
+        case "allocine_critics": name = "AlloCine Critics"
+        case "allocine_users": name = "AlloCine Users"
+        case "rogerebert": name = "RogerEbert.com"
+        default: name = source == .provider ? key : source.displayName
+        }
+        if key.hasPrefix("whatson_") { return "\(name) (WhatsOn)" }
+        if key.hasPrefix("simkl_") { return "\(name) (Simkl)" }
+        return name
+    }
+
+    package var scale: RatingScale {
+        switch source {
+        case .imdb, .tmdb: .outOfTen
+        case .rottenTomatoes, .rottenTomatoesAudience, .anilist: .percent
+        case .letterboxd: .outOfFive
+        default: .outOfHundred
+        }
+    }
+}
+
 /// A single rating from an external/critical source, in its native scale.
 ///
 /// Stored in the source's own units (so `displayValue` looks familiar) with a
@@ -221,9 +282,9 @@ public struct ExternalRating: Codable, Hashable, Sendable, Identifiable {
         public var sourceID: String
         public var name: String
         public var value: String
-        public var order: Int
+        public var order: Int?
 
-        public init(sourceID: String, name: String, value: String, order: Int) {
+        public init(sourceID: String, name: String, value: String, order: Int? = nil) {
             self.sourceID = sourceID
             self.name = name
             self.value = value

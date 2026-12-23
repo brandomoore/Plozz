@@ -13,6 +13,7 @@ import PlaybackSelectionKit
 import SeerService
 import SharedRendering
 import SwiftUI
+import TrackerSettingsUI
 import UniformTypeIdentifiers
 
 struct MacProfilePicker: View {
@@ -1799,6 +1800,7 @@ private struct MacHeroPull: ViewModifier {
 }
 
 struct MacHero: View {
+    @Environment(\.supplementalRatings) private var supplementalRatings
     let item: MediaItem
     let detail: Bool
     var detailWidth: CGFloat = .infinity
@@ -1836,7 +1838,8 @@ struct MacHero: View {
         let textSize = detail ? preferences.textSize : hero.textSize
         let hidesRatings = detail ? spoilers.shouldHideRatings(for: item) : !hero.shouldShowRatings(for: item, spoilerSettings: spoilers)
         let ratings = preferences.headerRatings(
-            from: item.ratings, kind: item.kind, isAnime: item.isAnimeForPresentation,
+            from: detail && !supplementalRatings.isEmpty ? supplementalRatings.mergedWithAuthoritative(item.ratings) : item.ratings,
+            kind: item.kind, isAnime: item.isAnimeForPresentation,
             hidesRatings: hidesRatings
         )
         Color.clear
@@ -3752,7 +3755,7 @@ struct MacDetailActions: View {
     @State private var editing: StreamingQuality?
     @State private var download: MacDownloadRequest?
     @Environment(MacSession.self) private var session
-    @Environment(\.mediaTitleActions) private var titleActions
+    @Environment(\.personalRatingMenu) private var personalRatingMenu
 
     var body: some View {
         let canPlay = item.locallyValidatedPlayableSource && !item.opensExternalSource && !item.isMetadataOnlyEpisode
@@ -3795,9 +3798,11 @@ struct MacDetailActions: View {
         }
         let players = video && [.jellyfin, .emby, .plex].contains(library.provider.kind)
             ? MacExternalPlayer.playWithOptions(session.externalPlayer.settings) : []
-        let titleAction = session.titleAction(for: item, provider: titleActions)
+        if let personalRatingMenu {
+            personalRatingMenu.menuStyle(.button).modifier(MacHeroButton(.secondary))
+        }
         let hasPlaybackOptions = video && (!players.isEmpty || versions.count > 1 || checksVersions || support != nil || (item.resumePosition ?? 0) > 0)
-        if hasPlaybackOptions || titleAction != nil {
+        if hasPlaybackOptions {
             Menu {
                 MacExternalPlayerActions(players: players) { player in
                     session.play(item.requestingExternalPlayer(player), version: versions.first { $0.id == versionID },
@@ -3840,9 +3845,6 @@ struct MacDetailActions: View {
                 }
                 MacDownloadMenuAction(item: item, version: downloadVersion, request: $download) { [session, library, item] in
                     session.library?.source(item.sourceAccountID) === library
-                }
-                if let titleAction {
-                    Button(action: titleAction.perform) { Label(titleAction.title, systemImage: titleAction.symbol) }
                 }
             } label: {
                 Image(systemName: "ellipsis").frame(width: 14, height: 14)
@@ -4076,6 +4078,12 @@ struct MacDetail: View {
                 if let failure { Text(failure).padding(.horizontal, Self.pageInset) }
                 else if resolved == nil { ProgressView().frame(maxWidth: .infinity) }
             }.padding(.bottom, 28)
+        }
+        .mdbListDetailRatings(for: subject, spoilers: session.spoilers, settings: library.viewer.detailPage.settings) {
+            guard let subject, let root = session.library, !session.switchingProfile, !session.offlineMode,
+                  session.authorizesLinks(to: root), root.source(subject.sourceAccountID) === library,
+                  library.authorized else { return false }
+            return root.discoveryScope.allows(accountID: library.account.id, libraryID: subject.libraryID)
         }
         .toolbar {
             if let subject, subject.kind != .series, let root = session.library,
