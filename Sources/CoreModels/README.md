@@ -711,7 +711,10 @@ persisted values are logged without their contents.
 ## Season request status
 
 Pending and processing seasons share the Requested label and clock icon and
-count together in summaries. An approved request awaiting a known future
+count together in summaries. Only confirmed pending requests add “Awaiting
+Approval”, never a local submission awaiting its first refresh. A summary
+adds the qualifier only when all active seasons need approval.
+An approved request awaiting a known future
 premiere uses Requested · Unreleased and a calendar. `SeasonRequestPresentation`
 and per-season statuses share the calendar-day policy, independent of the release
 badge. Pending approval, missing dates, release-day/past premieres, failures,

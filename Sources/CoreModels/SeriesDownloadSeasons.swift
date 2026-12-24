@@ -39,6 +39,11 @@ public struct SeriesDownloadSeason: Identifiable, Equatable, Sendable {
             return hasLibraryContent ? "In Library" : "Available on Server"
         }
         if requestState.coverageStatus == .partiallyAvailable {
+            if requestState.isAwaitingApproval {
+                return hasLibraryContent
+                    ? "Partially in Library · Requested · Awaiting Approval"
+                    : "Partially Available on Server · Requested · Awaiting Approval"
+            }
             switch requestState.effectiveRequestStatus {
             case .pending, .processing:
                 return hasLibraryContent

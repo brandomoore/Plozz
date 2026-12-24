@@ -485,7 +485,7 @@ struct PlozziOSHeroRequestButton: View {
                             ?? Text(request.requestTitle)
                     )
                 }
-            case .requested, .awaitingRelease:
+            case .requested, .awaitingApproval, .awaitingRelease:
                 statusPill {
                     Label(request.cta.requestStatusTitle, systemImage: request.cta.requestStatusSystemImage)
                 }

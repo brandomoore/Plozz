@@ -84,7 +84,7 @@ final class SeriesDownloadSeasonsTests: XCTestCase {
         XCTAssertEqual(after.rows.count, 1)
         XCTAssertTrue(after.rows[0].hasLibraryContent)
         XCTAssertFalse(after.rows[0].canRequest)
-        XCTAssertEqual(english(after.rows[0].statusTitle), "Partially in Library · Requested")
+        XCTAssertEqual(english(after.rows[0].statusTitle), "Partially in Library · Requested · Awaiting Approval")
     }
 
     func testLocalContentNeedsEpisodeCoverageBeforeOfferingMissingRequests() {
@@ -189,7 +189,8 @@ final class SeriesDownloadSeasonsTests: XCTestCase {
     func testPartialLibraryAndServerCoveragePreserveEveryRequestStatus() {
         let cases: [(MediaSeasonRequestStatus?, String, String)] = [
             (nil, "Partially in Library", "Partially Available on Server"),
-            (.pending, "Partially in Library · Requested", "Partially Available on Server · Requested"),
+            (.pending, "Partially in Library · Requested · Awaiting Approval",
+             "Partially Available on Server · Requested · Awaiting Approval"),
             (.processing, "Partially in Library · Requested", "Partially Available on Server · Requested"),
             (.failed, "Partially in Library · Request Failed", "Partially Available on Server · Request Failed"),
             (.declined, "Partially in Library · Request Declined", "Partially Available on Server · Request Declined"),
@@ -228,7 +229,7 @@ final class SeriesDownloadSeasonsTests: XCTestCase {
             ])
         )
         XCTAssertEqual(list.rows.map { english($0.statusTitle) }, [
-            "Missing", "Requested", "Requested", "Request Failed", "Request Declined"
+            "Missing", "Requested · Awaiting Approval", "Requested", "Request Failed", "Request Declined"
         ])
         XCTAssertEqual(list.requestableSeasonNumbers, [1])
         XCTAssertEqual(list.rows[1].statusSystemImage, "clock")

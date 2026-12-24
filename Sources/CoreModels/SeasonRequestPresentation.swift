@@ -7,6 +7,7 @@ public struct SeasonRequestPresentation: Equatable, Sendable {
     public let detail: LocalizedStringResource?
     public let hasActiveRequests: Bool
     public let allActiveRequestsAwaitRelease: Bool
+    public let allActiveRequestsAwaitApproval: Bool
     public let hasFailures: Bool
     public let allSeasonsAvailable: Bool
     public let requestAllTitle: LocalizedStringResource
@@ -36,6 +37,7 @@ public struct SeasonRequestPresentation: Equatable, Sendable {
 
         hasActiveRequests = activeCount > 0
         allActiveRequestsAwaitRelease = activeCount > 0 && awaitingRelease.count == activeCount
+        allActiveRequestsAwaitApproval = !active.isEmpty && active.allSatisfy(\.isAwaitingApproval)
         hasFailures = !failures.isEmpty || !declined.isEmpty
         requestAllTitle = "Request All Missing (\(requestableCount))"
 
@@ -72,6 +74,13 @@ public struct SeasonRequestPresentation: Equatable, Sendable {
                     title = "\(activeCount) Seasons Requested · Unreleased"
                 }
                 systemImage = "calendar"
+            } else if allActiveRequestsAwaitApproval {
+                if activeCount == 1, let season = active.first {
+                    title = "S\(season.number) Requested · Awaiting Approval"
+                } else {
+                    title = "\(activeCount) Seasons Requested · Awaiting Approval"
+                }
+                systemImage = HeroCTA.awaitingApproval.requestStatusSystemImage
             } else {
                 if activeCount == 1, let season = active.first {
                     title = "S\(season.number) Requested"
