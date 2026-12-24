@@ -172,7 +172,11 @@ public extension MediaSourceMetadata {
             // Only explicit compatibility facts establish a base layer, not
             // the Dolby Vision profile number or its PQ transfer function.
             let compatibility = rangeType.isEmpty ? range : rangeType
-            if compatibility.contains("HDR10PLUS") {
+            // HDR10+ the file's own probe found. It is metadata on a PQ picture, so an HLG
+            // or SDR base keeps its own label.
+            let probedHDR10Plus = video.carriesHDR10PlusMetadata == true
+                && !compatibility.contains("HLG") && !compatibility.contains("SDR")
+            if compatibility.contains("HDR10PLUS") || probedHDR10Plus {
                 badges.append(MediaBadge("HDR10+", style: .hdr))
             } else if compatibility.contains("HDR10") {
                 badges.append(MediaBadge("HDR10", style: .hdr))

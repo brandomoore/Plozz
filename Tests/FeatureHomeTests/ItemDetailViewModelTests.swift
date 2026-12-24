@@ -2977,6 +2977,40 @@ final class ItemDetailViewModelTests: XCTestCase {
         vm.suspendEnrichment()
     }
 
+    func testShareProbeAddsHDR10PlusToADolbyVisionBadgeAndKeepsItForTheSameRevision() async {
+        let fresh = MediaItem(
+            id: "share-dv-plus", title: "Share DV", kind: .movie,
+            mediaInfo: .init(
+                sourceRevision: "share-r1",
+                video: .init(codec: "hevc", width: 3840, height: 2160, videoRangeType: "DOVI"),
+                audio: .init(codec: "eac3", channels: 6)),
+            versions: [.init(id: "movie.mkv", videoRange: "DOVI")])
+        let provider = FakeMediaProvider(allItems: [fresh], kind: .mediaShare)
+        provider.supplementalFactsByItem[fresh.id] = .init(
+            videoRangeType: "DOVI", carriesHDR10PlusMetadata: true)
+        let vm = ItemDetailViewModel(
+            provider: provider, itemID: fresh.id,
+            onlineTrailerResolver: { _ in [] }, playableVideoIDResolver: { _ in nil },
+            trailerCache: TrailerResolutionCache())
+        await vm.load()
+        await waitUntil { vm.state.value?.item.mediaInfo?.video?.carriesHDR10PlusMetadata == true }
+        XCTAssertEqual(vm.state.value?.item.mediaInfo?.video?.videoRangeType, "DOVI")
+        XCTAssertEqual(vm.state.value?.item.versions.first?.videoRange, "DOVI")
+        vm.suspendEnrichment()
+
+        var cached = fresh
+        cached.mediaInfo?.video?.carriesHDR10PlusMetadata = true
+        let refreshed = ItemDetailViewModel(
+            provider: FakeMediaProvider(allItems: [fresh], kind: .mediaShare), itemID: fresh.id,
+            initialItem: cached,
+            onlineTrailerResolver: { _ in [] }, playableVideoIDResolver: { _ in nil },
+            trailerCache: TrailerResolutionCache())
+        await refreshed.load()
+        XCTAssertEqual(refreshed.state.value?.item.mediaInfo?.video?.carriesHDR10PlusMetadata, true)
+        XCTAssertEqual(refreshed.state.value?.item.mediaInfo?.video?.videoRangeType, "DOVI")
+        refreshed.suspendEnrichment()
+    }
+
     func testLateShareProbeCannotEnrichAnotherAccountWithTheSameItemID() async {
         let oldItem = MediaItem(id: "movie", title: "Movie", kind: .movie, sourceAccountID: "old")
         let newItem = MediaItem(

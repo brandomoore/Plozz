@@ -3940,6 +3940,9 @@ public final class ItemDetailViewModel {
         } else if SourceDynamicRange.providerHint(from: cached.mediaInfo) == .hdr10Plus {
             result = result.confirmingHDR10Plus()
         }
+        if cached.mediaInfo?.video?.carriesHDR10PlusMetadata == true {
+            result = result.applyingSupplementalStreamFacts(.init(carriesHDR10PlusMetadata: true))
+        }
         return result
     }
 

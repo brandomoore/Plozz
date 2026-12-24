@@ -244,6 +244,79 @@ final class MediaBadgesTests: XCTestCase {
         XCTAssertTrue(meta.dynamicRangeBadges.isEmpty)
     }
 
+    func testProbedHDR10PlusOnDolbyVisionChangesOnlyTheLabel() throws {
+        let probe = ProbedStreamFacts(videoRangeType: "DOVI", carriesHDR10PlusMetadata: true)
+        let withoutHDR10Plus = ProbedStreamFacts(videoRangeType: "DOVI")
+        for video in [
+            MediaSourceMetadata.VideoStream(videoRangeType: "DOVI", dolbyVisionProfile: 5),
+            .init(videoRange: "HDR", videoRangeType: "DOVI", dolbyVisionProfile: 7),
+            .init(videoRangeType: "DOVIWithEL", dolbyVisionProfile: 7),
+            .init(videoRangeType: "DOVIWithHDR10", colorTransfer: "smpte2084", dolbyVisionProfile: 8),
+            .init(videoRangeType: "DOVIWithHDR10"),
+            .init(dolbyVisionProfile: 8)
+        ] {
+            let source = MediaSourceMetadata(video: video)
+            let labelled = probe.applying(to: source)
+            let name = "\(video.videoRangeType ?? "-") P\(video.dolbyVisionProfile ?? 0)"
+            XCTAssertEqual(labelled.dynamicRangeBadges.map(\.label), ["Dolby Vision", "HDR10+"], name)
+            XCTAssertEqual(labelled.technicalBadges.first?.accessibilityText, "Dolby Vision HDR10+", name)
+            // Without the label fact the metadata is exactly what the same probe gave before,
+            // so routing, direct-play and capability checks see no difference.
+            var stripped = labelled
+            stripped.video?.carriesHDR10PlusMetadata = nil
+            XCTAssertEqual(stripped, withoutHDR10Plus.applying(to: source), name)
+            XCTAssertEqual(labelled.video?.videoRange, video.videoRange, name)
+            XCTAssertEqual(labelled.video?.videoRangeType, video.videoRangeType, name)
+            XCTAssertEqual(labelled.video?.dolbyVisionProfile, video.dolbyVisionProfile, name)
+            XCTAssertEqual(SourceDynamicRange.providerHint(from: labelled), .dolbyVision, name)
+            XCTAssertEqual(
+                EffectiveDynamicRange.native(metadata: labelled),
+                .native(metadata: withoutHDR10Plus.applying(to: source)), name)
+            XCTAssertEqual(
+                SupplementalStreamProbeRequirements.missingNetworkFileFacts(in: labelled),
+                .missingNetworkFileFacts(in: withoutHDR10Plus.applying(to: source)), name)
+        }
+    }
+
+    func testProbedHDR10PlusNeedsDolbyVisionAndAPQPicture() {
+        let probe = ProbedStreamFacts(carriesHDR10PlusMetadata: true)
+        for (type, labels) in [
+            ("DOVIWithHLG", ["Dolby Vision", "HLG"]), ("DOVIWithSDR", ["Dolby Vision"]),
+            ("HDR10", ["HDR10"]), ("SDR", ["SDR"])
+        ] {
+            let source = MediaSourceMetadata(video: .init(videoRangeType: type))
+            XCTAssertEqual(probe.applying(to: source).dynamicRangeBadges.map(\.label), labels, type)
+        }
+        let audioOnly = MediaSourceMetadata(audio: .init(codec: "aac"))
+        XCTAssertEqual(probe.applying(to: audioOnly), audioOnly)
+        let dolbyVision = MediaSourceMetadata(video: .init(videoRangeType: "DOVI"))
+        XCTAssertEqual(
+            ProbedStreamFacts(videoRangeType: "DOVI").applying(to: dolbyVision).dynamicRangeBadges.map(\.label),
+            ["Dolby Vision"])
+    }
+
+    func testProbedHDR10PlusReachesTheSelectedVersionAndOlderMetadataStillDecodes() throws {
+        let item = MediaItem(
+            id: "dv", title: "DV", kind: .movie,
+            versions: [.init(id: "movie.mkv", videoRange: "DOVI"), .init(id: "other.mkv", videoRange: "DOVI")])
+        let enriched = item.applyingSupplementalStreamFacts(
+            .init(videoRangeType: "DOVI", carriesHDR10PlusMetadata: true))
+        XCTAssertEqual(enriched.versions.map(\.videoRange), ["DOVI", "DOVI"])
+        XCTAssertEqual(enriched.versions[0].technicalBadges.first?.detail, "HDR10+")
+        XCTAssertNil(enriched.versions[1].technicalBadges.first?.detail)
+
+        let old = Data(#"{"videoRangeType":"DOVIWithHDR10","dolbyVisionProfile":8}"#.utf8)
+        let decoded = try JSONDecoder().decode(MediaSourceMetadata.VideoStream.self, from: old)
+        XCTAssertNil(decoded.carriesHDR10PlusMetadata)
+        XCTAssertEqual(decoded, .init(videoRangeType: "DOVIWithHDR10", dolbyVisionProfile: 8))
+        var labelled = decoded
+        labelled.carriesHDR10PlusMetadata = true
+        XCTAssertEqual(
+            try JSONDecoder().decode(
+                MediaSourceMetadata.VideoStream.self, from: JSONEncoder().encode(labelled)),
+            labelled)
+    }
+
     // MARK: Audio
 
     func testAudioCodecAliasesAndExplicitSpatialProfiles() {
