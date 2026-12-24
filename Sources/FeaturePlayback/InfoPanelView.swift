@@ -62,14 +62,8 @@ struct InfoPanelView: View {
     /// The technical badges have taken a line of their own (see `fittedMetaRow`).
     @State private var metaStacked = false
 
-    /// The landscape touch band is short, so its synopsis gives up a line to a stacked
-    /// badge row. The TV card has room for both.
     private var overviewLineLimit: Int {
-        #if os(iOS)
-        metaStacked && !model.infoCard.isTranscoding ? metrics.overviewLineLimit - 1 : metrics.overviewLineLimit
-        #else
-        metrics.overviewLineLimit
-        #endif
+        metrics.synopsisLineLimit(badgesStacked: metaStacked, isTranscoding: model.infoCard.isTranscoding)
     }
 
     private var badgePalette: ThemePalette {
@@ -328,8 +322,8 @@ struct InfoPanelView: View {
     ///
     /// The meta line shares a narrow column with the still and the action buttons, so
     /// the chips for a 4K Dolby Vision Atmos file do not fit next to it. They take a
-    /// line of their own first, then lose the lowest ranked badge one at a time
-    /// (`InfoBadgeFit`), and only then the release date and the badges as a whole.
+    /// line of their own first, then lose the channel layouts and the lowest ranked
+    /// badges (`InfoBadgeFit`), and only then the release date and the badges as a whole.
     @ViewBuilder
     private var fittedMetaRow: some View {
         let fit = InfoBadgeFit(model.infoCard.badges)
@@ -339,15 +333,13 @@ struct InfoPanelView: View {
                 plainMetaRow(includingRelease: false)
             }
         } else {
-            let keep = fit.stackedKeepCounts
+            let rows = fit.stackedRows
             ViewThatFits(in: .horizontal) {
                 inlineMetaRow
-                stackedMetaRow(badges: fit.keeping(keep[0]), includingRelease: true)
-                stackedMetaRow(badges: fit.keeping(keep[1]), includingRelease: true)
-                stackedMetaRow(badges: fit.keeping(keep[2]), includingRelease: true)
-                stackedMetaRow(badges: fit.keeping(keep[3]), includingRelease: true)
-                stackedMetaRow(badges: fit.keeping(keep[4]), includingRelease: true)
-                stackedMetaRow(badges: fit.keeping(keep[4]), includingRelease: false)
+                ForEach(rows.indices, id: \.self) { index in
+                    stackedMetaRow(badges: rows[index], includingRelease: true)
+                }
+                stackedMetaRow(badges: rows[rows.count - 1], includingRelease: false)
                 plainMetaRow(includingRelease: true)
                 plainMetaRow(includingRelease: false)
             }

@@ -25,13 +25,20 @@ package enum MediaBadgeChipStyle {
         case outlined
     }
 
-    /// Geometry shared by every chip, in points at scale 1.
+    /// Geometry shared by every chip, in points at scale 1. The age rating multiplies it by
+    /// `ratingScale`.
     package enum Metrics {
         #if os(tvOS)
         package static let height: CGFloat = 28
+        /// The age rating is read from across the room on TV, so it is drawn larger there:
+        /// 20 pt text in a 34 pt chip.
+        package static let ratingScale: CGFloat = 34 / 28
         #else
         package static let height: CGFloat = 22
+        package static let ratingScale: CGFloat = 1
         #endif
+        /// The age rating's chip height at scale 1.
+        package static var ratingHeight: CGFloat { height * ratingScale }
         /// Label size relative to the chip height, so a scaled chip stays proportional.
         package static var labelSize: CGFloat { height * 0.59 }
         package static var detailSize: CGFloat { height * 0.53 }
@@ -102,7 +109,7 @@ package enum MediaBadgeChipStyle {
         package var borderWidth: CGFloat
         package var text: RGBA
         /// Laid over the chip behind an attached detail ("7.1", "HDR10"): a deeper well on dark
-        /// surfaces and a lighter one on light surfaces, so the secondary ink keeps its contrast.
+        /// surfaces and a lighter one on light surfaces, so the detail text keeps its contrast.
         package var detailFill: RGBA
 
         /// The effective text colour over `backdrop`.

@@ -4,9 +4,9 @@ import CoreModels
 /// Which technical badges the Info card keeps when they do not all fit.
 ///
 /// The card tries, widest first: the badges beside the meta line, then the badges on
-/// their own line under it (all of them, then one fewer at a time), and only then the
-/// meta line alone. This type owns the order in which badges give way;
-/// `InfoPanelView` owns drawing the rows.
+/// their own line under it (all of them, then one fewer at a time, each step with and
+/// without the channel layouts), and only then the meta line alone. This type owns the
+/// order in which badges give way; `InfoPanelView` owns drawing the rows.
 struct InfoBadgeFit: Equatable {
     let badges: [MediaBadge]
 
@@ -50,6 +50,19 @@ struct InfoBadgeFit: Equatable {
     var stackedKeepCounts: [Int] {
         let n = badges.count
         return [max(n, 1), max(n - 1, 1), max(n - 2, 1), max(n - 3, 1), 1]
+    }
+
+    /// The badges of each stacked row, widest first. Every step is tried with the channel
+    /// layouts and then without them, so "7.1" gives way before a whole badge does.
+    var stackedRows: [[MediaBadge]] {
+        var rows: [[MediaBadge]] = []
+        for count in stackedKeepCounts {
+            let kept = keeping(count)
+            for row in [kept, kept.map(\.withoutChannelLayout)] where row != rows.last {
+                rows.append(row)
+            }
+        }
+        return rows
     }
 }
 #endif

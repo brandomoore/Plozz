@@ -83,7 +83,8 @@ public struct MediaBadgeRow: View {
 
 /// Compact capability marks that grow with the subheadline metadata beside them.
 public struct MetadataMediaBadgeChip: View {
-    private let badge: MediaBadge
+    let badge: MediaBadge
+    let drawsChannelLayout: Bool
     private let adjacentSpacing: CGFloat?
     private let abbreviated: Bool
     #if !os(tvOS)
@@ -92,18 +93,25 @@ public struct MetadataMediaBadgeChip: View {
     @Environment(\.mediaBadgeScale) private var containerScale
     @Environment(\.mediaChipTextScale) private var contentScale
 
-    /// - Parameter abbreviated: draw the short names (DV, Atmos) for a one-line row.
-    public init(badge: MediaBadge, adjacentSpacing: CGFloat? = nil, abbreviated: Bool = false) {
+    /// - Parameters:
+    ///   - abbreviated: draw the short names (DV, Atmos) for a one-line row.
+    ///   - drawsChannelLayout: `false` leaves an audio layout such as 7.1 off the chip.
+    ///     VoiceOver still speaks it.
+    public init(
+        badge: MediaBadge, adjacentSpacing: CGFloat? = nil, abbreviated: Bool = false,
+        drawsChannelLayout: Bool = true
+    ) {
         self.badge = badge
         self.adjacentSpacing = adjacentSpacing
         self.abbreviated = abbreviated
+        self.drawsChannelLayout = drawsChannelLayout
     }
 
     public var body: some View {
         MediaBadgeChip(
             badge: badge,
             adjacentSpacing: adjacentSpacing ?? MetadataBadgeSpacing.betweenBadges * containerScale * textScale,
-            abbreviated: abbreviated
+            abbreviated: abbreviated, drawsChannelLayout: drawsChannelLayout
         )
             .environment(\.mediaBadgeScale, containerScale * compactScale)
             .environment(\.metadataTextScale, textScale)
@@ -133,6 +141,7 @@ public struct MediaBadgeChip: View {
     private let badge: MediaBadge
     private let adjacentSpacing: CGFloat?
     private let abbreviated: Bool
+    private let drawsChannelLayout: Bool
     @Environment(\.mediaBadgeScale) private var containerScale
     @Environment(\.mediaChipTextScale) private var textScale
     private var scale: CGFloat { containerScale * textScale }
@@ -141,11 +150,18 @@ public struct MediaBadgeChip: View {
     @Environment(\.settingsRowIsFocused) private var isRowFocused
     @Environment(\.settingsRowFocusForeground) private var rowFocusForeground
 
-    public init(badge: MediaBadge, adjacentSpacing: CGFloat? = nil, abbreviated: Bool = false) {
+    public init(
+        badge: MediaBadge, adjacentSpacing: CGFloat? = nil, abbreviated: Bool = false,
+        drawsChannelLayout: Bool = true
+    ) {
         self.badge = badge
         self.adjacentSpacing = adjacentSpacing
         self.abbreviated = abbreviated
+        self.drawsChannelLayout = drawsChannelLayout
     }
+
+    var drawnBadge: MediaBadge { drawsChannelLayout ? badge : badge.withoutChannelLayout }
+    var spokenLabel: String { badge.accessibilityText }  // l10n:content — format names, never translated
 
     public var body: some View {
         if badge.style != .rating || showsContentRatings {
@@ -155,7 +171,7 @@ public struct MediaBadgeChip: View {
 
     private var visibleBadge: some View {
         MediaFormatBadge(
-            badge: badge, scale: scale, reduceTransparency: reducePanelGlass,
+            badge: drawnBadge, scale: scale, reduceTransparency: reducePanelGlass,
             // Inside a focused settings row the palette ink would vanish against the inverted
             // row, so the chip follows the row's focus foreground like the other text tiers.
             focusInk: isRowFocused ? rowFocusForeground : nil,
@@ -167,7 +183,7 @@ public struct MediaBadgeChip: View {
             value: adjacentSpacing ?? MetadataBadgeSpacing.betweenBadges * scale
         )
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(verbatim: badge.accessibilityText))
+        .accessibilityLabel(Text(verbatim: spokenLabel))
     }
 }
 #endif

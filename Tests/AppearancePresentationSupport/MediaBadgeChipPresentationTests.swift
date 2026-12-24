@@ -89,7 +89,20 @@ final class MediaBadgeChipPresentationTests: XCTestCase {
         )
     }
 
-    func testEveryChipHasTheSameHeightAtEveryScale() {
+    private func chipHeight(_ badge: MediaBadge) -> CGFloat {
+        badge.style == .rating ? Style.Metrics.ratingHeight : Style.Metrics.height
+    }
+
+    func testOnlyTVDrawsTheAgeRatingLarger() {
+        #if os(tvOS)
+        XCTAssertEqual(Style.Metrics.ratingHeight, 34, accuracy: 0.01)
+        XCTAssertEqual(Style.Metrics.labelSize * Style.Metrics.ratingScale, 20, accuracy: 0.1)
+        #else
+        XCTAssertEqual(Style.Metrics.ratingHeight, Style.Metrics.height)
+        #endif
+    }
+
+    func testEveryFormatChipHasTheSameHeightAtEveryScale() {
         for palette in [ThemePalette.dark, .pureBlack, .light] {
             for scale: CGFloat in [0.75, 1, 1.5] {
                 let heights = board.map { badge in
@@ -98,7 +111,7 @@ final class MediaBadgeChipPresentationTests: XCTestCase {
                         .environment(\.mediaBadgeScale, scale)).height
                 }
                 for (badge, height) in zip(board, heights) {
-                    XCTAssertEqual(height, Style.Metrics.height * scale, accuracy: 0.5,
+                    XCTAssertEqual(height, chipHeight(badge) * scale, accuracy: 0.5,
                                    "\(badge.label) @\(scale)")
                 }
             }
@@ -112,14 +125,14 @@ final class MediaBadgeChipPresentationTests: XCTestCase {
                     .environment(\.themePalette, surface))
                 renderer.scale = 1
                 let image = try XCTUnwrap(renderer.uiImage?.cgImage)
-                XCTAssertEqual(CGFloat(image.height), Style.Metrics.height, badge.label)
+                XCTAssertEqual(CGFloat(image.height), chipHeight(badge), accuracy: 0.5, badge.label)
             }
         }
     }
 
     func testCompactChipsAlsoShareOneHeightAcrossDynamicType() {
         for textSize in [DynamicTypeSize.xSmall, .large, .xxxLarge] {
-            let heights = board.map {
+            let heights = board.filter { $0.style != .rating }.map {
                 size(of: MetadataMediaBadgeChip(badge: $0).environment(\.dynamicTypeSize, textSize)).height
             }
             XCTAssertEqual(Set(heights.map { ($0 * 10).rounded() }).count, 1, "\(textSize): \(heights)")
@@ -213,9 +226,13 @@ final class MediaBadgeChipPresentationTests: XCTestCase {
                 let renderer = ImageRenderer(content: content)
                 renderer.scale = 1
                 let image = try XCTUnwrap(renderer.uiImage)
-                // The renderer rounds the canvas up to whole points; the chip is never cut off.
+                // The renderer snaps the chip's paddings, text and symbol to whole points, so the
+                // canvas can be a little wider than the measured size; the chip is never cut off.
                 XCTAssertGreaterThanOrEqual(image.size.width, natural.width - 0.5, badge.label)
-                XCTAssertLessThanOrEqual(image.size.width, natural.width + 2, badge.label)
+                // A rating with a warning draws its symbol as a second view, which snaps separately
+                // and adds up to one more point.
+                let slack: CGFloat = ContentRatingPresentation(badge.label).hasWarning ? 3 : 2
+                XCTAssertLessThanOrEqual(image.size.width, natural.width + slack, badge.label)
                 XCTAssertEqual(image.size.height, natural.height, accuracy: 1, badge.label)
             }
         }

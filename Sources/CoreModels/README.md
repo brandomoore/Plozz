@@ -349,8 +349,7 @@ version order and playback negotiation are independent of this recommendation.
 
 Technical badges use the same stream classifier for detail heroes, version
 pickers, and cached share facts. Confirmed Dolby Vision compatibility is one
-badge (`DV HDR10+`, `DV HDR10`, or `DV HLG`), with the full format names retained
-for accessibility. Missing or unrecognized range metadata is not evidence of
+badge (`Dolby Vision HDR10+`, `HDR10` or `HLG`). Missing or unrecognized range metadata is not evidence of
 SDR. A profile number alone never establishes a compatible Dolby Vision base
 layer. Resolution uses effective dimensions, including cropped 4K and 8K.
 Audio keeps the selected track's carrier codec, spatial format, and channel

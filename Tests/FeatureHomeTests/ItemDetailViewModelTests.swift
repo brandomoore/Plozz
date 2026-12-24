@@ -5334,8 +5334,7 @@ final class ItemDetailViewModelTests: XCTestCase {
         }
         XCTAssertNil(lateEpisode.mediaInfo, "Enrichment must not rewrite the visible rail")
         let hero = vm.episodeWithEnrichedBadges(lateEpisode)
-        // The hero row names the picture facts; a bare channel layout is not shown there.
-        XCTAssertEqual(Set(hero.technicalBadges.map(\.label)), ["1080p", "SDR"])
+        XCTAssertEqual(Set(hero.technicalBadges.map(\.label)), ["1080p", "SDR", "5.1"])
         XCTAssertEqual(hero.versions.map(\.id), ["file42"])
         XCTAssertEqual(hero.resumePosition, 600, "Cached file facts must not restore old watch state")
         XCTAssertEqual(hero.sourceAccountID, "silo")

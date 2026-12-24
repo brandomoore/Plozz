@@ -12,7 +12,8 @@ public extension EnvironmentValues {
     }
 }
 
-/// One line at every width; formats yield individually before lower-priority ratings.
+/// One line at every width; channel layouts yield first, then formats individually, before
+/// lower-priority ratings.
 /// Only an overflowing row opens a disclosure; fully visible metadata is static.
 public struct DetailHeaderMetadataRow: View {
     private let ratings: [ExternalRating]
@@ -20,6 +21,7 @@ public struct DetailHeaderMetadataRow: View {
     private let familyGuidanceAge: Double?
     @State private var showsDetails = false
     @Environment(\.metadataTextScale) private var textScale
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ScaledMetric(relativeTo: .caption) private var chevronFontSize: CGFloat = 12
 
     public init(ratings: [ExternalRating], badges: [MediaBadge], familyGuidanceAge: Double? = nil) {
@@ -33,11 +35,18 @@ public struct DetailHeaderMetadataRow: View {
             ViewThatFits(in: .horizontal) {
                 metadataLine(ratingCount: ratings.count, badgeCount: badges.count, showsDisclosure: false)
                     .accessibilityIdentifier("detail-header-metadata-inline")
+                metadataLine(
+                    ratingCount: ratings.count, badgeCount: badges.count, showsDisclosure: false, compact: true
+                )
+                .accessibilityIdentifier("detail-header-metadata-inline")
 
                 Button { showsDetails = true } label: {
                     ViewThatFits(in: .horizontal) {
                         ForEach(previews, id: \.self) { preview in
-                            metadataLine(ratingCount: preview.ratingCount, badgeCount: preview.badgeCount)
+                            metadataLine(
+                                ratingCount: preview.ratingCount, badgeCount: preview.badgeCount,
+                                compact: preview.compact
+                            )
                         }
                         disclosureChevron
                     }
@@ -99,26 +108,43 @@ public struct DetailHeaderMetadataRow: View {
     private struct Preview: Hashable {
         let ratingCount: Int
         let badgeCount: Int
+        let compact: Bool
     }
 
     private var previews: [Preview] {
         // ViewThatFits needs a globally unique identity for every flattened candidate.
         (0...ratings.count).reversed().flatMap { ratingCount in
-            (0...badges.count).reversed().map { badgeCount in
-                Preview(ratingCount: ratingCount, badgeCount: badgeCount)
+            (0...badges.count).reversed().flatMap { badgeCount in
+                [false, true].map { compact in
+                    Preview(ratingCount: ratingCount, badgeCount: badgeCount, compact: compact)
+                }
             }
         }
     }
 
+    static func formatChip(
+        _ badge: MediaBadge, compact: Bool, adjacentSpacing: CGFloat?
+    ) -> MetadataMediaBadgeChip {
+        MetadataMediaBadgeChip(
+            badge: badge, adjacentSpacing: adjacentSpacing, abbreviated: true, drawsChannelLayout: !compact
+        )
+    }
+
+    /// - Parameter compact: the narrower form, which draws no channel layouts and has tighter
+    ///   gaps between formats. VoiceOver still speaks the layouts.
     private func metadataLine(
-        ratingCount: Int, badgeCount: Int, showsDisclosure: Bool = true
+        ratingCount: Int, badgeCount: Int, showsDisclosure: Bool = true, compact: Bool = false
     ) -> some View {
-        WrappingHStackLayout(spacing: 12 * textScale, lineSpacing: 8 * textScale) {
+        let formatGap: CGFloat? = compact
+            ? 8 * textScale * MetadataBadgeSpacing.textScale(for: dynamicTypeSize) : nil
+        return WrappingHStackLayout(spacing: 12 * textScale, lineSpacing: 8 * textScale) {
             if let familyGuidanceAge {
                 FamilyGuidanceAgeBadge(age: familyGuidanceAge)
             }
             ForEach(Array(ratings.prefix(ratingCount))) { RatingBadge(rating: $0) }
-            ForEach(Array(badges.prefix(badgeCount))) { MetadataMediaBadgeChip(badge: $0, abbreviated: true) }
+            ForEach(Array(badges.prefix(badgeCount))) {
+                Self.formatChip($0, compact: compact, adjacentSpacing: formatGap)
+            }
             if showsDisclosure {
                 disclosureChevron.accessibilityHidden(
                     familyGuidanceAge != nil || ratingCount > 0 || badgeCount > 0

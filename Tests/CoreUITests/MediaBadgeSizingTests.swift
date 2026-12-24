@@ -154,6 +154,46 @@ final class MediaBadgeSizingTests: XCTestCase {
         )
     }
 
+    /// A file's facts, from source metadata to the words on the chips and what VoiceOver reads.
+    func testDrawnNamesForCommonAudioAndPictureRanges() {
+        func drawn(_ badges: [MediaBadge]) -> [String] {
+            badges.map { [$0.chipLabel, $0.detail].compactMap { $0 }.joined(separator: " | ") }
+        }
+        func audio(_ codec: String?, _ profile: String? = nil, channels: Int) -> [String] {
+            drawn(MediaSourceMetadata(audio: .init(codec: codec, profile: profile, channels: channels))
+                .technicalBadges)
+        }
+        XCTAssertEqual(audio("truehd", "Atmos", channels: 8), ["TrueHD | 7.1", "Dolby Atmos"])
+        XCTAssertEqual(audio("truehd", channels: 6), ["TrueHD | 5.1"])
+        XCTAssertEqual(audio("eac3", "Atmos", channels: 6), ["DD+ | 5.1", "Dolby Atmos"])
+        XCTAssertEqual(audio("eac3", channels: 6), ["DD+ | 5.1"])
+        XCTAssertEqual(audio("ac3", channels: 6), ["DD | 5.1"])
+        XCTAssertEqual(audio("dts", "DTS-HD MA + DTS:X", channels: 8), ["DTS-HD | 7.1", "DTS:X"])
+        XCTAssertEqual(audio("dts", "DTS-HD MA", channels: 6), ["DTS-HD | 5.1"])
+        XCTAssertEqual(audio("dts", channels: 6), ["DTS | 5.1"])
+        XCTAssertEqual(audio(nil, "Dolby Atmos", channels: 8), ["Dolby Atmos | 7.1"])
+        XCTAssertEqual(audio("aac", channels: 6), ["5.1"])
+        XCTAssertEqual(audio("flac", channels: 8), ["7.1"])
+
+        func range(_ type: String) -> [MediaBadge] {
+            MediaSourceMetadata(video: .init(videoRangeType: type)).technicalBadges
+        }
+        XCTAssertEqual(drawn(range("DOVI")), ["Dolby Vision"])
+        XCTAssertEqual(drawn(range("DOVIWithHDR10")), ["Dolby Vision | HDR10"])
+        XCTAssertEqual(drawn(range("DOVIWithHDR10Plus")), ["Dolby Vision | HDR10+"])
+        XCTAssertEqual(drawn(range("DOVIWithHLG")), ["Dolby Vision | HLG"])
+        for type in ["HDR10+", "HDR10", "HLG", "SDR"] {
+            XCTAssertEqual(drawn(range(type)), [type])
+        }
+        XCTAssertEqual(drawn(MediaSourceMetadata(video: .init(videoRange: "HDR")).technicalBadges), ["HDR"])
+
+        XCTAssertEqual(
+            MediaSourceMetadata(audio: .init(codec: "eac3", channels: 6)).technicalBadges.map(\.accessibilityText),
+            ["Dolby Digital+ 5.1"]
+        )
+        XCTAssertEqual(range("DOVIWithHDR10Plus").map(\.accessibilityText), ["Dolby Vision HDR10+"])
+    }
+
     func testRefinedCompactMatchesTheApprovedRowWidth() {
         let example = [
             MediaBadge("4K", style: .prominent),

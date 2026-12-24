@@ -341,15 +341,10 @@ final class MediaBadgesTests: XCTestCase {
         ]
         XCTAssertEqual(episodes.representativeTechnicalBadges.map(\.label),
                        ["4K", "Dolby Vision", "Dolby Digital+", "Dolby Atmos"])
-        XCTAssertNil(episodes.representativeTechnicalBadges.first(where: { $0.label == "Dolby Digital+" })?.detail,
-                     "The hero row names the format without its channel layout.")
-        let withChannels = MediaSourceMetadata.representativeTechnicalBadges(
-            from: episodes.compactMap(\.mediaInfo), showsChannelLayout: true
-        )
-        XCTAssertEqual(withChannels.first(where: { $0.label == "Dolby Digital+" })?.detail, "7.1")
+        XCTAssertEqual(episodes.representativeTechnicalBadges.first(where: { $0.label == "Dolby Digital+" })?.detail, "7.1")
     }
 
-    func testRepresentativeBadgesPreferTheRicherSurroundLayoutOfTheSameFormat() {
+    func testRepresentativeBadgesAddSurroundWhenFormatDoesNotImplyIt() {
         let episodes = [
             MediaItem(id: "1", title: "E1", kind: .episode,
                       mediaInfo: .init(video: .init(width: 1920, height: 1080, videoRange: "SDR"),
@@ -359,12 +354,7 @@ final class MediaBadgesTests: XCTestCase {
         ]
         let badges = episodes.representativeTechnicalBadges
         XCTAssertEqual(badges.map(\.label), ["1080p", "SDR", "Dolby Digital+"])
-        XCTAssertNil(badges.first(where: { $0.label == "Dolby Digital+" })?.detail)
-        // The 7.1 source wins the tie over the 5.1 source; the layout shows when it is kept.
-        let withChannels = MediaSourceMetadata.representativeTechnicalBadges(
-            from: episodes.compactMap(\.mediaInfo), showsChannelLayout: true
-        )
-        XCTAssertEqual(withChannels.first(where: { $0.label == "Dolby Digital+" })?.detail, "7.1")
+        XCTAssertEqual(badges.first(where: { $0.label == "Dolby Digital+" })?.detail, "7.1")
     }
 
     func testRepresentativeBadgesGroupPictureBeforeAudio() {
@@ -386,26 +376,11 @@ final class MediaBadgesTests: XCTestCase {
             MediaSourceMetadata(audio: .init(codec: "truehd", profile: "Atmos", channels: 6)),
             MediaSourceMetadata(audio: .init(codec: "dts", profile: "DTS-HD MA", channels: 8))
         ]
-        let audio = MediaSourceMetadata.representativeTechnicalBadges(from: sources, showsChannelLayout: true)
-            .filter(\.isAudio)
+        let audio = MediaSourceMetadata.representativeTechnicalBadges(from: sources).filter(\.isAudio)
         XCTAssertEqual(audio, [
             MediaBadge("Dolby TrueHD", style: .dolby, detail: "5.1"),
             MediaBadge("Dolby Atmos", style: .dolby)
         ])
-        let hero = MediaSourceMetadata.representativeTechnicalBadges(from: sources).filter(\.isAudio)
-        XCTAssertEqual(hero, [
-            MediaBadge("Dolby TrueHD", style: .dolby),
-            MediaBadge("Dolby Atmos", style: .dolby)
-        ])
-    }
-
-    func testHeroBadgeRowHidesChannelLayoutButSourceBadgesKeepIt() {
-        let meta = MediaSourceMetadata(audio: .init(codec: "truehd", channels: 8, channelLayout: "7.1"))
-        XCTAssertEqual(meta.audioBadges, [MediaBadge("Dolby TrueHD", style: .dolby, detail: "7.1")])
-        XCTAssertEqual(meta.technicalBadges, [MediaBadge("Dolby TrueHD", style: .dolby)])
-        let bare = MediaSourceMetadata(audio: .init(codec: "aac", channels: 6))
-        XCTAssertEqual(bare.audioBadges.map(\.label), ["5.1"])
-        XCTAssertTrue(bare.technicalBadges.isEmpty, "A bare channel-layout chip is hidden too.")
     }
 
     func testUnknownCodecAndChannelsDoNotInventAnAtmosCarrier() {

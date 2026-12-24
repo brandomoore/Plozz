@@ -27,8 +27,9 @@ package extension MediaBadge {
 }
 
 /// One text-only chip for every badge, shared across platforms: filled for resolution and a
-/// thin outline for everything else (an age rating included), at one height. Text and fill use
-/// the full ink and the outline is quieter. Colours and metrics live in `MediaBadgeChipStyle`.
+/// thin outline for everything else (an age rating included), at one height except that TV draws
+/// the age rating larger. Text and fill use the full ink and the outline is quieter. Colours and
+/// metrics live in `MediaBadgeChipStyle`.
 package struct MediaFormatBadge: View {
     let badge: MediaBadge
     let scale: CGFloat
@@ -58,6 +59,9 @@ package struct MediaFormatBadge: View {
     package var body: some View {
         typealias Metrics = MediaBadgeChipStyle.Metrics
         let isRating = badge.style == .rating
+        // The outline stays at the row's scale, so a larger rating keeps the same hairline.
+        let lineScale = self.scale
+        let scale = isRating ? self.scale * Metrics.ratingScale : self.scale
         let rating = ContentRatingPresentation(badge.label)
         let name = isRating ? rating.label : abbreviated ? badge.compactDisplayLabel : badge.chipLabel
         let treatment = MediaBadgeChipStyle.treatment(for: badge)
@@ -78,7 +82,8 @@ package struct MediaFormatBadge: View {
                 Text(verbatim: name)
                     .lineLimit(1)
                     .truncationMode(.tail)
-                    .frame(maxWidth: isRating ? Metrics.maxTextWidth * scale : nil)
+                    // The cap stays at the row's scale: long wording should not widen the row on TV.
+                    .frame(maxWidth: isRating ? Metrics.maxTextWidth * lineScale : nil)
                 if isRating, rating.hasWarning {
                     Image(systemName: "exclamationmark.triangle")
                         .font(.system(size: Metrics.labelSize * 0.9 * scale, weight: .semibold))
@@ -100,7 +105,7 @@ package struct MediaFormatBadge: View {
                     .overlay(alignment: .leading) {
                         Rectangle()
                             .fill(strokeColor)
-                            .frame(width: tokens.borderWidth * scale * 0.5)
+                            .frame(width: tokens.borderWidth * lineScale * 0.5)
                     }
             }
         }
@@ -109,7 +114,7 @@ package struct MediaFormatBadge: View {
         .clipShape(shape)
         .overlay {
             if tokens.borderWidth > 0 {
-                shape.strokeBorder(strokeColor, lineWidth: tokens.borderWidth * scale)
+                shape.strokeBorder(strokeColor, lineWidth: tokens.borderWidth * lineScale)
             }
         }
         .environment(\.layoutDirection, .leftToRight)

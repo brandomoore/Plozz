@@ -1838,10 +1838,7 @@ final class PlexProviderMappingTests: XCTestCase {
                       "Atmos must be picked up from Media-level audioProfile, got \(labels)")
         XCTAssertTrue(labels.contains("Dolby Digital+"),
                       "The codec and spatial capability describe the same stream, got \(labels)")
-        XCTAssertNil(item.technicalBadges.first(where: { $0.label == "Dolby Digital+" })?.detail,
-                     "The hero row hides the channel layout.")
-        XCTAssertEqual(item.mediaInfo?.audioBadges.first(where: { $0.label == "Dolby Digital+" })?.detail, "5.1",
-                       "The Media-level layout is still mapped for the source lists.")
+        XCTAssertEqual(item.technicalBadges.first(where: { $0.label == "Dolby Digital+" })?.detail, "5.1")
         XCTAssertEqual(labels, ["4K", "Dolby Vision", "Dolby Digital+", "Dolby Atmos"])
         XCTAssertEqual(item.technicalBadges[1].detail, "HDR10")
     }
@@ -1888,11 +1885,10 @@ final class PlexProviderMappingTests: XCTestCase {
         // facts. We deliberately do NOT assert SDR from the coarse fallback
         // because Plex's trimmed children responses often strip HDR display-
         // title hints — a wrong "SDR" pill on a real DoVi episode is worse
-        // than no range pill at all. The 5.1 layout rides Dolby Digital+ as its
-        // detail on the source badges; the hero row leaves it out.
+        // than no range pill at all. Dolby Digital+ rides the 5.1 layout as
+        // its trailing detail.
         XCTAssertEqual(item.technicalBadges.map(\.label), ["4K", "Dolby Digital+"])
-        XCTAssertNil(item.technicalBadges.first(where: { $0.label == "Dolby Digital+" })?.detail)
-        XCTAssertEqual(item.mediaInfo?.audioBadges.first(where: { $0.label == "Dolby Digital+" })?.detail, "5.1")
+        XCTAssertEqual(item.technicalBadges.first(where: { $0.label == "Dolby Digital+" })?.detail, "5.1")
         XCTAssertFalse(item.technicalBadges.map(\.label).contains("SDR"))
     }
 

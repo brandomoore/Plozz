@@ -41,7 +41,7 @@ final class MetadataTextScalingTests: XCTestCase {
 
     func testRatingChipBorderThicknessAndHeightTrackItsText() throws {
         let border = MediaBadgeChipStyle.Metrics.borderWidth
-        let height = MediaBadgeChipStyle.Metrics.height
+        let height = MediaBadgeChipStyle.Metrics.ratingHeight
         for scale: CGFloat in [0.75, 1, 1.25, 1.5] {
             let badge = MediaBadgeChip(badge: MediaBadge("PG", style: .rating))
                 .environment(\.horizontalSizeClass, .regular)

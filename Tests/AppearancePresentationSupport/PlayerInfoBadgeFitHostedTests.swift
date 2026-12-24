@@ -12,19 +12,19 @@ import XCTest
 /// and never pushes the row out of the card.
 @MainActor
 final class PlayerInfoBadgeFitHostedTests: XCTestCase {
-    /// As the item's own badges arrive, without a channel layout.
+    /// As the item's own badges arrive, with the audio channel layout attached.
     private static let longList: [MediaBadge] = [
         MediaBadge("4K", style: .prominent),
         MediaBadge("Dolby Vision", style: .dolby),
         MediaBadge("HDR10", style: .hdr),
-        MediaBadge("Dolby TrueHD", style: .dolby),
+        MediaBadge("Dolby TrueHD", style: .dolby, detail: "7.1"),
         MediaBadge("Dolby Atmos", style: .dolby)
     ]
 
     /// Wider than the 760pt column even on a line of its own.
     private static let veryLongList: [MediaBadge] = longList + [
-        MediaBadge("DTS-HD MA", style: .dts),
-        MediaBadge("Dolby Digital+", style: .dolby),
+        MediaBadge("DTS-HD MA", style: .dts, detail: "7.1"),
+        MediaBadge("Dolby Digital+", style: .dolby, detail: "5.1"),
         MediaBadge("HDR10+", style: .hdr),
         MediaBadge("TV-MA", style: .rating)
     ]
@@ -58,8 +58,9 @@ final class PlayerInfoBadgeFitHostedTests: XCTestCase {
             Expectation(name: "no-badges", headline: "Pilot", badges: [], lines: 6, shows: [], hides: ["Atmos"]),
             Expectation(name: "two-badges", headline: "Pilot", badges: [Self.longList[1], Self.longList[4]],
                         lines: 6, shows: [], hides: []),
+            // With its channel layout the list no longer fits beside the meta line.
             Expectation(name: "long-list", headline: "Pilot", badges: Self.longList,
-                        lines: 6, shows: ["Atmos"], hides: []),
+                        lines: 7, shows: ["Atmos", "7.1"], hides: []),
             Expectation(name: "very-long-list", headline: "Pilot", badges: Self.veryLongList,
                         lines: 7, shows: ["Atmos", "DTS"], hides: ["TV-MA"]),
             Expectation(name: "overflowing-list", headline: "Pilot", badges: Self.overflowingList,

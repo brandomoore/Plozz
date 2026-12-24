@@ -66,6 +66,14 @@ final class HeroForegroundUIView: UIView {
             setNeedsLayout()
         }
     }
+    /// The app's own reduced-glass preference, which makes the rating outline opaque like the
+    /// SwiftUI chips. The system setting is honoured either way.
+    var reducesTransparency = false {
+        didSet {
+            guard oldValue != reducesTransparency else { return }
+            applyThemeColors()
+        }
+    }
     var appTextScale: CGFloat = 1 {
         didSet {
             guard oldValue != appTextScale else { return }
@@ -223,14 +231,16 @@ final class HeroForegroundUIView: UIView {
         // The rating chip uses the same tokens as `MediaBadgeChip`, so this UIKit hero and the
         // SwiftUI fallback draw the same chip.
         typealias Chip = MediaBadgeChipStyle.Metrics
-        ratingLabel.font = .systemFont(ofSize: Chip.labelSize * scale, weight: .semibold)
-        ratingLabel.layer.cornerRadius = Chip.cornerRadius * scale
+        let ratingScale = scale * Chip.ratingScale
+        ratingLabel.font = .systemFont(ofSize: Chip.labelSize * ratingScale, weight: .semibold)
+        ratingLabel.layer.cornerRadius = Chip.cornerRadius * ratingScale
         ratingLabel.layer.cornerCurve = .continuous
         ratingLabel.layer.borderWidth = ratingChipTokens().borderWidth * scale
         ratingLabel.insets = UIEdgeInsets(
-            top: 0, left: Chip.horizontalPadding * scale, bottom: 0, right: Chip.horizontalPadding * scale
+            top: 0, left: Chip.horizontalPadding * ratingScale,
+            bottom: 0, right: Chip.horizontalPadding * ratingScale
         )
-        ratingLabel.fixedHeight = Chip.height * scale
+        ratingLabel.fixedHeight = Chip.ratingHeight * scale
         ratingLabel.invalidateIntrinsicContentSize()
         scheduleLabel.font = .systemFont(ofSize: PlozzTypography.heroSchedule.scaled(by: scale).pointSize, weight: .semibold)
         scheduleLabel.insets = UIEdgeInsets(top: 0, left: 18 * scale, bottom: 0, right: 18 * scale)
@@ -274,7 +284,7 @@ final class HeroForegroundUIView: UIView {
             for: .outlined,
             isLight: traitCollection.userInterfaceStyle == .light,
             increasedContrast: traitCollection.accessibilityContrast == .high,
-            reduceTransparency: UIAccessibility.isReduceTransparencyEnabled
+            reduceTransparency: reducesTransparency || UIAccessibility.isReduceTransparencyEnabled
         )
     }
 
@@ -695,7 +705,7 @@ final class HeroForegroundUIView: UIView {
             let labelHeight = metadataLabel.isHidden ? 0 : metadataLabel.sizeThatFits(
                 CGSize(width: textWidth, height: .greatestFiniteMagnitude)
             ).height
-            let h = max(MediaBadgeChipStyle.Metrics.height * scale, ceil(labelHeight))
+            let h = max(MediaBadgeChipStyle.Metrics.ratingHeight * scale, ceil(labelHeight))
             if !ratingLabel.isHidden {
                 let ratingHeight = ratingLabel.intrinsicContentSize.height
                 ratingLabel.frame = CGRect(x: leading, y: y - (h + ratingHeight) / 2, width: ratingWidth, height: ratingHeight)

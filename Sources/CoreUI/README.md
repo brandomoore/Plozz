@@ -1540,8 +1540,9 @@ Density, Dynamic Type, and the minimum height follow the same shared metric.
 - **Media badges** — Text-only chips in the system typeface, drawn by
   `SharedRendering`'s `MediaFormatBadge` (shared with Mac details) and styled by
   its `MediaBadgeChipStyle`. Format names are ordinary text, not vendor logo drawings.
-  Every chip, the age rating included, has one height (22 points, 28 on TV)
-  and draws its text in the full white or black ink, so it matches the hero and
+  Chips share one height (22 points, 28 on TV), except that TV draws the age
+  rating larger (20-point text in a 34-point chip) for reading across a room.
+  They draw their text in the full white or black ink, so it matches the hero and
   detail metadata text (the player Info card's meta line is quieter than its
   chips). The outline is held at 60 %. Only resolution receives a
   solid fill, with knocked-out text; dynamic range, audio, codecs, languages,
@@ -1553,9 +1554,9 @@ Density, Dynamic Type, and the minimum height follow the same shared metric.
   (DV, Atmos; their disclosure sheet writes them out); the other Dolby audio names
   use their standard short forms (TrueHD, DD+, DD), with full source names in
   accessibility. The TV home hero's UIKit rating chip reads the
-  same metrics and tokens. Hero and detail badge rows name the audio format but
-  not its channel layout (`technicalBadges`); the version picker keeps it
-  (`technicalBadgesWithChannels`). Mobile metadata wrappers use an 18-point height.
+  same metrics and tokens. A detail header too narrow for its line drops the
+  channel layouts before it drops a format, and VoiceOver still speaks them. Mobile
+  metadata wrappers use an 18-point height.
   Review scores and age recommendations use a 14-point scaled gap; certificates
   and formats use 12 points. Category boundaries use the larger adjacent gap.
   Compact wrappers scale that gap with the surrounding text, not the individual

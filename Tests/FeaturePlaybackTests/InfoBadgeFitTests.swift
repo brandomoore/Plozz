@@ -50,12 +50,46 @@ final class InfoBadgeFitTests: XCTestCase {
         XCTAssertEqual(InfoBadgeFit([fourK, dolbyVision, atmos, trueHD, hdr10, sdr]).stackedKeepCounts, [6, 5, 4, 3, 1])
     }
 
+    func testStackedRowsGiveUpChannelLayoutsBeforeABadge() {
+        let surround = MediaBadge("Dolby TrueHD", style: .dolby, detail: "7.1")
+        let rows = InfoBadgeFit([fourK, dolbyVision, surround, atmos]).stackedRows
+        XCTAssertEqual(rows[0], [fourK, dolbyVision, surround, atmos])
+        XCTAssertEqual(rows[1], [fourK, dolbyVision, trueHD, atmos], "Dolby Vision keeps its HDR10")
+        XCTAssertEqual(rows[2], [dolbyVision, surround, atmos])
+        XCTAssertEqual(rows[3], [dolbyVision, trueHD, atmos])
+        XCTAssertEqual(rows.last, [dolbyVision])
+    }
+
+    func testStackedRowsSkipRepeats() {
+        XCTAssertEqual(InfoBadgeFit([dolbyVision]).stackedRows, [[dolbyVision]])
+    }
+
     func testStackedFallbacksNeverKeepNone() {
         // With no badge a stacked row is as wide as the plain meta row, so it would
         // beat the real fallbacks and take a synopsis line for nothing.
         XCTAssertEqual(InfoBadgeFit([dolbyVision]).stackedKeepCounts, [1, 1, 1, 1, 1])
         XCTAssertEqual(InfoBadgeFit([dolbyVision, atmos]).stackedKeepCounts, [2, 1, 1, 1, 1])
         XCTAssertTrue(InfoBadgeFit([]).stackedKeepCounts.allSatisfy { $0 >= 1 })
+    }
+
+    /// Only a short band gives up a synopsis line to a stacked badge row. The presets
+    /// are used directly: `resolved` answers with the TV card on tvOS, where these tests run.
+    @MainActor
+    func testOnlyAShortBandGivesASynopsisLineToAStackedBadgeRow() {
+        for (name, metrics, givesUp) in [
+            ("phone held sideways", PlayerCardMetrics.horizontalNarrow, 1),
+            ("phone upright", .verticalNarrow, 0),
+            ("tablet held sideways", .horizontalWide, 0),
+            ("tablet upright", .verticalWide, 0),
+            ("TV", .tv, 0)
+        ] {
+            let full = metrics.overviewLineLimit
+            XCTAssertEqual(
+                metrics.synopsisLineLimit(badgesStacked: true, isTranscoding: false), full - givesUp, name
+            )
+            XCTAssertEqual(metrics.synopsisLineLimit(badgesStacked: false, isTranscoding: false), full, name)
+            XCTAssertEqual(metrics.synopsisLineLimit(badgesStacked: true, isTranscoding: true), full, name)
+        }
     }
 }
 #endif

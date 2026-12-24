@@ -483,9 +483,7 @@ final class EmbyProviderParityTests: XCTestCase {
                 XCTAssertEqual(item.technicalBadges.map(\.label),
                                ["4K", "Dolby Vision", "Dolby Digital+", "Dolby Atmos"], range)
                 XCTAssertEqual(item.technicalBadges[1].detail, compatibility, range)
-                XCTAssertNil(item.technicalBadges[2].detail, "The hero row hides the channel layout.")
-                XCTAssertEqual(item.versions.first?.technicalBadgesWithChannels[2].detail, "5.1",
-                               "Do not borrow the other track's channels.")
+                XCTAssertEqual(item.technicalBadges[2].detail, "5.1", "Do not borrow the other track's channels.")
                 XCTAssertEqual(item.versions.first?.technicalBadges, item.technicalBadges)
                 XCTAssertEqual(item.versions.last?.technicalBadges.map(\.label), ["1080p", "SDR"])
             }
