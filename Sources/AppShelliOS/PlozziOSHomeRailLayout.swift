@@ -38,10 +38,7 @@ struct PlozziOSHomeRowSlot<Content: View>: View {
     private var isContinueWatching: Bool { presentation.id == .global(.continueWatching) }
     private var showsSeriesArtwork: Bool { isContinueWatching && continueWatchingUsesSeriesArtwork }
     private var isFeatured: Bool { presentation.appearance.style == .featured }
-    private var usesReleaseCards: Bool {
-        if case .releases = presentation.source { return presentation.appearance.style == nil }
-        return false
-    }
+    private var usesReleaseCards: Bool { presentation.id.isUpcoming && presentation.appearance.style == nil }
     private var style: PosterCardView.Style {
         if isContinueWatching { return continueWatchingLayout.cardStyle }
         if let override = presentation.appearance.style { return override == .landscape ? .landscape : .poster }
@@ -70,6 +67,14 @@ struct PlozziOSHomeRowSlot<Content: View>: View {
         }
     }
 
+    private var isPendingPreview: Bool {
+        switch presentation.source {
+        case let .releases(releases): releases.isEmpty
+        case let .liveTV(channels): channels.isEmpty
+        case .home, .library: false
+        }
+    }
+
     var body: some View {
         PlozziOSHomeRailLayout(isContinueWatching: isContinueWatching && style == .landscape) { metrics in
             PlozziOSHomeRowFootprint(
@@ -86,7 +91,18 @@ struct PlozziOSHomeRowSlot<Content: View>: View {
                 GeometryReader { geometry in
                     LazyVStack(alignment: .leading, spacing: 0) {
                         Group {
-                            if showsStatus {
+                            if isPendingPreview {
+                                if usesReleaseCards || isFeatured {
+                                    FeaturedMediaRowPresentation(
+                                        title: title, isLoading: true, releaseCards: usesReleaseCards
+                                    ) { _ in EmptyView() }
+                                } else {
+                                    PlozziOSHomeSkeletonRail(
+                                        title: title, style: style,
+                                        showsCaption: !isLiveTV && captions.showsLabels(in: .home)
+                                    )
+                                }
+                            } else if showsStatus {
                                 // Keep long diagnostics reachable within the reserved row.
                                 ScrollView { content }
                                     .scrollBounceBehavior(.basedOnSize)

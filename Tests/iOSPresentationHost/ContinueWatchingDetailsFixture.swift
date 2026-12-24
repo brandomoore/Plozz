@@ -133,6 +133,7 @@ struct ContinueWatchingDetailsFixture: View {
                     showingProfileSwitcher: .constant(false), deferredPairingURL: .constant(nil),
                     systemColorScheme: .dark
                 )
+                .environment(\.plozziOSUpcomingFeedLoader, { _ in .init() })
             } else {
                 homePage
             }

@@ -41,6 +41,13 @@ failures retain remembered libraries; an unresolved media server keeps the tab
 available rather than treating an outage as an empty catalogue. Empty release
 results never determine navigation visibility.
 
+On iPhone and iPad, each enabled Upcoming Home row with an eligible source and
+selected categories reserves its own card layout while the feed loads. A row
+can fill from partial results without turning the other filters into empty
+messages. A completed row with no matches shows **No titles to show** in the
+same space. Dismiss applies to that row's empty message only. A failed feed
+with no matching cards offers Retry for Upcoming, not a reload of all Home rows.
+
 An empty agenda briefly explains which shows and movies appear, mentioning requests
 only when Seerr is connected. A failed initial refresh offers Retry instead of
 claiming there are no releases. Filters and hidden titles have their own empty state with the
@@ -479,8 +486,15 @@ Matching cached content remains usable while refreshing; an unavailable response
 is not treated as an empty row. A failed global row with no usable cards regains
 its loading reservation when an interrupted load resumes or an explicit retry
 starts. Only content surviving library/tile visibility and the Recently Added
-watched filter counts as usable. Successfully empty rows stay absent; retained
+watched filter counts as usable. Successfully empty global media rows stay absent; retained
 cards stay visible.
+
+Mobile Home reserves explicitly saved sections of enabled libraries even before
+inventory arrives. It keeps their slots, server rows and custom rows (including
+MDBList) through the handoff to final section status. A custom row sourcing
+Upcoming can still be waiting for that feed after the server finishes. Live TV
+reserves a slot while checking cached channels for the active viewer, without
+showing channel information before approval.
 
 The vertical stack remains eager to avoid estimated-height changes. Loading-rail
 geometry is retained offscreen; its horizontal stack is lazy, like the loaded

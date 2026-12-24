@@ -190,11 +190,25 @@ private final class HeroExposureState {
 public final class HomeViewModel: HomeContentSnapshotProviding {
     public typealias Content = HomeContent
 
+    package func presentationFallbacks(upcomingAvailable: Bool, preparingLiveTV: Bool) -> HomePresentationRow.Fallbacks {
+        guard !isInvalidated, isSnapshotAccessAllowed() else { return .init() }
+        let preparingSections = switch state {
+        case .idle, .loading: true
+        case .loaded: isRefreshing || isShowingCachedSnapshot
+        case .empty, .failed: false
+        }
+        return .init(
+            upcoming: upcomingAvailable ? upcoming.homeRowFallback : .hidden,
+            loadingLiveTV: preparingLiveTV,
+            loadingSections: !hasCompletedHomeLoad && preparingSections
+        )
+    }
+
     public func presentationRows(
         rows: [HomeRow], content: Content, visibility: HomeLibraryVisibility,
         liveTV: HomeLiveTVSnapshot = .empty, presentation: LibraryPresentationSettings = .default,
         showsEmptySectionMessages: Bool = true, now: Date = Date(),
-        loadingLibraries: [AggregatedLibrary] = []
+        loadingLibraries: [AggregatedLibrary] = [], fallbacks: HomePresentationRow.Fallbacks = .init()
     ) -> [HomePresentationRow] {
         var content = content
         // Navigation can already know the profile's libraries before Home's disk
@@ -221,7 +235,8 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
         }
         return HomePresentationRow.resolve(
             rows: rows, content: content, visibility: visibility, liveTV: liveTV,
-            upcoming: homeReleases(for: content, visibility: visibility, now: now), presentation: presentation,
+            upcoming: homeReleases(for: content, visibility: visibility, now: now),
+            fallbacks: fallbacks, presentation: presentation,
             showsEmptySectionMessages: showsEmptySectionMessages, accounts: accounts,
             serverInfo: accounts.sourceServerInfo(), identitySources: identitySources
         )

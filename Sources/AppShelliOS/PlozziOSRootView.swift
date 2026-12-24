@@ -1598,6 +1598,15 @@ struct PlozziOSTabShell: View {
             }
     }
 
+    static func homeRowFallbacks(
+        appModel: PlozziOSAppModel, viewModel: HomeViewModel, preparingLiveTV: Bool
+    ) -> HomePresentationRow.Fallbacks {
+        viewModel.presentationFallbacks(
+            upcomingAvailable: appModel.isLiveTVProfileAuthorized && navigationAvailability(appModel: appModel).hasUpcomingContent,
+            preparingLiveTV: preparingLiveTV
+        )
+    }
+
     private static func navigationAvailability(appModel: PlozziOSAppModel) -> NavigationContentAvailability {
         let navigation = appModel.settings.navigation
         return NavigationContentAvailability(

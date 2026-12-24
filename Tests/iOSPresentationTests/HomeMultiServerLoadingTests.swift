@@ -736,6 +736,9 @@ final class HomeSettingsReturnTests: XCTestCase {
         window.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
         let host = UIHostingController(rootView:
             PlozziOSRootView(appModel: app, homeViewModelBox: box)
+                // The independent Upcoming scan also calls continueWatching on
+                // each server. Count only Home requests across this transition.
+                .environment(\.plozziOSUpcomingFeedLoader, { _ in .init() })
                 .environment(\.horizontalSizeClass, .compact)
                 .environment(\.scenePhase, .active)
                 .environment(\.locale, Locale(identifier: "en_US"))

@@ -142,9 +142,14 @@ private extension View {
 struct PresentationHostApp: App {
     @UIApplicationDelegateAdaptor(PresentationOrientationDelegate.self) private var orientationDelegate
     private let interactionModel: PlozziOSAppModel?
+    private let continueWatchingFixture: ContinueWatchingDetailsFixture?
 
     init() {
         signalProbeReadiness()
+        // Recreating the fixture in WindowGroup starts another account and
+        // watchlist bootstrap, which invalidates the mounted Upcoming feed.
+        continueWatchingFixture = ProcessInfo.processInfo.arguments.contains("--continue-watching-details-fixture")
+            ? ContinueWatchingDetailsFixture() : nil
         if ProcessInfo.processInfo.arguments.contains("--rotation-player-fixture")
             || ProcessInfo.processInfo.arguments.contains("--live-presentation-row")
             || ProcessInfo.processInfo.arguments.contains("--playback-settings-fixture") {
@@ -487,9 +492,8 @@ struct PresentationHostApp: App {
                     .dynamicTypeSize(ProcessInfo.processInfo.arguments.contains("--large-text") ? .accessibility5 : .large)
             } else if ProcessInfo.processInfo.arguments.contains("--detail-information-fixture") {
                 DetailInformationFixture()
-            } else if ProcessInfo.processInfo.arguments.contains("--continue-watching-details-fixture") {
-                ContinueWatchingDetailsFixture()
-                    .fixtureNavigationBarAxis()
+            } else if let continueWatchingFixture {
+                continueWatchingFixture.fixtureNavigationBarAxis()
             } else if ProcessInfo.processInfo.arguments.contains("--search-keyboard-fixture") {
                 SearchKeyboardInteractionFixture()
             } else if ProcessInfo.processInfo.arguments.contains("--diagnostics-sharing-fixture") {
