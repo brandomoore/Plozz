@@ -250,4 +250,10 @@ extension MediaVersionDescriptorTests {
             MediaVersionDescriptor(version: MediaVersion(id: "v", audioChannels: 7)).audioProfile, "5.1"
         )
     }
+
+    func testAStoredDTSHDChoiceStillMatchesAMasterAudioTrack() {
+        XCTAssertEqual(rememberedAudio(.init(codec: "dts-hd ma", channels: 8)), "dts-hd")
+        XCTAssertEqual(rememberedAudio(.init(codec: "dts-hd", channels: 8)), "dts-hd")
+        XCTAssertEqual(rememberedAudio(.init(codec: "dca-ma", channels: 8)), "7.1")
+    }
 }

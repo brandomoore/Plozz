@@ -175,7 +175,19 @@ public struct MediaVersionDescriptor: Codable, Hashable, Sendable {
     /// specific, and choices remembered before that must keep matching.
     private static func rememberedAudioName(_ version: MediaVersion) -> String? {
         let label = version.audioLabel
-        return label == "6.1" ? "5.1" : label
+        let layout = version.sourceMetadata?.audioBadges.first?.detail
+        let layoutName = layout.map { $0 == "6.1" ? "5.1" : $0 }
+            ?? ((version.audioChannels ?? 0) >= 2 ? "Stereo" : version.audioCodec?.uppercased())
+        switch label {
+        case "6.1":
+            return "5.1"
+        case "DTS-HD", "DTS-HD MA":
+            // These two codec tokens had no format name, only their layout.
+            let codec = version.sourceMetadata?.audio?.codec?.lowercased()
+            return codec == "dca-ma" || codec == "dtshd" ? layoutName : "DTS-HD"
+        default:
+            return label
+        }
     }
 
     fileprivate struct MatchEvaluation {

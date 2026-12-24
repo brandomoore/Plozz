@@ -252,11 +252,21 @@ final class MediaBadgesTests: XCTestCase {
             ("eac3", "Dolby Digital Plus with Dolby Atmos", ["Dolby Digital+", "Dolby Atmos"]),
             ("ac-3", "", ["Dolby Digital"]),
             ("mlp", "Atmos", ["Dolby TrueHD", "Dolby Atmos"]),
-            ("dca", "DTS-HD MA / DTS-X", ["DTS-HD", "DTS:X"]),
+            ("dca", "DTS-HD MA / DTS-X", ["DTS-HD MA", "DTS:X"]),
             ("dts-hd", "DTS:X", ["DTS-HD", "DTS:X"]),
             ("dts", "DTS-HD HRA", ["DTS-HD"]),
             ("dts", "HRA", ["DTS-HD"]),
+            ("dts", "MA", ["DTS-HD MA"]),
+            ("dca", "DTS-HD Master Audio", ["DTS-HD MA"]),
+            ("dts-hd", "MA", ["DTS-HD MA"]),
+            ("dts-hd ma", "", ["DTS-HD MA"]),
+            ("dca-ma", "", ["DTS-HD MA"]),
+            // Negative cases: nothing says Master Audio.
+            ("dts-hd", "", ["DTS-HD"]),
+            ("dtshd", "", ["DTS-HD"]),
+            ("dts", "DTS-HD", ["DTS-HD"]),
             ("dts", "Main", ["DTS"]),
+            ("dts", "Director's Master", ["DTS"]),
             ("dts", "", ["DTS"])
         ] {
             let metadata = MediaSourceMetadata(audio: .init(codec: codec, profile: profile, channels: 6))
@@ -317,6 +327,18 @@ final class MediaBadgesTests: XCTestCase {
             for order in [sources, sources.reversed()] {
                 let badges = MediaSourceMetadata.representativeTechnicalBadges(from: order)
                 XCTAssertEqual(badges.map(\.detail), [detail])
+            }
+        }
+    }
+
+    func testRepresentativeAudioPrefersMasterAudioOverOtherDTSHD() {
+        let master = MediaSourceMetadata(audio: .init(codec: "dts", profile: "DTS-HD MA", channels: 6))
+        let highResolution = MediaSourceMetadata(audio: .init(codec: "dts", profile: "DTS-HD HRA", channels: 8))
+        let trueHD = MediaSourceMetadata(audio: .init(codec: "truehd", channels: 6))
+        for (sources, label) in [([master, highResolution], "DTS-HD MA"), ([master, trueHD], "Dolby TrueHD")] {
+            for order in [sources, sources.reversed()] {
+                let badges = MediaSourceMetadata.representativeTechnicalBadges(from: order)
+                XCTAssertEqual(badges.map(\.label), [label])
             }
         }
     }

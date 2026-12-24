@@ -586,6 +586,8 @@ public extension PlaybackDiagnostics {
         case "ec-3", "eac3", "ec3": return "Dolby Digital+"
         case "truehd", "mlp": return "Dolby TrueHD"
         case "dtsc", "dts", "dtsh", "dca": return "DTS"
+        case "dts-hd", "dtshd": return "DTS-HD"
+        case "dts-hd ma", "dca-ma": return "DTS-HD MA"
         case "alac": return "ALAC"
         case "opus": return "Opus"
         case "flac": return "FLAC"

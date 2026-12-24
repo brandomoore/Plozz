@@ -274,13 +274,12 @@ public extension MediaSourceMetadata {
         var format: MediaBadge?
         if codec == "Dolby TrueHD" {
             format = MediaBadge("Dolby TrueHD", style: .dolby)
-        } else if codec == "DTS-HD" || codec == "DTS-HD MA" {
-            format = MediaBadge("DTS-HD", style: .dts)
-        } else if codec == "DTS" {
+        } else if codec == "DTS" || codec == "DTS-HD" || codec == "DTS-HD MA" {
             let tokens = profile.split(whereSeparator: { !$0.isLetter })
-            let highDefinition = tokens.contains("hd") || tokens.contains("ma")
-                || tokens.contains("hra") || profile.contains("master audio")
-            format = MediaBadge(highDefinition ? "DTS-HD" : "DTS", style: .dts)
+            // Master Audio is claimed only where the codec or the profile says so.
+            let master = codec == "DTS-HD MA" || tokens.contains("ma") || profile.contains("master audio")
+            let highDefinition = codec == "DTS-HD" || tokens.contains("hd") || tokens.contains("hra")
+            format = MediaBadge(master ? "DTS-HD MA" : highDefinition ? "DTS-HD" : "DTS", style: .dts)
         } else if codec == "Dolby Digital+" {
             format = MediaBadge("Dolby Digital+", style: .dolby)
         } else if codec == "Dolby Digital" {
@@ -693,9 +692,10 @@ public extension MediaSourceMetadata {
 
     private static func audioFormatRank(_ label: String) -> Int {  // l10n:content — brand/format name, never translated
         switch label {
-        case "Dolby Atmos": return 7
-        case "DTS:X": return 6
-        case "Dolby TrueHD": return 5
+        case "Dolby Atmos": return 8
+        case "DTS:X": return 7
+        case "Dolby TrueHD": return 6
+        case "DTS-HD MA": return 5
         case "DTS-HD": return 4
         case "Dolby Digital+": return 3
         case "Dolby Digital": return 2

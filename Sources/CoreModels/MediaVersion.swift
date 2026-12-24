@@ -425,8 +425,11 @@ public struct MediaVersion: Codable, Hashable, Identifiable, Sendable {
             let video = version.sourceMetadata?.video
             let codec = PlaybackDiagnostics.friendlyCodecName(video?.codec ?? version.videoCodec)
             var formats = version.technicalBadges
+            // The DTS core is part of a DTS-HD track, so its name is not a second format.
+            let hasDTSHD = formats.contains { $0.label.hasPrefix("DTS-HD") }
+            let repeatsCore = { (fact: String) in hasDTSHD && (fact == "DTS" || fact.hasPrefix("DTS ")) }
             for fact in version.audioFormatLabel?.components(separatedBy: " + ") ?? [] {
-                guard !formats.contains(where: {
+                guard !repeatsCore(fact), !formats.contains(where: {
                     $0.label == fact || $0.accessibilityText == fact || $0.detail == fact
                 }) else { continue }
                 if let index = formats.firstIndex(where: { fact.hasPrefix($0.label + " ") }) {
@@ -466,7 +469,7 @@ public struct MediaVersion: Codable, Hashable, Identifiable, Sendable {
             supplementalFactsWithoutBadges = supplementalFacts
                 .filter { $0 != languages.joined(separator: ", ") }
                 .flatMap { $0.components(separatedBy: " + ") }
-                .filter { !representedFacts.contains($0) }
+                .filter { !representedFacts.contains($0) && !repeatsCore($0) }
             let release = fileName ?? MediaSourceDisplayName.name(from: version.name)
             releaseName = release == title ? nil : release
         }
