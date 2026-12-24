@@ -354,7 +354,10 @@ SDR. A profile number alone never establishes a compatible Dolby Vision base
 layer. Resolution uses effective dimensions, including cropped 4K and 8K.
 Audio keeps the selected track's carrier codec, spatial format, and channel
 layout together: `7.1`, `6.1` or `5.1`. `DTS-HD MA` needs a codec or profile
-that says Master Audio; otherwise DTS-HD stays `DTS-HD`. Stereo codecs remain in detailed format information rather
+that says Master Audio; otherwise DTS-HD stays `DTS-HD`. Lossless `FLAC` and
+`PCM` are named even in stereo or mono; a surround layout follows the name, and
+text summaries (`MediaVersion.audioLabel`) read `FLAC 7.1` or `PCM Stereo`.
+Other stereo codecs remain in detailed format information rather
 than adding headline badges. Remembered version choices are matched on the shorter names
 they were stored with (`MediaVersionDescriptor`). Video codecs remain separate version/diagnostic
 facts; these badges describe source metadata, not the active output format.

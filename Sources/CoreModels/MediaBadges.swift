@@ -284,6 +284,9 @@ public extension MediaSourceMetadata {
             format = MediaBadge("Dolby Digital+", style: .dolby)
         } else if codec == "Dolby Digital" {
             format = MediaBadge("Dolby Digital", style: .dolby)
+        } else if codec == "FLAC" || codec == "PCM" {
+            // Lossless, so named even in stereo, where there is no layout to add.
+            format = MediaBadge(codec ?? "", style: .audio)
         }
         var result: [MediaBadge] = []
         if var format {
@@ -647,12 +650,13 @@ public extension MediaSourceMetadata {
         }
 
         let audio = sources.map(\.audioBadges).max { lhs, rhs in
-            let leftFormat = lhs.map { audioFormatRank($0.label) }.max() ?? 0
-            let rightFormat = rhs.map { audioFormatRank($0.label) }.max() ?? 0
+            let leftFormat = lhs.map(audioFormatRank).max() ?? 0
+            let rightFormat = rhs.map(audioFormatRank).max() ?? 0
             if leftFormat != rightFormat { return leftFormat < rightFormat }
             let leftChannels = lhs.map { channelRank($0.detail ?? $0.label) }.max() ?? 0
             let rightChannels = rhs.map { channelRank($0.detail ?? $0.label) }.max() ?? 0
-            return leftChannels < rightChannels
+            if leftChannels != rightChannels { return leftChannels < rightChannels }
+            return lhs.isEmpty && !rhs.isEmpty
         } ?? []
         return orderedTechnicalBadges(
             resolution: resolution,
@@ -690,12 +694,14 @@ public extension MediaSourceMetadata {
         }
     }
 
-    private static func audioFormatRank(_ label: String) -> Int {  // l10n:content — brand/format name, never translated
-        switch label {
-        case "Dolby Atmos": return 8
-        case "DTS:X": return 7
-        case "Dolby TrueHD": return 6
-        case "DTS-HD MA": return 5
+    private static func audioFormatRank(_ badge: MediaBadge) -> Int {
+        switch badge.label {
+        case "Dolby Atmos": return 9
+        case "DTS:X": return 8
+        case "Dolby TrueHD": return 7
+        case "DTS-HD MA": return 6
+        // Lossless surround stays under the formats above; in stereo it outranks none.
+        case "FLAC", "PCM": return badge.detail == nil ? 0 : 5
         case "DTS-HD": return 4
         case "Dolby Digital+": return 3
         case "Dolby Digital": return 2

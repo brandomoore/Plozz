@@ -594,7 +594,8 @@ public extension PlaybackDiagnostics {
         case "vorbis": return "Vorbis"
         case "mp3", ".mp3", "mp3float": return "MP3"
         case "mp2", "mp2float": return "MP2"
-        case "pcm", "lpcm", "pcm_s16le", "pcm_s24le", "pcm_bluray": return "PCM"
+        case "pcm", "lpcm", "pcm_s16le", "pcm_s24le", "pcm_s32le", "pcm_f32le",
+             "pcm_s16be", "pcm_s24be", "pcm_s32be", "pcm_bluray", "pcm_dvd": return "PCM"
         case "subrip", "srt": return "SubRip"
         case "ass", "ssa": return "ASS/SSA"
         case "pgssub", "pgs", "hdmv_pgs_subtitle": return "PGS"

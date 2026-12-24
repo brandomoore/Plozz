@@ -274,7 +274,7 @@ final class MediaBadgesTests: XCTestCase {
             XCTAssertEqual(metadata.audioBadges.first?.detail, "5.1")
             if labels.count > 1 { XCTAssertNil(metadata.audioBadges.last?.detail) }
         }
-        for codec in ["aac", "flac", "alac", "pcm_s24le", "opus"] {
+        for codec in ["aac", "alac", "opus", "mp3", "ac4", "pcm_mulaw"] {
             let version = MediaVersion(id: "file", audioCodec: codec, audioChannels: 2)
             XCTAssertTrue(version.technicalBadges.isEmpty, "Stereo codecs are detail facts, not headline badges.")
             XCTAssertNotNil(version.audioFormatLabel, codec)
@@ -339,6 +339,77 @@ final class MediaBadgesTests: XCTestCase {
             for order in [sources, sources.reversed()] {
                 let badges = MediaSourceMetadata.representativeTechnicalBadges(from: order)
                 XCTAssertEqual(badges.map(\.label), [label])
+            }
+        }
+    }
+
+    func testLosslessFLACAndPCMAreNamed() {
+        for (codec, name) in [("flac", "FLAC"), ("pcm", "PCM"), ("lpcm", "PCM"),
+                              ("pcm_s24le", "PCM"), ("pcm_bluray", "PCM"), ("pcm_s32be", "PCM")] {
+            for (channels, layout) in [(1, nil), (2, nil), (6, "5.1"), (7, "6.1"), (8, "7.1")] as [(Int, String?)] {
+                let badges = MediaSourceMetadata(audio: .init(codec: codec, channels: channels)).audioBadges
+                XCTAssertEqual(badges, [MediaBadge(name, style: .audio, detail: layout)], "\(codec) \(channels)")
+            }
+        }
+        // Negative cases: these keep only a surround layout.
+        for codec in ["aac", "alac", "opus", "mp3", "ac4", "pcm_alaw"] {
+            let badges = MediaSourceMetadata(audio: .init(codec: codec, channels: 6)).audioBadges
+            XCTAssertEqual(badges, [MediaBadge("5.1", style: .audio)], codec)
+        }
+    }
+
+    /// The detail Quality line, the download sheet and the Mac information panel print this label.
+    func testTextSummariesKeepTheFLACAndPCMLayout() {
+        for (codec, channels, label) in [
+            ("flac", 8, "FLAC 7.1"), ("flac", 7, "FLAC 6.1"), ("flac", 6, "FLAC 5.1"),
+            ("flac", 2, "FLAC Stereo"), ("flac", 1, "FLAC"),
+            ("pcm_s24le", 6, "PCM 5.1"), ("pcm", 2, "PCM Stereo")
+        ] {
+            let version = MediaVersion(
+                id: "v", sourceMetadata: .init(audio: .init(codec: codec, channels: channels))
+            )
+            XCTAssertEqual(version.audioLabel, label)
+        }
+        // Negative cases: a named format still reads without its layout.
+        for (codec, profile, label) in [
+            ("truehd", "Atmos", "Dolby Atmos"), ("eac3", nil, "Dolby Digital+"),
+            ("dts", "DTS-HD MA", "DTS-HD MA")
+        ] as [(String, String?, String)] {
+            let version = MediaVersion(
+                id: "v", sourceMetadata: .init(audio: .init(codec: codec, profile: profile, channels: 8))
+            )
+            XCTAssertEqual(version.audioLabel, label)
+        }
+    }
+
+    func testRepresentativeAudioRanksLosslessPCMBelowTheHeadlineFormats() {
+        func source(_ codec: String, _ profile: String? = nil, _ channels: Int) -> MediaSourceMetadata {
+            .init(audio: .init(codec: codec, profile: profile, channels: channels))
+        }
+        let surround = source("flac", nil, 8)
+        for (other, expected) in [
+            (source("eac3", "Atmos", 6), ["Dolby Digital+", "Dolby Atmos"]),
+            (source("dts", "DTS:X", 6), ["DTS", "DTS:X"]),
+            (source("truehd", nil, 6), ["Dolby TrueHD"]),
+            (source("dts", "DTS-HD MA", 6), ["DTS-HD MA"]),
+            (source("dts", "DTS-HD HRA", 8), ["FLAC"]),
+            (source("eac3", nil, 8), ["FLAC"])
+        ] {
+            for order in [[surround, other], [other, surround]] {
+                let badges = MediaSourceMetadata.representativeTechnicalBadges(from: order)
+                XCTAssertEqual(badges.map(\.label), expected)
+            }
+        }
+        // Stereo FLAC yields to any surround track and any named format, but beats no badge.
+        let stereo = source("flac", nil, 2)
+        for (other, expected) in [
+            (source("aac", nil, 6), ["5.1"]),
+            (source("ac3", nil, 2), ["Dolby Digital"]),
+            (source("aac", nil, 2), ["FLAC"])
+        ] {
+            for order in [[stereo, other], [other, stereo]] {
+                let badges = MediaSourceMetadata.representativeTechnicalBadges(from: order)
+                XCTAssertEqual(badges.map(\.label), expected)
             }
         }
     }

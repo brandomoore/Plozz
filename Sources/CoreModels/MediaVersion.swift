@@ -264,13 +264,17 @@ public struct MediaVersion: Codable, Hashable, Identifiable, Sendable {
             .replacingOccurrences(of: "-", with: "")
     }
 
-    /// A compact audio badge label, e.g. `Atmos`, `7.1`, `5.1`, `Stereo`.
+    /// A compact audio label for text summaries, e.g. `Dolby Atmos`, `FLAC 7.1`, `5.1`.
     /// Prefers the authoritative `sourceMetadata` audio classification.
     public var audioLabel: String? {  // l10n:content — brand/format name (Atmos, channel layout), never translated
         if let sourceMetadata, let headline = sourceMetadata.audioBadges.first(where: {
             $0.label == "Dolby Atmos" || $0.label == "DTS:X"
         }) ?? sourceMetadata.audioBadges.first {
-            return headline.label
+            // FLAC and PCM say how the track is stored, not what it carries, so keep the layout.
+            guard headline.label == "FLAC" || headline.label == "PCM" else { return headline.label }
+            let channels = sourceMetadata.audio?.channels ?? audioChannels
+            let layout = headline.detail ?? (channels == 2 ? "Stereo" : nil)
+            return [headline.label, layout].compactMap { $0 }.joined(separator: " ")
         }
         if let profile = audioProfile, profile.lowercased().contains("atmos") { return "Atmos" }
         switch audioChannels {

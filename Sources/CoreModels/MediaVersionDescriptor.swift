@@ -186,7 +186,9 @@ public struct MediaVersionDescriptor: Codable, Hashable, Sendable {
             let codec = version.sourceMetadata?.audio?.codec?.lowercased()
             return codec == "dca-ma" || codec == "dtshd" ? layoutName : "DTS-HD"
         default:
-            return label
+            // FLAC and PCM were matched on their layout alone.
+            let format = label?.split(separator: " ").first
+            return format == "FLAC" || format == "PCM" ? layoutName : label
         }
     }
 

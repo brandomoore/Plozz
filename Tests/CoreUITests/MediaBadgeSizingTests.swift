@@ -174,7 +174,10 @@ final class MediaBadgeSizingTests: XCTestCase {
         XCTAssertEqual(audio("dts", channels: 6), ["DTS | 5.1"])
         XCTAssertEqual(audio(nil, "Dolby Atmos", channels: 8), ["Dolby Atmos | 7.1"])
         XCTAssertEqual(audio("aac", channels: 6), ["5.1"])
-        XCTAssertEqual(audio("flac", channels: 8), ["7.1"])
+        XCTAssertEqual(audio("flac", channels: 8), ["FLAC | 7.1"])
+        XCTAssertEqual(audio("flac", channels: 2), ["FLAC"])
+        XCTAssertEqual(audio("pcm_s24le", channels: 6), ["PCM | 5.1"])
+        XCTAssertEqual(audio("aac", channels: 2), [])
 
         func range(_ type: String) -> [MediaBadge] {
             MediaSourceMetadata(video: .init(videoRangeType: type)).technicalBadges

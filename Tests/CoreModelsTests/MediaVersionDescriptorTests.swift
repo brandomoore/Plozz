@@ -256,4 +256,10 @@ extension MediaVersionDescriptorTests {
         XCTAssertEqual(rememberedAudio(.init(codec: "dts-hd", channels: 8)), "dts-hd")
         XCTAssertEqual(rememberedAudio(.init(codec: "dca-ma", channels: 8)), "7.1")
     }
+
+    func testAStoredChoiceStillMatchesANamedFLACOrPCMTrack() {
+        XCTAssertEqual(rememberedAudio(.init(codec: "flac", channels: 8)), "7.1")
+        XCTAssertEqual(rememberedAudio(.init(codec: "pcm", channels: 7)), "5.1")
+        XCTAssertEqual(rememberedAudio(.init(codec: "flac", channels: 2)), "stereo")
+    }
 }
