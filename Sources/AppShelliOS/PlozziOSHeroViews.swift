@@ -485,7 +485,16 @@ struct PlozziOSHeroRequestButton: View {
                             ?? Text(request.requestTitle)
                     )
                 }
-            case .requested, .awaitingApproval, .awaitingRelease:
+            case .awaitingApproval:
+                statusPill {
+                    ViewThatFits(in: .horizontal) {
+                        Label(request.cta.requestStatusTitle, systemImage: request.cta.requestStatusSystemImage)
+                        Label(HeroCTA.requested.requestStatusTitle, systemImage: request.cta.requestStatusSystemImage)
+                    }
+                    .lineLimit(1)
+                }
+                .accessibilityLabel(Text(request.cta.requestStatusTitle))
+            case .requested, .awaitingRelease:
                 statusPill {
                     Label(request.cta.requestStatusTitle, systemImage: request.cta.requestStatusSystemImage)
                 }

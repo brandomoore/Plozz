@@ -307,7 +307,9 @@ Movie request statuses in Home and detail heroes use the same
 `Requested · Unreleased` wording as season requests. This is an approved request
 with a known future release day, not a prediction that downloading will start on
 that day. Confirmed pending requests show `Requested · Awaiting Approval` with
-the same clock. Local submissions stay `Requested` until confirmed, and approved
+the same clock. On iPhone and iPad, the movie hero shows just `Requested` if
+the full status would wrap. VoiceOver retains the full status.
+Local submissions stay `Requested` until confirmed, and approved
 requests drop the approval qualifier. Library availability and reported
 queue activity take precedence, including queue items with no measurable progress.
 Release days use the viewer's local calendar day, and missing dates are not guessed.
