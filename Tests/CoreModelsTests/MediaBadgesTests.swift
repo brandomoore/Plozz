@@ -298,6 +298,29 @@ final class MediaBadgesTests: XCTestCase {
         XCTAssertTrue(meta.audioBadges.isEmpty)
     }
 
+    func testSevenChannelsReadSixPointOne() {
+        for (channels, layout, detail) in [
+            (7, nil, "6.1"), (7, "6.1", "6.1"), (7, "6.1(back)", "6.1"), (nil, "6.1", "6.1"),
+            (8, nil, "7.1"), (8, "7.1", "7.1"), (6, nil, "5.1"), (6, "5.1(side)", "5.1"), (2, "stereo", nil)
+        ] as [(Int?, String?, String?)] {
+            let audio = MediaSourceMetadata(audio: .init(codec: "truehd", channels: channels, channelLayout: layout))
+            XCTAssertEqual(audio.audioBadges.map(\.detail), [detail], "\(channels ?? 0) \(layout ?? "")")
+        }
+        XCTAssertEqual(MediaVersion(id: "v", audioChannels: 7).audioLabel, "6.1")
+    }
+
+    func testRepresentativeAudioRanksSixPointOneBetweenFiveAndSevenPointOne() {
+        func source(_ channels: Int) -> MediaSourceMetadata {
+            .init(audio: .init(codec: "truehd", channels: channels))
+        }
+        for (sources, detail) in [([source(6), source(7)], "6.1"), ([source(8), source(7)], "7.1")] {
+            for order in [sources, sources.reversed()] {
+                let badges = MediaSourceMetadata.representativeTechnicalBadges(from: order)
+                XCTAssertEqual(badges.map(\.detail), [detail])
+            }
+        }
+    }
+
     func testSurroundFromChannelCountWhenNoLayout() {
         let meta = MediaSourceMetadata(audio: .init(codec: "aac", channels: 6))
         XCTAssertEqual(meta.audioBadges.map(\.label), ["5.1"])

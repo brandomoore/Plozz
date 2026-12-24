@@ -329,15 +329,17 @@ public extension MediaSourceMetadata {
         badges.append(contentsOf: audio)
         return badges
     }
-    /// A surround-channel label (`7.1`, `5.1`) from a layout string or channel
+    /// A surround-channel label (`7.1`, `6.1`, `5.1`) from a layout string or channel
     /// count. Returns `nil` for stereo/mono (not a highlight) or unknown.
     private static func surroundLabel(channelLayout: String?, channels: Int?) -> String? {
         if let layout = channelLayout?.lowercased() {
             if layout.contains("7.1") { return "7.1" }
+            if layout.contains("6.1") { return "6.1" }
             if layout.contains("5.1") { return "5.1" }
         }
         switch channels {
         case .some(let c) where c >= 8: return "7.1"
+        case 7: return "6.1"
         case .some(let c) where c >= 6: return "5.1"
         default: return nil
         }
@@ -704,7 +706,8 @@ public extension MediaSourceMetadata {
 
     private static func channelRank(_ label: String) -> Int {  // l10n:content — technical spec label, never translated
         switch label {
-        case "7.1": return 2
+        case "7.1": return 3
+        case "6.1": return 2
         case "5.1": return 1
         default: return 0
         }

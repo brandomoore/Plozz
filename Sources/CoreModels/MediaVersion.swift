@@ -275,6 +275,7 @@ public struct MediaVersion: Codable, Hashable, Identifiable, Sendable {
         if let profile = audioProfile, profile.lowercased().contains("atmos") { return "Atmos" }
         switch audioChannels {
         case .some(let c) where c >= 8: return "7.1"
+        case 7: return "6.1"
         case .some(let c) where c >= 6: return "5.1"
         case .some(let c) where c >= 2: return "Stereo"
         default:
