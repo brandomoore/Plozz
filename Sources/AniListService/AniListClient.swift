@@ -72,6 +72,15 @@ struct AniListClient: Sendable {
         userID: Int,
         accessToken: String
     ) async throws -> [AniListPlanningEntry] {
+        try await listEntries(status: .planning, userID: userID, accessToken: accessToken)
+    }
+
+    /// Every anime entry the viewer has with one list status, newest first.
+    func listEntries(
+        status: AniListMediaListStatus,
+        userID: Int,
+        accessToken: String
+    ) async throws -> [AniListPlanningEntry] {
         let query = """
         query ($userId: Int, $page: Int, $perPage: Int) {
           Page(page: $page, perPage: $perPage) {
@@ -79,9 +88,10 @@ struct AniListClient: Sendable {
             mediaList(
               userId: $userId
               type: ANIME
-              status: PLANNING
+              status: \(status.rawValue)
               sort: [ADDED_TIME_DESC, MEDIA_ID_DESC]
             ) {
+              updatedAt
               media { id title { romaji english } seasonYear idMal }
             }
           }

@@ -330,8 +330,13 @@ final class MacLibrary {
         get { feeds.recent }
         set { feeds.recent = newValue }
     }
+    /// Continue Watching as shown: without the shows the viewer dropped.
     var continuing: [MediaItem] {
-        get { feeds.continuing }
+        get {
+            let dropped = DroppedShowsModel.shared
+            guard dropped.hasDroppedShows else { return feeds.continuing }
+            return feeds.continuing.filter { !dropped.isDropped($0) }
+        }
         set { feeds.continuing = newValue }
     }
 
@@ -434,6 +439,8 @@ final class MacLibrary {
         self.viewer = viewer ?? MacViewer(profileID: profileID)
         let namespace = self.viewer.namespace
         upcoming = UpcomingFeedModel(defaults: self.viewer.defaults, cache: .shared)
+        upcoming.droppedShows = .shared
+        DroppedShowsModel.shared.bind { [weak viewer = self.viewer] in viewer?.namespace }
         homePresentation = LibraryPresentationSettingsModel(
             store: LibraryPresentationSettingsStore(defaults: self.viewer.defaults, namespace: namespace)
         )
@@ -716,6 +723,7 @@ final class MacLibrary {
         }
         try await WatchMutationDeliveryAuthorization.check()
         guard authorized else { throw AppError.unauthorized }
+        if played { DroppedShowsModel.shared.noteEpisodeWatched(item) }
         revision = UUID()
         let mutation = MediaItemMutation(itemIDs: [item.id], scopedItemIDs: ["\(account.id):\(item.id)"],
                                          played: played, resumePosition: 0, playedPercentage: played ? 1 : 0, kind: item.kind)

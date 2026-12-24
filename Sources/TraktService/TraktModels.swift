@@ -200,6 +200,17 @@ struct TraktWatchlistItem: Sendable {
     let providerOrder: Int
 }
 
+/// One show in the account's hidden `dropped` section.
+struct TraktDroppedShowEntry: Decodable, Sendable {
+    let hiddenAt: String
+    let show: TraktWatchlistTitle
+
+    enum CodingKeys: String, CodingKey {
+        case hiddenAt = "hidden_at"
+        case show
+    }
+}
+
 struct TraktWatchlistMutationBody: Encodable, Sendable {
     var movies: [TraktWatchlistTitle]?
     var shows: [TraktWatchlistTitle]?

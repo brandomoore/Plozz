@@ -49,6 +49,7 @@ struct MacProviderActions: View {
         if let root = session.library,
            let target = MacProviderActionTarget(item: item, root: root, session: session, context: context, isCurrent: isCurrent) {
             ForEach(target.actions) { action in
+                if action.isSetApartInMenu { Divider() }
                 Button {
                     Task {
                         do {
@@ -186,10 +187,15 @@ struct MacProviderActionTarget {
         guard active else { return [] }
         return MediaItemActionCatalog.actions(
             for: item, supportsWatchState: canMarkThrough,
-            supportsMetadataRefresh: owner.provider is any MetadataRefreshing, context: context
+            supportsMetadataRefresh: owner.provider is any MetadataRefreshing,
+            isDropped: DroppedShowsModel.shared.isDropped(item), context: context
         ).filter { action in
-            (action == .markWatchedUpToHere || action == .refreshMetadata) &&
-                (!trackerOnly || MediaItemActionCatalog.supportsTrackerOnlyAction(action, item: item))
+            switch action {
+            case .markWatchedUpToHere, .refreshMetadata:
+                !trackerOnly || MediaItemActionCatalog.supportsTrackerOnlyAction(action, item: item)
+            case .dropShow, .undropShow: true
+            default: false
+            }
         }
     }
 
@@ -197,6 +203,8 @@ struct MacProviderActionTarget {
         try Task.checkCancellation()
         guard actions.contains(action), owner.authorized, authorized() else { throw AppError.accessRestricted }
         switch action {
+        case .dropShow, .undropShow:
+            DroppedShowsModel.shared.setDropped(action == .dropShow, for: item)
         case .refreshMetadata:
             guard let refresher = owner.provider as? any MetadataRefreshing else { throw AppError.accessRestricted }
             // Acceptance only queues server work. Don't reload or claim the new metadata is ready.

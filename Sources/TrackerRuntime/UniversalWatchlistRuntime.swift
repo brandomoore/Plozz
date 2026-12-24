@@ -242,6 +242,8 @@ public protocol UniversalWatchlistHost: AnyObject {
     /// to both, and when one service's API becomes unusable the others must carry
     /// on untouched.
     var trackerWatchlistDestinations: [any WatchlistDestination] { get }
+    /// The connected trackers whose Dropped list follows the profile's dropped shows.
+    var droppedShowDestinations: [any DroppedShowDestination] { get }
 
     /// Where the durable mutation outbox lives. Each shell resolves its own writable
     /// state directory (they differ between tvOS and iOS).
@@ -322,6 +324,8 @@ public protocol UniversalWatchlistHost: AnyObject {
 }
 
 public extension UniversalWatchlistHost {
+    var droppedShowDestinations: [any DroppedShowDestination] { [] }
+
     /// Read on watchlist publication, not on each navigation render. The union's
     /// cached membership includes native lists and honors explicit removals.
     var navigationWatchlistHasItems: Bool? {
@@ -386,6 +390,20 @@ public extension UniversalWatchlistHost {
         return false
     }
 
+    /// Dropped shows follow the same tracker accounts as the watchlist, so they
+    /// sync whenever the watchlist prepares.
+    func startDroppedShowTrackerSync() {
+        DroppedShowTrackerRuntime.shared.attach(
+            destinations: { [weak self] in self?.droppedShowDestinations ?? [] },
+            isReady: { [weak self] in
+                guard let self else { return false }
+                return trackersAreScopedToActiveProfile && !activeProfileAwaitsUnlock
+            },
+            bridge: { [weak self] in await self?.universalWatchlistAnimeBridge.refreshIfNeeded() }
+        )
+        DroppedShowTrackerRuntime.shared.requestSync()
+    }
+
     func refreshWatchlistOnRevisit() async {
         guard isUniversalWatchlistReconciliationReady, mayReadUniversalWatchlist(),
               nativeWatchlistRefreshInFlight !== universalWatchlistReconciler else { return }
@@ -436,6 +454,7 @@ public extension UniversalWatchlistHost {
                 PlozzLog.app.info("Watchlist prepare deferred — trackers still changing profile")
                 return
             }
+            startDroppedShowTrackerSync()
             try await makeUniversalWatchlistReconciler(profileID: profileID)
             PlozzLog.app.info(
                 "Watchlist hydrate entries=\(universalWatchlist.activeSnapshot.orderedEntries.count) ms=\(Int(Date().timeIntervalSince(started) * 1000))"

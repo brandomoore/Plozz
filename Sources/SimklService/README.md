@@ -5,6 +5,12 @@ on-demand server-history comparison. Credentials stay in the existing token
 store; a comparison does not enable playback reporting, ongoing history sync,
 or server mutations.
 
+## Dropped shows
+
+Plozz's dropped-show sync reads `/sync/all-items/{shows,anime}/dropped` and
+moves a show with `/sync/add-to-list` to `dropped`, or back to `watching`.
+Simkl doesn't report when a show was dropped, so those reads carry no date.
+
 ## History comparison
 
 `SimklService.historySnapshot(expectedConnectionID:)` binds every GET and its

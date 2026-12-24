@@ -516,6 +516,7 @@ public struct HomeView: View {
                 }
             }
         ) { content in
+            let content = viewModel.presentedContent(content)
             // The screen is a data-driven list of rows. Both this loaded view and
             // the skeleton render from the same ordered `HomeRow`/`HomeRowKind`
             // structure. Discovery follows live library visibility; global

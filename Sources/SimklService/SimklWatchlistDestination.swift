@@ -325,3 +325,67 @@ public actor SimklWatchlistDestination:
         return (kind, externalID)
     }
 }
+
+extension SimklWatchlistDestination: DroppedShowDestination {
+    /// Shows and anime on the Dropped list. Simkl doesn't say when they were
+    /// dropped, so the entries carry no date.
+    public func fetchDroppedShows() async throws -> [DroppedShowEntry] {
+        let generation = tokenStore.authorizationGeneration
+        let token = try accessToken()
+        let validate: @Sendable () async throws -> Void = { [tokenStore] in
+            guard tokenStore.authorizationGeneration == generation,
+                  tokenStore.load()?.accessToken == token else { throw AppError.unauthorized }
+        }
+        do {
+            let shows = try await client.allItems(type: "shows", status: "dropped", accessToken: token, validate: validate)
+            let anime = try await client.allItems(type: "anime", status: "dropped", accessToken: token, validate: validate)
+            try await validate()
+            return ((shows.shows ?? []) + (anime.anime ?? []) + (anime.shows ?? [])).compactMap { entry in
+                guard let title = entry.title else { return nil }
+                let ids = Self.externalIDs(title.ids)
+                return ids.isEmpty ? nil : DroppedShowEntry(externalIDs: ids, title: title.title, year: title.year)
+            }
+        } catch AppError.unauthorized {
+            throw WatchlistDestinationError.authenticationRequired
+        } catch AppError.rateLimited(let retryAfter) {
+            throw WatchlistDestinationError.rateLimited(retryAfter: retryAfter)
+        } catch let error as WatchlistDestinationError {
+            throw error
+        } catch {
+            throw WatchlistDestinationError.transient
+        }
+    }
+
+    /// Moves the show to Dropped, or back to Watching.
+    public func applyDropped(
+        _ dropped: Bool, to binding: WatchlistDestinationBinding, expectedReconciliationScope: String
+    ) async throws {
+        let generation = tokenStore.authorizationGeneration
+        guard binding.destinationID == id, let parsed = Self.parse(binding.opaqueValue), parsed.kind == .series else {
+            throw WatchlistDestinationError.permanent
+        }
+        guard reconciliationScope == expectedReconciliationScope else {
+            throw WatchlistDestinationError.authenticationRequired
+        }
+        let ids = Self.ids(parsed.externalID)
+        guard !ids.isEmpty else { throw WatchlistDestinationError.permanent }
+        let body = SimklListMutationBody(
+            movies: nil, shows: [SimklListMutationEntry(ids: ids, to: dropped ? "dropped" : "watching")]
+        )
+        let token = try accessToken()
+        let validate: @Sendable () async throws -> Void = { [self] in
+            guard tokenStore.authorizationGeneration == generation,
+                  reconciliationScope == expectedReconciliationScope,
+                  tokenStore.load()?.accessToken == token else { throw AppError.unauthorized }
+        }
+        do {
+            try await client.addToList(body: body, accessToken: token, validate: validate)
+        } catch AppError.unauthorized {
+            throw WatchlistDestinationError.authenticationRequired
+        } catch AppError.rateLimited(let retryAfter) {
+            throw WatchlistDestinationError.rateLimited(retryAfter: retryAfter)
+        } catch {
+            throw WatchlistDestinationError.transient
+        }
+    }
+}

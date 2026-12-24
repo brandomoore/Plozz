@@ -16,7 +16,8 @@ checks the exact entry and its status, not its playback format.
 
 A stop at 80% or later can complete a matched movie or advance a series.
 Playback uses native or mapped IDs, never a title search. Only an absent,
-planning or watching entry is eligible. A positive first-season number in
+planning, watching or dropped entry is eligible; watching a dropped show picks
+it back up. A positive first-season number in
 ordinary order, or an explicitly absolute episode number, may advance a counter;
 later season-relative numbers, specials-season items, unsupported orders and
 multi-episode files are skipped. A known final episode can complete the title.
@@ -27,6 +28,13 @@ side effects.
 Watchlist, playback and reviewed export serialize their final checks and writes
 within this process. AniList does not offer a conditional status/progress update
 or delete: another client can still edit the entry between read and write.
+
+## Dropped shows
+
+The destination reads the viewer's `DROPPED` entries with their `updatedAt`
+time for Plozz's dropped-show sync. Dropping saves `DROPPED`; undropping a
+dropped entry restores `CURRENT`, or `PLANNING` when no episode was watched.
+Entries already in the requested state are not written.
 
 ## Read-only list progress
 

@@ -262,6 +262,7 @@ final class MacHomeFeeds {
                 lastVisibility = visibility
                 let items = update.content.continueWatching.filter { $0.belongsToHomeAccounts(allowed) }
                 continuing = reconciled(items, with: mutations)
+                if update.sourceHistory != nil { DroppedShowsModel.shared.noteServerWatches(items) }
             } else if !denied.isEmpty {
                 previousHistory = previousHistory.filter { allowed.contains($0.key) }
                 continuing.removeAll { !$0.belongsToHomeAccounts(allowed) }

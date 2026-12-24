@@ -145,6 +145,7 @@ final class MacTrackerRuntime: TrackerHistoryHost, UniversalWatchlistHost, Watch
     }
     var watchMutationServerScope: WatchMutationServerScope { .init(profile: historyProfile, accounts: accounts) }
     var trackerWatchlistDestinations: [any WatchlistDestination] { services.destinations }
+    var droppedShowDestinations: [any DroppedShowDestination] { services.droppedShowDestinations }
     var trackersAreScopedToActiveProfile: Bool { authorized }
     var activeProfileAwaitsUnlock: Bool { !authorized }
     // Each activation constructs a registry for just that viewer.
@@ -482,6 +483,9 @@ final class MacTrackerRuntime: TrackerHistoryHost, UniversalWatchlistHost, Watch
                         guard canReport(for: owner, scope: scope, downloaded: downloaded) else { return }
                     }
                     guard authorized else { return }
+                    if event == .stop && percent >= WatchMutationFactory.finishedThreshold {
+                        DroppedShowsModel.shared.noteEpisodeWatched(item)
+                    }
                     await TrackerActivationStore.$capturedAdmissions.withValue(admissions) {
                         if event == .stop && percent >= WatchMutationFactory.finishedThreshold {
                             // The durable stop already owns completions; WeTrakr also closes its live session.

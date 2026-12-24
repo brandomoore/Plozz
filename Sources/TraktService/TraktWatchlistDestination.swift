@@ -239,3 +239,33 @@ public actor TraktWatchlistDestination:
         return (kind, externalID)
     }
 }
+
+extension TraktWatchlistDestination: DroppedShowDestination {
+    public func fetchDroppedShows() async throws -> [DroppedShowEntry] {
+        try await operationGate.run { [self] in
+            try await client.droppedShows(accessToken: validAccessToken()).map {
+                DroppedShowEntry(
+                    externalIDs: Self.externalIDs($0.title.ids), title: $0.title.title, year: $0.title.year,
+                    droppedAt: $0.droppedAt
+                )
+            }
+        }
+    }
+
+    public func applyDropped(
+        _ dropped: Bool, to binding: WatchlistDestinationBinding, expectedReconciliationScope: String
+    ) async throws {
+        try await operationGate.run { [self] in
+            guard binding.destinationID == id, let parsed = Self.parse(binding.opaqueValue),
+                  parsed.kind == .series else { throw WatchlistDestinationError.permanent }
+            guard reconciliationScope == expectedReconciliationScope else {
+                throw WatchlistDestinationError.authenticationRequired
+            }
+            let token = try await validAccessToken()
+            guard reconciliationScope == expectedReconciliationScope else {
+                throw WatchlistDestinationError.authenticationRequired
+            }
+            try await client.setDropped(dropped, ids: Self.ids(parsed.externalID), accessToken: token)
+        }
+    }
+}

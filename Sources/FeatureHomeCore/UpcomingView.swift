@@ -175,10 +175,10 @@
                 period: period, releases: upcomingAgendaReleases(model.visibleReleases),
                 selected: $selectedDay, detailWidth: detailWidth,
                 posterFraction: metrics.posterWidth / metrics.cardSlotWidth(for: .poster, cardStyle: cardStyle),
-                navigate: { navigate?($0) }, hide: model.hide
-            ) { release, landscape in
-                if landscape {
-                    FeaturedCardArtwork(item: release.item, size: CGSize(width: 160, height: 120),
+                navigate: { navigate?($0) }, hide: model.hide, droppedShows: model.droppedShows
+            ) { release, tile in
+                if tile {
+                    FeaturedCardArtwork(item: release.item, size: CGSize(width: 240, height: 240),
                                         release: release) { EmptyView() }
                         .pictureOnly()
                 } else {
@@ -294,6 +294,7 @@
                             todayDetent.phaseChanged(to: newPhase)
                         }
                         .modifier(UpcomingScrollEdge())
+                        .onChange(of: visibleReleases.map(\.id)) { todayDetent.holdPositionForContentChange() }
                         .task(id: agendaSize.width) {
                             guard agendaSize.width > 0, !hasScrolledAgenda, dateScrollRequest == nil else { return }
                             await Task.yield()
@@ -797,7 +798,10 @@
                                         onFocusRequestHandled: onFocusRequestHandled
                                     )
                                         .frame(width: width)
-                                        .contextMenu { Button("Hide title") { model.hide(release) } }
+                                        .contextMenu {
+                                            Button("Hide title") { model.hide(release) }
+                                            DropShowMenuButton(item: release.item, model: model.droppedShows)
+                                        }
                                         .navigationEntryFocus(day >= selectedDay ? .content : nil)
                                 }
                             }
@@ -850,7 +854,10 @@
                     UpcomingReleaseCard(release: release)
                         .environment(\.plozzMetrics, metrics)
                         .frame(width: width)
-                        .contextMenu { Button("Hide title") { model.hide(release) } }
+                        .contextMenu {
+                            Button("Hide title") { model.hide(release) }
+                            DropShowMenuButton(item: release.item, model: model.droppedShows)
+                        }
                         .navigationEntryFocus(Calendar.current.startOfDay(for: release.date) >= selectedDay ? .content : nil)
                 }
             }

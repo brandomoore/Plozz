@@ -30,5 +30,7 @@ extension PlozziOSAppModel: UniversalWatchlistHost {
     var trackerWatchlistDestinations: [any WatchlistDestination] {
         trackers.destinations
     }
+
+    var droppedShowDestinations: [any DroppedShowDestination] { trackers.droppedShowDestinations }
 }
 #endif

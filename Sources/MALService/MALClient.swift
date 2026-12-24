@@ -115,6 +115,15 @@ struct MALClient: Sendable {
 
     /// `GET /v2/users/@me/animelist?status=plan_to_watch` — the plan-to-watch list.
     func planToWatch(accessToken: String) async throws -> MALAnimeListResponse {
+        try await animeList(status: "plan_to_watch", fields: "id,title,start_season", accessToken: accessToken)
+    }
+
+    /// Every anime the viewer has marked Dropped, with when the entry last changed.
+    func droppedAnime(accessToken: String) async throws -> MALAnimeListResponse {
+        try await animeList(status: "dropped", fields: "id,title,start_season,list_status", accessToken: accessToken)
+    }
+
+    private func animeList(status: String, fields: String, accessToken: String) async throws -> MALAnimeListResponse {
         let limit = 1_000
         let maximumPages = 1_000
         var offset = 0
@@ -125,11 +134,11 @@ struct MALClient: Sendable {
                 method: .get,
                 path: "/users/@me/animelist",
                 queryItems: [
-                    URLQueryItem(name: "status", value: "plan_to_watch"),
+                    URLQueryItem(name: "status", value: status),
                     URLQueryItem(name: "sort", value: "list_updated_at"),
                     URLQueryItem(name: "limit", value: String(limit)),
                     URLQueryItem(name: "offset", value: String(offset)),
-                    URLQueryItem(name: "fields", value: "id,title,start_season"),
+                    URLQueryItem(name: "fields", value: fields),
                 ],
                 headers: ["Authorization": "Bearer \(accessToken)"]
             )

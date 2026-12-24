@@ -309,3 +309,88 @@ public actor MALWatchlistDestination:
         return (kind, externalID)
     }
 }
+
+extension MALWatchlistDestination: DroppedShowDestination {
+    public func fetchDroppedShows() async throws -> [DroppedShowEntry] {
+        let scope = reconciliationScope
+        let generation = profileGeneration.current
+        return try await MALClient.mutationGate.runUnlessCancelled { [self] in
+            let token = try await currentAccessToken(scope: scope, generation: generation)
+            let response: MALAnimeListResponse
+            do {
+                response = try await client.droppedAnime(accessToken: token)
+            } catch let error as WatchlistDestinationError {
+                throw error
+            } catch AppError.unauthorized {
+                throw WatchlistDestinationError.authenticationRequired
+            } catch AppError.rateLimited(let retryAfter) {
+                throw WatchlistDestinationError.rateLimited(retryAfter: retryAfter)
+            } catch {
+                throw WatchlistDestinationError.transient
+            }
+            try validateToken(token, scope: scope, generation: generation)
+            guard let values = response.data else { throw WatchlistDestinationError.transient }
+            return try values.map { value in
+                guard let node = value.node, let animeID = node.id,
+                      let external = WatchlistExternalID(namespace: .myAnimeList, value: String(animeID)) else {
+                    throw WatchlistDestinationError.transient
+                }
+                return DroppedShowEntry(
+                    externalIDs: [external], title: node.title, year: node.startSeason?.year,
+                    droppedAt: value.listStatus?.updatedAt.flatMap(Self.parseTimestamp)
+                )
+            }
+        }
+    }
+
+    /// Marks the anime Dropped, or puts a dropped one back on Watching
+    /// (Plan to Watch when nothing has been watched).
+    public func applyDropped(
+        _ dropped: Bool, to binding: WatchlistDestinationBinding, expectedReconciliationScope: String
+    ) async throws {
+        let generation = profileGeneration.current
+        try await MALClient.mutationGate.runUnlessCancelled { [self] in
+            guard binding.destinationID == id, let parsed = Self.parse(binding.opaqueValue), parsed.kind == .series else {
+                throw WatchlistDestinationError.permanent
+            }
+            guard generation == profileGeneration.current, reconciliationScope == expectedReconciliationScope else {
+                throw WatchlistDestinationError.authenticationRequired
+            }
+            guard let animeID = await Self.malID(for: parsed.externalID) else { throw WatchlistDestinationError.permanent }
+            let token = try await currentAccessToken(scope: expectedReconciliationScope, generation: generation)
+            let validate: @Sendable () throws -> Void = { [self] in
+                try Task.checkCancellation()
+                try validateToken(token, scope: expectedReconciliationScope, generation: generation)
+            }
+            do {
+                let result = try await client.listTarget(animeID, kind: nil, accessToken: token, validateScope: validate)
+                let current = try result.state.observations.first?.mutationListProgress()
+                try validate()
+                if dropped ? current?.status == .dropped : current?.status != .dropped { return }
+                let restored: MALAnimeStatus = (current?.episodesWatched ?? 0) > 0 ? .watching : .planToWatch
+                try await client.updateAnimeListStatus(
+                    animeID: animeID, status: dropped ? .dropped : restored, numWatchedEpisodes: nil, accessToken: token
+                )
+                try validate()
+            } catch let error as WatchlistDestinationError {
+                throw error
+            } catch TrackerHistoryExportError.unsupported {
+                throw WatchlistDestinationError.permanent
+            } catch AppError.unauthorized {
+                throw WatchlistDestinationError.authenticationRequired
+            } catch AppError.rateLimited(let retryAfter) {
+                throw WatchlistDestinationError.rateLimited(retryAfter: retryAfter)
+            } catch {
+                throw WatchlistDestinationError.transient
+            }
+        }
+    }
+
+    private static func parseTimestamp(_ value: String) -> Date? {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime]
+        if let date = formatter.date(from: value) { return date }
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return formatter.date(from: value)
+    }
+}

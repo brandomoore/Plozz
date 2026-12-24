@@ -244,6 +244,51 @@ final class AniListWatchlistDestinationTests: XCTestCase {
         XCTAssertEqual(write["mediaId"] as? Int, 154587)
     }
 
+    // MARK: - Dropped
+
+    func testDroppingAndUndroppingFollowsTheEntryProgress() async throws {
+        for (current, dropped, expected) in [
+            (nil, true, "DROPPED"), ("CURRENT", true, "DROPPED"),
+            ("DROPPED", false, "CURRENT"), ("DROPPED", false, "PLANNING")
+        ] as [(String?, Bool, String)] {
+            let http = RecordingHTTPClient()
+            http.stub(pathSuffix: "", json: detail(current, progress: expected == "PLANNING" ? 0 : 3))
+            http.stub(pathSuffix: "", json: """
+            {"data":{"SaveMediaListEntry":{"id":77,"userId":1,"mediaId":154587,"status":"\(expected)","progress":3}}}
+            """)
+            let destination = makeDestination(http: http)
+            let binding = try XCTUnwrap(WatchlistDestinationBinding(destinationID: destination.id, opaqueValue: "series|aniList|154587"))
+            try await destination.applyDropped(dropped, to: binding, expectedReconciliationScope: destination.reconciliationScope)
+            let variables = try XCTUnwrap(http.sent.last?.json?["variables"] as? [String: Any])
+            XCTAssertEqual(variables["status"] as? String, expected)
+        }
+
+        let http = RecordingHTTPClient()
+        http.stub(pathSuffix: "", json: detail("DROPPED"))
+        let destination = makeDestination(http: http)
+        let binding = try XCTUnwrap(WatchlistDestinationBinding(destinationID: destination.id, opaqueValue: "series|aniList|154587"))
+        try await destination.applyDropped(true, to: binding, expectedReconciliationScope: destination.reconciliationScope)
+        XCTAssertEqual(http.sent.count, 1, "Already dropped: no write")
+    }
+
+    func testReadsDroppedEntriesWithTheirDate() async throws {
+        let http = RecordingHTTPClient()
+        http.stub(pathSuffix: "", json: #"{"data":{"Viewer":{"id":7,"name":"someone"}}}"#)
+        http.stub(pathSuffix: "", json: """
+        {"data":{"Page":{"pageInfo":{"hasNextPage":false},"mediaList":[
+          {"updatedAt":1700000000,"media":{"id":154587,"idMal":52991,"title":{"english":"Frieren"},"seasonYear":2023}}
+        ]}}}
+        """)
+        let dropped = try await makeDestination(http: http).fetchDroppedShows()
+        XCTAssertEqual(dropped, [DroppedShowEntry(
+            externalIDs: [WatchlistExternalID(namespace: .aniList, value: "154587")!,
+                          WatchlistExternalID(namespace: .myAnimeList, value: "52991")!],
+            title: "Frieren", year: 2023, droppedAt: Date(timeIntervalSince1970: 1_700_000_000)
+        )])
+        let query = try XCTUnwrap(http.sent.last?.json?["query"] as? String)
+        XCTAssertTrue(query.contains("status: DROPPED"))
+    }
+
     // MARK: - Reading
 
     func testReadsPlanningEntriesWithBothIdentities() async throws {

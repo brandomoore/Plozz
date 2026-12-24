@@ -1952,7 +1952,8 @@ struct PlozziOSTabShell: View {
                 await appModel?.appliedWatchRecency() ?? [:]
             },
             mediaItemActionHandler: appModel.mediaItemActionHandler,
-            accountsAreResolved: appModel.accountsProviders.hasResolvedAccounts
+            accountsAreResolved: appModel.accountsProviders.hasResolvedAccounts,
+            droppedShows: .shared
         )
     }
 

@@ -20,6 +20,33 @@ final class UpcomingFeedTests: XCTestCase {
         )
     }
 
+    func testDroppedShowsLeaveUpcomingAndWatchHistoryOnly() throws {
+        let suite = "UpcomingFeedTests.dropped.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let dropped = DroppedShowsModel(defaults: defaults)
+        let silo = MediaItem(id: "silo", title: "Silo", kind: .series, providerIDs: ["Tvdb": "1"])
+        let severance = MediaItem(id: "severance", title: "Severance", kind: .series, providerIDs: ["Tvdb": "2"])
+        dropped.setDropped(true, for: silo)
+        let model = UpcomingFeedModel(defaults: defaults)
+        model.droppedShows = dropped
+        func release(_ item: MediaItem) -> UpcomingRelease {
+            UpcomingRelease(id: item.id, titleKey: item.title, item: item, date: Self.day, datePrecision: .dateOnly,
+                            kind: .episode, interests: [.watching], episodes: [Self.episode()])
+        }
+        XCTAssertEqual(model.excludingDroppedShows([release(silo), release(severance)]).map(\.id), ["severance"])
+
+        func episode(_ id: String, series: String) -> MediaItem {
+            MediaItem(id: id, title: id, kind: .episode, seriesID: series, providerIDs: ["SeriesTvdb": series == "silo" ? "1" : "2"])
+        }
+        let content = HomeContent(
+            continueWatching: [episode("silo-e1", series: "silo"), episode("severance-e1", series: "severance")],
+            latest: [episode("silo-e2", series: "silo")]
+        ).excludingDroppedShows(dropped.isDropped)
+        XCTAssertEqual(content.continueWatching.map(\.id), ["severance-e1"])
+        XCTAssertEqual(content.latest.map(\.id), ["silo-e2"], "Dropped shows stay in the library rows")
+    }
+
     func testVideoSourcesIncludeCaughtUpShowsBeyondFirstPageButNotUnwatchedLibrary() async throws {
         for kind: ProviderKind in [.jellyfin, .plex, .iptv] {
             var watched = MediaItem(id: "returning", title: "Returning", kind: .series, providerIDs: ["Tvmaze": "42"])

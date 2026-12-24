@@ -53,7 +53,8 @@ package enum AnimeListPlay: Equatable, Sendable {
     ) throws -> (completed: Bool, progress: Int?)? {
         if let existing {
             guard let status = existing.status else { throw TrackerHistoryError.invalidObservation }
-            guard status == .watching || status == .planning else { return nil }
+            // Watching a dropped show picks it back up, as it does in Plozz.
+            guard status == .watching || status == .planning || status == .dropped else { return nil }
         }
         switch self {
         case .movie:

@@ -215,6 +215,7 @@ struct StringOrInt: Decodable, Equatable, Sendable {
 struct SimklListResponse: Decodable, Equatable {
     var movies: [SimklListEntry]?
     var shows: [SimklListEntry]?
+    var anime: [SimklListEntry]?
 }
 
 /// One entry in an add-to-list request.

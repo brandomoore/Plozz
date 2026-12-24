@@ -107,7 +107,9 @@ package struct UpcomingCalendarPrototype<Artwork: View, Hero: View, Card: View, 
     @Binding var selected: Date
     let navigate: (MediaItem) -> Void
     let hide: (UpcomingRelease) -> Void
-    let artwork: (UpcomingRelease, Bool) -> Artwork
+    let droppedShows: DroppedShowsModel?
+    let canChange: @MainActor () -> Bool
+    let artwork: (UpcomingRelease, _ tile: Bool) -> Artwork
     let hero: (UpcomingRelease, CGSize) -> Hero
     let card: (UpcomingRelease, CGFloat) -> Card
     let entryMarker: () -> AnyView
@@ -119,7 +121,8 @@ package struct UpcomingCalendarPrototype<Artwork: View, Hero: View, Card: View, 
         period: UpcomingPeriod, releases: [UpcomingRelease], selected: Binding<Date>,
         detailWidth: CGFloat = 0, posterFraction: CGFloat = 1,
         navigate: @escaping (MediaItem) -> Void, hide: @escaping (UpcomingRelease) -> Void,
-        @ViewBuilder artwork: @escaping (UpcomingRelease, Bool) -> Artwork,
+        droppedShows: DroppedShowsModel? = nil, canChange: @escaping @MainActor () -> Bool = { true },
+        @ViewBuilder artwork: @escaping (UpcomingRelease, _ tile: Bool) -> Artwork,
         @ViewBuilder hero: @escaping (UpcomingRelease, CGSize) -> Hero,
         @ViewBuilder card: @escaping (UpcomingRelease, CGFloat) -> Card,
         entryMarker: @escaping () -> AnyView = { AnyView(EmptyView()) },
@@ -130,6 +133,8 @@ package struct UpcomingCalendarPrototype<Artwork: View, Hero: View, Card: View, 
         self._selected = selected
         self.navigate = navigate
         self.hide = hide
+        self.droppedShows = droppedShows
+        self.canChange = canChange
         self.artwork = artwork
         self.hero = hero
         self.card = card
@@ -257,7 +262,7 @@ package struct UpcomingCalendarPrototype<Artwork: View, Hero: View, Card: View, 
                     if let items = groups[day], width > 0 {
                         ForEach(items) { release in
                             card(release, width)
-                                .contextMenu { Button("Hide title") { hide(release) } }
+                                .contextMenu { releaseMenu(release) }
                         }
                     } else {
                         RoundedRectangle(cornerRadius: tileRadius)
@@ -336,10 +341,11 @@ package struct UpcomingCalendarPrototype<Artwork: View, Hero: View, Card: View, 
     private func cell(_ day: Date, items: [UpcomingRelease], height: CGFloat) -> some View {
         let chosen = calendar.isDate(day, inSameDayAs: selected)
         let shape = RoundedRectangle(cornerRadius: tileRadius)
-        let hasArtwork = items.first.map {
-            !($0.item.artworkReferences(for: .homeHero) + $0.item.artworkReferences(for: .poster)).isEmpty
-        } ?? false
         #if os(tvOS)
+        // Without art the tile stays plain: a placeholder glyph would collide with the date.
+        let pictured = items.first {
+            !($0.item.artworkReferences(for: .squareHero) + $0.item.artworkReferences(for: .homeHero)).isEmpty
+        }
         let focused = focusedDay == day
         let outlined = chosen && !focused
         let outline = palette.primaryText.opacity(0.5)
@@ -355,24 +361,33 @@ package struct UpcomingCalendarPrototype<Artwork: View, Hero: View, Card: View, 
             focusedRelease = items.first?.id
             #endif
         } label: {
-            ZStack(alignment: .topLeading) {
+            ZStack {
                 // Opaque, so neighbours never show through while focus grows and shrinks.
                 shape.fill(palette.backgroundBase)
                 Group {
                     shape.fill(chosen ? palette.fill : palette.fillSubtle)
-                    // Without artwork the tile stays plain: a placeholder glyph would collide with the number.
-                    if let first = items.first, hasArtwork {
-                        poster(first, landscape: wide)
-                        // Deeper than a full card's chrome: the number covers more of this small tile.
+                    #if os(tvOS)
+                    // Tiles here are big enough for the show's picture; elsewhere
+                    // it stays in the day's details and the tile reads as a count.
+                    if let pictured {
+                        artwork(pictured, true)
                         LinearGradient(stops: ArtworkGradientRamp.fadingStops(peak: 0.75, from: 0, to: 0.9),
                                        startPoint: .top, endPoint: .bottom)
                     }
-                    HStack(spacing: 0) {
-                        dayNumber(day, overArtwork: hasArtwork)
-                        Spacer(minLength: 0)
-                        if items.count > 1 || (!items.isEmpty && !hasArtwork) { releaseDots(items.count, hasArtwork: hasArtwork) }
+                    // The date sits in the corner, so its dots start where its digits do.
+                    VStack(alignment: .dateLeading, spacing: dotSize * 0.5) {
+                        dayNumber(day, overArtwork: pictured != nil)
+                        releaseDots(items.count, overArtwork: pictured != nil)
                     }
                     .padding(dayInset)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    #else
+                    VStack(spacing: dotSize) {
+                        dayNumber(day)
+                        releaseDots(items.count)
+                    }
+                    .padding(.vertical, dayInset)
+                    #endif
                 }
                 .opacity(day < calendar.startOfDay(for: .now) && !chosen ? 0.4 : 1)
             }
@@ -402,38 +417,48 @@ package struct UpcomingCalendarPrototype<Artwork: View, Hero: View, Card: View, 
         .disabled(day < period.interval.start || day >= period.interval.end)
         .background { if chosen { entryMarker() } }
         .accessibilityLabel(Text(day, format: .dateTime.weekday().month().day()))
-        .accessibilityValue(Text("\(items.count) releases"))
+        .accessibilityValue(Text("^[\(items.count) release](inflect: true)"))
         .accessibilityAddTraits(chosen ? .isSelected : [])
     }
 
-    /// One dot per release, up to three. A numeral here would read as another date.
-    private func releaseDots(_ count: Int, hasArtwork: Bool) -> some View {
-        #if os(tvOS)
-        let sizes: [CGFloat] = [9]
-        #else
-        // Narrow Mac and iPad windows leave little room beside today's circle.
-        let sizes: [CGFloat] = wide ? [6, 3.5, 2.8] : [3.5]
-        #endif
-        return ViewThatFits(in: .horizontal) {
-            ForEach(sizes, id: \.self) { size in
-                HStack(spacing: size * 0.45) {
-                    ForEach(0..<min(count, 3), id: \.self) { _ in
-                        Circle().fill(hasArtwork ? .white : palette.primaryText).frame(width: size, height: size)
+    #if os(tvOS)
+    private var dotSize: CGFloat { 12 * textScale }
+    #else
+    private var dotSize: CGFloat { (wide ? 6 : 4.5) * textScale }
+    #endif
+
+    /// One dot per release, as many as fit up to five, under the date. A numeral
+    /// here would read as another date. Days without releases keep the row so
+    /// numbers line up.
+    private func releaseDots(_ count: Int, overArtwork: Bool = false) -> some View {
+        ViewThatFits(in: .horizontal) {
+            ForEach([5, 4, 3, 2], id: \.self) { limit in
+                HStack(spacing: dotSize * 0.6) {
+                    ForEach(0..<min(count, limit), id: \.self) { _ in
+                        Circle().frame(width: dotSize, height: dotSize)
                     }
                 }
-                // The smallest dots sit midway between today's circle and the selection outline.
-                .padding(.trailing, size > 4 ? size * 0.8 : size < 3 ? -1 : 1)
-                .padding(.leading, wide ? 2 : 0)
             }
         }
-        .layoutPriority(1)
+        .foregroundStyle(overArtwork ? AnyShapeStyle(.white) : AnyShapeStyle(palette.secondaryText))
+        .frame(height: dotSize)
         .accessibilityHidden(true)
     }
 
     /// The filled circle always means today; selection is an outline, and focus on tvOS is the system's.
     private func dayNumber(_ day: Date, overArtwork: Bool = false) -> some View {
         let today = calendar.isDateInToday(day)
-        return Text(day, format: .dateTime.day())
+        #if os(tvOS)
+        // Every date starts at the same two-digit edge; today stays centred in its circle.
+        let number = ZStack(alignment: today ? .center : .leading) {
+            Text(28, format: .number).hidden()
+            Text(day, format: .dateTime.day())
+        }
+        .alignmentGuide(.dateLeading) { $0[.leading] }
+        #else
+        let number = Text(day, format: .dateTime.day())
+        #endif
+        return number
             .font(.subheadline.weight(.semibold)).monospacedDigit()
             .foregroundStyle(today ? palette.onAccent : overArtwork ? .white : palette.primaryText)
             .frame(width: dayCircle, height: dayCircle)
@@ -512,7 +537,12 @@ package struct UpcomingCalendarPrototype<Artwork: View, Hero: View, Card: View, 
         #else
         .buttonStyle(.plain)
         #endif
-        .contextMenu { Button("Hide title") { hide(release) } }
+        .contextMenu { releaseMenu(release) }
+    }
+
+    @ViewBuilder private func releaseMenu(_ release: UpcomingRelease) -> some View {
+        Button("Hide title") { hide(release) }
+        DropShowMenuButton(item: release.item, model: droppedShows, isCurrent: canChange)
     }
 
     private func dayReleases(_ items: [UpcomingRelease], day: Date) -> some View {
@@ -532,7 +562,7 @@ package struct UpcomingCalendarPrototype<Artwork: View, Hero: View, Card: View, 
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .contextMenu { Button("Hide title") { hide(release) } }
+                .contextMenu { releaseMenu(release) }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -551,8 +581,18 @@ package struct UpcomingCalendarPrototype<Artwork: View, Hero: View, Card: View, 
         }
     }
 
-    private func poster(_ release: UpcomingRelease, landscape: Bool = false) -> some View {
-        artwork(release, landscape)
+    private func poster(_ release: UpcomingRelease) -> some View {
+        artwork(release, false)
     }
 }
+
+#if os(tvOS)
+private extension HorizontalAlignment {
+    enum DateLeading: AlignmentID {
+        static func defaultValue(in dimensions: ViewDimensions) -> CGFloat { dimensions[.leading] }
+    }
+
+    static let dateLeading = HorizontalAlignment(DateLeading.self)
+}
+#endif
 #endif

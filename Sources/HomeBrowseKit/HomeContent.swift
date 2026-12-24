@@ -147,3 +147,34 @@ public struct HomeContent: Equatable, Sendable, Codable {
         )
     }
 }
+
+public extension HomeContent {
+    /// Watch-history cards (Continue Watching and Next Up) without the shows the
+    /// viewer dropped. Every other row keeps them.
+    func excludingDroppedShows(_ isDropped: (MediaItem) -> Bool) -> Self {
+        var content = self
+        content.continueWatching.removeAll(where: isDropped)
+        for group in content.librarySections.indices {
+            for section in content.librarySections[group].sections.indices
+            where content.librarySections[group].sections[section].isWatchHistory {
+                content.librarySections[group].sections[section].items.removeAll(where: isDropped)
+            }
+        }
+        for row in content.serverRows.indices where content.serverRows[row].definition.section.kind.isWatchHistory {
+            content.serverRows[row].items.removeAll(where: isDropped)
+        }
+        return content
+    }
+}
+
+public extension Array where Element == HomeRow {
+    /// The Continue Watching row without the shows the viewer dropped.
+    func excludingDroppedShows(_ isDropped: (MediaItem) -> Bool) -> Self {
+        map { row in
+            guard row.kind == .continueWatching else { return row }
+            var row = row
+            row.items.removeAll(where: isDropped)
+            return row
+        }
+    }
+}

@@ -1641,7 +1641,12 @@ struct DetailHeroView: View, Equatable {
     private var showsMoreMenu: Bool {
         (serverChoices.count > 1 && onSelectSource != nil)
             || (versions.count > 1 && onSelectVersion != nil)
-            || heroMenuActions.contains(.browseFiles)
+            || !moreMenuActions.isEmpty
+    }
+
+    /// Browse Files, then Drop Show last so it stays set apart from playback choices.
+    private var moreMenuActions: [MediaItemAction] {
+        heroMenuActions.filter { $0 == .browseFiles } + heroMenuActions.filter { $0 == .dropShow || $0 == .undropShow }
     }
 
     /// A single subtle trailing "…" menu that folds BOTH the cross-server picker
@@ -1671,7 +1676,7 @@ struct DetailHeroView: View, Equatable {
             versions: versions,
             selectedVersionID: selectedVersionID,
             loadVersions: loadVersions,
-            actions: heroMenuActions.filter { $0 == .browseFiles }.map {
+            actions: moreMenuActions.map {
                 PlaybackSourceMenuAction(id: $0.rawValue, title: $0.title, systemImage: $0.systemImage)
             },
             onSelectSource: { accountID in
@@ -1684,8 +1689,11 @@ struct DetailHeroView: View, Equatable {
                 onSelectVersion?(versionID)
             },
             onPerformAction: { id in
-                if id == MediaItemAction.browseFiles.rawValue {
+                guard let action = moreMenuActions.first(where: { $0.rawValue == id }) else { return }
+                if action == .browseFiles {
                     performHeroAction(.browseFiles)
+                } else {
+                    performHeroMenuAction(action)
                 }
             },
             onDismiss: {

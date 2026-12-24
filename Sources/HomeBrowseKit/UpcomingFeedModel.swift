@@ -53,6 +53,8 @@ public final class UpcomingFeedModel {
             confirmedReleases = nil
         }
     }
+    /// Dropped shows are left out entirely, like hidden titles.
+    @ObservationIgnored public var droppedShows: DroppedShowsModel?
     @ObservationIgnored private var hiddenKey: String?
     @ObservationIgnored private var refreshedAt: Date?
     @ObservationIgnored private nonisolated(unsafe) var task: Task<Void, Never>?
@@ -84,11 +86,18 @@ public final class UpcomingFeedModel {
     }
 
     public var visibleReleases: [UpcomingRelease] {
-        releases.filter { !hiddenTitles.contains($0.titleKey) && filters.includes($0) }
+        undroppedReleases.filter { !hiddenTitles.contains($0.titleKey) && filters.includes($0) }
     }
 
     public func homeReleases(continuingEpisodes: [MediaItem] = [], now: Date = Date()) -> UpcomingHomeReleases {
-        UpcomingHomeReleases(releases, hiddenTitles: hiddenTitles, continuingEpisodes: continuingEpisodes, now: now)
+        UpcomingHomeReleases(undroppedReleases, hiddenTitles: hiddenTitles, continuingEpisodes: continuingEpisodes, now: now)
+    }
+
+    private var undroppedReleases: [UpcomingRelease] { excludingDroppedShows(releases) }
+
+    public func excludingDroppedShows(_ releases: [UpcomingRelease]) -> [UpcomingRelease] {
+        guard let droppedShows, droppedShows.hasDroppedShows else { return releases }
+        return releases.filter { !droppedShows.isDropped($0.item) }
     }
 
     public func hide(_ release: UpcomingRelease) {

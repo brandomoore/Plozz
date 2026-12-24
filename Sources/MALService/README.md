@@ -17,16 +17,23 @@ even if the import labeled it as a series. Queued work uses the latest token
 for the same profile and connection; changing either invalidates it.
 
 Playback uses an exact native or mapped catalog ID, never a title search. A stop
-at 80% or later can complete a movie or advance a series from absent, planning
-or watching. Earlier episodes do not rewind progress. Only ordinary first-season
+at 80% or later can complete a movie or advance a series from absent, planning,
+watching or dropped (watching a dropped show picks it back up). Earlier episodes do not rewind progress. Only ordinary first-season
 or explicitly absolute numbering qualifies; no later-season offsets or
 multi-episode counts are guessed. A known final episode can complete the title.
-Existing rewatch, completed, on-hold and dropped states are preserved.
+Existing rewatch, completed and on-hold states are preserved.
 
 These are list mutations, not timestamped play records. Local watchlist,
 playback and reviewed export writes are serialized; MAL does not support a
 conditional PATCH or DELETE against the status read. Another client can still
 edit the entry between requests, and MAL owns completion-status side effects.
+
+## Dropped shows
+
+The destination reads the viewer's `dropped` list with each entry's
+`updated_at` for Plozz's dropped-show sync. Dropping sets `dropped`; undropping
+a dropped entry restores `watching`, or `plan_to_watch` when no episode was
+watched. Entries already in the requested state are not written.
 
 ## Read-only list progress
 

@@ -44,6 +44,7 @@ final class MacCloudSync {
     @ObservationIgnored private var publishAll = false
     @ObservationIgnored private var liveSnapshot: LiveTVPortableChangeSnapshot?
     @ObservationIgnored private var liveAccount = LiveTVSyncAccount()
+    @ObservationIgnored private var droppedObserver: NSObjectProtocol?
     private static let container = AppInstallation.current.cloudContainerIdentifier
 
     init(defaults: UserDefaults, directory: URL?) {
@@ -153,8 +154,17 @@ final class MacCloudSync {
             LiveTVSyncChannels.makeLiveTVSyncChannel(bridge: bridge,
                 stateFileURL: sync.appendingPathComponent("cloud-live-tv-state-v1.json")),
             LiveTVSyncChannels.makeLiveTVSourceSyncChannel(bridge: bridge.sourceSync,
-                stateFileURL: sync.appendingPathComponent("cloud-live-tv-sources-v1.sealed"))
+                stateFileURL: sync.appendingPathComponent("cloud-live-tv-sources-v1.sealed")),
+            DroppedShowSyncChannel.make(profiles: { [weak self] in self?.profiles },
+                stateFileURL: sync.appendingPathComponent("cloud-dropped-shows-v1.json"))
         ]
+        if droppedObserver == nil {
+            droppedObserver = NotificationCenter.default.addObserver(
+                forName: .droppedShowsDidChange, object: nil, queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated { self?.schedulePublish() }
+            }
+        }
         service = CloudConfigSyncService(.init(
             containerIdentifier: Self.container, stateFileURL: sync.appendingPathComponent("cloud-config-v3.json"),
             isEnabled: { [flag] in flag.allowsAutomaticSync && !OfflineMode.shared.isEnabled },

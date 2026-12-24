@@ -35,6 +35,23 @@ history or history failures. Live-only IPTV and music-only catalogues can still
 contribute watchlisted or personally requested titles. Library discovery failures
 remain failures rather than being mistaken for a successfully empty catalogue.
 
+### Dropped shows
+
+Drop Show (in every title menu for a series, season or episode) hides that
+show from Continue Watching, Next Up, Upcoming, the Home hero, Top Shelf and
+widgets. It stays in the library, search and watch history. `DroppedShowsModel`
+owns the profile's decisions; Home filters at read time, so Undrop Show restores
+the cards immediately. Finishing an episode of a dropped show undrops it, as
+does a server-reported watch (from any app) well after the drop.
+
+Decisions sync across the profile's devices (`droppedShowsV1`, its own zone)
+and to every connected tracker with a Dropped list: Trakt, Simkl, AniList and
+MyAnimeList. When records disagree, the newest decision wins.
+`DroppedShowTrackerSync` reads each tracker's list, takes in changes made there
+since the last pass, then makes the tracker match. Simkl gives no dates, so its
+changes count from the last pass. PublicMetaDB's tracker connection only
+reports playback, so it is not synced.
+
 Upcoming hides automatically when the active profile has no eligible movie or
 series library, saved show/movie, or configured Seerr connection. This is a navigation
 default, not a content restriction: explicitly showing Upcoming in the navigation
@@ -180,7 +197,10 @@ Left returns to that day. Mobile uses a leading toolbar menu and Mac uses a
 segmented picker. All layouts use the same filtered feed. On TV and mobile,
 calendar artwork follows the Home rows preference, not Browse. Month uses
 Home's Upcoming artwork card for featured releases. Its logo lookup is shared
-with Continue Watching, which keeps its own artwork preference.
+with Continue Watching, which keeps its own artwork preference. Month days show
+one dot per release, up to five. On TV a day also shows its first release's
+text-free picture: Plex square art when the artwork settings allow it, otherwise
+a backdrop. The date and its dots share one leading edge.
 
 The partial-refresh footer applies to the entire feed, not the final date:
 it preserves Retry when history, requests, or release-date lookups fail, even

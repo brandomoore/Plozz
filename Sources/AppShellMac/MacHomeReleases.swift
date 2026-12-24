@@ -383,9 +383,11 @@ struct MacUpcomingPage: View {
                                 hide: { release in
                                     guard library.active, model.scopeKey == library.releaseScope else { return }
                                     model.hide(release)
-                                }
-                            ) { release, landscape in
-                                MacCardFace(item: release.item, style: landscape ? .landscape : .poster,
+                                },
+                                droppedShows: model.droppedShows,
+                                canChange: { library.active && model.scopeKey == library.releaseScope }
+                            ) { release, _ in
+                                MacCardFace(item: release.item, style: .poster,
                                             titleLogo: .off, showsCaption: false, showsStatus: false)
                                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                             } hero: { release, size in

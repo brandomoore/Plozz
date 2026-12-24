@@ -240,12 +240,15 @@ final class UpcomingScrollDetent {
     private(set) var todayOffset: CGFloat?
     private(set) var phase = ScrollPhase.idle
     private var offsetObservation: NSKeyValueObservation?
+    private var contentSizeObservation: NSKeyValueObservation?
     private var drag: UpcomingScrollDetentDrag?
     private var adjustingOffset = false
     private var hasResisted = false
     private var releaseShift: CGFloat = 0
     private var motion: UpcomingScrollMotion?
     private var touchOrigin: (offset: CGFloat, holdingToday: Bool)?
+    private var heldPosition: (offset: CGFloat, today: CGFloat, contentHeight: CGFloat)?
+    private var heldPositionExpires = false
     // Mutated on the main actor; deinit removes the token after the last owner releases it.
     private nonisolated(unsafe) var inactivityObserver: NSObjectProtocol?
     var reduceMotion = false
@@ -274,6 +277,9 @@ final class UpcomingScrollDetent {
             offsetObservation = scroll.observe(\.contentOffset) { [weak self] _, _ in
                 MainActor.assumeIsolated { self?.offsetChanged() }
             }
+            contentSizeObservation = scroll.observe(\.contentSize) { [weak self] _, _ in
+                MainActor.assumeIsolated { self?.updateAnchor() }
+            }
             inactivityObserver = NotificationCenter.default.addObserver(
                 forName: UIApplication.willResignActiveNotification, object: nil, queue: .main
             ) { [weak self] _ in
@@ -287,6 +293,9 @@ final class UpcomingScrollDetent {
         cancelInteraction()
         offsetObservation?.invalidate()
         offsetObservation = nil
+        contentSizeObservation?.invalidate()
+        contentSizeObservation = nil
+        heldPosition = nil
         if let inactivityObserver { NotificationCenter.default.removeObserver(inactivityObserver) }
         inactivityObserver = nil
         scrollView = nil
@@ -304,6 +313,7 @@ final class UpcomingScrollDetent {
     }
 
     func prepareForDateScroll() {
+        heldPosition = nil
         let hadElasticMotion = motion != nil
         let nativeOffset = scrollView?.layer.presentation()?.bounds.origin
         stopMotion(preservingPosition: true)
@@ -313,6 +323,40 @@ final class UpcomingScrollDetent {
             adjustingOffset = true
             scrollView.setContentOffset(offset, animated: false)
             adjustingOffset = false
+        }
+    }
+
+    /// Releases are about to change in place (a drop, a filter or a refresh).
+    /// Remembers where the page sits relative to Today so removing releases
+    /// above it doesn't move the page; UIKit otherwise keeps the raw offset.
+    func holdPositionForContentChange() {
+        guard phase == .idle, motion == nil, let scrollView, let todayOffset else { return }
+        heldPosition = (scrollView.contentOffset.y, todayOffset, scrollView.contentSize.height)
+        heldPositionExpires = false
+    }
+
+    /// Reapplies the held relation once the changed content has a new size.
+    /// SwiftUI can resize the content and move Today in separate steps of one
+    /// layout pass, so the hold lasts until that pass ends.
+    private func restoreHeldPosition() {
+        guard let held = heldPosition, phase == .idle, motion == nil, let scrollView, let todayOffset,
+              scrollView.contentSize.height != held.contentHeight else { return }
+        let minimum = -scrollView.adjustedContentInset.top
+        let maximum = max(minimum, scrollView.contentSize.height - scrollView.bounds.height
+            + scrollView.adjustedContentInset.bottom)
+        let y = min(max(held.offset + todayOffset - held.today, minimum), maximum)
+        if abs(scrollView.contentOffset.y - y) > 0.5 {
+            adjustingOffset = true
+            scrollView.setContentOffset(CGPoint(x: scrollView.contentOffset.x, y: y), animated: false)
+            adjustingOffset = false
+        }
+        if !heldPositionExpires {
+            heldPositionExpires = true
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.heldPositionExpires else { return }
+                self.heldPosition = nil
+                self.heldPositionExpires = false
+            }
         }
     }
 
@@ -342,12 +386,14 @@ final class UpcomingScrollDetent {
             cancelInteraction()
         }
         todayOffset = offset
+        restoreHeldPosition()
         updateTargetState()
     }
 
     func phaseChanged(to newPhase: ScrollPhase) {
         let previousPhase = phase
         phase = newPhase
+        if newPhase != .idle { heldPosition = nil }
         if newPhase == .tracking {
             let holdingToday = motion?.returning == true
             stopMotion(preservingPosition: true)

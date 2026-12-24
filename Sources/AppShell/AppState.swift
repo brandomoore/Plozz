@@ -490,7 +490,8 @@ public final class AppState {
             },
             seedLegacyUniversalWatchlist: { [weak self] _ in
                 try? await self?.seedLegacyUniversalWatchlist()
-            }
+            },
+            droppedShows: .shared
         )
 
     /// Durable cross-server watch-state outbox + reconciler. Persists each watch
@@ -904,6 +905,7 @@ public final class AppState {
     ///    looks untouched" bug. `watchedPercent` (0...100) becomes the `0...1`
     ///    fraction `PosterCardView` reads.
     private func publishOptimisticWatchState(itemID: String, mutation: WatchMutation?, watchedPercent: Double, item: MediaItem? = nil) {
+        if mutation?.played == true, let item { DroppedShowsModel.shared.noteEpisodeWatched(item) }
         guard let mutation, !mutation.targets.isEmpty,
               !profileSettings.playbackModel.settings.trackerOnlyWatchHistory else { return }
         var ids = Set(mutation.targets.map(\.itemID))
@@ -1328,6 +1330,7 @@ public final class AppState {
         )
         let resolvedProfilesModel = profilesModel ?? Self.makeDefaultProfilesModel()
         self.profilesModel = resolvedProfilesModel
+        DroppedShowsModel.shared.bind(profiles: resolvedProfilesModel)
         // The accounts + providers hub. Its Plex-override token/credential seams
         // and media-share preferred-keys hook are wired below, once `self` is
         // fully initialized (phase 2).

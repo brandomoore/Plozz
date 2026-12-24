@@ -147,7 +147,8 @@ struct HomeTabRuntime {
                         }
                     )
                 },
-                onInitialLiveLoadSettled: { startupWorkGate.release() }
+                onInitialLiveLoadSettled: { startupWorkGate.release() },
+                droppedShows: .shared
             )
         }
     }

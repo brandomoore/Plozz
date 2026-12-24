@@ -72,6 +72,8 @@ public enum MediaItemActionCatalog {
     ///   - downloadState: the item's current offline-download state, or `nil` on
     ///     a surface with no download capability (tvOS today). `.some(nil)` means
     ///     downloads ARE available and this item has none yet.
+    ///   - isDropped: whether the item's show is dropped, or `nil` where the
+    ///     surface can't drop shows.
     public static func actions(
         for item: MediaItem,
         supportsWatchState: Bool,
@@ -79,6 +81,7 @@ public enum MediaItemActionCatalog {
         isWatchlisted: Bool? = nil,
         supportsMetadataRefresh: Bool = false,
         downloadState: MediaItemDownloadState?? = nil,
+        isDropped: Bool? = nil,
         context: MediaItemActionContext = .none
     ) -> [MediaItemAction] {
         var actions: [MediaItemAction] = []
@@ -148,9 +151,9 @@ public enum MediaItemActionCatalog {
             }
         }
 
-        // Last, and set apart by the menu: this is the only action here that
-        // changes what the viewer sees on Home rather than acting on the title in
-        // front of them, and it is not one to hit by accident while reaching for
+        // Last, and set apart by the menu with Drop Show: these change what the
+        // viewer sees on Home rather than acting on the title in front of them,
+        // and they are not ones to hit by accident while reaching for
         // "Mark as Watched".
         //
         // A Next Up suggestion belongs to the row without ever having been played.
@@ -160,7 +163,18 @@ public enum MediaItemActionCatalog {
             actions.append(.removeFromContinueWatching)
         }
 
+        if let dropAction = dropAction(for: item, isDropped: isDropped) {
+            actions.append(dropAction)
+        }
+
         return actions
+    }
+
+    /// Drop Show for anything that belongs to a show: the series, a season or an
+    /// episode. `isDropped` is `nil` where the surface can't drop shows.
+    public static func dropAction(for item: MediaItem, isDropped: Bool?) -> MediaItemAction? {
+        guard let isDropped, !DroppedShowIdentity.show(for: item).isEmpty else { return nil }
+        return isDropped ? .undropShow : .dropShow
     }
 
     /// The bookmark control and full menu share eligibility and membership rules.

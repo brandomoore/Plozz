@@ -119,7 +119,9 @@ public struct FeaturedCardArtwork<Video: View>: View {
         self.video = video()
     }
 
-    /// The text-free artwork alone, filling whatever tile the caller provides.
+    /// The show's picture alone, without logo or text, filling the caller's tile.
+    /// Square art (Plex's) is used as is; other sources fall back to the
+    /// text-free backdrop, cropped to fit.
     public func pictureOnly() -> Self {
         var copy = self
         copy.isPictureOnly = true
@@ -195,13 +197,16 @@ public struct FeaturedCardArtwork<Video: View>: View {
 
     private var artwork: FallbackAsyncImage<FeaturedCardPicture, MediaArtworkPlaceholder> {
         let isRelease = release != nil
+        let square = isPictureOnly ? artworkPolicy.references(for: item, placement: .squareHero) : []
+        // Posters carry the title, so a picture-only tile never falls back to one.
+        let wide = item.artworkReferences(for: .homeHero)
+            + ((isRelease || isLayoutSample) && !isPictureOnly ? item.artworkReferences(for: .poster) : [])
         return FallbackAsyncImage(
             references: spoilerSettings.shouldHideThumbnail(for: item)
-                ? item.protectedSeriesArtworkReferences() : item.artworkReferences(for: .homeHero)
-                    + (isRelease || isLayoutSample ? item.artworkReferences(for: .poster) : []),
+                ? item.protectedSeriesArtworkReferences() : square + wide,
             variant: isLayoutSample ? .posterPreview : .posterCard,
             previewVariant: isLayoutSample ? nil : .posterPreview,
-            artworkPolicy: artworkPolicy.forPlacement(.homeHero),
+            artworkPolicy: artworkPolicy.forPlacement(square.isEmpty ? .homeHero : .squareHero),
             asyncFallbackURL: { [item, spoilerSettings, isLayoutSample, language = artworkPolicy.artworkLanguage] in
                 guard !isLayoutSample, !spoilerSettings.shouldHideThumbnail(for: item) else { return nil }
                 return await ArtworkSession.resolveArtwork(background: false) {
@@ -213,7 +218,8 @@ public struct FeaturedCardArtwork<Video: View>: View {
                 }
             },
             onResolveReference: { if !isLayoutSample { resolvedArtwork = $0 } },
-            pinIdentity: isLayoutSample ? nil : "\(item.stablePresentationID)|\(isRelease ? "release" : "featured")",
+            pinIdentity: isLayoutSample ? nil
+                : "\(item.stablePresentationID)|\(isPictureOnly ? "picture" : isRelease ? "release" : "featured")",
             content: { picture($0) }
         ) {
             placeholder

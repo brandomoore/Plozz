@@ -4,7 +4,7 @@ import Foundation
 /// Only aggregate metadata leaves the sync owner; identifiers and credential bytes do not.
 public struct SyncDataInventory: Equatable, Sendable {
     public enum Category: String, CaseIterable, Sendable {
-        case profiles, profileAccess, servers, settings, watchlist, mediaMatches
+        case profiles, profileAccess, servers, settings, watchlist, droppedShows, mediaMatches
         case liveTVSources, liveTVPreferences, libraryChannelSchedules, trackerSignIns, bookkeeping, other
 
         public var title: LocalizedStringResource {
@@ -14,6 +14,7 @@ public struct SyncDataInventory: Equatable, Sendable {
             case .servers: "Servers"
             case .settings: "Settings"
             case .watchlist: "Watchlist"
+            case .droppedShows: "Dropped shows"
             case .mediaMatches: "Media matches"
             case .liveTVSources: "Live TV sources"
             case .liveTVPreferences: "Live TV preferences"

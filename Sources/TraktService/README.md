@@ -181,6 +181,13 @@ Playback pagination is explicitly requested; a headerless response is not a
 complete snapshot. These contracts and fixture checks are not authenticated
 round-trip acceptance evidence.
 
+## Dropped shows
+
+Plozz's dropped-show sync uses Trakt's hidden `dropped` section:
+`GET /users/hidden/dropped?type=show` (with `hidden_at`), and
+`POST /users/hidden/dropped` or `/users/hidden/dropped/remove`. See the
+[API announcement](https://github.com/trakt/trakt-api/discussions/513).
+
 ## Guarded historical export
 
 **Export server history** uses the shared read-only preview, explicit server-user/

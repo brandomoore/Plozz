@@ -173,9 +173,19 @@ struct SimklClient: Sendable {
         accessToken: String,
         validate: @escaping @Sendable () async throws -> Void = {}
     ) async throws -> SimklListResponse {
+        try await allItems(type: type, status: "plantowatch", accessToken: accessToken, validate: validate)
+    }
+
+    /// `GET /sync/all-items/{type}/{status}` — every title on one of the viewer's lists.
+    func allItems(
+        type: String,
+        status: String,
+        accessToken: String,
+        validate: @escaping @Sendable () async throws -> Void = {}
+    ) async throws -> SimklListResponse {
         let endpoint = Endpoint(
             method: .get,
-            path: "/sync/all-items/\(type)/plantowatch",
+            path: "/sync/all-items/\(type)/\(status)",
             queryItems: [
                 URLQueryItem(name: "client_id", value: config.clientID ?? "")
             ],

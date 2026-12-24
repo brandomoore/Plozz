@@ -282,6 +282,30 @@ struct TraktClient: Sendable {
         try validateWatchlistStatus(response, idempotentMutation: true)
     }
 
+    /// Shows the account dropped: Trakt keeps them as the hidden `dropped` section.
+    func droppedShows(accessToken: String) async throws -> [(title: TraktWatchlistTitle, droppedAt: Date)] {
+        let entries: [TraktDroppedShowEntry] = try await paginatedGET(
+            path: "/users/hidden/dropped", accessToken: accessToken, requiresCompleteEvidence: false,
+            query: [URLQueryItem(name: "type", value: "show")], validateScope: {}
+        )
+        return try entries.map { entry in
+            guard let droppedAt = Self.parseTimestamp(entry.hiddenAt) else { throw WatchlistDestinationError.transient }
+            return (entry.show, droppedAt)
+        }
+    }
+
+    func setDropped(_ dropped: Bool, ids: TraktWatchlistIDs, accessToken: String) async throws {
+        guard !ids.isEmpty else { throw WatchlistDestinationError.unsupportedIdentity }
+        let body = TraktWatchlistMutationBody(movies: nil, shows: [TraktWatchlistTitle(ids: ids)])
+        let endpoint = try Endpoint(
+            method: .post,
+            path: dropped ? "/users/hidden/dropped" : "/users/hidden/dropped/remove",
+            headers: headers(accessToken: accessToken)
+        ).jsonBody(body)
+        let (_, response) = try await http.sendRaw(endpoint, baseURL: baseURL)
+        try validateWatchlistStatus(response, idempotentMutation: true)
+    }
+
     func historySnapshot(
         accessToken: String, connectionID: String,
         cache: TraktHistoryCache? = nil, cacheScope: String? = nil,
@@ -547,4 +571,7 @@ protocol TraktPageIdentifiable: Sendable {
 
 extension TraktWatchlistMovieEntry: TraktPageIdentifiable {}
 extension TraktWatchlistShowEntry: TraktPageIdentifiable {}
+extension TraktDroppedShowEntry: TraktPageIdentifiable {
+    var id: Int { show.ids.trakt ?? 0 }
+}
 extension TraktHistoryRecord: TraktPageIdentifiable {}

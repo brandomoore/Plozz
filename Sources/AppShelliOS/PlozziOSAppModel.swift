@@ -756,7 +756,8 @@ final class PlozziOSAppModel {
                 }
             },
             makeActionConfirmation: { [unowned self] in self.makeLibraryActionFeedback() },
-            makeWatchlistFailureFeedback: { [unowned self] in self.makeLibraryActionFeedback(onCompletion: .error) }
+            makeWatchlistFailureFeedback: { [unowned self] in self.makeLibraryActionFeedback(onCompletion: .error) },
+            droppedShows: .shared
         )
 
     /// Internal (not private) so the KeychainSync extension in another file can read
@@ -926,6 +927,7 @@ final class PlozziOSAppModel {
         self.trackers = trackers
         self.accountStore = accountStore
         self.profiles = profiles
+        DroppedShowsModel.shared.bind(profiles: profiles)
         self.accountsProviders = accountsProviders
         self.authenticatedHTTPResolver = authenticatedHTTPResolver
         self.mediaShareRuntime = mediaShareRuntime
@@ -2689,6 +2691,7 @@ final class PlozziOSAppModel {
         item: MediaItem,
         watchedPercent: Double
     ) {
+        if mutation?.played == true { DroppedShowsModel.shared.noteEpisodeWatched(item) }
         guard let mutation, !mutation.targets.isEmpty, !settings.playback.settings.trackerOnlyWatchHistory else { return }
         let targets = mutation.effectiveOptimisticTargets
         guard !targets.isEmpty else { return }

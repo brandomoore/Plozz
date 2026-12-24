@@ -284,3 +284,95 @@ public actor AniListWatchlistDestination:
         return (kind, externalID)
     }
 }
+
+extension AniListWatchlistDestination: DroppedShowDestination {
+    public func fetchDroppedShows() async throws -> [DroppedShowEntry] {
+        let generation = activation.profileGeneration
+        let token = try accessToken()
+        let userID = try await userID(accessToken: token)
+        guard generation == activation.profileGeneration, try accessToken() == token else {
+            throw WatchlistDestinationError.authenticationRequired
+        }
+        let entries: [AniListPlanningEntry]
+        do {
+            entries = try await client.listEntries(status: .dropped, userID: userID, accessToken: token)
+        } catch let error as WatchlistDestinationError {
+            throw error
+        } catch AppError.unauthorized {
+            throw WatchlistDestinationError.authenticationRequired
+        } catch AppError.rateLimited(let retryAfter) {
+            throw WatchlistDestinationError.rateLimited(retryAfter: retryAfter)
+        } catch {
+            throw WatchlistDestinationError.transient
+        }
+        guard generation == activation.profileGeneration, try accessToken() == token else {
+            throw WatchlistDestinationError.authenticationRequired
+        }
+        return try entries.map { dropped in
+            let entry = try entry(from: dropped)
+            return DroppedShowEntry(
+                externalIDs: entry.externalIDs, title: entry.presentation?.title, year: entry.presentation?.year,
+                droppedAt: dropped.updatedAt.flatMap { $0 > 0 ? Date(timeIntervalSince1970: TimeInterval($0)) : nil }
+            )
+        }
+    }
+
+    /// Marks the anime Dropped, or puts a dropped one back on Watching
+    /// (Planning when nothing has been watched).
+    public func applyDropped(
+        _ dropped: Bool, to binding: WatchlistDestinationBinding, expectedReconciliationScope: String
+    ) async throws {
+        guard binding.destinationID == id, let parsed = Self.parse(binding.opaqueValue), parsed.kind == .series else {
+            throw WatchlistDestinationError.permanent
+        }
+        let generation = activation.profileGeneration
+        guard let tokens = tokenStore.load(), reconciliationScope == expectedReconciliationScope else {
+            throw WatchlistDestinationError.authenticationRequired
+        }
+        let validate: @Sendable () throws -> Void = { [self] in
+            try Task.checkCancellation()
+            guard activation.profileGeneration == generation, tokenStore.load() == tokens,
+                  reconciliationScope == expectedReconciliationScope else {
+                throw WatchlistDestinationError.authenticationRequired
+            }
+        }
+        do {
+            try validate()
+            let ids = try await Self.mediaIDs(for: parsed.externalID)
+            try await AniListClient.mutationGate.runUnlessCancelled { [client] in
+                let result = try await client.listTarget(
+                    mediaID: ids.anilist, malID: ids.mal, kind: nil,
+                    accessToken: tokens.accessToken, validateScope: validate
+                )
+                guard let media = result.Media else { throw WatchlistDestinationError.permanent }
+                try validate()
+                let current = try media.mediaListEntry?.observation().mutationListProgress()
+                if dropped {
+                    guard current?.status != .dropped else { return }
+                    try await client.saveMediaListEntry(
+                        mediaId: media.id, userID: result.Viewer.id, status: .dropped, progress: nil,
+                        accessToken: tokens.accessToken
+                    )
+                } else {
+                    guard let current, current.status == .dropped else { return }
+                    try await client.saveMediaListEntry(
+                        mediaId: media.id, userID: result.Viewer.id,
+                        status: (current.episodesWatched ?? 0) > 0 ? .current : .planning, progress: nil,
+                        accessToken: tokens.accessToken
+                    )
+                }
+                try validate()
+            }
+        } catch TrackerHistoryExportError.unsupported {
+            throw WatchlistDestinationError.permanent
+        } catch let error as WatchlistDestinationError {
+            throw error
+        } catch AppError.unauthorized {
+            throw WatchlistDestinationError.authenticationRequired
+        } catch AppError.rateLimited(let retryAfter) {
+            throw WatchlistDestinationError.rateLimited(retryAfter: retryAfter)
+        } catch {
+            throw WatchlistDestinationError.transient
+        }
+    }
+}
