@@ -426,6 +426,54 @@ private func browseFrame(for image: UIImage, in slot: CGRect) -> CGRect {
     return CGRect(x: slot.maxX - size.width, y: slot.minY, width: size.width, height: size.height)
 }
 
+/// Aspect fit can put one image edge inside the slot's partially opaque mask.
+/// Feather that edge on the artwork itself, including its overscan, before the slot treatment.
+private struct BrowseEdgeFade {
+    private static let locations: [CGFloat] = [0, 0.25, 0.50, 0.75, 1]
+    private static let colors = [0.0, 0.14, 0.50, 0.86, 1].map { CGColor(gray: 1, alpha: $0) }
+    private static let gradient = CGGradient(colorsSpace: nil, colors: colors as CFArray, locations: locations)!
+
+    let start: CGPoint
+    let end: CGPoint
+
+    init?(frame: CGRect, in slot: CGRect) {
+        guard !frame.isEmpty else { return nil }
+        if frame.minX - slot.minX > 0.5 {
+            start = CGPoint(x: frame.minX, y: 0)
+            end = CGPoint(x: frame.minX + frame.width * 0.28, y: 0)
+        } else if slot.maxY - frame.maxY > 0.5 {
+            start = CGPoint(x: 0, y: frame.maxY)
+            end = CGPoint(x: 0, y: frame.maxY - frame.height * 0.24)
+        } else {
+            return nil
+        }
+    }
+
+    func apply(to context: CGContext) {
+        context.saveGState()
+        context.setBlendMode(.destinationIn)
+        context.drawLinearGradient(Self.gradient, start: start, end: end,
+                                   options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
+        context.restoreGState()
+    }
+
+    @MainActor static func makeLayer() -> CAGradientLayer {
+        let layer = CAGradientLayer()
+        layer.colors = colors
+        layer.locations = locations.map { NSNumber(value: Double($0)) }
+        return layer
+    }
+
+    @MainActor func position(_ layer: CAGradientLayer, in bounds: CGRect) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        layer.frame = bounds
+        layer.startPoint = CGPoint(x: start.x / bounds.width, y: start.y / bounds.height)
+        layer.endPoint = CGPoint(x: end.x / bounds.width, y: end.y / bounds.height)
+        CATransaction.commit()
+    }
+}
+
 /// The legacy TV otherwise masks the entire moving Showcase surface on every
 /// frame. Apply the same scrim and dissolve once, in the same order, per image.
 private struct BrowseTreatment: Equatable, Sendable {
@@ -461,6 +509,7 @@ private struct BrowseTreatment: Equatable, Sendable {
                     UIImage(cgImage: edge).draw(in: CGRect(x: frame.minX, y: 0, width: frame.width, height: topOverscan))
                 }
                 image.draw(in: frame, blendMode: .copy, alpha: 1)
+                BrowseEdgeFade(frame: frame, in: slot)?.apply(to: context.cgContext)
             }
             if opacity > 0 { scrim.draw(in: bounds, blendMode: .normal, alpha: opacity) }
             mask.draw(in: bounds, blendMode: .destinationIn, alpha: 1)
@@ -1428,6 +1477,7 @@ fileprivate final class SlidePage: UIView {
     private let contentView = UIView()
     private let imageView = UIImageView()
     private let overscanImage = UIImageView()
+    private lazy var browseEdgeMask = BrowseEdgeFade.makeLayer()
     var bleed: CGFloat = 0
     var browseTopOverscan: CGFloat? {
         didSet { layoutImage() }
@@ -1484,6 +1534,7 @@ fileprivate final class SlidePage: UIView {
               image.size.width > 0, image.size.height > 0 else {
             imageView.frame = contentView.bounds
             overscanImage.isHidden = true
+            contentView.layer.mask = nil
             return
         }
         let slot = CGRect(
@@ -1491,7 +1542,14 @@ fileprivate final class SlidePage: UIView {
             width: max(0, contentView.bounds.width - 2 * bleed),
             height: max(0, contentView.bounds.height - topOverscan)
         )
-        imageView.frame = browseFrame(for: image, in: slot)
+        let frame = browseFrame(for: image, in: slot)
+        imageView.frame = frame
+        if let fade = BrowseEdgeFade(frame: frame, in: slot) {
+            fade.position(browseEdgeMask, in: contentView.bounds)
+            contentView.layer.mask = browseEdgeMask
+        } else {
+            contentView.layer.mask = nil
+        }
         // Transition coverage extends the image's top edge without enlarging
         // or lifting the resting artwork. It is above the screen after settling.
         overscanImage.isHidden = topOverscan <= 0
