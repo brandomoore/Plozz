@@ -1,6 +1,7 @@
 #if os(macOS)
 import CoreModels
 import CoreNetworking
+import HomeBrowseKit
 import MetadataKit
 import RatingsService
 import SharedRendering
@@ -129,7 +130,7 @@ extension MacMetadataRuntime {
 
 extension EnvironmentValues {
     @Entry var macArtworkSelectionPending = false
-    @Entry var macOpenHomeHero: (@MainActor (MediaItem, MacHeroOpening?) -> Void)?
+    @Entry var macOpenHomeHero: (@MainActor (MediaItem, MacHeroOpening) -> Void)?
     @Entry var macOpeningHero: MacHeroOpening?
 }
 
@@ -145,8 +146,17 @@ struct MacHeroPicture {
     }
 }
 
-/// A placeholder from the displayed slide, never a substitute for resolving the detail's own selection.
+/// Keep Home's crop during navigation even when the picture can't be reused.
 struct MacHeroOpening {
+    let seed: MacHeroSeed?
+
+    @MainActor init(_ picture: MacHeroPicture?, item: MediaItem, session: MacSession, locale: Locale) {
+        seed = MacHeroSeed(picture, slide: item, session: session, locale: locale)
+    }
+}
+
+/// A placeholder from the displayed slide, never a substitute for resolving the detail's own selection.
+struct MacHeroSeed {
     private let picture: MacHeroPicture
     private let subject: String
     private let itemID: String
@@ -160,10 +170,22 @@ struct MacHeroOpening {
     private let revision: Int
     private let locale: Locale
 
-    @MainActor init?(_ picture: MacHeroPicture?, item: MediaItem, session: MacSession, locale: Locale) {
+    @MainActor fileprivate init?(_ picture: MacHeroPicture?, slide: MediaItem, session: MacSession, locale: Locale) {
         guard let picture, picture.bitmap.width > picture.bitmap.height,
-              item.kind == .movie || item.kind == .series,
-              let root = session.library, let source = root.source(item.sourceAccountID) else { return nil }
+              let root = session.library, let source = root.source(slide.sourceAccountID) else { return nil }
+        let item: MediaItem
+        switch slide.kind {
+        case .movie, .series, .season:
+            item = slide
+        case .episode:
+            // MacEpisodeDestination opens the parent. An episode still must never stand in for it.
+            guard slide.locallyValidatedPlayableSource, !session.spoilers.shouldHideThumbnail(for: slide),
+                  slide.protectedSeriesArtworkReferences().contains(picture.reference),
+                  let parent = SeriesEpisodeEntry.parent(for: slide, originAccountID: source.account.id) else { return nil }
+            item = parent.taggingLibrary(slide.libraryID)
+        default:
+            return nil
+        }
         self.picture = picture
         subject = item.stablePresentationID
         itemID = item.id
@@ -238,7 +260,7 @@ struct MacArtworkLookup: Equatable {
 enum MacPreferredArtworkLoading {
     case showLibraryWhilePending
     case waitForSelection
-    case alreadyPrepared
+    case skipLookup
 }
 
 struct MacPreferredArtwork<Content: View>: View {
@@ -254,13 +276,13 @@ struct MacPreferredArtwork<Content: View>: View {
 
     var body: some View {
         let runtime = session.metadata
-        let scope = loading == .alreadyPrepared ? nil : MacArtworkLookup.lookup(
+        let scope = loading == .skipLookup ? nil : MacArtworkLookup.lookup(
             item, area: area, placements: placements, local: local, session: session, locale: locale
         )
         let supplemental = resolved.flatMap { $0.0 == scope ? $0.1 : nil }
         let pending = scope != nil && resolved?.0 != scope
         let candidates = supplemental.map { url in [.remote(url)] + local.filter { $0 != .remote(url) } } ?? local
-        content(loading == .alreadyPrepared || (loading == .waitForSelection && pending) ? [] : candidates)
+        content(loading == .skipLookup || (loading == .waitForSelection && pending) ? [] : candidates)
             .environment(\.macArtworkSelectionPending, pending)
             .task(id: scope) {
                 guard let scope else { resolved = nil; return }

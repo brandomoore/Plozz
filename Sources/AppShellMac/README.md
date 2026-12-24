@@ -95,8 +95,10 @@ Plex Home member uses their own portrait, not the server owner's. Profile
 photos carry through to the PIN prompt; a missing picture never blocks selection.
 Plex Home shows the server name when choosing a user. The unlock prompt
 keeps the portrait and name above the PIN slots.
-Mac profile, parental and Plex Home PINs use four masked slots in one secure
-field. The insertion point blinks inside the active slot. Silo doesn't
+PIN prompts focus the first field automatically. When changing a PIN, type
+the current PIN first, then press Tab for the new PIN. Profile, parental
+and Plex Home PINs use four masked slots in one secure field. The insertion
+point blinks inside the active slot. Silo doesn't
 report a PIN length, so its field expands as you type and
 switches to standard secure entry beyond eight characters.
 Nested sign-in screens use the top-left Back button. From a PIN prompt it
@@ -198,8 +200,9 @@ including the hero and its reflection. Glide moves in opposite directions
 on entry and return. Click the Home artwork or the Details button to open
 the title. When the title and artwork preferences match, the picture and
 reflection stay in place as the pages dissolve in both directions, even at
-different scroll positions. If Details selects another backdrop, it fades
-in with its reflection. The text, controls and lower fade scroll with the page.
+different scroll positions. This includes seasons and episodes showing their
+series artwork. If Details selects another backdrop, it fades in with its
+reflection. The text, controls and lower fade scroll with the page.
 In **Plozz Mac Preview**, choose **Settings > App
 Navigation > Page Motion** to compare Dissolve, Lift and Glide per profile.
 Sidebar and Settings selections crossfade the content pane. Each sidebar

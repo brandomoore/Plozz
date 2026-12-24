@@ -429,7 +429,7 @@ final class MacPosterFadeTests: XCTestCase {
         }
         let home = MacHeroPicture(ImageRenderer(content: landscape(Color(.sRGB, red: 0, green: 1, blue: 0))).cgImage,
                                   .remote(base.appendingPathComponent("home")))
-        let opening = try XCTUnwrap(MacHeroOpening(home, item: movie, session: session, locale: .current))
+        let opening = MacHeroOpening(home, item: movie, session: session, locale: .current)
         let size = CGSize(width: 960, height: 640)
         let window = offscreenWindow(size: size)
         defer { window.close() }
@@ -488,6 +488,22 @@ final class MacPosterFadeTests: XCTestCase {
     }
 
     func testClickingHomeArtworkOpensOneDetailBeforeMetadataWithTheSidebarCollapsed() async throws {
+        try await checkHomeArtworkOpening(.movie)
+    }
+
+    func testSeasonHeroSkipsProvisionalArtworkAndRestoresHomeOnBack() async throws {
+        try await checkHomeArtworkOpening(.season)
+    }
+
+    func testEpisodeHeroKeepsTheDisplayedSeriesBackdropUntilSeriesDetailsLoad() async throws {
+        try await checkHomeArtworkOpening(.episode)
+    }
+
+    func testEpisodeStillDoesNotExposeACachedAlternateWhileOpeningItsSeries() async throws {
+        try await checkHomeArtworkOpening(.episode, episodeStill: true)
+    }
+
+    private func checkHomeArtworkOpening(_ kind: MediaItemKind, episodeStill: Bool = false) async throws {
         let gate = AsyncStream.makeStream(of: Void.self)
         defer { gate.continuation.finish() }
         func landscape(_ color: Color) throws -> Data {
@@ -505,7 +521,8 @@ final class MacPosterFadeTests: XCTestCase {
             if request.target.contains("/LocalTrailers") || request.target.contains("/SpecialFeatures") { return .json("[]") }
             if request.target.contains("Ids=bay") {
                 for await _ in gate.stream { break }
-                return .json(#"{"Items":[{"Id":"bay","Name":"Bay","Type":"Movie","Overview":"The quiet coast.","BackdropImageTags":["new"]}]}"#)
+                let type = kind == .episode ? "Series" : kind.rawValue.capitalized
+                return .json(#"{"Items":[{"Id":"bay","Name":"Bay","Type":"\#(type)","Overview":"The quiet coast.","BackdropImageTags":["new"]}]}"#)
             }
             return .json(#"{"Items":[]}"#)
         }
@@ -516,17 +533,31 @@ final class MacPosterFadeTests: XCTestCase {
         let library = try XCTUnwrap(session.library)
         defer { library.deactivate() }
         library.viewer.heroBackground.settings.trailerSources = .off
-        library.hero.settings.sources = [.continueWatching]
+        library.viewer.pageMotion = .glide
+        library.hero.settings.sources = kind == .season ? [.recentlyAdded] : [.continueWatching]
         library.hero.settings.autoAdvance = false
         library.loaded = true
         let url = base.appendingPathComponent("home")
         let provisional = base.appendingPathComponent("stale")
         _ = try await library.artwork.image(url: url, maxPixels: 2560, library: library)
         _ = try await library.artwork.image(url: provisional, maxPixels: 2560, library: library)
-        var movie = MediaItem(id: "bay", title: "Bay", kind: .movie, runtime: 5400, resumePosition: 600,
-                              backdropURL: url, sourceAccountID: library.account.id)
-        movie.artworkSelections = [.init(placement: .detailBackdrop, references: [.remote(provisional)])]
-        library.continuing = [movie]
+        var title = MediaItem(id: kind == .episode ? "pilot" : "bay", title: "Bay", kind: kind,
+                              runtime: 5400, resumePosition: 600, backdropURL: url, sourceAccountID: library.account.id)
+        if kind == .episode {
+            // Home's image differs from the parent seed's first choice.
+            library.cards.artwork.applyPreset(.online)
+            title.seriesID = "bay"
+            title.parentTitle = "Bay"
+            title.backdropURL = nil
+            title.fallbackArtworkURL = provisional
+            if episodeStill { title.posterURL = url }
+            else { title.seriesPosterURL = url }
+            title.artworkSelections = [.init(placement: .homeHero, references: [.remote(url)])]
+        } else {
+            title.artworkSelections = [.init(placement: .detailBackdrop, references: [.remote(provisional)])]
+        }
+        if kind == .season { library.recent = [title] }
+        else { library.continuing = [title] }
         let sidebar = MacSidebarPresentation()
         sidebar.columns = .detailOnly
         let window = keyboardFixtureWindow(size: .init(width: 960, height: 640))
@@ -543,17 +574,24 @@ final class MacPosterFadeTests: XCTestCase {
             let frame = try capture(host)
             return try XCTUnwrap(frame.colorAt(x: frame.pixelsWide / 2, y: frame.pixelsHigh / 5)?.usingColorSpace(.sRGB))
         }
-        _ = try await renderedPoint("Continue Watching", in: host)
+        let heading = kind == .season ? "Bay" : "Continue Watching"
+        _ = try await renderedPoint(heading, in: host)
         XCTAssertGreaterThan(try picture().greenComponent, 0.4)
         try click(window, at: .init(x: 480, y: 480))
         let deadline = ContinuousClock.now + .seconds(4)
+        var requested = false
         repeat {
             guard ContinuousClock.now < deadline else { return XCTFail("Artwork did not open Details") }
             try await Task.sleep(for: .milliseconds(16))
+            requested = await server.requests.contains { $0.target.contains("Ids=bay") }
             let color = try picture()
-            XCTAssertGreaterThan(color.greenComponent - max(color.redComponent, color.blueComponent), 0.25,
-                                 "Home must not flash the cached provisional backdrop or go blank")
-        } while window.toolbar?.visibleItems?.contains(where: { $0.label == "Back" }) != true
+            if episodeStill {
+                XCTAssertLessThan(color.redComponent - max(color.greenComponent, color.blueComponent), 0.25,
+                                  "The parent seed flashed a provisional backdrop")
+            } else if color.greenComponent - max(color.redComponent, color.blueComponent) <= 0.25 {
+                return XCTFail("Home flashed the cached provisional backdrop or went blank: \(color)")
+            }
+        } while !requested || window.toolbar?.visibleItems?.contains(where: { $0.label == "Back" }) != true
         gate.continuation.finish()
         _ = try await renderedPoint("The quiet coast", in: host)
         let resolved = ContinuousClock.now + .seconds(4)
@@ -564,10 +602,16 @@ final class MacPosterFadeTests: XCTestCase {
         let back = try XCTUnwrap(window.toolbar?.visibleItems?.first { $0.label == "Back" }?.view)
         let rect = back.convert(back.bounds, to: nil)
         try queueClick(window, at: .init(x: rect.midX, y: rect.midY))
-        _ = try await renderedPoint("Continue Watching", in: host)
+        let returning = ContinuousClock.now + .seconds(4)
+        while window.toolbar?.visibleItems?.contains(where: { $0.label == "Back" }) == true {
+            guard ContinuousClock.now < returning else { return XCTFail("Back did not return to Home") }
+            try await Task.sleep(for: .milliseconds(16))
+        }
+        _ = try await renderedPoint(heading, in: host)
         XCTAssertEqual(sidebar.columns, .detailOnly)
         XCTAssertGreaterThan(try picture().greenComponent, 0.4)
         XCTAssertFalse(session.busy)
+        guard kind == .movie else { return }
         defer { session.cancelPreparation() }
         let heroBottom = host.bounds.height - DesktopHomeHero.height(in: host.bounds.height)
         try click(window, at: .init(x: DesktopMediaRailLayout.pageInset + 48, y: heroBottom + 58))
@@ -585,7 +629,7 @@ final class MacPosterFadeTests: XCTestCase {
             Color.blue
         }.frame(width: 800, height: 450)
         let picture = try XCTUnwrap(MacHeroPicture(ImageRenderer(content: bands).cgImage, .remote(base)))
-        let opening = try XCTUnwrap(MacHeroOpening(picture, item: movie, session: session, locale: .current))
+        let opening = MacHeroOpening(picture, item: movie, session: session, locale: .current)
         for detail in [false, true] {
             for reduced in [false, true] {
                 let window = offscreenWindow(size: .init(width: 960, height: 640))
@@ -633,12 +677,13 @@ final class MacPosterFadeTests: XCTestCase {
         defer { library.deactivate() }
         let item = MediaItem(id: "coast", title: "Coast", kind: .movie, backdropURL: base).taggingSource(library.account.id)
         let portrait = MacHeroPicture(ImageRenderer(content: Color.red.frame(width: 60, height: 90)).cgImage, .remote(base))
-        XCTAssertNil(MacHeroOpening(portrait, item: item, session: session, locale: .current))
+        XCTAssertNil(MacHeroOpening(portrait, item: item, session: session, locale: .current).seed)
         let image = try XCTUnwrap(ImageRenderer(content: Color.blue.frame(width: 160, height: 90)).cgImage)
-        let seed = try XCTUnwrap(MacHeroOpening(MacHeroPicture(image, .remote(base)), item: item, session: session, locale: .current))
+        let picture = MacHeroPicture(image, .remote(base))
+        let seed = try XCTUnwrap(MacHeroOpening(picture, item: item, session: session, locale: .current).seed)
         XCTAssertTrue(seed.image(for: item, session: session, locale: .current)?.bitmap === image)
-        let scoped = try XCTUnwrap(MacHeroOpening(MacHeroPicture(image, .remote(base)), item: item.taggingLibrary("movies"),
-                                                 session: session, locale: .current))
+        let scoped = try XCTUnwrap(MacHeroOpening(picture, item: item.taggingLibrary("movies"),
+                                                 session: session, locale: .current).seed)
         XCTAssertNil(scoped.image(for: item.taggingLibrary("other"), session: session, locale: .current))
         XCTAssertNil(seed.image(for: item.taggingSource("other"), session: session, locale: .current))
         XCTAssertNil(seed.image(for: MediaItem(id: "other", title: "Coast", kind: .movie).taggingSource(library.account.id),
@@ -649,6 +694,28 @@ final class MacPosterFadeTests: XCTestCase {
         let replacement = try makeSession(base)
         defer { replacement.library?.deactivate() }
         XCTAssertNil(seed.image(for: item, session: replacement, locale: .current))
+    }
+
+    func testEpisodeHeroHandsOnlyParentArtworkToItsOwnSeries() throws {
+        let base = try XCTUnwrap(URL(string: "https://fixture.invalid"))
+        let session = try makeSession(base)
+        let library = try XCTUnwrap(session.library)
+        defer { library.deactivate() }
+        let show = base.appendingPathComponent("show")
+        let still = base.appendingPathComponent("still")
+        let episode = MediaItem(id: "pilot", title: "Pilot", kind: .episode, seriesID: "coast",
+                                posterURL: still, fallbackArtworkURL: show).taggingSource(library.account.id)
+        let image = try XCTUnwrap(ImageRenderer(content: Color.blue.frame(width: 160, height: 90)).cgImage)
+        let series = MediaItem(id: "coast", title: "Coast", kind: .series).taggingSource(library.account.id)
+        let opening = MacHeroOpening(MacHeroPicture(image, .remote(show)), item: episode, session: session, locale: .current)
+        XCTAssertTrue(opening.seed?.image(for: series, session: session, locale: .current)?.bitmap === image)
+        XCTAssertNil(opening.seed?.image(for: series.taggingSource("other"), session: session, locale: .current))
+        XCTAssertNil(MacHeroOpening(MacHeroPicture(image, .remote(still)), item: episode, session: session, locale: .current).seed)
+        var unavailable = episode
+        unavailable.locallyValidatedPlayableSource = false
+        XCTAssertNil(MacHeroOpening(MacHeroPicture(image, .remote(show)), item: unavailable, session: session, locale: .current).seed)
+        library.viewer.spoilers.settings = .init(isEnabled: true, mode: .blur)
+        XCTAssertNil(MacHeroOpening(MacHeroPicture(image, .remote(show)), item: episode, session: session, locale: .current).seed)
     }
 
     func testPosterOnlyHeroReopensWithoutWaitingForAFailedBackdrop() async throws {

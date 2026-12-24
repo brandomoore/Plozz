@@ -430,6 +430,52 @@ final class MacSetupPresentationTests: XCTestCase {
 
     @Observable fileprivate final class PINEntryFixture { var value = "" }
 
+    private func waitForPINFocus(in window: NSWindow, host: NSView) async throws {
+        try await waitFor("The secure PIN field should receive keyboard input without a click") {
+            guard let editor = firstView(NSSecureTextField.self, in: host)?.currentEditor() else { return false }
+            return window.firstResponder === editor
+        }
+    }
+
+    private func sendPINKey(_ characters: String, code: UInt16, to window: NSWindow) throws {
+        let key = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+            characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code))
+        window.sendEvent(key)
+    }
+
+    func testChangePINStartsInCurrentPINAndAllowsTabToNewPIN() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let session = MacSession(defaults: defaults, initialVolume: 0)
+        let parent = keyboardFixtureWindow(size: .init(width: 760, height: 540))
+        parent.contentView = NSHostingView(rootView: Color.clear.sheet(isPresented: .constant(true)) {
+            MacProfilePIN(request: nil, editing: true).environment(session)
+        })
+        parent.orderBack(nil)
+        parent.makeKey()
+        defer { parent.close() }
+        try await waitForSheet(parent, open: true)
+        let window = try XCTUnwrap(parent.attachedSheet)
+        let host = try XCTUnwrap(window.contentView)
+        try await waitForPINFocus(in: window, host: host)
+        func fields(in view: NSView) -> [NSSecureTextField] {
+            if let field = view as? NSSecureTextField { return [field] }
+            return view.subviews.flatMap { fields(in: $0) }
+        }
+        let inputs = fields(in: host).sorted { $0.convert($0.bounds, to: nil).midY > $1.convert($1.bounds, to: nil).midY }
+        guard inputs.count == 3 else { return XCTFail("Expected Current, New and Confirm PIN") }
+        let editor = try XCTUnwrap(inputs[0].currentEditor())
+        editor.insertText("0123")
+        try await waitFor("Current PIN should accept input") { editor.string.count == 4 }
+        try sendPINKey("\t", code: 48, to: window)
+        try await waitFor("Tab should focus New PIN") {
+            guard let editor = inputs[1].currentEditor() else { return false }
+            return window.firstResponder === editor
+        }
+    }
+
     func testPINSlotsKeepOneSecureEditorThroughPasteAndDeletion() async throws {
         @Bindable var entry = PINEntryFixture()
         let host = NSHostingView(rootView: MacPINField("PIN", pin: $entry.value, variableLength: true)
@@ -499,10 +545,7 @@ final class MacSetupPresentationTests: XCTestCase {
         window.orderBack(nil)
         window.makeKey()
         defer { window.close() }
-        await Task.yield()
-        host.layoutSubtreeIfNeeded()
-        try click(window, at: .init(x: 111, y: 70))
-        try await waitFor("Missing PIN editor") { window.firstResponder is NSTextView }
+        try await waitForPINFocus(in: window, host: host)
         let editor = try XCTUnwrap(window.firstResponder as? NSTextView)
         for value in ["12345", "12a4"] {
             editor.insertText(value, replacementRange: editor.selectedRange())
@@ -530,14 +573,20 @@ final class MacSetupPresentationTests: XCTestCase {
         let request = try XCTUnwrap(session.plexHome.pending)
         let host = NSHostingView(rootView: MacPlexUnlock(session: session, request: request)
             .environment(\.themePalette, .dark).environment(\.colorScheme, .dark))
-        let window = offscreenWindow(size: .init(width: 416, height: 340))
+        let window = keyboardFixtureWindow(size: .init(width: 416, height: 340))
         window.contentView = host
         window.orderBack(nil)
+        window.makeKey()
         defer { window.close() }
-        try await waitFor("Missing Plex PIN editor") { firstView(NSSecureTextField.self, in: host) != nil }
+        try await waitForPINFocus(in: window, host: host)
         _ = try await renderedPoint("Morgan", in: host, capture: "Plex-Unlock")
         let labels = try recognizedLabels(in: renderedShelf(host))
         XCTAssertFalse(labels.contains { $0.contains("Cinema") || $0.contains("Plex PIN") }, "\(labels)")
+        try sendPINKey("0", code: 29, to: window)
+        try await waitFor("The first keystroke did not reach the secure editor") {
+            firstView(NSSecureTextField.self, in: host)?.currentEditor()?.string.count == 1
+        }
+        try attach(renderedShelf(host), name: "Plex-Unlock-Typing")
     }
 
     func testPlexChooserShowsTheHomeUsersOwnPhotoAndSelectsTheRightIdentity() async throws {
@@ -805,10 +854,12 @@ final class MacSetupPresentationTests: XCTestCase {
         let host = NSHostingView(rootView: MacSiloForm(model: model)
             .environment(\.macSignInBack, { returnedToServer = true })
             .environment(\.locale, Locale(identifier: "en_US")))
-        let window = offscreenWindow(size: host.fittingSize)
+        let window = keyboardFixtureWindow(size: host.fittingSize)
         window.contentView = host
         window.orderBack(nil)
+        window.makeKey()
         defer { window.close() }
+        try await waitForPINFocus(in: window, host: host)
         let unlock = try await renderedPoint("Unlock", in: host)
         XCTAssertEqual(unlock.x, host.bounds.midX, accuracy: 12)
         try click(window, at: .init(x: 32, y: host.bounds.height - 32))
@@ -821,6 +872,7 @@ final class MacSetupPresentationTests: XCTestCase {
         try click(window, at: .init(x: 34, y: chooser.y))
         XCTAssertTrue(returnedToServer)
         model.select(profile)
+        try await waitForPINFocus(in: window, host: host)
         model.submitPIN("0246", for: profile)
         try await waitFor("Correct PIN failed") { !completed.isEmpty }
         XCTAssertEqual(completed.map(\.server.provider), [.silo])

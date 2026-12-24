@@ -242,7 +242,7 @@ struct MacBrowser: View {
                         .environment(\.macOpenHomeHero, { item, opening in
                             guard activation == stackID, selection == .home, paths[.home]?.isEmpty != false else { return }
                             pendingHeroStack = activation
-                            sharesHomeHero = opening != nil
+                            sharesHomeHero = true
                             paths[.home, default: NavigationPath()].append(
                                 MacTitleRoute(item: item, opensSeries: true, homeOpening: opening)
                             )
@@ -1933,16 +1933,20 @@ struct MacHero: View {
 
     var body: some View {
         let artwork = MacEpisodeArtwork(hero: item, session: session, detail: detail)
-        let seed = detail ? openingHero?.image(for: item, session: session, locale: locale) : nil
-        let loading: MacPreferredArtworkLoading = preparedBackdrop != nil ? .alreadyPrepared
-            : seed != nil ? .waitForSelection : .showLibraryWhilePending
+        let fromHome = detail && openingHero != nil
+        let seed = fromHome ? openingHero?.seed?.image(for: item, session: session, locale: locale) : nil
+        // The sparse slide can nominate a cached alternate that the full title never uses.
+        let loading: MacPreferredArtworkLoading = if preparedBackdrop != nil || (fromHome && awaitingDetail) {
+            .skipLookup
+        } else {
+            fromHome ? .waitForSelection : .showLibraryWhilePending
+        }
         MacPreferredArtwork(item: item, area: detail ? .details : .home,
                             placements: [detail ? .detailBackdrop : .homeHero], local: artwork.candidates,
                             loading: loading) { candidates in
             MacArtwork(candidates: candidates, maxPixels: 2560, blurred: artwork.blurred, prefersLandscape: true) { bitmap, reference, _ in
                 let selected = preparedBackdrop ?? MacHeroPicture(bitmap, reference)
-                // A sparse Home record can nominate a cached alternate the full title no longer uses.
-                stage(picture: awaitingDetail ? seed ?? selected : selected ?? seed)
+                stage(picture: selected ?? seed)
             }
         }
     }
@@ -2055,7 +2059,7 @@ struct MacHero: View {
     ) -> some View {
         if let openHomeHero {
             Button {
-                let opening = libraryTarget == nil ? MacHeroOpening(picture, item: item, session: session, locale: locale) : nil
+                let opening = MacHeroOpening(libraryTarget == nil ? picture : nil, item: item, session: session, locale: locale)
                 openHomeHero(target, opening)
             } label: { label() }
         } else {

@@ -3115,14 +3115,17 @@ struct MacPINField: View {
     let label: LocalizedStringResource
     @Binding var pin: String
     let variableLength: Bool
+    let initialFocus: Bool
     @FocusState private var focused: Bool
+    @Environment(\.isEnabled) private var isEnabled
     @Environment(\.labelsVisibility) private var labelsVisibility
     @Environment(\.themePalette) private var palette
 
-    init(_ label: LocalizedStringResource, pin: Binding<String>, variableLength: Bool = false) {
+    init(_ label: LocalizedStringResource, pin: Binding<String>, variableLength: Bool = false, initialFocus: Bool = true) {
         self.label = label
         _pin = pin
         self.variableLength = variableLength
+        self.initialFocus = initialFocus
     }
 
     var body: some View {
@@ -3184,6 +3187,12 @@ struct MacPINField: View {
                 .contentShape(.rect)
                 .onTapGesture { focused = true }
         }
+        .task(id: isEnabled) {
+            guard initialFocus, isEnabled else { return }
+            // Let AppKit attach the secure editor to the sheet's key view loop.
+            await Task.yield()
+            if !Task.isCancelled { focused = true }
+        }
     }
 }
 
@@ -3216,8 +3225,8 @@ struct MacProfilePIN: View {
             else { Text(ProfileLockCopy.createTitle).font(.title2) }
             if editing { MacPINField("Current PIN", pin: $currentPIN) }
             if !removing {
-                MacPINField(editing ? "New 4-digit PIN" : "4-digit PIN", pin: $pin)
-                if request == nil { MacPINField("Confirm PIN", pin: $confirmation) }
+                MacPINField(editing ? "New 4-digit PIN" : "4-digit PIN", pin: $pin, initialFocus: !editing)
+                if request == nil { MacPINField("Confirm PIN", pin: $confirmation, initialFocus: false) }
             }
             if failed { Text(request == nil ? "Couldn’t update the PIN." : "Couldn’t unlock this profile.") }
             HStack {
