@@ -165,7 +165,10 @@ loading and reveal behavior stable:
   Landscape detail seeds must be landscape; compact portrait detail can reuse
   Home's portrait artwork and its shared reflection/crop.
 - On Mac, Details opened from a matching Home slide keeps Home's hero height,
-  top-aligned crop and action inset on push and Back. Blend a different
+  top-aligned crop and action inset on push and Back. Anchor the picture and
+  reflection to the viewport behind the scrolling scrim and mask so different
+  scroll positions don't double the image. Reduce Motion keeps the picture
+  in the normal scroll flow and skips the transition. Blend a different
   backdrop beneath the shared shading and reflection. Without a seed, fade
   in late artwork and its reflection together, not the controls or a warm image.
 - Reserve every asynchronously resolved action slot (trailer, versions, menu)

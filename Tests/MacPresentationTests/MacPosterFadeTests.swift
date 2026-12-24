@@ -486,6 +486,58 @@ final class MacPosterFadeTests: XCTestCase {
         }
     }
 
+    func testSharedHeroKeepsTheSameCropAtDifferentHomeAndDetailScrollPositions() async throws {
+        let base = try XCTUnwrap(URL(string: "https://fixture.invalid"))
+        let session = try makeSession(base)
+        let library = try XCTUnwrap(session.library)
+        defer { library.deactivate() }
+        let movie = MediaItem(id: "coast", title: "Coast", kind: .movie).taggingSource(library.account.id)
+        let bands = VStack(spacing: 0) {
+            Color.green.frame(height: 48)
+            Color.blue
+        }.frame(width: 800, height: 450)
+        let picture = try XCTUnwrap(MacHeroPicture(ImageRenderer(content: bands).cgImage, .remote(base)))
+        let opening = try XCTUnwrap(MacHeroOpening(picture, item: movie, session: session, locale: .current))
+        for detail in [false, true] {
+            for reduced in [false, true] {
+                let window = offscreenWindow(size: .init(width: 960, height: 640))
+                defer { window.close() }
+                let host = NSHostingView(rootView: ScrollView {
+                    MacHero(item: movie, detail: detail, detailWidth: 800, preparedBackdrop: picture)
+                        .padding(.leading, 160)
+                    Color.red.frame(height: 700)
+                }.environment(session).environment(\.locale, Locale.current)
+                    .environment(\.macOpeningHero, detail ? opening : nil)
+                    .environment(\.macTransparencyPreference, .on)
+                    .environment(\._accessibilityReduceMotion, reduced))
+                host.sizingOptions = []
+                window.contentView = host
+                window.orderBack(nil)
+                host.layoutSubtreeIfNeeded()
+                var hit = host.hitTest(host.convert(.init(x: 480, y: 350), from: nil))
+                while let view = hit, !(view is NSScrollView) { hit = view.superview }
+                let scroll = try XCTUnwrap(hit as? NSScrollView)
+                let offset: CGFloat = detail ? 64 : 96
+                scroll.documentView?.scroll(.init(x: 0, y: offset))
+                await Task.yield()
+                let frame = try capture(host)
+                XCTAssertEqual(scroll.contentView.bounds.minY, offset, accuracy: 1)
+                let scale = frame.pixelsWide / 960
+                var positions = [240]
+                if #available(macOS 26, *), detail { positions.append(80) }
+                for x in positions {
+                    let pixel = try XCTUnwrap(frame.colorAt(x: x * scale, y: 24 * scale)?.usingColorSpace(.sRGB))
+                    let green = pixel.greenComponent - pixel.blueComponent
+                    XCTAssertGreaterThan(reduced ? -green : green, 0.15, "detail: \(detail), reduced: \(reduced), x: \(x)")
+                }
+                let row = try XCTUnwrap(frame.colorAt(x: 240 * scale, y: 500 * scale)?.usingColorSpace(.sRGB))
+                let below = try XCTUnwrap(frame.colorAt(x: 240 * scale, y: 600 * scale)?.usingColorSpace(.sRGB))
+                XCTAssertGreaterThan(row.redComponent - row.blueComponent, 0.5)
+                XCTAssertEqual(row.redComponent, below.redComponent, accuracy: 0.02, "The picture must not cover the next row")
+            }
+        }
+    }
+
     func testHomeHandoffRejectsPortraitAndMismatchedSubjectPolicyOrSession() throws {
         let base = try XCTUnwrap(URL(string: "https://fixture.invalid"))
         let session = try makeSession(base)

@@ -196,7 +196,9 @@ Press Escape to go back in the current stack. An open prompt or editor
 handles Escape first. Opening a page and going back blend the whole page,
 including the hero and its reflection. Glide moves in opposite directions
 on entry and return. Opening Details from a matching Home hero uses a
-stationary dissolve in both directions so the same picture doesn't zoom.
+stationary dissolve in both directions. The picture and reflection stay
+aligned even when the pages are scrolled to different positions. The text,
+controls and lower fade scroll away with the page.
 In **Plozz Mac Preview**, choose **Settings > App
 Navigation > Page Motion** to compare Dissolve, Lift and Glide per profile.
 Sidebar and Settings selections crossfade the content pane. Each sidebar

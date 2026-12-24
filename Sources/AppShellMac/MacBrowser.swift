@@ -2033,7 +2033,8 @@ struct MacHero: View {
 
     private func backdrop(_ image: Image?, reference: ArtworkReference? = nil,
                           showingTrailer: Bool, scrimScale: CGFloat) -> some View {
-        ZStack {
+        let anchorsPicture = !reduceMotion && (!detail || openingHero != nil)
+        return ZStack {
             if let slide {
                 MacSlidingBackdrop(slide: slide, outgoing: image) { finishSlide?(slide) }.id(slide.id)
             } else if let image {
@@ -2053,6 +2054,14 @@ struct MacHero: View {
                 }
             }
             if showingTrailer { MacTrailerLayer(player: session.ambient.trailer.player) }
+        }
+        .visualEffect { picture, geometry in
+            // Keep a shared picture in the same window coordinates even when the two pages
+            // have different scroll positions. The scrim and mask scroll with the controls.
+            let top = geometry.frame(in: .scrollView(axis: .vertical)).minY
+            return picture.offset(y: anchorsPicture ? max(0, -top) : 0)
+        }
+        .overlay {
             HeroLegibilityScrim.landscape(isLight: palette.isLight, extendsArtwork: true,
                                          wash: contrast == .increased ? 0.36 : 0.12)
                 .environment(\.heroScrimHeightScale, scrimScale)
