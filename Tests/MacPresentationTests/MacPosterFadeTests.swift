@@ -3,6 +3,7 @@ import AppKit
 import CoreModels
 import FeatureAuthCore
 import MediaDownloads
+import SharedRendering
 import SwiftUI
 import Synchronization
 import XCTest
@@ -486,6 +487,93 @@ final class MacPosterFadeTests: XCTestCase {
         }
     }
 
+    func testClickingHomeArtworkOpensOneDetailBeforeMetadataWithTheSidebarCollapsed() async throws {
+        let gate = AsyncStream.makeStream(of: Void.self)
+        defer { gate.continuation.finish() }
+        func landscape(_ color: Color) throws -> Data {
+            try XCTUnwrap(ImageRenderer(content: color.frame(width: 800, height: 450)).nsImage?.tiffRepresentation)
+        }
+        let home = try landscape(Color(.sRGB, red: 0, green: 1, blue: 0))
+        let stale = try landscape(Color(.sRGB, red: 1, green: 0, blue: 0))
+        let alternate = try landscape(Color(.sRGB, red: 0, green: 0, blue: 1))
+        let server = try LoopbackHTTPServer { request in
+            if request.target == "/home" { return .init(headers: ["Content-Type": "image/tiff"], body: home) }
+            if request.target == "/stale" { return .init(headers: ["Content-Type": "image/tiff"], body: stale) }
+            if request.target.hasPrefix("/Items/bay/Images/Backdrop") {
+                return .init(headers: ["Content-Type": "image/tiff"], body: alternate)
+            }
+            if request.target.contains("/LocalTrailers") || request.target.contains("/SpecialFeatures") { return .json("[]") }
+            if request.target.contains("Ids=bay") {
+                for await _ in gate.stream { break }
+                return .json(#"{"Items":[{"Id":"bay","Name":"Bay","Type":"Movie","Overview":"The quiet coast.","BackdropImageTags":["new"]}]}"#)
+            }
+            return .json(#"{"Items":[]}"#)
+        }
+        addTeardownBlock { await server.stop() }
+        let base = try await server.start()
+        let session = try makeSession(base)
+        session.choosingServer = false
+        let library = try XCTUnwrap(session.library)
+        defer { library.deactivate() }
+        library.viewer.heroBackground.settings.trailerSources = .off
+        library.hero.settings.sources = [.continueWatching]
+        library.hero.settings.autoAdvance = false
+        library.loaded = true
+        let url = base.appendingPathComponent("home")
+        let provisional = base.appendingPathComponent("stale")
+        _ = try await library.artwork.image(url: url, maxPixels: 2560, library: library)
+        _ = try await library.artwork.image(url: provisional, maxPixels: 2560, library: library)
+        var movie = MediaItem(id: "bay", title: "Bay", kind: .movie, runtime: 5400, resumePosition: 600,
+                              backdropURL: url, sourceAccountID: library.account.id)
+        movie.artworkSelections = [.init(placement: .detailBackdrop, references: [.remote(provisional)])]
+        library.continuing = [movie]
+        let sidebar = MacSidebarPresentation()
+        sidebar.columns = .detailOnly
+        let window = keyboardFixtureWindow(size: .init(width: 960, height: 640))
+        defer { window.close() }
+        window.styleMask.insert(.fullSizeContentView)
+        window.toolbarStyle = .unified
+        let host = NSHostingView(rootView: MacBrowser(library: library, sidebar: sidebar)
+            .environment(session).environment(\.locale, Locale(identifier: "en_US"))
+            .environment(\.macTransparencyPreference, .off).environment(\._accessibilityReduceMotion, false))
+        host.sizingOptions = []
+        window.contentView = host
+        window.orderBack(nil)
+        func picture() throws -> NSColor {
+            let frame = try capture(host)
+            return try XCTUnwrap(frame.colorAt(x: frame.pixelsWide / 2, y: frame.pixelsHigh / 5)?.usingColorSpace(.sRGB))
+        }
+        _ = try await renderedPoint("Continue Watching", in: host)
+        XCTAssertGreaterThan(try picture().greenComponent, 0.4)
+        try click(window, at: .init(x: 480, y: 480))
+        let deadline = ContinuousClock.now + .seconds(4)
+        repeat {
+            guard ContinuousClock.now < deadline else { return XCTFail("Artwork did not open Details") }
+            try await Task.sleep(for: .milliseconds(16))
+            let color = try picture()
+            XCTAssertGreaterThan(color.greenComponent - max(color.redComponent, color.blueComponent), 0.25,
+                                 "Home must not flash the cached provisional backdrop or go blank")
+        } while window.toolbar?.visibleItems?.contains(where: { $0.label == "Back" }) != true
+        gate.continuation.finish()
+        _ = try await renderedPoint("The quiet coast", in: host)
+        let resolved = ContinuousClock.now + .seconds(4)
+        while try picture().blueComponent < 0.55 {
+            guard ContinuousClock.now < resolved else { return XCTFail("Details never selected its own backdrop") }
+            try await Task.sleep(for: .milliseconds(16))
+        }
+        let back = try XCTUnwrap(window.toolbar?.visibleItems?.first { $0.label == "Back" }?.view)
+        let rect = back.convert(back.bounds, to: nil)
+        try queueClick(window, at: .init(x: rect.midX, y: rect.midY))
+        _ = try await renderedPoint("Continue Watching", in: host)
+        XCTAssertEqual(sidebar.columns, .detailOnly)
+        XCTAssertGreaterThan(try picture().greenComponent, 0.4)
+        XCTAssertFalse(session.busy)
+        defer { session.cancelPreparation() }
+        let heroBottom = host.bounds.height - DesktopHomeHero.height(in: host.bounds.height)
+        try click(window, at: .init(x: DesktopMediaRailLayout.pageInset + 48, y: heroBottom + 58))
+        XCTAssertTrue(session.busy, "The artwork must not intercept Resume")
+    }
+
     func testSharedHeroKeepsTheSameCropAtDifferentHomeAndDetailScrollPositions() async throws {
         let base = try XCTUnwrap(URL(string: "https://fixture.invalid"))
         let session = try makeSession(base)
@@ -549,6 +637,9 @@ final class MacPosterFadeTests: XCTestCase {
         let image = try XCTUnwrap(ImageRenderer(content: Color.blue.frame(width: 160, height: 90)).cgImage)
         let seed = try XCTUnwrap(MacHeroOpening(MacHeroPicture(image, .remote(base)), item: item, session: session, locale: .current))
         XCTAssertTrue(seed.image(for: item, session: session, locale: .current)?.bitmap === image)
+        let scoped = try XCTUnwrap(MacHeroOpening(MacHeroPicture(image, .remote(base)), item: item.taggingLibrary("movies"),
+                                                 session: session, locale: .current))
+        XCTAssertNil(scoped.image(for: item.taggingLibrary("other"), session: session, locale: .current))
         XCTAssertNil(seed.image(for: item.taggingSource("other"), session: session, locale: .current))
         XCTAssertNil(seed.image(for: MediaItem(id: "other", title: "Coast", kind: .movie).taggingSource(library.account.id),
                                 session: session, locale: .current))

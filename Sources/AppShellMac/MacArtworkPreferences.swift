@@ -152,6 +152,7 @@ struct MacHeroOpening {
     private let itemID: String
     private let kind: MediaItemKind
     private let account: String?
+    private let libraryID: String?
     private let profile: String
     private let owner: UUID
     private let preference: ArtworkPreference
@@ -168,6 +169,7 @@ struct MacHeroOpening {
         itemID = item.id
         kind = item.kind
         account = item.sourceAccountID
+        libraryID = item.libraryID
         profile = session.profileID
         owner = source.artwork.id
         preference = root.cards.artwork.preference(in: .home)
@@ -188,7 +190,8 @@ struct MacHeroOpening {
               session.metadata.credentialRevision == revision, !session.spoilers.shouldHideThumbnail(for: item)
         else { return nil }
         if item.locallyValidatedPlayableSource {
-            guard root.discoveryScope.allows(accountID: account, libraryID: item.libraryID) else { return nil }
+            guard libraryID == nil || item.libraryID == nil || libraryID == item.libraryID,
+                  root.discoveryScope.allows(accountID: account, libraryID: item.libraryID ?? libraryID) else { return nil }
         } else if !root.permitsCatalogDetail(item) { return nil }
         switch picture.reference {
         case .networkFile(let file):

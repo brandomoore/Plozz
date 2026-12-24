@@ -195,10 +195,11 @@ let badges wrap rather than shrinking them.
 Press Escape to go back in the current stack. An open prompt or editor
 handles Escape first. Opening a page and going back blend the whole page,
 including the hero and its reflection. Glide moves in opposite directions
-on entry and return. Opening Details from a matching Home hero uses a
-stationary dissolve in both directions. The picture and reflection stay
-aligned even when the pages are scrolled to different positions. The text,
-controls and lower fade scroll away with the page.
+on entry and return. Click the Home artwork or the Details button to open
+the title. When the title and artwork preferences match, the picture and
+reflection stay in place as the pages dissolve in both directions, even at
+different scroll positions. If Details selects another backdrop, it fades
+in with its reflection. The text, controls and lower fade scroll with the page.
 In **Plozz Mac Preview**, choose **Settings > App
 Navigation > Page Motion** to compare Dissolve, Lift and Glide per profile.
 Sidebar and Settings selections crossfade the content pane. Each sidebar

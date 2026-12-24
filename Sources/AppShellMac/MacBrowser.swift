@@ -71,6 +71,7 @@ struct MacBrowser: View {
     @State private var detailWidth: CGFloat?
     @State private var musicInset: CGFloat = 0
     @State private var paths: [Destination: NavigationPath] = [:]
+    @State private var pendingHeroStack: UUID?
     @State private var sharesHomeHero = false
     @State private var search = MacSearchState()
     @State private var addingProfile = false
@@ -95,6 +96,10 @@ struct MacBrowser: View {
         let plan = MacNavigationPlan(library: library, including: temporary)
         let current = plan.resolvedSelection(selection)
         let activation = stackID
+        // A path change can precede the native destination by a layout pass.
+        // Keep Home painted until the title page mounts, not until its data loads.
+        let openingHero = current == .home && pendingHeroStack == activation && paths[.home]?.count == 1
+        let presentedDepth = openingHero ? 0 : paths[current]?.count ?? 0
         let page = Binding<Destination?>(get: { current }, set: { next, transaction in
             guard activation == stackID, let next, selection != next, let item = plan.shortcut(for: next) else { return }
             withTransaction(transaction) {
@@ -221,14 +226,14 @@ struct MacBrowser: View {
         } detail: {
             let path = Binding(get: { paths[current] ?? NavigationPath() }, set: { path in
                 // An outgoing stack can still publish an empty path after a rapid return to the same tab.
-                guard stackID == activation, selection == current else { return }
+                guard stackID == activation, selection == current, path != (paths[current] ?? NavigationPath()) else { return }
                 paths[current] = path
             })
             NavigationStack(path: path) {
                 Group {
                     switch current {
                     case .home:
-                        MacHome(library: library, obscured: paths[current]?.isEmpty == false || editingProfile != nil
+                        MacHome(library: library, obscured: presentedDepth > 0 || editingProfile != nil
                                 || addingProfile || managingProfiles || signingOut || pinAction != nil, openDetails: { item in
                             paths[.home, default: NavigationPath()].append(MacTitleRoute(item: item, opensSeries: true))
                         }) { entry in
@@ -236,6 +241,7 @@ struct MacBrowser: View {
                         }
                         .environment(\.macOpenHomeHero, { item, opening in
                             guard activation == stackID, selection == .home, paths[.home]?.isEmpty != false else { return }
+                            pendingHeroStack = activation
                             sharesHomeHero = opening != nil
                             paths[.home, default: NavigationPath()].append(
                                 MacTitleRoute(item: item, opensSeries: true, homeOpening: opening)
@@ -273,36 +279,17 @@ struct MacBrowser: View {
                 }
                 // AppKit can expose the retained root during split-view resizing.
                 // Keep its scroll state, but only the current page may paint or receive input.
-                .opacity(path.wrappedValue.isEmpty ? 1 : 0)
+                .opacity(presentedDepth == 0 ? 1 : 0)
                 .allowsHitTesting(path.wrappedValue.isEmpty)
                 .accessibilityHidden(!path.wrappedValue.isEmpty)
                 .navigationDestination(for: MacMusicRoute.self) { route in
                     MacLinkedMusicPage(route: route)
                 }
                 .navigationDestination(for: MacTitleRoute.self) { route in
-                    let item = route.item
-                    if let owner = library.source(item.sourceAccountID), owner.authorized,
-                       item.editionOpeningSource == nil || library.discoveryScope.allows(accountID: owner.account.id, libraryID: item.libraryID) {
-                        if item.kind == .folder, owner.provider is any MediaFileBrowsing {
-                            MacSection(owner: owner, section: MediaLibrary(
-                                id: item.id, title: item.title, kind: .folder, sourceAccountID: owner.account.id
-                            ))
-                        } else if item.kind == .playlist {
-                            MacVideoPlaylistMembers(owner: owner, playlist: item)
-                        } else if item.kind == .collection {
-                            MacSectionPage(owner: owner, section: .init(id: item.id, title: item.title, kind: .collection,
-                                                                      sourceAccountID: owner.account.id),
-                                           request: .init(), mode: .titles, collectionMembers: true, clearFilters: {})
-                                .id(item.stablePresentationID)
-                        } else {
-                            MacSourceDetail(root: library, owner: owner, item: item, opensSeries: route.opensSeries)
-                                .environment(\.macOpeningHero, route.homeOpening)
-                                .environment(\.macBrowserPath, path)
-                                .environment(\.macPlaylistOrigin, route.playlistOrigin)
+                    titleDestination(route, path: path)
+                        .onAppear {
+                            if pendingHeroStack == activation { pendingHeroStack = nil }
                         }
-                    } else {
-                        ContentUnavailableView("Server unavailable", systemImage: "externaldrive.badge.xmark")
-                    }
                 }
                 .navigationDestination(for: MacPersonRoute.self) { route in
                     MacPersonDetail(library: library, route: route)
@@ -333,7 +320,7 @@ struct MacBrowser: View {
         }
         .background {
             MacPageBackground()
-            MacPageTransition(stack: activation, depth: paths[current]?.count ?? 0, motion: library.viewer.pageMotion,
+            MacPageTransition(stack: activation, depth: presentedDepth, motion: library.viewer.pageMotion,
                               sharesHomeHero: current == .home && sharesHomeHero)
             Button("Toggle Sidebar") { sidebar.toggle(reduceMotion: reduceMotion) }
                 .keyboardShortcut("s", modifiers: [.control, .command])
@@ -434,7 +421,10 @@ struct MacBrowser: View {
         }
         .onChange(of: stackID) { session.mediaLinks.cancel() }
         .onChange(of: paths[.home]?.isEmpty != false) { _, atHome in
-            if atHome { sharesHomeHero = false }
+            if atHome {
+                pendingHeroStack = nil
+                sharesHomeHero = false
+            }
         }
         .onChange(of: session.voice.search?.id, initial: true) { _, _ in
             guard let request = session.voice.search else { return }
@@ -482,6 +472,32 @@ struct MacBrowser: View {
         }
         .onChange(of: [library.home.visibility.intent.separatesNextUp, library.home.visibility.intent.mergesNextUpRows,
                        library.home.visibility.hideWatchedRecentlyAdded]) { _, _ in library.revision = UUID() }
+    }
+
+    @ViewBuilder private func titleDestination(_ route: MacTitleRoute, path: Binding<NavigationPath>) -> some View {
+        let item = route.item
+        if let owner = library.source(item.sourceAccountID), owner.authorized,
+           item.editionOpeningSource == nil || library.discoveryScope.allows(accountID: owner.account.id, libraryID: item.libraryID) {
+            if item.kind == .folder, owner.provider is any MediaFileBrowsing {
+                MacSection(owner: owner, section: MediaLibrary(
+                    id: item.id, title: item.title, kind: .folder, sourceAccountID: owner.account.id
+                ))
+            } else if item.kind == .playlist {
+                MacVideoPlaylistMembers(owner: owner, playlist: item)
+            } else if item.kind == .collection {
+                MacSectionPage(owner: owner, section: .init(id: item.id, title: item.title, kind: .collection,
+                                                          sourceAccountID: owner.account.id),
+                               request: .init(), mode: .titles, collectionMembers: true, clearFilters: {})
+                    .id(item.stablePresentationID)
+            } else {
+                MacSourceDetail(root: library, owner: owner, item: item, opensSeries: route.opensSeries)
+                    .environment(\.macOpeningHero, route.homeOpening)
+                    .environment(\.macBrowserPath, path)
+                    .environment(\.macPlaylistOrigin, route.playlistOrigin)
+            }
+        } else {
+            ContentUnavailableView("Server unavailable", systemImage: "externaldrive.badge.xmark")
+        }
     }
 }
 
@@ -1893,6 +1909,7 @@ struct MacHero: View {
     var version: MediaVersion?
     var quality: StreamingQuality?
     var detailActions: MacDetailActions?
+    var awaitingDetail = false
     var preparedBackdrop: MacHeroPicture?
     var pager: MacHeroPager?
     var slide: MacHeroSlide?
@@ -1924,7 +1941,8 @@ struct MacHero: View {
                             loading: loading) { candidates in
             MacArtwork(candidates: candidates, maxPixels: 2560, blurred: artwork.blurred, prefersLandscape: true) { bitmap, reference, _ in
                 let selected = preparedBackdrop ?? MacHeroPicture(bitmap, reference)
-                stage(picture: selected ?? seed)
+                // A sparse Home record can nominate a cached alternate the full title no longer uses.
+                stage(picture: awaitingDetail ? seed ?? selected : selected ?? seed)
             }
         }
     }
@@ -1937,6 +1955,7 @@ struct MacHero: View {
         let trailer = session.ambient.trailer
         let showingTrailer = ambientEnabled && slide == nil &&
             trailer.showsVideo(on: detail ? .detail : .home, itemID: target.stablePresentationID)
+        let openingPicture = showingTrailer || slide != nil ? nil : picture
         let hero = session.viewer?.hero.effectiveSettings ?? .default
         let preferences = detail ? session.viewer?.detailPage.settings ?? .default : hero.ratingPreferences
         let logoSize = detail ? preferences.logoSize : hero.logoSize
@@ -1967,6 +1986,16 @@ struct MacHero: View {
             }
             .modifier(MacHeroPull())
             .allowsHitTesting(false)
+            .overlay {
+                if !detail, openHomeHero != nil, slide == nil, picture != nil || showingTrailer {
+                    detailsButton(target: target, picture: openingPicture) {
+                        Color.clear.contentShape(.rect)
+                    }
+                    .buttonStyle(.plain)
+                    .focusable(false)
+                    .accessibilityHidden(true)
+                }
+            }
             .overlay(alignment: .bottomLeading) {
                 HStack(alignment: .bottom, spacing: 32) {
                     VStack(alignment: .leading, spacing: 12) {
@@ -1994,11 +2023,13 @@ struct MacHero: View {
                                     MacHeroWatchlist(owner: owner, item: item).id(item.stablePresentationID)
                                         .fixedSize()
                                 }
-                                detailsButton(target: target, picture: showingTrailer || slide != nil ? nil : picture)
-                                    .modifier(MacHeroButton(.icon))
-                                    .labelStyle(.iconOnly)
-                                    .help("Details")
-                                    .fixedSize()
+                                detailsButton(target: target, picture: openingPicture) {
+                                    Label("Details", systemImage: "info.circle")
+                                }
+                                .modifier(MacHeroButton(.icon))
+                                .labelStyle(.iconOnly)
+                                .help("Details")
+                                .fixedSize()
                             }
                         }
                         .environment(\.macHeroControlSize, MacHeroButtonMetrics.controlSize)
@@ -2019,15 +2050,16 @@ struct MacHero: View {
             .modifier(MacHeroAmbient(item: target, detail: detail, enabled: ambientEnabled && slide == nil))
     }
 
-    @ViewBuilder private func detailsButton(target: MediaItem, picture: MacHeroPicture?) -> some View {
-        let label = Label("Details", systemImage: "info.circle")
+    @ViewBuilder private func detailsButton<Content: View>(
+        target: MediaItem, picture: MacHeroPicture?, @ViewBuilder label: () -> Content
+    ) -> some View {
         if let openHomeHero {
             Button {
                 let opening = libraryTarget == nil ? MacHeroOpening(picture, item: item, session: session, locale: locale) : nil
                 openHomeHero(target, opening)
-            } label: { label }
+            } label: { label() }
         } else {
-            NavigationLink(value: MacTitleRoute(item: target, opensSeries: true)) { label }
+            NavigationLink(value: MacTitleRoute(item: target, opensSeries: true)) { label() }
         }
     }
 
@@ -4112,7 +4144,7 @@ struct MacDetail: View {
         return ScrollView {
             VStack(alignment: .leading, spacing: MacPageLayout.sectionSpacing) {
                 MacHero(item: heroItem, detail: true, detailWidth: width, version: selectedVersion, quality: quality, detailActions: actions,
-                        ambientEnabled: resolved != nil)
+                        awaitingDetail: resolved == nil && failure == nil, ambientEnabled: resolved != nil)
                     .contextMenu {
                         if let subject {
                             let current = { @MainActor [session, library] in session.library?.source(subject.sourceAccountID) === library }
