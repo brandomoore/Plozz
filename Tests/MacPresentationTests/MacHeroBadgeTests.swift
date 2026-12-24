@@ -292,7 +292,7 @@ final class MacHeroBadgeTests: XCTestCase {
             Color.green.frame(height: 100)
             Color.blue
         }.frame(width: 800, height: 450)
-        let artwork = Image(decorative: try XCTUnwrap(ImageRenderer(content: bands).cgImage), scale: 1)
+        let artwork = try XCTUnwrap(MacHeroPicture(ImageRenderer(content: bands).cgImage, .remote(URL(filePath: "/coast"))))
         let movie = MediaItem(id: "coast", title: "Coast", kind: .movie)
         for transparent in [true, false] {
             let window = offscreenWindow(size: .init(width: 960, height: 560))

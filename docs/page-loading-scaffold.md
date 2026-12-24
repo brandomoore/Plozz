@@ -164,6 +164,10 @@ loading and reveal behavior stable:
   policy. It does not release the destination's source-ownership gate.
   Landscape detail seeds must be landscape; compact portrait detail can reuse
   Home's portrait artwork and its shared reflection/crop.
+- On Mac, Details opened from a matching Home slide keeps Home's hero height,
+  top-aligned crop and action inset on push and Back. Blend a different
+  backdrop beneath the shared shading and reflection. Without a seed, fade
+  in late artwork and its reflection together, not the controls or a warm image.
 - Reserve every asynchronously resolved action slot (trailer, versions, menu)
   from the first frame so the primary Play action never moves.
 - Mobile detail crossfades the Play placeholder to its resolved label over

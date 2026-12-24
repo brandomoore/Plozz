@@ -1124,7 +1124,8 @@ final class MacBrowsePolishTests: XCTestCase {
                 }
             }
             .background {
-                MacPageTransition(stack: navigation.stack, depth: navigation.path.count, motion: viewer.pageMotion)
+                MacPageTransition(stack: navigation.stack, depth: navigation.path.count, motion: viewer.pageMotion,
+                                  sharesHomeHero: !navigation.path.isEmpty)
             }
         }
     }
@@ -1160,7 +1161,7 @@ final class MacBrowsePolishTests: XCTestCase {
             let offset = first.contentView.bounds.minY
             XCTAssertGreaterThan(offset, 200)
             let column = try XCTUnwrap(firstView(NSSplitView.self, in: host)?.arrangedSubviews.last?.layer)
-            func checkTransition(_ message: String, returning: Bool) async throws {
+            func checkTransition(_ message: String, returning: Bool, sharedHero: Bool = false) async throws {
                 var blended = false
                 var movement: CATransform3D?
                 try await waitFor("\(message), Reduce Motion: \(reduced)") {
@@ -1173,11 +1174,15 @@ final class MacBrowsePolishTests: XCTestCase {
                         blended = true
                         return false
                     }
-                    guard let current = page(), (current === first) == returning else { return false }
+                    if sharedHero {
+                        guard (page() == nil) == returning else { return false }
+                    } else {
+                        guard let current = page(), (current === first) == returning else { return false }
+                    }
                     return column.presentation()?.sublayerTransform.m11 == 1
                 }
                 XCTAssertEqual(blended, !reduced, message)
-                if reduced || viewer.pageMotion == .dissolve {
+                if reduced || sharedHero || viewer.pageMotion == .dissolve {
                     XCTAssertNil(movement, message)
                 } else {
                     let transform = try XCTUnwrap(movement, message)
@@ -1198,6 +1203,10 @@ final class MacBrowsePolishTests: XCTestCase {
                 XCTAssertEqual(navigation.path, [1])
                 XCTAssertEqual(first.contentView.bounds.minY, offset, accuracy: 1)
             }
+            try goBack(window)
+            try await checkTransition("Return to Home hero", returning: true, sharedHero: true)
+            navigation.path.append(1)
+            try await checkTransition("Open Home hero", returning: false, sharedHero: true)
         }
     }
 

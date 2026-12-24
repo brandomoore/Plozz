@@ -9,12 +9,14 @@ struct MacPageTransition: NSViewRepresentable {
     let stack: UUID
     let depth: Int
     let motion: MacPageMotion
+    var sharesHomeHero = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.layoutDirection) private var direction
 
     final class Anchor: NSView {
         var stack: UUID?
         var depth: Int?
+        var sharesHomeHero = false
         weak var animatedLayer: CALayer?
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
@@ -43,7 +45,7 @@ struct MacPageTransition: NSViewRepresentable {
     func makeNSView(context: Context) -> Anchor { Anchor() }
 
     func updateNSView(_ anchor: Anchor, context: Context) {
-        defer { anchor.depth = depth; anchor.stack = stack }
+        defer { anchor.depth = depth; anchor.stack = stack; anchor.sharesHomeHero = sharesHomeHero }
         guard let previous = anchor.depth else { return }
         guard previous != depth || anchor.stack != stack || reduceMotion else { return }
         guard anchor.stack == stack, !reduceMotion, !context.transaction.disablesAnimations else {
@@ -54,7 +56,9 @@ struct MacPageTransition: NSViewRepresentable {
         }
         guard let layer = anchor.detailLayer else { return }
         anchor.animatedLayer = layer
-        motion.animate(layer, forward: previous < depth, direction: direction)
+        let handoff = (previous == 0 && depth == 1 && sharesHomeHero)
+            || (previous == 1 && depth == 0 && anchor.sharesHomeHero)
+        (handoff ? .dissolve : motion).animate(layer, forward: previous < depth, direction: direction)
     }
 }
 

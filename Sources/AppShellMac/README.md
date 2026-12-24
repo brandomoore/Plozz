@@ -195,7 +195,9 @@ let badges wrap rather than shrinking them.
 Press Escape to go back in the current stack. An open prompt or editor
 handles Escape first. Opening a page and going back blend the whole page,
 including the hero and its reflection. Glide moves in opposite directions
-on entry and return. In **Plozz Mac Preview**, choose **Settings > App
+on entry and return. Opening Details from a matching Home hero uses a
+stationary dissolve in both directions so the same picture doesn't zoom.
+In **Plozz Mac Preview**, choose **Settings > App
 Navigation > Page Motion** to compare Dissolve, Lift and Glide per profile.
 Sidebar and Settings selections crossfade the content pane. Each sidebar
 destination keeps its own navigation history. You can leave an album or a
@@ -650,6 +652,11 @@ Other pages keep interactive rows clear of the window controls.
 Home shares the iPad-on-Mac top alignment, responsive height and mirrored
 slide motion, leaving the first row visible. Reduce Motion switches titles
 without sliding. The artwork and shading dissolve together into the page.
+Home and Details use the same landscape artwork picker as iPad and Apple TV.
+With multiple online backdrops, Details prefers the second. A matching
+Home image stays visible until the detail selection resolves. A different
+image blends in without dimming the reflection. Late artwork fades in once;
+cached artwork appears immediately. Reduce Motion skips these fades.
 Use the arrow keys, click either edge arrow or click a dot to jump directly;
 smaller edge dots reveal more titles. Each manual slide and its title reveal
 finish before the next move starts. Automatic paging waits for the last

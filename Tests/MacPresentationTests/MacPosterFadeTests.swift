@@ -388,6 +388,155 @@ final class MacPosterFadeTests: XCTestCase {
         try await checkReveal(reduceMotion: true)
     }
 
+    func testDetailRevealsLateArtworkAndItsReflectionWithoutBlankingHomeOrReplayingWarmArt() async throws {
+        for seeded in [false, true] {
+            for reduced in [false, true] {
+                try await checkDetailReveal(seeded: seeded, reduced: reduced)
+            }
+        }
+    }
+
+    private func checkDetailReveal(seeded: Bool, reduced: Bool) async throws {
+        let gate = AsyncStream.makeStream(of: Void.self)
+        defer { gate.continuation.finish() }
+        let requested = expectation(description: "Detail resolves independently of the Home image")
+        func landscape(_ color: Color) -> some View {
+            color.frame(width: 800, height: 450)
+                .overlay(alignment: .topLeading) { Color.white.frame(width: 150, height: 24) }
+        }
+        let sky = landscape(Color(.sRGB, red: 0, green: 0, blue: 1))
+        let blue = try XCTUnwrap(ImageRenderer(content: sky).nsImage?.tiffRepresentation)
+        let portrait = try XCTUnwrap(ImageRenderer(content: Color.red.frame(width: 60, height: 90)).nsImage?.tiffRepresentation)
+        let server = try LoopbackHTTPServer { request in
+            if request.target == "/portrait" { return .init(headers: ["Content-Type": "image/tiff"], body: portrait) }
+            guard request.target == "/detail" else { return .json(#"{"Items":[]}"#) }
+            requested.fulfill()
+            for await _ in gate.stream { break }
+            return .init(headers: ["Content-Type": "image/tiff"], body: blue)
+        }
+        addTeardownBlock { await server.stop() }
+        let base = try await server.start()
+        let session = try makeSession(base)
+        let library = try XCTUnwrap(session.library)
+        defer { library.deactivate() }
+        var movie = MediaItem(id: "bay", title: "Bay", kind: .movie, backdropURL: base.appendingPathComponent("detail"))
+            .taggingSource(library.account.id)
+        if seeded {
+            let poster = base.appendingPathComponent("portrait")
+            _ = try await library.artwork.image(url: poster, maxPixels: 2560, library: library)
+            movie.artworkSelections = [.init(placement: .detailBackdrop, references: [.remote(poster)])]
+        }
+        let home = MacHeroPicture(ImageRenderer(content: landscape(Color(.sRGB, red: 0, green: 1, blue: 0))).cgImage,
+                                  .remote(base.appendingPathComponent("home")))
+        let opening = try XCTUnwrap(MacHeroOpening(home, item: movie, session: session, locale: .current))
+        let size = CGSize(width: 960, height: 640)
+        let window = offscreenWindow(size: size)
+        defer { window.close() }
+        let view = ScrollView {
+            MacHero(item: movie, detail: true, detailWidth: 800).padding(.leading, 160)
+        }.background(.black).environment(session)
+            .environment(\.macOpeningHero, seeded ? opening : nil)
+            .environment(\.locale, Locale.current)
+            .environment(\.macTransparencyPreference, .on)
+            .environment(\._accessibilityReduceMotion, reduced)
+        let host = NSHostingView(rootView: view)
+        host.sizingOptions = []
+        window.contentView = host
+        window.orderBack(nil)
+        func samples(_ host: NSView) throws -> [NSColor] {
+            let frame = try capture(host)
+            let scale = frame.pixelsWide / Int(size.width)
+            let positions: [Int]
+            if #available(macOS 26, *) { positions = [80, 240] } else { positions = [240] }
+            return try [40, 12].flatMap { y in
+                try positions.map { try XCTUnwrap(frame.colorAt(x: $0 * scale, y: y * scale)?.usingColorSpace(.sRGB)) }
+            }
+        }
+        await fulfillment(of: [requested], timeout: 5)
+        let initial = try samples(host)
+        let locations = initial.count / 2
+        XCTAssertTrue(initial.allSatisfy { seeded ? $0.greenComponent > 0.4 : $0.brightnessComponent < 0.05 })
+        gate.continuation.finish()
+        let deadline = ContinuousClock.now + .seconds(5)
+        var frames = [[NSColor]]()
+        repeat {
+            let colors = try samples(host)
+            frames.append(colors)
+            if colors.prefix(locations).allSatisfy({ $0.blueComponent - $0.greenComponent > 0.55 }) { break }
+            guard ContinuousClock.now < deadline else { return XCTFail("Detail did not replace opening: \(initial) -> \(colors)") }
+            try await Task.sleep(for: .milliseconds(12))
+        } while true
+        let revisit = NSHostingView(rootView: view)
+        revisit.sizingOptions = []
+        window.contentView = revisit
+        let warm = try samples(revisit)
+        for i in 0..<locations {
+            let final = warm[i].blueComponent
+            XCTAssertGreaterThan(final, 0.45, "Warm detail must be ready on the first frame")
+            let intermediate = frames.contains {
+                $0[i].blueComponent > initial[i].blueComponent + 0.06 && $0[i].blueComponent < final - 0.06
+            }
+            XCTAssertEqual(intermediate, !reduced, "seeded: \(seeded), reduced: \(reduced), sample: \(i)")
+            if seeded {
+                let white = locations + i
+                let minimum = min(initial[white].brightnessComponent, warm[white].brightnessComponent)
+                let darkest = try XCTUnwrap(frames.map { $0[white].brightnessComponent }.min())
+                XCTAssertGreaterThan(darkest, minimum - 0.05, "The shared highlight dimmed during the dissolve")
+            }
+        }
+    }
+
+    func testHomeHandoffRejectsPortraitAndMismatchedSubjectPolicyOrSession() throws {
+        let base = try XCTUnwrap(URL(string: "https://fixture.invalid"))
+        let session = try makeSession(base)
+        let library = try XCTUnwrap(session.library)
+        defer { library.deactivate() }
+        let item = MediaItem(id: "coast", title: "Coast", kind: .movie, backdropURL: base).taggingSource(library.account.id)
+        let portrait = MacHeroPicture(ImageRenderer(content: Color.red.frame(width: 60, height: 90)).cgImage, .remote(base))
+        XCTAssertNil(MacHeroOpening(portrait, item: item, session: session, locale: .current))
+        let image = try XCTUnwrap(ImageRenderer(content: Color.blue.frame(width: 160, height: 90)).cgImage)
+        let seed = try XCTUnwrap(MacHeroOpening(MacHeroPicture(image, .remote(base)), item: item, session: session, locale: .current))
+        XCTAssertTrue(seed.image(for: item, session: session, locale: .current)?.bitmap === image)
+        XCTAssertNil(seed.image(for: item.taggingSource("other"), session: session, locale: .current))
+        XCTAssertNil(seed.image(for: MediaItem(id: "other", title: "Coast", kind: .movie).taggingSource(library.account.id),
+                                session: session, locale: .current))
+        library.cards.artwork.setOverride(.library, for: .details)
+        XCTAssertNil(seed.image(for: item, session: session, locale: .current))
+        library.cards.artwork.applyPreset(.recommended)
+        let replacement = try makeSession(base)
+        defer { replacement.library?.deactivate() }
+        XCTAssertNil(seed.image(for: item, session: replacement, locale: .current))
+    }
+
+    func testPosterOnlyHeroReopensWithoutWaitingForAFailedBackdrop() async throws {
+        let bytes = try XCTUnwrap(ImageRenderer(content: Color.white.frame(width: 60, height: 90)).nsImage?.tiffRepresentation)
+        let server = try LoopbackHTTPServer { request in
+            guard request.target == "/poster" else { return .init(status: 404) }
+            return .init(headers: ["Content-Type": "image/tiff"], body: bytes)
+        }
+        addTeardownBlock { await server.stop() }
+        let base = try await server.start()
+        let session = try makeSession(base)
+        defer { session.library?.deactivate() }
+        let candidates = ["missing", "poster"].map { ArtworkReference.remote(base.appendingPathComponent($0)) }
+        let hero = MacArtwork(candidates: candidates, maxPixels: 2560, prefersLandscape: true) { image, _, _ in
+            if let image { Image(decorative: image, scale: 1).resizable() } else { Color.black }
+        }.environment(session)
+        let window = makeWindow()
+        defer { window.close() }
+        let host = NSHostingView(rootView: hero)
+        window.contentView = host
+        window.orderBack(nil)
+        let deadline = ContinuousClock.now + .seconds(5)
+        while try synchronousPixel(host).brightnessComponent < 0.95 {
+            guard ContinuousClock.now < deadline else { return XCTFail("Hero never fell back to the only poster") }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        let revisit = NSHostingView(rootView: hero)
+        window.contentView = revisit
+        XCTAssertGreaterThan(try synchronousPixel(revisit).brightnessComponent, 0.95)
+    }
+
     func testUnavailableBackdropFallsBackToTitledPosterWithoutReplayingOnRevisit() async throws {
         let bytes = try XCTUnwrap(ImageRenderer(content: Color.white.frame(width: 80, height: 120))
             .nsImage?.tiffRepresentation)

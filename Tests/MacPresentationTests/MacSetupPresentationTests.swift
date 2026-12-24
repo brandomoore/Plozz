@@ -6189,6 +6189,8 @@ final class MacSetupPresentationTests: XCTestCase {
             MediaItem(id: name, title: name, kind: .movie, backdropURL: url.appendingPathComponent(index == 1 ? "blue" : "orange"))
                 .taggingSource(library.account.id)
         }
+        // A server-selected backdrop would outrank the failing candidate under Recommended.
+        titles[1].backdropURL = nil
         titles[1].artworkSelections = [.init(placement: .homeHero, references: [
             .remote(url.appendingPathComponent("missing")), .remote(url.appendingPathComponent("blue"))
         ])]

@@ -34,6 +34,7 @@ struct MacTitleRoute: Hashable {
     let item: MediaItem
     var playlistOrigin: VideoPlaylistPlaybackOrigin?
     var opensSeries = false
+    var homeOpening: MacHeroOpening?
     static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.item.stablePresentationID == rhs.item.stablePresentationID && lhs.item.kind == rhs.item.kind
             && lhs.playlistOrigin == rhs.playlistOrigin && lhs.opensSeries == rhs.opensSeries
@@ -70,6 +71,7 @@ struct MacBrowser: View {
     @State private var detailWidth: CGFloat?
     @State private var musicInset: CGFloat = 0
     @State private var paths: [Destination: NavigationPath] = [:]
+    @State private var sharesHomeHero = false
     @State private var search = MacSearchState()
     @State private var addingProfile = false
     @State private var managingProfiles = false
@@ -232,6 +234,13 @@ struct MacBrowser: View {
                         }) { entry in
                             page.wrappedValue = .library(entry.accountID, entry.library.id)
                         }
+                        .environment(\.macOpenHomeHero, { item, opening in
+                            guard activation == stackID, selection == .home, paths[.home]?.isEmpty != false else { return }
+                            sharesHomeHero = opening != nil
+                            paths[.home, default: NavigationPath()].append(
+                                MacTitleRoute(item: item, opensSeries: true, homeOpening: opening)
+                            )
+                        })
                     case .search: MacSearch(library: library, search: search)
                     case .watchlist: MacWatchlist(library: library)
                     case .downloads:
@@ -287,6 +296,7 @@ struct MacBrowser: View {
                                 .id(item.stablePresentationID)
                         } else {
                             MacSourceDetail(root: library, owner: owner, item: item, opensSeries: route.opensSeries)
+                                .environment(\.macOpeningHero, route.homeOpening)
                                 .environment(\.macBrowserPath, path)
                                 .environment(\.macPlaylistOrigin, route.playlistOrigin)
                         }
@@ -323,7 +333,8 @@ struct MacBrowser: View {
         }
         .background {
             MacPageBackground()
-            MacPageTransition(stack: activation, depth: paths[current]?.count ?? 0, motion: library.viewer.pageMotion)
+            MacPageTransition(stack: activation, depth: paths[current]?.count ?? 0, motion: library.viewer.pageMotion,
+                              sharesHomeHero: current == .home && sharesHomeHero)
             Button("Toggle Sidebar") { sidebar.toggle(reduceMotion: reduceMotion) }
                 .keyboardShortcut("s", modifiers: [.control, .command])
                 .frame(width: 0, height: 0).clipped().accessibilityHidden(true).allowsHitTesting(false)
@@ -422,6 +433,9 @@ struct MacBrowser: View {
             }
         }
         .onChange(of: stackID) { session.mediaLinks.cancel() }
+        .onChange(of: paths[.home]?.isEmpty != false) { _, atHome in
+            if atHome { sharesHomeHero = false }
+        }
         .onChange(of: session.voice.search?.id, initial: true) { _, _ in
             guard let request = session.voice.search else { return }
             session.voice.search = nil
@@ -1879,7 +1893,7 @@ struct MacHero: View {
     var version: MediaVersion?
     var quality: StreamingQuality?
     var detailActions: MacDetailActions?
-    var preparedBackdrop: Image?
+    var preparedBackdrop: MacHeroPicture?
     var pager: MacHeroPager?
     var slide: MacHeroSlide?
     var ambientEnabled = false
@@ -1888,6 +1902,10 @@ struct MacHero: View {
     @Environment(MacSession.self) private var session
     @Environment(\.themePalette) private var palette
     @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.macOpenHomeHero) private var openHomeHero
+    @Environment(\.macOpeningHero) private var openingHero
+    @Environment(\.locale) private var locale
 
     static func detailHeight(width: CGFloat, viewport: CGFloat) -> CGFloat {
         // Keep some of the next section in view. A tall, narrow window shouldn't
@@ -1897,8 +1915,24 @@ struct MacHero: View {
     }
 
     var body: some View {
-        let spoilers = session.spoilers
         let artwork = MacEpisodeArtwork(hero: item, session: session, detail: detail)
+        let seed = detail ? openingHero?.image(for: item, session: session, locale: locale) : nil
+        let loading: MacPreferredArtworkLoading = preparedBackdrop != nil ? .alreadyPrepared
+            : seed != nil ? .waitForSelection : .showLibraryWhilePending
+        MacPreferredArtwork(item: item, area: detail ? .details : .home,
+                            placements: [detail ? .detailBackdrop : .homeHero], local: artwork.candidates,
+                            loading: loading) { candidates in
+            MacArtwork(candidates: candidates, maxPixels: 2560, blurred: artwork.blurred, prefersLandscape: true) { bitmap, reference, _ in
+                let selected = preparedBackdrop ?? MacHeroPicture(bitmap, reference)
+                stage(picture: selected ?? seed)
+            }
+        }
+    }
+
+    private func stage(picture: MacHeroPicture?) -> some View {
+        // Keep the stage and actions aligned even after the detail replaces the opening bitmap.
+        let usesHomeLayout = !detail || openingHero != nil
+        let spoilers = session.spoilers
         let target = libraryTarget ?? item
         let trailer = session.ambient.trailer
         let showingTrailer = ambientEnabled && slide == nil &&
@@ -1913,39 +1947,22 @@ struct MacHero: View {
             kind: item.kind, isAnime: item.isAnimeForPresentation,
             hidesRatings: hidesRatings
         )
-        Color.clear
+        return Color.clear
             .containerRelativeFrame(.vertical) { height, _ in
-                detail ? Self.detailHeight(width: detailWidth, viewport: height) : DesktopHomeHero.height(in: height)
+                usesHomeLayout ? DesktopHomeHero.height(in: height) : Self.detailHeight(width: detailWidth, viewport: height)
             }
             .overlay {
-                MacPreferredArtwork(item: item, area: detail ? .details : .home,
-                                    placements: [detail ? .detailBackdrop : .homeHero],
-                                    local: artwork.candidates,
-                                    loading: preparedBackdrop == nil ? .showLibraryWhilePending : .alreadyPrepared) { candidates in
-                  MacArtwork(candidates: candidates, maxPixels: 2560, blurred: artwork.blurred) { bitmap, _, _ in
-                    let image = preparedBackdrop ?? bitmap.map { Image(decorative: $0, scale: 1) }
-                    if image != nil || slide != nil || showingTrailer {
-                        ZStack {
-                            if let slide {
-                                MacSlidingBackdrop(slide: slide, outgoing: image) { finishSlide?(slide) }.id(slide.id)
-                            } else if let image {
-                                DesktopHomeHero.artwork(image)
-                            }
-                            if showingTrailer { MacTrailerLayer(player: trailer.player) }
-                            HeroLegibilityScrim.landscape(isLight: palette.isLight, extendsArtwork: true,
-                                                         wash: contrast == .increased ? 0.36 : 0.12)
-                                .environment(\.heroScrimHeightScale, textSize.scrimHeightScale(
-                                    logoSize: logoSize, descriptionLines: detail ? 3 : 2
-                                ))
+                let scrimScale = textSize.scrimHeightScale(logoSize: logoSize, descriptionLines: detail ? 3 : 2)
+                if detail && !showingTrailer {
+                    // An empty opening item can still acquire artwork from the full detail response.
+                    MacPosterReveal(image: picture?.bitmap, unavailable: false) { bitmap in
+                        if let bitmap {
+                            backdrop(Image(decorative: bitmap, scale: 1), reference: picture?.reference,
+                                     showingTrailer: false, scrimScale: scrimScale)
                         }
-                        // The native extension can stay empty if mounted before the first bitmap arrives.
-                        .mask {
-                            HeroArtworkFade.gradient(isLight: palette.isLight, start: HeroArtworkFade.start(isLight: palette.isLight))
-                        }
-                        .modifier(MacHeroSidebarExtension(stillDetail: detail && !showingTrailer && slide == nil))
-                        .accessibilityHidden(true)
                     }
-                  }
+                } else if picture != nil || slide != nil || showingTrailer {
+                    backdrop(picture?.image, showingTrailer: showingTrailer, scrimScale: scrimScale)
                 }
             }
             .modifier(MacHeroPull())
@@ -1977,7 +1994,7 @@ struct MacHero: View {
                                     MacHeroWatchlist(owner: owner, item: item).id(item.stablePresentationID)
                                         .fixedSize()
                                 }
-                                NavigationLink(value: MacTitleRoute(item: target, opensSeries: true)) { Label("Details", systemImage: "info.circle") }
+                                detailsButton(target: target, picture: showingTrailer || slide != nil ? nil : picture)
                                     .modifier(MacHeroButton(.icon))
                                     .labelStyle(.iconOnly)
                                     .help("Details")
@@ -1993,13 +2010,58 @@ struct MacHero: View {
                     }
                 }
                 .padding(.horizontal, MacPageLayout.inset)
-                .padding(.bottom, detail ? 24 : 40)
+                .padding(.bottom, usesHomeLayout ? 40 : 24)
                 .opacity(foregroundVisible ? 1 : 0)
                 .allowsHitTesting(slide == nil)
                 .accessibilityHidden(slide != nil)
             }
             .overlay(alignment: .bottom) { pager }
             .modifier(MacHeroAmbient(item: target, detail: detail, enabled: ambientEnabled && slide == nil))
+    }
+
+    @ViewBuilder private func detailsButton(target: MediaItem, picture: MacHeroPicture?) -> some View {
+        let label = Label("Details", systemImage: "info.circle")
+        if let openHomeHero {
+            Button {
+                let opening = libraryTarget == nil ? MacHeroOpening(picture, item: item, session: session, locale: locale) : nil
+                openHomeHero(target, opening)
+            } label: { label }
+        } else {
+            NavigationLink(value: MacTitleRoute(item: target, opensSeries: true)) { label }
+        }
+    }
+
+    private func backdrop(_ image: Image?, reference: ArtworkReference? = nil,
+                          showingTrailer: Bool, scrimScale: CGFloat) -> some View {
+        ZStack {
+            if let slide {
+                MacSlidingBackdrop(slide: slide, outgoing: image) { finishSlide?(slide) }.id(slide.id)
+            } else if let image {
+                if let reference {
+                    // Add the two complementary opacities before applying the common scrim and mirror.
+                    // An ordinary source-over dissolve briefly shows the page behind both images.
+                    ZStack {
+                        DesktopHomeHero.artwork(image)
+                            .blendMode(.plusLighter)
+                            .transition(.opacity)
+                            .id(reference)
+                    }
+                    .compositingGroup()
+                    .animation(reduceMotion ? nil : .easeInOut(duration: 0.28), value: reference)
+                } else {
+                    DesktopHomeHero.artwork(image)
+                }
+            }
+            if showingTrailer { MacTrailerLayer(player: session.ambient.trailer.player) }
+            HeroLegibilityScrim.landscape(isLight: palette.isLight, extendsArtwork: true,
+                                         wash: contrast == .increased ? 0.36 : 0.12)
+                .environment(\.heroScrimHeightScale, scrimScale)
+        }
+        .mask {
+            HeroArtworkFade.gradient(isLight: palette.isLight, start: HeroArtworkFade.start(isLight: palette.isLight))
+        }
+        .modifier(MacHeroSidebarExtension(stillDetail: detail && !showingTrailer && slide == nil))
+        .accessibilityHidden(true)
     }
 }
 

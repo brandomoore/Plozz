@@ -211,7 +211,7 @@ struct MacHomeSettings: View {
 
 struct MacHeroSlide {
     let id: UUID
-    let image: Image
+    let picture: MacHeroPicture
     let forward: Bool
 }
 
@@ -225,7 +225,7 @@ struct MacSlidingBackdrop: View {
         GeometryReader { proxy in
             let x = HomeHeroMotion.offsets(width: proxy.size.width, progress: progress, forward: slide.forward)
             ZStack {
-                panel(slide.image, size: proxy.size, offset: x.incoming)
+                panel(slide.picture.image, size: proxy.size, offset: x.incoming)
                 if let outgoing {
                     panel(outgoing, size: proxy.size, offset: x.outgoing)
                         .opacity(1 - progress)
@@ -262,7 +262,7 @@ struct MacHomeCarousel: View {
     // The first selection owns preparation, backdrop motion and the foreground reveal.
     @State private var selections: [Selection] = []
     @State private var slide: MacHeroSlide?
-    @State private var landed: (selection: Selection, image: Image)?
+    @State private var landed: (selection: Selection, picture: MacHeroPicture)?
     @State private var verified: (request: MacHeroLibraryRequest, copy: MediaItem)?
     @State private var foregroundVisible = true
     @FocusState private var focused: Bool
@@ -297,7 +297,7 @@ struct MacHomeCarousel: View {
             let valid = selections.first.map(isValid) ?? true
             let request = canPage && valid ? selections.first : nil
             let lookup = session.unlockRequest == nil ? MacHeroLibraryRequest(item, in: session.library) : nil
-            let backdrop = landed.flatMap { $0.selection.target == item.stablePresentationID && isValid($0.selection) ? $0.image : nil }
+            let backdrop = landed.flatMap { $0.selection.target == item.stablePresentationID && isValid($0.selection) ? $0.picture : nil }
             let hero = MacHero(item: item, detail: false, libraryTarget: verified?.request == lookup ? verified?.copy : nil,
                     preparedBackdrop: backdrop,
                     pager: titles.count > 1 ? MacHeroPager(
@@ -356,9 +356,10 @@ struct MacHomeCarousel: View {
                    let destination = titles.first(where: { $0.stablePresentationID == request.target }) {
                     MacPreferredArtwork(item: destination, area: .home, placements: [.homeHero],
                                         local: request.artwork.candidates, loading: .waitForSelection) { candidates in
-                        MacArtwork(candidates: candidates, maxPixels: 2560, blurred: request.artwork.blurred) { bitmap, _, unavailable in
+                        MacArtwork(candidates: candidates, maxPixels: 2560, blurred: request.artwork.blurred,
+                                   prefersLandscape: true) { bitmap, reference, unavailable in
                             Color.clear.onChange(of: bitmap != nil || unavailable, initial: true) { _, ready in
-                                if ready { prepare(request, bitmap: bitmap) }
+                                if ready { prepare(request, picture: MacHeroPicture(bitmap, reference)) }
                             }
                         }
                     }
@@ -469,20 +470,20 @@ struct MacHomeCarousel: View {
         return MacEpisodeArtwork(hero: item, session: session) == request.artwork
     }
 
-    private func prepare(_ request: Selection, bitmap: CGImage?) {
+    private func prepare(_ request: Selection, picture: MacHeroPicture?) {
         guard selections.first == request, slide == nil, isValid(request) else { return }
-        guard let bitmap else {
+        guard let picture else {
             selections.removeFirst()
             commit(request.target)
             return
         }
-        slide = MacHeroSlide(id: request.id, image: Image(decorative: bitmap, scale: 1), forward: request.forward)
+        slide = MacHeroSlide(id: request.id, picture: picture, forward: request.forward)
         withAnimation(.easeInOut(duration: HomeHeroMotion.duration / 2)) { foregroundVisible = false }
     }
 
     private func finishSlide(_ completed: MacHeroSlide) {
         guard slide?.id == completed.id, let request = selections.first, request.id == completed.id, isValid(request) else { return }
-        landed = (request, completed.image)
+        landed = (request, completed.picture)
         slide = nil
         selectedID = request.target
         withAnimation(HomeHeroMotion.reveal, completionCriteria: .removed) {

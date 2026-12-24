@@ -67,7 +67,7 @@ extension MacMetadataRuntime {
     }
 
     func onlineArtwork(for item: MediaItem, placements: [ArtworkPlacement], language: String,
-                       session: MacSession) async -> URL? {
+                       session: MacSession, area: ArtworkArea? = nil) async -> URL? {
         guard item.supportsExternalArtworkLookup, let root = session.library,
               let owner = root.source(item.sourceAccountID) else { return nil }
         let revision = credentialRevision
@@ -81,8 +81,15 @@ extension MacMetadataRuntime {
             return tracker.universalWatchlistMembership(item)
         }
         guard authorized() else { return nil }
-        let url = await artwork.artworkURL(for: item, placements: placements, language: language)
-        return authorized() ? url : nil
+        let policy = providers.settings.artworkPolicyIdentity
+        let url: URL?
+        if let placement = placements.first, placements.count == 1,
+           (area == .home && placement == .homeHero) || (area == .details && placement == .detailBackdrop) {
+            url = await artwork.heroArtworkURL(for: item, placement: placement, language: language)
+        } else {
+            url = await artwork.artworkURL(for: item, placements: placements, language: language)
+        }
+        return authorized() && providers.settings.artworkPolicyIdentity == policy ? url : nil
     }
 
     func enrich(_ item: MediaItem, owner: MacLibrary, session: MacSession, language: String) async -> MediaItem {
@@ -122,6 +129,79 @@ extension MacMetadataRuntime {
 
 extension EnvironmentValues {
     @Entry var macArtworkSelectionPending = false
+    @Entry var macOpenHomeHero: (@MainActor (MediaItem, MacHeroOpening?) -> Void)?
+    @Entry var macOpeningHero: MacHeroOpening?
+}
+
+struct MacHeroPicture {
+    let bitmap: CGImage
+    let reference: ArtworkReference
+    var image: Image { Image(decorative: bitmap, scale: 1) }
+
+    init?(_ bitmap: CGImage?, _ reference: ArtworkReference?) {
+        guard let bitmap, let reference else { return nil }
+        self.bitmap = bitmap
+        self.reference = reference
+    }
+}
+
+/// A placeholder from the displayed slide, never a substitute for resolving the detail's own selection.
+struct MacHeroOpening {
+    private let picture: MacHeroPicture
+    private let subject: String
+    private let itemID: String
+    private let kind: MediaItemKind
+    private let account: String?
+    private let profile: String
+    private let owner: UUID
+    private let preference: ArtworkPreference
+    private let policy: String
+    private let revision: Int
+    private let locale: Locale
+
+    @MainActor init?(_ picture: MacHeroPicture?, item: MediaItem, session: MacSession, locale: Locale) {
+        guard let picture, picture.bitmap.width > picture.bitmap.height,
+              item.kind == .movie || item.kind == .series,
+              let root = session.library, let source = root.source(item.sourceAccountID) else { return nil }
+        self.picture = picture
+        subject = item.stablePresentationID
+        itemID = item.id
+        kind = item.kind
+        account = item.sourceAccountID
+        profile = session.profileID
+        owner = source.artwork.id
+        preference = root.cards.artwork.preference(in: .home)
+        policy = session.metadata.providers.settings.artworkPolicyIdentity
+        revision = session.metadata.credentialRevision
+        self.locale = locale
+        guard image(for: item, session: session, locale: locale) != nil else { return nil }
+    }
+
+    @MainActor func image(for item: MediaItem, session: MacSession, locale: Locale) -> MacHeroPicture? {
+        guard subject == item.stablePresentationID, itemID == item.id, kind == item.kind, account == item.sourceAccountID,
+              !session.switchingProfile, profile == session.profileID, self.locale == locale,
+              let root = session.library, root.viewer === session.viewer,
+              let source = root.source(account), source.artwork.id == owner, source.authorized,
+              root.cards.artwork.preference(in: .details) == preference,
+              root.cards.artwork.preference(in: .home) == preference,
+              session.metadata.providers.settings.artworkPolicyIdentity == policy,
+              session.metadata.credentialRevision == revision, !session.spoilers.shouldHideThumbnail(for: item)
+        else { return nil }
+        if item.locallyValidatedPlayableSource {
+            guard root.discoveryScope.allows(accountID: account, libraryID: item.libraryID) else { return nil }
+        } else if !root.permitsCatalogDetail(item) { return nil }
+        switch picture.reference {
+        case .networkFile(let file):
+            guard root.shares?.artwork.owner(for: file, in: root) != nil else { return nil }
+        case .remote(let url):
+            if let lender = item.artworkSourceAccountID(for: url), lender != account { return nil }
+            if let managed = AuthenticatedArtworkReference(url: url) {
+                guard managed.accountID == source.account.id,
+                      managed.credentialRevision == source.account.credentialRevision else { return nil }
+            }
+        }
+        return picture
+    }
 }
 
 struct MacArtworkLookup: Equatable {
@@ -152,18 +232,18 @@ struct MacArtworkLookup: Equatable {
     }
 }
 
-struct MacPreferredArtwork<Content: View>: View {
-    enum Loading {
-        case showLibraryWhilePending
-        case waitForSelection
-        case alreadyPrepared
-    }
+enum MacPreferredArtworkLoading {
+    case showLibraryWhilePending
+    case waitForSelection
+    case alreadyPrepared
+}
 
+struct MacPreferredArtwork<Content: View>: View {
     let item: MediaItem
     let area: ArtworkArea
     let placements: [ArtworkPlacement]
     let local: [ArtworkReference]
-    var loading: Loading = .showLibraryWhilePending
+    var loading: MacPreferredArtworkLoading = .showLibraryWhilePending
     @ViewBuilder let content: ([ArtworkReference]) -> Content
     @Environment(MacSession.self) private var session
     @Environment(\.locale) private var locale
@@ -182,7 +262,7 @@ struct MacPreferredArtwork<Content: View>: View {
             .task(id: scope) {
                 guard let scope else { resolved = nil; return }
                 let url = await runtime.onlineArtwork(for: item, placements: placements,
-                                                      language: scope.locale, session: session)
+                                                      language: scope.locale, session: session, area: area)
                 guard !Task.isCancelled else { return }
                 resolved = (scope, url)
             }

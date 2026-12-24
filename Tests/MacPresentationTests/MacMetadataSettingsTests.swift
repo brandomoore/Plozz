@@ -31,6 +31,39 @@ final class MacMetadataSettingsTests: XCTestCase {
         XCTAssertEqual(session.metadata.providers.settings, household)
     }
 
+    func testOnlyHeroSurfacesChooseTheHomeAndDetailPairFromOnlineArtwork() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let cache = MetadataDiskCache(directory: nil)
+        let runtime = MacMetadataRuntime(defaults: defaults, diskCache: cache,
+                                         baseline: .init(order: [.tvmaze], priority: .init(rules: [])),
+                                         acceptsOnlineLookups: true)
+        let session = MacSession(defaults: defaults, initialVolume: 0, metadata: runtime)
+        session.restore { AccountStore(secureStore: InMemorySecureStore()) }
+        session.choosingServer = true
+        let base = try XCTUnwrap(URL(string: "https://fixture.invalid"))
+        let server = MediaServer(id: suite, name: "Cinema", baseURL: base, provider: .jellyfin)
+        try session.connect(.init(server: server, userID: "u", userName: "Viewer", deviceID: "test", accessToken: "fixture"))
+        let library = try XCTUnwrap(session.library)
+        defer { library.deactivate() }
+        let first = base.appendingPathComponent("first")
+        let next = base.appendingPathComponent("next")
+        var item = MediaItem(id: "coast", title: "Coast", kind: .series, providerIDs: ["Tvdb": "42"])
+            .taggingSource(library.account.id)
+        item.artworkSelections = [.init(placement: .homeHero, references: [.remote(first), .remote(next)]),
+                                  .init(placement: .detailBackdrop, references: [.remote(first)])]
+        item.recordArtworkMetadataSource(.tvmaze, for: first)
+        item.recordArtworkMetadataSource(.tvmaze, for: next)
+        // Use the saved provider candidates without contacting the service.
+        await cache.store(nil, for: ArtworkRouter.providerCacheKey(query: MetadataQuery(item), kind: .hero, source: .tvmaze))
+        for (area, placement, expected) in [(ArtworkArea.home, ArtworkPlacement.homeHero, first),
+                                           (.details, .detailBackdrop, next), (.continueWatching, .detailBackdrop, first)] {
+            let result = await runtime.onlineArtwork(for: item, placements: [placement], language: "en", session: session, area: area)
+            XCTAssertEqual(result, expected)
+        }
+    }
+
     func testRatingAvailabilityTracksKeyAndDisabledProvidersBeforeAnyNetworkLookup() throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
