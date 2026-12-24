@@ -131,6 +131,7 @@ public struct PlozzMediaEdgeModifier: ViewModifier {
     private let isEnabled: Bool
     @Environment(\.themePalette) private var palette
     @Environment(\.plozzNativeFocusSurface) private var nativeSurface
+    @Environment(\.plozzMetrics) private var metrics
 
     public init(cornerRadius: CGFloat, cornerStyle: RoundedCornerStyle = .continuous, isEnabled: Bool = true) {
         self.cornerRadius = cornerRadius
@@ -141,9 +142,13 @@ public struct PlozzMediaEdgeModifier: ViewModifier {
     public func body(content: Content) -> some View {
         content.overlay {
             if isEnabled && !nativeSurface {
-                RoundedRectangle(cornerRadius: cornerRadius, style: cornerStyle)
-                    .inset(by: -0.5)
-                    .stroke(palette.mediaEdgeColor, lineWidth: 1.5)
+                let edge = RoundedRectangle(cornerRadius: cornerRadius, style: cornerStyle)
+                if metrics.alignsHomeRails {
+                    // Loading and playable cards have a rim; discovery artwork may not.
+                    edge.strokeBorder(palette.mediaEdgeColor, lineWidth: 1.5)
+                } else {
+                    edge.inset(by: -0.5).stroke(palette.mediaEdgeColor, lineWidth: 1.5)
+                }
             }
         }
     }
@@ -215,8 +220,9 @@ public extension View {
 
     /// Draws Strozz's hairline "inner glass" rim around a clipped media thumbnail:
     /// a 1.5pt frosted-glass stroke (the theme's `mediaEdgeColor`) inset half a
-    /// point outside the artwork's rounded rect. Apply it **after** the artwork's
-    /// `.clipShape`, passing the same corner radius, so every card shares the same
+    /// point outside the artwork's rounded rect, or inside the shared Home edge.
+    /// Apply it **after** the artwork's `.clipShape`, passing the same corner
+    /// radius, so every card shares the same
     /// clean edge and the stroke covers any sub-pixel bleed past the corners.
     func plozzMediaEdge(cornerRadius: CGFloat, cornerStyle: RoundedCornerStyle = .continuous, isEnabled: Bool = true) -> some View {
         modifier(PlozzMediaEdgeModifier(cornerRadius: cornerRadius, cornerStyle: cornerStyle, isEnabled: isEnabled))

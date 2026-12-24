@@ -88,8 +88,10 @@ their behavior. Passing `nil` opts into Home browsing without showing an action
 or falling back to the old header action. Browse actions carry no media identity
 or context-menu actions.
 Horizontal card rails normally fit a whole number of cards plus one quarter of the next
-visible card. On iPhone, landscape Continue Watching and the default release rows instead
-show one full card and half of the next at Default density and standard text size.
+visible card. On touch Home, ordinary landscape and library rows match the poster
+peek in points, and Featured shows 8 points. Landscape Continue Watching and the
+default release rows keep their own fit: one full card and half the next on iPhone
+at Default density and standard text size, or whole cards plus a quarter on iPad.
 On Apple TV, Text Size scales row headings
 and captions; portrait, Libraries, ordinary landscape and Featured rows make
 room for larger labels by fitting fewer cards. Two neighboring text settings

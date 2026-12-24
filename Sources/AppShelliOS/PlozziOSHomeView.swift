@@ -1030,10 +1030,12 @@ struct PlozziOSHomeView: View {
         } rows: {
             if awaitingLayout {
                 // With no saved server order, don't label provisional rows the server may omit.
-                PlozziOSHomeRowView(
-                    row: HomeRow(kind: .continueWatching), appModel: appModel, viewModel: viewModel,
-                    watchlistIntentRevision: watchlistIntentRevision, watchlistLoadingPlaceholderCount: 0, onBrowse: nil
-                )
+                PlozziOSHomeRailLayout(alignsHomeRails: true) { _ in
+                    PlozziOSHomeRowView(
+                        row: HomeRow(kind: .continueWatching), appModel: appModel, viewModel: viewModel,
+                        watchlistIntentRevision: watchlistIntentRevision, watchlistLoadingPlaceholderCount: 0, onBrowse: nil
+                    )
+                }
                 .redacted(reason: .placeholder)
                 .accessibilityHidden(true)
                 .allowsHitTesting(false)
@@ -3830,7 +3832,9 @@ struct PlozziOSHomeMediaRail: View {
                         )
                         .frame(
                             width: metrics.cardSlotWidth(
-                                for: itemStyle,
+                                // A personal video can use wide artwork within a mixed poster row.
+                                // Keep the row's pitch even when the item's aspect changes.
+                                for: metrics.alignsHomeRails ? style : itemStyle,
                                 cardStyle: cardStyle,
                                 showsSeriesArtwork: showsSeriesArtwork
                             )

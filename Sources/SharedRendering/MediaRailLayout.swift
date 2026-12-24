@@ -20,11 +20,12 @@ public enum MediaRailLayout {
     public static let peekFraction: CGFloat = 0.25
 
     /// Measure from the leading edge of the first visible card surface. The
-    /// peek is a fraction of the next surface, not of its padded layout slot.
+    /// peek is a fraction of the next surface unless the page supplies a shared width.
     public static func slotWidth(
-        available: CGFloat, count: Int, spacing: CGFloat, sideMargin: CGFloat = 0
+        available: CGFloat, count: Int, spacing: CGFloat, sideMargin: CGFloat = 0, peekWidth: CGFloat? = nil
     ) -> CGFloat {
         let whole = CGFloat(max(1, count))
+        if let peekWidth { return max(1, (available - peekWidth) / whole - spacing) }
         return max(1, (available - whole * spacing + peekFraction * 2 * sideMargin) / (whole + peekFraction))
     }
 

@@ -133,12 +133,12 @@ public enum PlozziOSMediaRailLayout {
     /// Standalone tiles (cast, libraries, episode stills) fill their slot;
     /// unlike poster cards they have no invisible slot margins.
     public static func tileWidth(
-        viewport: CGFloat, leadingInset: CGFloat, preferred: CGFloat, spacing: CGFloat
+        viewport: CGFloat, leadingInset: CGFloat, preferred: CGFloat, spacing: CGFloat, peekWidth: CGFloat? = nil
     ) -> CGFloat {
         let available = viewport - leadingInset
         guard available > spacing else { return preferred }
         let count = MediaRailLayout.wholeCards(available: available, preferredSlot: preferred, spacing: spacing)
-        return MediaRailLayout.slotWidth(available: available, count: count, spacing: spacing)
+        return MediaRailLayout.slotWidth(available: available, count: count, spacing: spacing, peekWidth: peekWidth)
     }
 
     public static func artworkAlignedInset(_ pageInset: CGFloat, metrics: PlozzMetrics, cardStyle: CardStyle) -> CGFloat {
@@ -330,14 +330,16 @@ public struct PlozziOSHomeRailLayout<Content: View>: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
     private let pageInset: CGFloat?
     private let isContinueWatching: Bool
+    private let alignsHomeRails: Bool
     private let content: (PlozzMetrics) -> Content
 
     public init(
-        pageInset: CGFloat? = nil, isContinueWatching: Bool = false,
+        pageInset: CGFloat? = nil, isContinueWatching: Bool = false, alignsHomeRails: Bool = false,
         @ViewBuilder content: @escaping (PlozzMetrics) -> Content
     ) {
         self.pageInset = pageInset
         self.isContinueWatching = isContinueWatching
+        self.alignsHomeRails = alignsHomeRails
         self.content = content
     }
 
@@ -346,7 +348,7 @@ public struct PlozziOSHomeRailLayout<Content: View>: View {
             let resolved = Self.posterMetrics(
                 in: width, inset: pageInset ?? PlozziOSMediaRailLayout.pageInset(for: sizeClass),
                 metrics: metrics, cardStyle: cardStyle, isContinueWatching: isContinueWatching,
-                columnViewport: columnViewport, toolbarInset: toolbarInset
+                columnViewport: columnViewport, toolbarInset: toolbarInset, alignsHomeRails: alignsHomeRails
             )
             content(resolved).environment(\.plozzMetrics, resolved)
         }
@@ -354,7 +356,8 @@ public struct PlozziOSHomeRailLayout<Content: View>: View {
 
     public static func posterMetrics(
         in width: CGFloat, inset: CGFloat, metrics: PlozzMetrics, cardStyle: CardStyle,
-        isContinueWatching: Bool = false, columnViewport: CGFloat? = nil, toolbarInset: CGFloat = 0
+        isContinueWatching: Bool = false, columnViewport: CGFloat? = nil, toolbarInset: CGFloat = 0,
+        alignsHomeRails: Bool = false
     ) -> PlozzMetrics {
         if metrics.usesDesktopSizing {
             return metrics.fittingDesktopRail(in: width, cardStyle: cardStyle)
@@ -373,15 +376,16 @@ public struct PlozziOSHomeRailLayout<Content: View>: View {
                                 floor((pageWidth - inset + PlozziOSMediaRailLayout.visibleSpacing) / 164))
         let preferredScale = max(metrics.scale, metrics.cardTitleFontSize / 15)
         let count = max(1, Int((standardCount / preferredScale).rounded()))
-        func artworkWidth(for count: Int) -> CGFloat {
-            MediaRailLayout.slotWidth(available: available, count: count, spacing: artworkGap)
-        }
+        let posterWidth = MediaRailLayout.slotWidth(available: available, count: count, spacing: artworkGap)
+        var resolved = metrics.sizingPosters(width: posterWidth)
+        if alignsHomeRails { resolved.alignsHomeRails = true }
         let landscapeCount = MediaRailLayout.wholeCards(
             available: pageWidth - inset, preferredSlot: max(metrics.landscapeWidth, 14 * metrics.cardTitleFontSize),
             spacing: artworkGap
         )
-        let resolved = metrics.sizingPosters(width: artworkWidth(for: count))
-            .sizingLandscape(width: artworkWidth(for: landscapeCount))
+        resolved = resolved.sizingLandscape(width: MediaRailLayout.slotWidth(
+            available: available, count: landscapeCount, spacing: artworkGap, peekWidth: resolved.homeRailPeekWidth
+        ))
         guard isContinueWatching else { return resolved }
         return PlozziOSMediaRailLayout.continueWatchingRail(
             in: width, inset: inset, metrics: resolved, cardStyle: cardStyle,

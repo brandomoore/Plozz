@@ -1183,6 +1183,7 @@ final class HomeHeroVisibilityPresentationTests: XCTestCase {
                 .environment(app)
                 .environment(HeroTrailerController())
                 .environment(PlozziOSSidebarGeometryModel())
+                .environment(\.plozzMetrics, .touch(density: .standard))
                 .modifier(PreparingLiveTV(model: liveTV))
             let sizeClass: UserInterfaceSizeClass = scene.traitCollection.horizontalSizeClass == .regular ? .regular : .compact
             try await withWindow(home, sizeClass: sizeClass, windowSize: scene.coordinateSpace.bounds.size) { window in
@@ -1216,18 +1217,17 @@ final class HomeHeroVisibilityPresentationTests: XCTestCase {
                     attachment.lifetime = .keepAlways
                     self.add(attachment)
                     if !hero {
-                        let lines = try self.recognizedText(in: image)
+                        let lines = try self.recognizedText(in: image, level: .fast)
                         let heading = try XCTUnwrap(lines.first {
                             $0.topCandidates(1).first?.string.localizedCaseInsensitiveContains("Festival picks") == true
-                        }, label)
+                        }, "\(label) \(lines.compactMap { $0.topCandidates(1).first?.string })")
                         let y = (1 - heading.boundingBox.midY) * image.size.height
                         if let festivalY { XCTAssertEqual(y, festivalY, accuracy: 2, label) }
                         else { festivalY = y }
-                        if phase == "empty" {
-                            XCTAssertTrue(lines.contains {
-                                $0.topCandidates(1).first?.string.localizedCaseInsensitiveContains("No titles to show") == true
-                            }, label)
-                        }
+                        let aboveFestival = lines.filter { $0.boundingBox.midY > heading.boundingBox.midY }
+                        XCTAssertEqual(aboveFestival.contains {
+                            $0.topCandidates(1).first?.string.localizedCaseInsensitiveContains("No upcoming releases") == true
+                        }, phase == "empty", label)
                     }
                 }
                 try await check("initial")
@@ -1366,8 +1366,11 @@ final class HomeHeroVisibilityPresentationTests: XCTestCase {
         return try recognizedText(in: image).compactMap { $0.topCandidates(1).first?.string }.joined(separator: " ")
     }
 
-    private func recognizedText(in image: UIImage) throws -> [VNRecognizedTextObservation] {
+    private func recognizedText(
+        in image: UIImage, level: VNRequestTextRecognitionLevel = .accurate
+    ) throws -> [VNRecognizedTextObservation] {
         let request = VNRecognizeTextRequest()
+        request.recognitionLevel = level
         request.recognitionLanguages = ["en-US"]
         try VNImageRequestHandler(cgImage: XCTUnwrap(image.cgImage)).perform([request])
         return request.results ?? []

@@ -44,7 +44,7 @@ results never determine navigation visibility.
 On iPhone and iPad, each enabled Upcoming Home row with an eligible source and
 selected categories reserves its own card layout while the feed loads. A row
 can fill from partial results without turning the other filters into empty
-messages. A completed row with no matches shows **No titles to show** in the
+messages. A completed row with no matches shows **No upcoming releases** in the
 same space. Dismiss applies to that row's empty message only. A failed feed
 with no matching cards offers Retry for Upcoming, not a reload of all Home rows.
 
@@ -443,19 +443,23 @@ read the active profile's selected-version download index; mounting a card does
 not start a registry task or scan unrelated downloads for a source ID. Detail-art prewarming validates the current viewer
 once and uses that same scope for both the snapshot cache and bitmap replay.
 
-On iPhone, landscape Continue Watching and the default release rows show one full
+On iPhone and iPad, ordinary Home rows and their editor previews show a quarter
+of the next poster. Landscape rows and library tiles use that same visible width,
+while Featured rows show just 8 points of the next card. Loading placeholders
+and artwork use the same edges.
+
+On iPhone, landscape Continue Watching and the default Upcoming rows show one full
 picture and half the next at Default density and standard text size. The fit
 excludes the leading inset and the gap between pictures, including frame insets.
 Compact densities retain their smaller widths; larger density or text settings
 can show less of the next picture.
-On iPad, landscape Continue Watching fits complete cards and matches the next
-poster card's visible peek at the same viewport width. Standard density uses
+On iPad, those two layouts show whole cards and a quarter of the next wide
+card. Standard density uses
 four cards in wide windows, three at intermediate widths, and two in narrow
 windows. Density and larger text can change that count to retain readable cards.
 Series-artwork and episode-thumbnail modes share this width policy, including
-their loading and reserved footprints. Poster-layout Continue Watching, other
-poster and landscape rails, and Mac's existing fitting policy are
-unchanged.
+their loading and reserved footprints. Poster-layout Continue Watching uses the
+ordinary poster fit.
 
 Mobile landscape playback chips give up the play glyph before compressing their
 progress gauge. Narrow cards retain a readable shorter gauge alongside episode

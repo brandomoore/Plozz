@@ -45,7 +45,7 @@ public enum FeaturedCardLayout {
 
     public static func rail(
         viewportWidth: CGFloat, television: Bool, textWidthScale: CGFloat = 1, maximumArtworkWidth: CGFloat? = nil,
-        releaseCards: Bool = false, desktop: Bool = false, leadingInset: CGFloat? = nil
+        releaseCards: Bool = false, desktop: Bool = false, leadingInset: CGFloat? = nil, peekWidth: CGFloat? = nil
     ) -> (size: CGSize, spacing: CGFloat) {
         let inset = leadingInset ?? (desktop ? DesktopMediaRailLayout.pageInset : (television ? PlozzTheme.Metrics.screenPadding : 20))
         let available = max(1, viewportWidth - inset)
@@ -57,7 +57,7 @@ public enum FeaturedCardLayout {
         let count = MediaRailLayout.fittingCount(
             preferred, available: available, spacing: spacing, maximumArtworkWidth: maximumArtworkWidth
         )
-        let width = MediaRailLayout.slotWidth(available: available, count: count, spacing: spacing)
+        let width = MediaRailLayout.slotWidth(available: available, count: count, spacing: spacing, peekWidth: peekWidth)
         let heightRatio: CGFloat = releaseCards ? FeaturedArtwork.releaseHeightRatio : (television ? 1.25 : 1.125)
         guard television else { return (CGSize(width: width, height: width * heightRatio), spacing) }
         // Native clips need integral bounds. Absorb their rounding in the

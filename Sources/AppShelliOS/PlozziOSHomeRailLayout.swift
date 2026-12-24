@@ -59,10 +59,11 @@ struct PlozziOSHomeRowSlot<Content: View>: View {
         }
     }
 
-    private var showsStatus: Bool {
+    private var scrollsStatus: Bool {
         switch presentation.source {
         case let .home(row): row.failure != nil && row.items.isEmpty && row.libraries.isEmpty
-        case let .library(row): row.issue != nil || row.failure != nil
+        case let .library(row):
+            row.failure != nil || (row.issue != nil && !(presentation.id.isUpcoming && row.issue?.reason == .empty))
         case .liveTV, .releases: false
         }
     }
@@ -76,7 +77,7 @@ struct PlozziOSHomeRowSlot<Content: View>: View {
     }
 
     var body: some View {
-        PlozziOSHomeRailLayout(isContinueWatching: isContinueWatching && style == .landscape) { metrics in
+        PlozziOSHomeRailLayout(isContinueWatching: isContinueWatching && style == .landscape, alignsHomeRails: true) { metrics in
             PlozziOSHomeRowFootprint(
                 metrics: metrics, title: title, style: style, captions: captions,
                 isLibraryRow: isLibraryRow, isLiveTV: isLiveTV, isFeatured: isFeatured,
@@ -102,7 +103,7 @@ struct PlozziOSHomeRowSlot<Content: View>: View {
                                         showsCaption: !isLiveTV && captions.showsLabels(in: .home)
                                     )
                                 }
-                            } else if showsStatus {
+                            } else if scrollsStatus {
                                 // Keep long diagnostics reachable within the reserved row.
                                 ScrollView { content }
                                     .scrollBounceBehavior(.basedOnSize)
@@ -149,7 +150,10 @@ private struct PlozziOSHomeRowFootprint: View {
                     .padding(.horizontal, metrics.usesDesktopSizing ? DesktopMediaRailLayout.pageInset : 20)
                 Color.clear.frame(height: (metrics.usesDesktopSizing
                     ? DesktopMediaRailLayout.featuredSize(in: viewportWidth, metrics: metrics)
-                    : FeaturedCardLayout.size(viewportWidth: viewportWidth > 0 ? viewportWidth : 390, television: false)
+                    : FeaturedCardLayout.rail(
+                        viewportWidth: viewportWidth > 0 ? viewportWidth : 390, television: false,
+                        peekWidth: metrics.homeFeaturedPeekWidth
+                    ).size
                 ).height + (metrics.usesDesktopSizing ? 8 : 4))
             }
         } else {

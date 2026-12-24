@@ -109,7 +109,7 @@ public struct FeaturedMediaRowPresentation<Cards: View>: View {
         #if os(tvOS)
         sizingViewportWidth ?? viewportWidth
         #else
-        releaseCards && homeViewportWidth > 0 ? homeViewportWidth : viewportWidth
+        (releaseCards || metrics.alignsHomeRails) && homeViewportWidth > 0 ? homeViewportWidth : viewportWidth
         #endif
     }
 
@@ -124,7 +124,7 @@ public struct FeaturedMediaRowPresentation<Cards: View>: View {
             viewportWidth: fittedViewportWidth, television: television,
             textWidthScale: metrics.railTextWidthScale,
             maximumArtworkWidth: metrics.maximumRailArtworkWidth(aspect: 4 / 5, cardStyle: .borderless, showsCaption: false),
-            desktop: metrics.usesDesktopSizing, leadingInset: inset
+            desktop: metrics.usesDesktopSizing, leadingInset: inset, peekWidth: metrics.homeFeaturedPeekWidth
         )
     }
 

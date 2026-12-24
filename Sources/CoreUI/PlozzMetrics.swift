@@ -62,6 +62,10 @@ public struct PlozzMetrics: Equatable, Sendable {
     private let geometryScale: CGFloat
     /// Applies to the preferred artwork width *before* fitting whole TV cards, never to the fitted slot or gutters.
     let railTextWidthScale: CGFloat
+    /// Only touch Home and its editor align ordinary rows to the fitted poster.
+    package internal(set) var alignsHomeRails = false
+    package var homeRailPeekWidth: CGFloat? { alignsHomeRails ? posterWidth * MediaRailLayout.peekFraction : nil }
+    package var homeFeaturedPeekWidth: CGFloat? { alignsHomeRails ? 8 : nil }
     private var railCardHeightLimit: CGFloat?
     private var railCaptionHeight: CGFloat = 0
 
