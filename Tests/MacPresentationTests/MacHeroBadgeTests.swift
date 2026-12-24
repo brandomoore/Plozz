@@ -282,26 +282,48 @@ final class MacHeroBadgeTests: XCTestCase {
     }
 
     @MainActor
-    func testDetailEntranceAnimatesOnlyWhenMotionIsAllowed() async throws {
-        for reduced in [false, true] {
-            let window = offscreenWindow(size: .init(width: 300, height: 180))
+    func testDetailReflectionStaysInThePageWithTheScrolledArtworkUnlessTransparencyIsReduced() async throws {
+        guard #available(macOS 26, *) else { throw XCTSkip("Sidebar reflections require macOS 26") }
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let session = MacSession(defaults: defaults, initialVolume: 0)
+        let bands = VStack(spacing: 0) {
+            Color.green.frame(height: 100)
+            Color.blue
+        }.frame(width: 800, height: 450)
+        let artwork = Image(decorative: try XCTUnwrap(ImageRenderer(content: bands).cgImage), scale: 1)
+        let movie = MediaItem(id: "coast", title: "Coast", kind: .movie)
+        for transparent in [true, false] {
+            let window = offscreenWindow(size: .init(width: 960, height: 560))
             defer { window.close() }
-            let host = NSHostingView(rootView: Color.white.modifier(MacDetailEntrance()).background(.black)
-                .environment(\._accessibilityReduceMotion, reduced))
+            // Leave the sidebar strip exposed so the capture tests the page, not the system glass.
+            let host = NSHostingView(rootView: ScrollView {
+                MacHero(item: movie, detail: true, detailWidth: 800, preparedBackdrop: artwork)
+                    .padding(.leading, 160)
+                Color.clear.frame(height: 400)
+            }.background(.black).environment(session)
+                .environment(\.macTransparencyPreference, transparent ? .on : .off))
             host.sizingOptions = []
             window.contentView = host
             window.orderBack(nil)
-            var intermediate = false
-            let deadline = ContinuousClock.now + .seconds(3)
-            while true {
-                let frame = try renderedShelf(host)
-                let pixel = try XCTUnwrap(frame.colorAt(x: frame.pixelsWide / 2, y: frame.pixelsHigh / 2)?.usingColorSpace(.sRGB))
-                if pixel.brightnessComponent > 0.99 { break }
-                if pixel.brightnessComponent > 0.72 { intermediate = true }
-                guard ContinuousClock.now < deadline else { return XCTFail("Detail did not finish opening") }
-                try await Task.sleep(for: .milliseconds(8))
+            func checkBand(green: Bool) throws {
+                let bitmap = try renderedShelf(host)
+                let scale = bitmap.pixelsWide / 960
+                for x in [80, 240] {
+                    let color = try XCTUnwrap(bitmap.colorAt(x: x * scale, y: 40 * scale)?.usingColorSpace(.sRGB))
+                    let tint = color.greenComponent - color.blueComponent
+                    if x < 160 && !transparent { XCTAssertEqual(tint, 0, accuracy: 0.02) }
+                    else { XCTAssertGreaterThan(green ? tint : -tint, 0.15) }
+                }
             }
-            XCTAssertEqual(intermediate, !reduced)
+            try checkBand(green: true)
+            var hit = host.hitTest(host.convert(.init(x: 480, y: 350), from: nil))
+            while let view = hit, !(view is NSScrollView) { hit = view.superview }
+            let scroll = try XCTUnwrap(hit as? NSScrollView)
+            scroll.documentView?.scroll(.init(x: 0, y: 145))
+            await Task.yield()
+            try checkBand(green: false)
         }
     }
 

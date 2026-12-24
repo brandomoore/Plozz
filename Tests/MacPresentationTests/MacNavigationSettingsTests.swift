@@ -479,6 +479,31 @@ final class MacNavigationSettingsTests: XCTestCase {
         try await waitForLayout { sidebar.columns == .all && !split.isSubviewCollapsed(column) }
     }
 
+    func testPreviewMotionMenuChangesTheActiveViewerAndRestoresTheChoice() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let session = try connectedSession(defaults: defaults)
+        let root = try XCTUnwrap(session.library)
+        defer { root.deactivate() }
+        let host = NSHostingView(rootView: MacPlaybackSettings(session: session, page: .navigation)
+            .defaultAppStorage(defaults).environment(\.locale, Locale(identifier: "en_US")))
+        host.sizingOptions = []
+        let window = backgroundFixturePanel(size: .init(width: 760, height: 580))
+        window.contentView = host
+        window.orderBack(nil)
+        defer { window.close() }
+        let point = try await renderedPoint("Glide", in: host, capture: "Page-Motion")
+        try await choose("B · Lift", inspect: { menu in
+            XCTAssertTrue(menu.item(withTitle: "A · Dissolve")?.isEnabled == true)
+            XCTAssertEqual(menu.item(withTitle: "C · Glide")?.state, .on)
+        }) { try queueClick(window, at: point) }
+        _ = try await renderedPoint("Lift", in: host)
+        XCTAssertEqual(root.viewer.pageMotion, .lift)
+        XCTAssertEqual(MacViewer(profileID: root.viewer.profileID, defaults: defaults).pageMotion, .lift)
+        XCTAssertEqual(MacViewer(profileID: "guest", defaults: defaults).pageMotion, .glide)
+    }
+
     func testMainWindowAcceptsFirstSidebarDragForKidsProfile() async throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

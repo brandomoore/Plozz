@@ -146,7 +146,6 @@ actions** for Start Over, Version and Quality. On Home, the circular info
 button opens Details. Pulling past the top of Home or Details extends the
 artwork behind the toolbar without scaling the controls.
 
-Title pages open with a short zoom and fade, skipped with Reduce Motion.
 The backdrop stays aligned to the top and grows with the window, leaving
 the next section visible. Home and Details use the same controls, with
 Play and Resume sized to their labels. The year, runtime, ratings and
@@ -194,7 +193,10 @@ studio and source information for anime. Narrow windows keep the actions and
 let badges wrap rather than shrinking them.
 
 Press Escape to go back in the current stack. An open prompt or editor
-handles Escape first. Media details animate both on entry and on return.
+handles Escape first. Opening a page and going back blend the whole page,
+including the hero and its reflection. Glide moves in opposite directions
+on entry and return. In **Plozz Mac Preview**, choose **Settings > App
+Navigation > Page Motion** to compare Dissolve, Lift and Glide per profile.
 Sidebar and Settings selections crossfade the content pane. Each sidebar
 destination keeps its own navigation history. You can leave an album or a
 See All grid and return to it without pressing Back first. Reduce Motion
@@ -622,8 +624,10 @@ the sidebar over the current page at its last pinned width. Move away to
 dismiss it without resizing the page, or pin it in place. The panel stays
 visible as the page moves aside, unless Reduce Motion skips the transition.
 The native Search field stays centered as the sidebar opens and closes.
+Back follows the pinned sidebar and sits beside Toggle Sidebar when collapsed.
+The floating sidebar hides Back until the panel has slid away.
 While browsing details, only the open page scrolls. Back restores the
-underlying page without remounting it.
+underlying page at its previous scroll position.
 The window buttons show their colors on hover. Use Filter to the right
 of Search to narrow Discover.
 Drag shortcuts in the sidebar to change their order for the current profile.
@@ -913,8 +917,7 @@ headings. **Edit** on that page selects files across seasons of that show.
 Click a movie or episode to open its details. **Play** uses the selected
 saved copy when complete, including in Offline Mode. The **…** menu and
 right-click offer playback and transfer actions without opening the title.
-Back returns to the previous page. Opening a page and going back use the
-same short zoom and fade as title pages, skipped with Reduce Motion.
+Opening a page and going back use the same transition as title pages.
 
 The gear opens **Download Settings**, even when the library is empty.
 The transfer summary uses the iPad group surface over the page background.

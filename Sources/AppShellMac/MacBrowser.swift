@@ -70,7 +70,6 @@ struct MacBrowser: View {
     @State private var detailWidth: CGFloat?
     @State private var musicInset: CGFloat = 0
     @State private var paths: [Destination: NavigationPath] = [:]
-    @State private var downloadNotificationID: UUID?
     @State private var search = MacSearchState()
     @State private var addingProfile = false
     @State private var managingProfiles = false
@@ -237,7 +236,7 @@ struct MacBrowser: View {
                     case .watchlist: MacWatchlist(library: library)
                     case .downloads:
                         if let downloads = library.downloadSources.first {
-                            MacDownloadsView(downloads: downloads, notificationID: downloadNotificationID)
+                            MacDownloadsView(downloads: downloads)
                         }
                     case .allLibraries:
                         MacAllLibraries(library: library, entries: plan.libraries)
@@ -290,7 +289,6 @@ struct MacBrowser: View {
                             MacSourceDetail(root: library, owner: owner, item: item, opensSeries: route.opensSeries)
                                 .environment(\.macBrowserPath, path)
                                 .environment(\.macPlaylistOrigin, route.playlistOrigin)
-                                .modifier(MacDetailEntrance(animatesBack: true))
                         }
                     } else {
                         ContentUnavailableView("Server unavailable", systemImage: "externaldrive.badge.xmark")
@@ -300,12 +298,8 @@ struct MacBrowser: View {
                     MacPersonDetail(library: library, route: route)
                 }
                 .navigationDestination(for: MacDiscoverRoute.self) { route in
-                    let page = MacDiscoverDestination(library: library, route: route)
-                    Group {
-                        if case .title = route.content { page.modifier(MacDetailEntrance(animatesBack: true)) }
-                        else { page }
-                    }
-                    .environment(\.macBrowserPath, path)
+                    MacDiscoverDestination(library: library, route: route)
+                        .environment(\.macBrowserPath, path)
                 }
                 .navigationDestination(for: HomeRowBrowseModel.self) { model in
                     MacTagGrid(library: library, model: model)
@@ -318,6 +312,7 @@ struct MacBrowser: View {
                 }
             }
             .environment(\.macBrowserPath, path)
+            .navigationBarBackButtonHidden(sidebar.peekMounted)
             .macContentScheme()
             .safeAreaPadding(.bottom, musicInset)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { detailWidth = $0 }
@@ -328,6 +323,7 @@ struct MacBrowser: View {
         }
         .background {
             MacPageBackground()
+            MacPageTransition(stack: activation, depth: paths[current]?.count ?? 0, motion: library.viewer.pageMotion)
             Button("Toggle Sidebar") { sidebar.toggle(reduceMotion: reduceMotion) }
                 .keyboardShortcut("s", modifiers: [.control, .command])
                 .frame(width: 0, height: 0).clipped().accessibilityHidden(true).allowsHitTesting(false)
@@ -436,9 +432,8 @@ struct MacBrowser: View {
             page.wrappedValue = .search
         }
         .task(id: session.downloadPresentationID) {
-            guard !Task.isCancelled, !session.offlineMode, let id = session.claimDownloadTab(in: library) else { return }
-            paths[.downloads] = nil
-            downloadNotificationID = id
+            guard !Task.isCancelled, !session.offlineMode, let path = session.claimDownloadPath(in: library) else { return }
+            paths[.downloads] = path
             stackID = UUID()
             temporary = .downloads
             selection = .downloads
@@ -1840,9 +1835,18 @@ struct MacHeroPager: View {
 
 private struct MacHeroSidebarExtension: ViewModifier {
     @Environment(\.macReduceTransparency) private var opaque
+    let stillDetail: Bool
 
     func body(content: Content) -> some View {
-        if #available(macOS 26, *) {
+        if #available(macOS 26, *), stillDetail {
+            // The system mirror loses its source as soon as Back removes the detail.
+            // Reflect the same masked still inside the outgoing page, never a second player.
+            content.background {
+                if !opaque {
+                    content.scaleEffect(x: -1, y: 1, anchor: .leading)
+                }
+            }
+        } else if #available(macOS 26, *) {
             content.backgroundExtensionEffect(isEnabled: !opaque)
         } else {
             content
@@ -1938,7 +1942,7 @@ struct MacHero: View {
                         .mask {
                             HeroArtworkFade.gradient(isLight: palette.isLight, start: HeroArtworkFade.start(isLight: palette.isLight))
                         }
-                        .modifier(MacHeroSidebarExtension())
+                        .modifier(MacHeroSidebarExtension(stillDetail: detail && !showingTrailer && slide == nil))
                         .accessibilityHidden(true)
                     }
                   }
@@ -3668,76 +3672,6 @@ private struct MacWatchlist: View {
             }
         }
         .task(id: library.revision) { await library.feeds.loadWatchlist(in: library) }
-    }
-}
-
-/// macOS doesn't offer the mobile artwork zoom. Animate the destination
-/// outside the source picker and any asynchronously replaced detail content.
-struct MacDetailEntrance: ViewModifier {
-    private static let duration = 0.22
-    private let covered: Bool
-    private let animatesBack: Bool
-    @Environment(\.dismiss) private var dismiss
-    @Environment(\.macBrowserPath) private var path
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var entered: Bool
-    @State private var exiting = false
-
-    init(initiallyVisible: Bool = false, covered: Bool = false, animatesBack: Bool = false) {
-        self.covered = covered
-        self.animatesBack = animatesBack
-        _entered = State(initialValue: initiallyVisible)
-    }
-
-    func body(content: Content) -> some View {
-        let settled = reduceMotion || entered
-        let page = content
-            .scaleEffect(settled ? 1 : 0.97, anchor: .top)
-            .opacity(settled ? 1 : 0.65)
-            // NavigationStack keeps the previous page mounted on macOS.
-            .onChange(of: covered, initial: true) { _, covered in
-                if covered { entered = false; return }
-                guard !entered else { return }
-                withAnimation(reduceMotion ? nil : .easeOut(duration: Self.duration)) { entered = true }
-            }
-        if animatesBack && !reduceMotion {
-            // Native Back removes the destination before onDisappear can animate it.
-            page
-                .allowsHitTesting(!exiting)
-                .navigationBarBackButtonHidden()
-                .toolbar {
-                    ToolbarItem(placement: .navigation) {
-                        Button("Back", systemImage: "chevron.backward", action: back)
-                            .labelStyle(.iconOnly).help("Back")
-                            .keyboardShortcut("[")
-                            .accessibilityIdentifier("mac-detail-back")
-                            .background { MacDetailBackAction(back: back) }
-                    }
-                }
-                .onDisappear {
-                    if exiting { entered = true; exiting = false }
-                }
-        } else {
-            page
-        }
-    }
-
-    private func back() {
-        guard !exiting else { return }
-        exiting = true
-        let original = path?.wrappedValue
-        withAnimation(.easeIn(duration: Self.duration)) {
-            entered = false
-        } completion: {
-            guard exiting else { return }
-            // A new deep link may already have pushed another destination.
-            guard path?.wrappedValue == original else {
-                entered = true
-                exiting = false
-                return
-            }
-            dismiss()
-        }
     }
 }
 

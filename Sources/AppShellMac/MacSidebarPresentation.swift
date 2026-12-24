@@ -18,6 +18,7 @@ final class MacSidebarPresentation {
     private(set) var isPeeking = false
     private(set) var isPinning = false
     private(set) var isDocked = false
+    fileprivate(set) var peekMounted = false
     @ObservationIgnored private var atEdge = false
 
     func toggle(reduceMotion: Bool = false) {
@@ -93,6 +94,7 @@ struct MacSidebarSelectionStyle: NSViewRepresentable {
 
 struct MacSidebarHeader: View {
     static let height: CGFloat = 52
+    static let leadingInset: CGFloat = 14
     let toggle: () -> Void
     @State var hovering = false
     @State private var hoveringToggle = false
@@ -132,9 +134,9 @@ struct MacSidebarHeader: View {
             .buttonStyle(.plain)
             .onHover { hoveringToggle = $0 }
             .help("Toggle Sidebar")
-            Spacer(minLength: 0)
         }
-        .padding(.horizontal, 14)
+        .padding(.leading, Self.leadingInset)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .frame(height: Self.height)
     }
 
@@ -302,14 +304,14 @@ struct MacSidebarPeek<Sidebar: View>: ViewModifier {
     @Environment(\.layoutDirection) private var direction
     @Environment(\.macReduceTransparency) private var opaque
     @Environment(\.themePalette) private var palette
-    @State private var mounted = false
     @State private var revealed = false
+    @State private var controlsWidth: CGFloat = 0
 
     func body(content: Content) -> some View {
         let width = presentation.width + 2 * MacSidebarPresentation.inset
         content
             .overlay(alignment: direction == .leftToRight ? .leading : .trailing) {
-                if mounted && (presentation.columns == .detailOnly || presentation.isPinning) {
+                if presentation.peekMounted && (presentation.columns == .detailOnly || presentation.isPinning) {
                     sidebar
                         .frame(width: presentation.width)
                         .background {
@@ -332,7 +334,9 @@ struct MacSidebarPeek<Sidebar: View>: ViewModifier {
                     let fieldWidth = min(325, max(120, proxy.size.width - 2 * margin))
                     let field = MacSearchField(query: $search.query, focusRequest: search.focusRequest,
                                                prompt: prompt, size: .large, focusOnMount: search.query.isEmpty)
-                    MacSidebarToolbarInset(width: showsSearch ? (proxy.size.width + fieldWidth) / 2 : presentation.width,
+                    // The unified toolbar supplies its own leading margin and tracks the pinned divider.
+                    let inset = controlsWidth - MacSidebarHeader.leadingInset
+                    MacSidebarToolbarInset(width: showsSearch ? (proxy.size.width + fieldWidth) / 2 : inset,
                                            search: showsSearch ? field : nil, fieldWidth: fieldWidth)
                         .allowsHitTesting(false)
                 }
@@ -341,16 +345,17 @@ struct MacSidebarPeek<Sidebar: View>: ViewModifier {
             }
             .overlay(alignment: direction == .leftToRight ? .topLeading : .topTrailing) {
                 MacSidebarHeader { presentation.toggle(reduceMotion: reduceMotion) }
-                    .frame(width: presentation.width)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { controlsWidth = $0 }
                     .macContentScheme()
                     .ignoresSafeArea(.container, edges: .top)
             }
             .onChange(of: presentation.isPeeking || presentation.isPinning, initial: true) { _, peeking in
                 if presentation.columns != .detailOnly {
-                    mounted = false
+                    presentation.peekMounted = false
                     revealed = false
-                } else if peeking && !mounted { mounted = true }
-                else if mounted { reveal(peeking) }
+                } else if peeking && !presentation.peekMounted { presentation.peekMounted = true }
+                else if presentation.peekMounted { reveal(peeking) }
             }
             .onContinuousHover(perform: presentation.hover)
             .onDisappear { presentation.hover(.ended) }
@@ -377,7 +382,7 @@ struct MacSidebarPeek<Sidebar: View>: ViewModifier {
         withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.22), completionCriteria: .removed) {
             revealed = visible
         } completion: {
-            if !presentation.isPeeking && !revealed { mounted = false }
+            if !presentation.isPeeking && !revealed { presentation.peekMounted = false }
         }
     }
 }

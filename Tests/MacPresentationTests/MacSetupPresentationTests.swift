@@ -3641,7 +3641,7 @@ final class MacSetupPresentationTests: XCTestCase {
                 // The outgoing Films grid is still mounted during the page transition.
                 let saved = try await rendered("Saved", x: 256, y: 120, matches: violet)
                 XCTAssertEqual(sidebar.selectedRow, 2)
-                XCTAssertTrue(hasWeekendName(saved, width: size.width, scheme: scheme, custom: true))
+                XCTAssertTrue(hasWeekendName(saved, in: host, sidebar: sidebar, scheme: scheme, custom: true))
                 sidebar.selectRowIndexes(IndexSet(integer: 1), byExtendingSelection: false)
                 let frame = try XCTUnwrap(host.superview)
                 try await waitFor("Search did not expose a keyboard input") { firstView(NSSearchField.self, in: frame) != nil }
@@ -3665,8 +3665,13 @@ final class MacSetupPresentationTests: XCTestCase {
         XCTAssertFalse(requests.contains { $0.target.contains("Limit=18") && $0.target.contains("ParentId=") })
     }
 
-    private func hasWeekendName(_ image: NSBitmapImageRep, width: CGFloat, scheme: ColorScheme, custom: Bool) -> Bool {
-        let scale = CGFloat(image.pixelsWide) / width
+    private func hasWeekendName(_ image: NSBitmapImageRep, in host: NSView, sidebar: NSTableView,
+                                scheme: ColorScheme, custom: Bool) -> Bool {
+        guard sidebar.selectedRow == 2 else { return false }
+        let row = host.convert(sidebar.rect(ofRow: sidebar.selectedRow), from: sidebar)
+        let center = Int(host.isFlipped ? row.midY : host.bounds.height - row.midY)
+        let label = (center - 8)..<(center + 9)
+        let scale = CGFloat(image.pixelsWide) / host.bounds.width
         func ink(_ xs: Range<Int>, _ ys: Range<Int>) -> Bool {
             var count = 0
             for x in xs {
@@ -3681,8 +3686,8 @@ final class MacSetupPresentationTests: XCTestCase {
             return count > 12
         }
         // "Weekend Picks" extends beyond "Watchlist" in both the sidebar and heading.
-        return ink(40..<92, 87..<104) && ink(235..<323, 22..<46)
-            && ink(108..<133, 87..<104) == custom && ink(392..<415, 22..<46) == custom
+        return ink(40..<92, label) && ink(235..<323, 22..<46)
+            && ink(108..<133, label) == custom && ink(392..<415, 22..<46) == custom
     }
 
     func testWatchlistMenuAndHomeNameSurviveRelaunchOnlyForTheirViewer() async throws {
@@ -3759,7 +3764,7 @@ final class MacSetupPresentationTests: XCTestCase {
                             second.redComponent > second.blueComponent + 0.45 && third.saturationComponent < 0.3
                         : first.redComponent > first.blueComponent + 0.45 &&
                             second.greenComponent > second.redComponent + 0.25 && third.blueComponent > third.redComponent + 0.45
-                    return expected && hasWeekendName(frame, width: host.bounds.width, scheme: .dark, custom: custom)
+                    return expected && hasWeekendName(frame, in: host, sidebar: sidebar, scheme: .dark, custom: custom)
                 }
                 try attach(renderedShelf(host), name: "Watchlist-\(name)")
             }

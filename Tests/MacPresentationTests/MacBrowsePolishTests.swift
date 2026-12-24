@@ -1102,52 +1102,102 @@ final class MacBrowsePolishTests: XCTestCase {
         XCTAssertFalse(try escape())
     }
 
-    private struct DetailExitFixture: View {
-        @State private var path = [1, 2]
+    @MainActor @Observable fileprivate final class DetailNavigation {
+        var path = [1]
+        let stack = UUID()
+    }
+
+    private struct DetailFixture: View {
+        @Bindable var navigation: DetailNavigation
+        let viewer: MacViewer
 
         var body: some View {
-            NavigationStack(path: $path) {
-                Color.red.navigationDestination(for: Int.self) { number in
-                    if number == 2 {
-                        Color.white.modifier(MacDetailEntrance(animatesBack: true)).background(.black)
-                    } else {
-                        Color.green
+            NavigationSplitView {
+                Color.gray
+            } detail: {
+                NavigationStack(path: $navigation.path) {
+                    Color.red.navigationDestination(for: Int.self) { number in
+                        ScrollView {
+                            (number == 1 ? Color.green : Color.white).frame(height: 1400)
+                        }
                     }
                 }
+            }
+            .background {
+                MacPageTransition(stack: navigation.stack, depth: navigation.path.count, motion: viewer.pageMotion)
             }
         }
     }
 
-    func testDetailBackReversesEntranceBeforePoppingOnceUnlessMotionIsReduced() async throws {
+    func testDetailPushAndNativeBackAnimateTheColumnAndRestoreScrollUnlessMotionIsReduced() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let viewer = MacViewer(profileID: "viewer", defaults: defaults, liveTVStorage: InMemorySecureStore())
         for reduced in [false, true] {
-            let window = keyboardFixtureWindow(size: .init(width: 480, height: 300))
+            let navigation = DetailNavigation()
+            let window = keyboardFixtureWindow(size: .init(width: 800, height: 500))
             defer { window.close() }
-            let host = NSHostingView(rootView: DetailExitFixture().environment(\._accessibilityReduceMotion, reduced))
+            let host = NSHostingView(rootView: DetailFixture(navigation: navigation, viewer: viewer)
+                .environment(\.layoutDirection, .leftToRight)
+                .environment(\._accessibilityReduceMotion, reduced))
             host.sizingOptions = []
             window.contentView = host
+            window.alphaValue = 1
             window.orderBack(nil)
             window.makeKey()
-            func center() throws -> NSColor {
-                let frame = try renderedShelf(host)
-                return try XCTUnwrap(frame.colorAt(x: frame.pixelsWide / 2, y: frame.pixelsHigh / 2)?.usingColorSpace(.sRGB))
+            func page() -> NSScrollView? {
+                var hit = host.hitTest(host.convert(.init(x: 650, y: 200), from: nil))
+                while let child = hit, !(child is NSScrollView) { hit = child.superview }
+                return hit as? NSScrollView
             }
-            try await waitFor("Detail did not settle") {
-                guard let pixel = try? center() else { return false }
-                return min(pixel.redComponent, pixel.greenComponent, pixel.blueComponent) > 0.99
-                    && window.toolbar?.visibleItems?.isEmpty == false
+            try await waitFor("Missing first detail") {
+                page()?.layer?.presentation() != nil &&
+                    window.toolbar?.visibleItems?.contains(where: self.isBackButton) == true
             }
-            try goBack(window)
-            if !reduced { try goBack(window) }
-            var faded = false
-            try await waitFor("Back should reveal the previous destination, not the root") {
-                guard let pixel = try? center() else { return false }
-                if pixel.greenComponent > pixel.redComponent + 0.25 { return true }
-                if (0.68...0.96).contains(pixel.redComponent), abs(pixel.greenComponent - pixel.redComponent) < 0.02 {
-                    faded = true
+            let first = try XCTUnwrap(page())
+            first.documentView?.scroll(.init(x: 0, y: 260))
+            let offset = first.contentView.bounds.minY
+            XCTAssertGreaterThan(offset, 200)
+            let column = try XCTUnwrap(firstView(NSSplitView.self, in: host)?.arrangedSubviews.last?.layer)
+            func checkTransition(_ message: String, returning: Bool) async throws {
+                var blended = false
+                var movement: CATransform3D?
+                try await waitFor("\(message), Reduce Motion: \(reduced)") {
+                    if movement == nil, let transform = column.presentation()?.sublayerTransform, transform.m11 > 1.001 {
+                        movement = transform
+                    }
+                    // An offscreen window can keep completed animations registered until its next display.
+                    if let fade = column.animation(forKey: kCATransition) as? CATransition,
+                       fade.beginTime == 0 || column.convertTime(CACurrentMediaTime(), from: nil) < fade.beginTime + fade.duration {
+                        blended = true
+                        return false
+                    }
+                    guard let current = page(), (current === first) == returning else { return false }
+                    return column.presentation()?.sublayerTransform.m11 == 1
                 }
-                return false
+                XCTAssertEqual(blended, !reduced, message)
+                if reduced || viewer.pageMotion == .dissolve {
+                    XCTAssertNil(movement, message)
+                } else {
+                    let transform = try XCTUnwrap(movement, message)
+                    // The center of the incoming page must move from the opposite side on Back.
+                    let center = CGPoint(x: column.bounds.midX, y: column.bounds.midY)
+                    let start = center.applying(CATransform3DGetAffineTransform(transform))
+                    let offset = viewer.pageMotion == .glide ? start.x - center.x : center.y - start.y
+                    XCTAssertGreaterThan(returning ? -offset : offset, 0, message)
+                }
             }
-            XCTAssertEqual(faded, !reduced)
+            for motion in [MacPageMotion.glide, .dissolve, .lift] {
+                viewer.pageMotion = motion
+                navigation.path.append(2)
+                try await checkTransition("Push \(motion)", returning: false)
+                page()?.documentView?.scroll(.init(x: 0, y: 130))
+                try goBack(window)
+                try await checkTransition("Back \(motion)", returning: true)
+                XCTAssertEqual(navigation.path, [1])
+                XCTAssertEqual(first.contentView.bounds.minY, offset, accuracy: 1)
+            }
         }
     }
 
@@ -1198,6 +1248,11 @@ final class MacBrowsePolishTests: XCTestCase {
         library.hero.settings.isEnabled = false
         library.loaded = true
         let window = keyboardFixtureWindow(size: .init(width: 1100, height: 720))
+        window.styleMask.insert([.fullSizeContentView, .resizable, .closable, .miniaturizable])
+        window.toolbarStyle = .unified
+        window.titleVisibility = .hidden
+        window.titlebarAppearsTransparent = true
+        window.setContentSize(.init(width: 1100, height: 720))
         let opaque = await useOpaqueFixtureSurface(window)
         let presentation = MacSidebarPresentation()
         let host = NSHostingView(rootView: MacBrowser(library: library, sidebar: presentation).environment(session)
@@ -1209,6 +1264,9 @@ final class MacBrowsePolishTests: XCTestCase {
         window.makeKey()
         defer { window.close() }
         let frame = try XCTUnwrap(host.superview)
+        for kind in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
+            window.standardWindowButton(kind)?.isHidden = true
+        }
         try await waitFor("Missing sidebar") { self.firstView(NSTableView.self, in: host)?.selectedRow == 0 }
         let sidebar = try XCTUnwrap(firstView(NSTableView.self, in: host))
         func selectSearch(_ search: Bool) async throws {
@@ -1272,18 +1330,43 @@ final class MacBrowsePolishTests: XCTestCase {
         try await rendered("Search result", at: card, matches: orange)
         try click(window, at: .init(x: card.x, y: host.bounds.height - card.y))
         try await rendered("Search detail", at: hero, matches: blue)
-        presentation.toggle(reduceMotion: true)
-        try await waitFor("Back did not clear the window controls") {
-            guard let back = self.firstView(MacDetailBackAction.Target.self, in: frame) else { return false }
-            return back.convert(back.bounds, to: nil).minX > presentation.width + MacSidebarPresentation.inset
+        func backFrame() -> CGRect? {
+            guard let back = window.toolbar?.visibleItems?.first(where: isBackButton)?.view else { return nil }
+            return back.convert(back.bounds, to: nil)
         }
+        try await waitFor("Back did not clear the pinned sidebar") {
+            guard let back = backFrame() else { return false }
+            return back.minX >= presentation.width
+        }
+        let pinned = try XCTUnwrap(backFrame())
+        presentation.toggle(reduceMotion: true)
+        try await waitFor("Back did not move next to the sidebar toggle") {
+            guard sidebar.isHiddenOrHasHiddenAncestor, let back = backFrame(),
+                  let controls = window.titlebarAccessoryViewControllers.first(where: { $0.layoutAttribute == .leading }) else { return false }
+            let gap = back.minX - controls.view.convert(controls.view.bounds, to: nil).maxX
+            return (0...12).contains(gap) && back.minX < pinned.minX
+        }
+        let collapsed = try XCTUnwrap(backFrame())
+        // Only the simulated pointer should drive the offscreen panel's hover lifetime.
+        window.ignoresMouseEvents = true
+        presentation.hover(.ended)
         presentation.hover(.active(.init(x: 3, y: 200)))
-        try await waitFor("Floating sidebar covered Back") {
-            guard let back = self.firstView(MacDetailBackAction.Target.self, in: frame) else { return false }
-            return back.convert(back.bounds, to: nil).minX > presentation.width + MacSidebarPresentation.inset
+        try await waitFor("Missing floating sidebar") {
+            var hit = host.hitTest(host.convert(.init(x: 45, y: host.bounds.height - 80), from: nil))
+            while let view = hit, !(view is NSTableView) { hit = view.superview }
+            return hit != nil && hit !== sidebar
         }
+        try await waitFor("Back floated above the sidebar") { backFrame() == nil }
+        presentation.hover(.ended)
+        try await waitFor("Floating sidebar did not retract") {
+            guard presentation.peekMounted else { return true }
+            XCTAssertNil(backFrame(), "Back reappeared while the sidebar was still retracting")
+            return false
+        }
+        try await waitFor("Back did not return beside the toggle") { backFrame() == collapsed }
+        window.ignoresMouseEvents = false
         presentation.toggle(reduceMotion: true)
-        try await waitFor("Sidebar did not return") { !sidebar.isHiddenOrHasHiddenAncestor }
+        try await waitFor("Sidebar and Back did not return") { !sidebar.isHiddenOrHasHiddenAncestor && backFrame() == pinned }
         let saved = try XCTUnwrap(session.searchHistory(for: library)).store.results()
         guard case .item(let selected) = saved.first else { return XCTFail("Opening a result didn't save the title") }
         XCTAssertEqual(selected.id, "sun")

@@ -174,6 +174,15 @@ struct MacNavigationSettings: View {
                     .macSetting("discover-in-search")
             }
             if Self.canEdit(session), let library = session.library {
+                if Bundle.main.bundleIdentifier == "com.thatcube.Plozz.Mac" {
+                    @Bindable var viewer = library.viewer
+                    Picker("Page Motion", selection: $viewer.pageMotion) {
+                        Text("A · Dissolve").tag(MacPageMotion.dissolve)
+                        Text("B · Lift").tag(MacPageMotion.lift)
+                        Text("C · Glide").tag(MacPageMotion.glide)
+                    }
+                    .pickerStyle(.menu)
+                }
                 MacNavigationEditor(session: session, library: library, plan: MacNavigationPlan(library: library))
                     .id(ObjectIdentifier(library.viewer.navigation))
             }

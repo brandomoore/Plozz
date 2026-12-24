@@ -432,6 +432,9 @@ final class MacViewer {
     var step: ProfileSetupCheckpoint?
     private(set) var appearance: ThemeSettingsModel
     private(set) var navigation: NavigationStyleSettingsModel
+    var pageMotion: MacPageMotion {
+        didSet { defaults.set(pageMotion.rawValue, forKey: MacPageMotion.key(namespace: namespace)) }
+    }
     private(set) var appLanguage: AppLanguageSettingsModel
     private(set) var transparency: TransparencyPreferenceModel
     let nightShift: NightShiftSettingsModel
@@ -470,6 +473,8 @@ final class MacViewer {
         self.defaults = defaults
         let namespace = (ownsRoot ?? (profileID == ProfileStore.defaultProfileID)) ? nil : profileID
         self.namespace = namespace
+        pageMotion = defaults.string(forKey: MacPageMotion.key(namespace: namespace))
+            .flatMap(MacPageMotion.init(rawValue:)) ?? .glide
         appearance = ThemeSettingsModel(store: ThemeSettingsStore(defaults: defaults, namespace: namespace))
         navigation = NavigationStyleSettingsModel(
             store: NavigationStyleSettingsStore(defaults: defaults, namespace: namespace),
