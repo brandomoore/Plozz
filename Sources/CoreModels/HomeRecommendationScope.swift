@@ -6,7 +6,8 @@ public final class HomeRecommendationScope: Sendable {
     @TaskLocal public static var refreshRequested = false
     public let id = UUID()
     package let mdbListHome: MDBListHomeContext?
-    private let state = State()
+    package let pendingMDBListHome: (@MainActor @Sendable () async throws -> MDBListHomeContext?)?
+    private let state: State
 
     private final class State: @unchecked Sendable {
         let lock = NSLock()
@@ -15,7 +16,20 @@ public final class HomeRecommendationScope: Sendable {
     }
 
     public init(mdbListHome: MDBListHomeContext? = nil) {
+        state = State()
         self.mdbListHome = mdbListHome
+        pendingMDBListHome = nil
+    }
+
+    /// A new catalog reader must not cancel in-flight server recommendations.
+    /// Both readers still retire together when the viewer leaves.
+    package init(
+        sharingLifetimeOf owner: HomeRecommendationScope, mdbListHome: MDBListHomeContext? = nil,
+        pendingMDBListHome: (@MainActor @Sendable () async throws -> MDBListHomeContext?)? = nil
+    ) {
+        state = owner.state
+        self.mdbListHome = mdbListHome
+        self.pendingMDBListHome = pendingMDBListHome
     }
 
     public var revision: UUID { state.lock.withLock { state.revision } }

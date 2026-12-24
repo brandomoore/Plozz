@@ -92,10 +92,11 @@ polish. Measured regressions these rules exist to prevent: a hero that paints
 then blanks to its no-image cover, a carousel that collapses from eight slides
 to three and reseats, and a Continue Watching row that empties under the viewer.
 
-- **Skeleton only without a snapshot.** `PlozziOSHomeView` paints the full-page
-  skeleton only when `HomeViewModel.hasPersistedSnapshot` is false. With a
-  snapshot on disk the page paints it on the frame it appears. Never gate this on
-  elapsed time.
+- **Reserve rows, not a second page.** The mobile shell keeps one Home model
+  per profile and source scope. Catalog availability updates the reader, not
+  the model's identity. Prepared discovery cards stay visible while unresolved
+  rows keep their configured placeholders. Continue Watching waits for live
+  history. Never gate first paint on elapsed time.
 - **A fold never takes the loud path.** A `reloadHome` that arrives at
   `.idle`/`.loading`/`.failed` against a page that has already shown content
   refreshes silently (`load(showLoadingState: false)`), so the settled rows and

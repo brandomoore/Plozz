@@ -94,6 +94,24 @@ public final class HomeLibraryVisibilityModel {
         if updated != visibility { visibility = updated }
     }
 
+    private static func serverScope(_ sources: [ResolvedAccount]) -> [String] {
+        ["server-home-v2"] + sources.flatMap {
+            [$0.account.id, $0.account.server.provider.rawValue,
+             $0.account.server.identityKey, $0.provider.session.userID,
+             $0.plexHomeUserID.map { "home:\($0)" } ?? "owner"]
+        }
+    }
+
+    /// Restore only the layout for this viewer. This is not a freshness check.
+    package func restoreServerDefaults(accounts: [ResolvedAccount]) {
+        guard rowPreset == .matchServer else { return }
+        let scope = Self.serverScope(accounts.sorted { $0.account.id < $1.account.id })
+        let resolved = cachedServerDefaults?.scope == scope ? cachedServerDefaults?.defaults : nil
+        if visibility.rowCustomization?.resolvedDefaults != resolved {
+            visibility.rowCustomization?.resolvedDefaults = resolved
+        }
+    }
+
     /// Called only by a real Home refresh or the open arranger, never a timer.
     ///
     /// When `refreshCachedInBackground` is `true` and a persisted server layout
@@ -114,11 +132,7 @@ public final class HomeLibraryVisibilityModel {
         if homeLoad != nil { prepareRowDay(now: now) }
         guard rowPreset == .matchServer else { return }
         let sources = accounts.sorted { $0.account.id < $1.account.id }
-        let scope = ["server-home-v2"] + sources.flatMap {
-            [$0.account.id, $0.account.server.provider.rawValue,
-             $0.account.server.identityKey, $0.provider.session.userID,
-             $0.plexHomeUserID.map { "home:\($0)" } ?? "owner"]
-        }
+        let scope = Self.serverScope(sources)
         // Effective revisions fence live work, but are not persisted: Plex Home
         // overrides get new revisions after a relaunch for the same viewer.
         let requestScope = scope + sources.map { $0.credentialRevision.rawValue.uuidString }

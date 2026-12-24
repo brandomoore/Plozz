@@ -1063,6 +1063,7 @@ final class PlozziOSAppModel {
         accountsProviders.onActiveAccountsChanged = { [weak self] _, _ in
             self?.plexHomeUsers.activeAccountsDidChange()
             self?.refreshOfflineProviders()
+            self?.restoreHomeLayout()
         }
         accountsProviders.credentialRevision = { [weak self] account in
             self?.plexHomeUsers.effectiveCredentialRevision(for: account)
@@ -1089,6 +1090,7 @@ final class PlozziOSAppModel {
         refreshOfflineProviders()
         if plexHomeUsers.restoreAutomaticSignInAtLaunch() {
             self.requiresLaunchProfileSelection = false
+            restoreHomeLayout()
         }
         // Self-heal any stale server names (shared path with tvOS).
         accountsProviders.refreshServerNames()
@@ -2261,6 +2263,11 @@ final class PlozziOSAppModel {
         onboarding?.onActivated()
     }
 
+    private func restoreHomeLayout() {
+        guard allowsHomeContentAccess, !isOfflineMode, settings.homeVisibility.rowPreset == .matchServer else { return }
+        settings.homeVisibility.restoreServerDefaults(accounts: accountsProviders.homeAccounts)
+    }
+
     func refreshActiveProfileSettings() {
         settings = PlozziOSSettingsModel(
             namespace: profiles.activeNamespace,
@@ -2268,6 +2275,7 @@ final class PlozziOSAppModel {
             allowsDiscovery: { [profiles] in !profiles.activeProfile.isKids },
             isSeerrConfigured: { [seerService] in seerService.isConfigured }
         )
+        restoreHomeLayout()
         seriesTrackStore = SeriesTrackPreferenceStore(
             namespace: profiles.activeNamespace
         )

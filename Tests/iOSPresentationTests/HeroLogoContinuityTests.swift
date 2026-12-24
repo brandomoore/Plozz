@@ -71,41 +71,6 @@ final class HeroLogoContinuityTests: XCTestCase {
         }
     }
 
-    func testHomeOnlyFadesTheFirstContentAfterAVisibleEmptyPage() async throws {
-        for (warm, reduced, covered) in [
-            (true, false, false), (false, true, false), (false, false, false), (false, false, true)
-        ] {
-            let fixture = try Fixture(size: CGSize(width: 390, height: 844))
-            defer { fixture.close() }
-            let state = PlayState()
-            state.isPlaceholder = !warm
-            let ready: (@MainActor (String) -> Void)?
-            if covered { ready = { _ in } } else { ready = nil }
-            fixture.host.rootView = AnyView(
-                HomeEntranceFixture(state: state)
-                    .environment(\._accessibilityReduceMotion, reduced)
-                    .environment(\.plozzHomeEntranceReady, ready)
-            )
-            if !warm {
-                try await Task.sleep(for: .milliseconds(100))
-                state.isPlaceholder = false
-            }
-            var partial = false
-            try await waitUntil {
-                let (hero, row) = try fixture.homeMediaSample()
-                XCTAssertEqual(hero, row, accuracy: 3)
-                partial = partial || (hero > 10 && hero < 240)
-                return hero > 250
-            }
-            XCTAssertEqual(partial, !warm && !reduced && !covered)
-            state.isPlaceholder = true
-            try await Task.sleep(for: .milliseconds(50))
-            state.isPlaceholder = false
-            try await waitUntil { try fixture.homeMediaSample().0 > 0 }
-            XCTAssertGreaterThan(try fixture.homeMediaSample().0, 250, "A refresh must not re-arm Home.")
-        }
-    }
-
     func testMissingOpeningArtworkWaitsForNavigationToFinish() async throws {
         XCTAssertFalse(UIAccessibility.isReduceMotionEnabled)
         for gated in [true, false] {
@@ -1078,21 +1043,6 @@ final class HeroLogoContinuityTests: XCTestCase {
         var isPlaceholder = true
     }
 
-    private struct HomeEntranceFixture: View {
-        let state: PlayState
-        @State private var entrance = PlozziOSHomeContentEntrance.initial
-
-        var body: some View {
-            PlozziOSHomeScrollView(heroActive: true, mediaOpacity: state.isPlaceholder ? 1 : entrance.opacity) {
-                (state.isPlaceholder ? Color.black : Color(.sRGB, red: 1, green: 0, blue: 0)).frame(height: 180)
-            } rows: {
-                (state.isPlaceholder ? Color.black : Color(.sRGB, red: 0, green: 1, blue: 0)).frame(height: 180)
-            }
-            .modifier(PlozziOSObserveHomeContent(entrance: $entrance, visibleContent: !state.isPlaceholder))
-            .background(.black)
-        }
-    }
-
     private struct PlayFixture: View {
         let state: PlayState
         var body: some View {
@@ -1300,13 +1250,6 @@ final class HeroLogoContinuityTests: XCTestCase {
                 Double(sample.bytes[(y * width + width / 2) * 4 + 1])
             }
             return (sample.image, values)
-        }
-
-        func homeMediaSample() throws -> (Double, Double) {
-            let sample = try pixels()
-            let width = Int(window.bounds.width)
-            return (Double(sample.bytes[(90 * width + width / 2) * 4]),
-                    Double(sample.bytes[(290 * width + width / 2) * 4 + 1]))
         }
 
         func playTextIntensity() throws -> Double {

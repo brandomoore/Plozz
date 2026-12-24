@@ -1032,7 +1032,7 @@ private struct SettingsInteractionFixture: View {
                 }
             } else if ProcessInfo.processInfo.arguments.contains("--settings-interaction-fixture") {
                 PlozziOSSettingsView(appModel: appModel, onClose: {}, systemColorScheme: .dark)
-                    .homeEditorSnapshot(homeViewModelBox.value(forKey: appModel.homeModelKey, onDiscard: { $0.invalidate() }) {
+                    .homeEditorSnapshot(homeViewModelBox.value(forKey: appModel.navigationLibrariesScopeKey, onDiscard: { $0.invalidate() }) {
                         PlozziOSTabShell.makeHomeViewModel(appModel: appModel)
                     })
                     .environment(\.mdbListService, appModel.activeMDBListService)

@@ -317,7 +317,6 @@ struct PlozziOSHomeView: View {
     @State private var discoveryIdentityRevision = 0
     @State private var homeHasAppeared = false
     @State private var homePageIsVisible = false
-    @State private var contentEntrance = PlozziOSHomeContentEntrance.initial
     @State private var rowBrowser: HomeRowBrowseModel?
     @State private var showingHomeCustomization = false
     @State private var showingUpcoming = false
@@ -545,13 +544,7 @@ struct PlozziOSHomeView: View {
             tintSaturation: AmbientGradientBackground.fullscreenHeroTintSaturation, isHome: true
         )
         .onAppear { homeHasAppeared = true }
-        .plozzOnPageAppearanceChange { visible in
-            if homePageIsVisible && !visible { contentEntrance = .revealed }
-            homePageIsVisible = visible
-        }
-        .onChange(of: homePageIsVisible && !hasScrollingContent, initial: true) { _, isEmpty in
-            if isEmpty, contentEntrance == .initial { contentEntrance = .waiting }
-        }
+        .plozzOnPageAppearanceChange { homePageIsVisible = $0 }
         .environment(\.plozzCardCaptionView, .home)
         .onDisappear { homeHasAppeared = false }
         .navigationDestination(isPresented: $showingUpcoming) { [appModel, viewModel] in
@@ -948,17 +941,17 @@ struct PlozziOSHomeView: View {
             isRunningOnMac: isRunningOnMac,
             usesVerticalToolbar: usesVerticalToolbar
         ) / 2
-        let presentationRows = viewModel.presentationRows(
+        let awaitingLayout = viewModel.isAwaitingServerLayout
+        let presentationRows = awaitingLayout ? [] : viewModel.presentationRows(
             rows: rows, content: content, visibility: visibility.visibility, liveTV: liveTV,
-            presentation: appModel.settings.libraryPresentation.settings
+            presentation: appModel.settings.libraryPresentation.settings,
+            loadingLibraries: loadingRows.contains(.libraries) && content.libraries.isEmpty
+                ? appModel.visibleNavigationLibraries : []
         )
-        let hasMedia = heroSlotState == .content || presentationRows.contains(where: \.showsHomeMedia)
         let selectedHero = displayHeroItems.first { heroPinnedItemIDs.contains($0.id) } ?? displayHeroItems.first
         let heroMotion = reduceMotion || heroSlotState != .content ? nil : homeRowMotion
         let scroll = PlozziOSHomeScrollView(
-            heroActive: heroSlotState != .hidden, showsPageActions: usesScrollingPageActions,
-            editViewport: homeViewport,
-            mediaOpacity: hasMedia ? contentEntrance.opacity : 1
+            heroActive: heroSlotState != .hidden, showsPageActions: usesScrollingPageActions
         ) {
             // Retire a carousel the viewer's own settings just invalidated
             // WITHOUT waiting for the async re-curation, exactly as tvOS's
@@ -1033,6 +1026,16 @@ struct PlozziOSHomeView: View {
                 }
             }
         } rows: {
+            if awaitingLayout {
+                // With no saved server order, don't label provisional rows the server may omit.
+                PlozziOSHomeRowView(
+                    row: HomeRow(kind: .continueWatching), appModel: appModel, viewModel: viewModel,
+                    watchlistIntentRevision: watchlistIntentRevision, watchlistLoadingPlaceholderCount: 0, onBrowse: nil
+                )
+                .redacted(reason: .placeholder)
+                .accessibilityHidden(true)
+                .allowsHitTesting(false)
+            }
             if viewModel.rowFailures[.libraries] == .serverUnreachable {
                 plexLibraryRecovery
                     .padding(.horizontal, PlozziOSPageLayout.horizontalInset(for: horizontalSizeClass))
@@ -1145,9 +1148,6 @@ struct PlozziOSHomeView: View {
             .modifier(HomeEntranceReadiness(
                 profileID: entranceProfileID,
                 ready: heroSlotState == .content || presentationRows.first?.showsHomeMedia == true
-            ))
-            .modifier(PlozziOSObserveHomeContent(
-                entrance: $contentEntrance, visibleContent: homePageIsVisible ? hasMedia : nil
             ))
             .scrollClipDisabled()
             .onScrollPhaseChange { _, phase in

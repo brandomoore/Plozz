@@ -2,11 +2,9 @@
 
 [Home task map](../../Sources/FeatureHome/README.md#where-to-look-first)
 
-On iPhone and iPad, switching profiles shows the incoming profile's ready hero
-or rows immediately. Only a Home that was visible without any media fades in
-its first content, together over 350 ms. Skeletons and page controls remain
-visible while waiting. Refreshing, scrolling and returning from detail or
-playback do not start another fade. Reduce Motion skips the animation.
+On iPhone and iPad, the hero and rows replace their placeholders in place.
+There is no page-wide content fade. A profile switch can still reveal Home
+from behind the picker, and individual artwork can arrive independently.
 
 Both shells construct Home from prepared memory only. If the profile's files
 are cold, the existing Home load prepares the rows, hero and exposure history
@@ -385,9 +383,17 @@ an empty provider feed from local curation without recording media or account ID
 Idle, preparing, and progressively loaded Home share one scroll/presentation tree.
 The initial frame uses the same configured row plan as the first publication,
 including custom ordering, hidden rows, and permitted server/collection sections;
-there is no separate fixed three-rail loading screen. Unknown library inventory
-is not invented. An eligible durable hero paints immediately even without a row
-snapshot; otherwise the configured hero reserves its normal placeholder.
+there is no separate fixed three-rail loading screen. Match Server restores
+only the active viewer's saved layout before the network check. Without a
+matching layout, mobile shows one unlabeled placeholder until the server
+responds, rather than displaying the provider's fallback headings first. The content
+snapshot omits server and collection rows, so hydration rebuilds their slots
+from that same plan. Known navigation libraries can reserve per-library rows
+while Home prepares its inventory, but never supply cards or authorize reads.
+Unknown libraries are not invented. An eligible durable hero paints immediately
+even without a row snapshot; otherwise the configured hero reserves its normal placeholder.
+On mobile, only requests for MDBList rows wait for the profile's catalog reader.
+Attaching that reader does not restart the server requests or replace Home.
 Curation waits for preparation and its selected Home sources, not unrelated
 rows. A pending empty source is not a completed empty hero. Source readiness is
 part of the curation task identity so a genuinely empty response still finishes

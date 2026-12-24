@@ -138,6 +138,12 @@ final class HomeLibraryVisibilityBackgroundRefreshTests: XCTestCase {
 
         // Warm launch: gate the network refresh so blocking would deadlock.
         let warmModel = HomeLibraryVisibilityModel(store: store)
+        warmModel.restoreServerDefaults(accounts: accounts)
+        XCTAssertEqual(warmModel.visibility.rowCustomization?.resolvedDefaults?.serverRows.map(\.section.id), ["sec-1"])
+        warmModel.restoreServerDefaults(accounts: [])
+        XCTAssertNil(warmModel.visibility.rowCustomization?.resolvedDefaults)
+        warmModel.restoreServerDefaults(accounts: accounts)
+        XCTAssertEqual(provider.layoutCallCount, 1, "First paint must not start or satisfy a live refresh.")
         let networkGate = AsyncLatch()
         provider.setGate(networkGate)
         var backgroundUpdates = 0

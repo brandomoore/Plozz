@@ -9,7 +9,6 @@ import UIKit
 /// the scroll offset, and don't invalidate Home as rows pass the viewport edge.
 @MainActor
 final class PlozziOSHomeEditViewport {
-    var windowTop: CGFloat?
     var leadingRow: HomeRowID?
     var isAtTop = true
     var pendingRow: HomeRowID?
@@ -55,40 +54,17 @@ struct PlozziOSHomeRestorePosition: ViewModifier {
     }
 }
 
-enum PlozziOSHomeContentEntrance {
-    case initial, waiting, revealed
-
-    var opacity: Double { self == .waiting ? 0 : 1 }
-}
-
-struct PlozziOSObserveHomeContent: ViewModifier {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.plozzHomeEntranceReady) private var profileEntrance
-    @Binding var entrance: PlozziOSHomeContentEntrance
-    let visibleContent: Bool?
-
-    func body(content: Content) -> some View {
-        content.onChange(of: visibleContent, initial: true) { _, hasMedia in
-            guard let hasMedia, entrance != .revealed else { return }
-            if hasMedia {
-                // The profile overlay owns the reveal; don't uncover a second fade.
-                let fades = entrance == .waiting && !reduceMotion && profileEntrance == nil
-                withAnimation(fades ? .easeOut(duration: 0.35) : nil) { entrance = .revealed }
-            } else {
-                entrance = .waiting
-            }
-        }
-    }
+extension EnvironmentValues {
+    /// The shell measures this above the navigation bar, in the same layout pass as Home.
+    @Entry var plozziOSHomeWindowTop: CGFloat?
 }
 
 struct PlozziOSHomeScrollView<Hero: View, Rows: View, PageActions: View>: View {
     @Environment(\.plozziOSUsesVerticalToolbar) private var usesVerticalToolbar
     @Environment(\.plozzMetrics) private var metrics
-    @State private var windowTop: CGFloat?
-    let editViewport: PlozziOSHomeEditViewport?
+    @Environment(\.plozziOSHomeWindowTop) private var windowTop
     let heroActive: Bool
     let showsPageActions: Bool
-    let mediaOpacity: Double
     let hero: Hero
     let rows: Rows
     let pageActions: PageActions
@@ -96,16 +72,12 @@ struct PlozziOSHomeScrollView<Hero: View, Rows: View, PageActions: View>: View {
     init(
         heroActive: Bool,
         showsPageActions: Bool = false,
-        editViewport: PlozziOSHomeEditViewport? = nil,
-        mediaOpacity: Double = 1,
         @ViewBuilder hero: () -> Hero,
         @ViewBuilder rows: () -> Rows,
         @ViewBuilder pageActions: () -> PageActions = { EmptyView() }
     ) {
         self.heroActive = heroActive
         self.showsPageActions = showsPageActions
-        self.editViewport = editViewport
-        self.mediaOpacity = mediaOpacity
         self.hero = hero()
         self.rows = rows()
         self.pageActions = pageActions()
@@ -120,13 +92,6 @@ struct PlozziOSHomeScrollView<Hero: View, Rows: View, PageActions: View>: View {
         }
         .background {
             if showsPageActions {
-                PlozziOSWindowSafeAreaTopReader {
-                    windowTop = $0
-                    editViewport?.windowTop = $0
-                }
-                    .frame(width: 0, height: 0)
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
                 HomeNavigationBarReturnFade().frame(width: 0, height: 0)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
@@ -148,14 +113,11 @@ struct PlozziOSHomeScrollView<Hero: View, Rows: View, PageActions: View>: View {
     }
 
     private func scrollContent(safeAreaTop: CGFloat) -> some View {
-        // On return, using the navigation bar inset until the window reader
-        // reports would shift every matched row by one toolbar height.
-        let windowTop = windowTop ?? editViewport?.windowTop
-        return ScrollView {
+        ScrollView {
             // Eager vertical sizing avoids estimated heights changing during scrolling.
             VStack(alignment: .leading, spacing: PlozziOSMediaRailLayout.sectionGap(metrics: metrics)) {
                 if heroActive {
-                    hero.opacity(mediaOpacity).overlay(alignment: .top) {
+                    hero.overlay(alignment: .top) {
                         if showsPageActions {
                             pageActions.padding(.top, windowTop ?? safeAreaTop)
                         }
@@ -165,7 +127,7 @@ struct PlozziOSHomeScrollView<Hero: View, Rows: View, PageActions: View>: View {
                 } else if showsPageActions {
                     pageActions.padding(.top, (windowTop ?? safeAreaTop) - safeAreaTop)
                 }
-                rows.opacity(mediaOpacity)
+                rows
             }
             .padding(.bottom)
             .plozzDesktopMediaRailLayout()
