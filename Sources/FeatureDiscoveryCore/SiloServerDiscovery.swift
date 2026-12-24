@@ -8,39 +8,61 @@ import FoundationNetworking
 /// Silo has no native server broadcast protocol. Probe only its public v2
 /// identity on the standard port, never credentials or a compatibility API.
 public struct SiloServerDiscovery: ServerDiscovering {
-    static let maximumConcurrentProbes = 32
-    static let maximumCandidates = 512
-    private let candidates: @Sendable () -> [URL]
-    private let validator: ServerValidator
+    private let discovery: LocalHTTPDiscovery
 
     public init() {
-        candidates = {
+        self.init(candidates: {
             #if canImport(Darwin)
-            return LANIPv4Interface.active().flatMap { $0.siloCandidates() }
+            return LANIPv4Interface.active().flatMap { $0.httpCandidates(port: 8090) }
             #else
             return []
             #endif
-        }
+        }, validator: ServerValidator(provider: .silo, http: LocalHTTPDiscovery.client()))
+    }
+
+    init(candidates: @escaping @Sendable () -> [URL], validator: ServerValidator) {
+        discovery = LocalHTTPDiscovery(candidates: candidates) { [try await validator.validate(rawURL: $0.absoluteString)] }
+    }
+
+    public func discover(timeout: TimeInterval) -> AsyncStream<MediaServer> {
+        discovery.discover(timeout: timeout)
+    }
+}
+
+/// Credential-free public identity checks on a service's documented ports.
+struct LocalHTTPDiscovery: ServerDiscovering {
+    static let maximumConcurrentProbes = 32
+    static let maximumCandidates = 512
+    private let candidates: @Sendable () -> [URL]
+    private let concurrentHosts: Int
+    private let validate: @Sendable (URL) async throws -> [MediaServer]
+
+    init(
+        candidates: @escaping @Sendable () -> [URL],
+        concurrentHosts: Int = maximumConcurrentProbes,
+        validate: @escaping @Sendable (URL) async throws -> [MediaServer]
+    ) {
+        self.candidates = candidates
+        self.concurrentHosts = concurrentHosts
+        self.validate = validate
+    }
+
+    static func client(requestTimeout: TimeInterval = 1, resourceTimeout: TimeInterval = 1.5) -> URLSessionHTTPClient {
         let configuration = URLSessionConfiguration.ephemeral
-        configuration.timeoutIntervalForRequest = 1
-        configuration.timeoutIntervalForResource = 1.5
+        configuration.timeoutIntervalForRequest = requestTimeout
+        configuration.timeoutIntervalForResource = resourceTimeout
         configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
         configuration.httpCookieStorage = nil
         configuration.urlCredentialStorage = nil
         #if !os(Linux)
         configuration.waitsForConnectivity = false
         #endif
-        validator = ServerValidator(provider: .silo, http: URLSessionHTTPClient(session: OfflineNetworkSession.make(configuration: configuration)))
+        return URLSessionHTTPClient(session: OfflineNetworkSession.make(configuration: configuration))
     }
 
-    init(candidates: @escaping @Sendable () -> [URL], validator: ServerValidator) {
-        self.candidates = candidates
-        self.validator = validator
-    }
-
-    public func discover(timeout: TimeInterval) -> AsyncStream<MediaServer> {
+    func discover(timeout: TimeInterval) -> AsyncStream<MediaServer> {
         guard timeout.isFinite, timeout > 0 else {
-            PlozzLog.discovery.error("Invalid Silo discovery timeout")
+            PlozzLog.discovery.error("Invalid local HTTP discovery timeout")
             return AsyncStream { $0.finish() }
         }
         return AsyncStream { continuation in
@@ -65,27 +87,26 @@ public struct SiloServerDiscovery: ServerDiscovering {
     }
 
     private func probe(_ urls: [URL], continuation: AsyncStream<MediaServer>.Continuation) async {
-        await withTaskGroup(of: MediaServer?.self) { group in
+        await withTaskGroup(of: [MediaServer].self) { group in
             var next = 0
             func enqueue(_ url: URL) {
                 group.addTask {
-                    guard !Task.isCancelled else { return nil }
+                    guard !Task.isCancelled else { return [] }
                     do {
-                        return try await validator.validate(rawURL: url.absoluteString)
+                        return try await validate(url)
                     } catch {
-                        // Most LAN hosts do not run Silo. Only validated native
-                        // replies are surfaced; failed candidates are not servers.
-                        return nil
+                        // Most LAN hosts do not run this service.
+                        return []
                     }
                 }
             }
-            while next < min(urls.count, Self.maximumConcurrentProbes), !Task.isCancelled {
+            while next < min(urls.count, concurrentHosts), !Task.isCancelled {
                 enqueue(urls[next])
                 next += 1
             }
-            while let server = await group.next() {
+            while let servers = await group.next() {
                 guard !Task.isCancelled else { group.cancelAll(); break }
-                if let server { continuation.yield(server) }
+                for server in servers { continuation.yield(server) }
                 if next < urls.count {
                     enqueue(urls[next])
                     next += 1

@@ -66,6 +66,7 @@ public struct DetailInformationSections: View {
     @Environment(\.plozzCardFocusStyle) private var cardFocusStyle
     @Environment(\.gradientBackgroundsEnabled) private var gradientEnabled
     @Environment(\.plozzShowsContentRatings) private var showsContentRatings
+    @Environment(\.detailInformationRatings) private var detailInformationRatings
     @Environment(\.plozzReduceTransparency) private var reduceTransparency
 
     public init(
@@ -339,7 +340,7 @@ public struct DetailInformationSections: View {
             ) {
                 ForEach(sortedRatings) { rating in
                     RatingTile(rating: rating)
-                        .accessibilityIdentifier("detail-rating-\(rating.source.rawValue)")
+                        .accessibilityIdentifier("detail-rating-\(RatingProviderID(rating).key)")
                 }
                 if let summary = familyGuidanceSummary {
                     FamilyGuidanceTile(item: item, summary: summary)
@@ -720,8 +721,7 @@ public struct DetailInformationSections: View {
     }
 
     var sortedRatings: [ExternalRating] {
-        // Header preferences select a preview, never a subset of the detail scores.
-        item.ratings.sorted { $0.sortRank < $1.sortRank }
+        detailInformationRatings ?? item.ratings.sorted { $0.sortRank < $1.sortRank }
     }
 
     var familyGuidanceSummary: FamilyGuidanceSummary? {

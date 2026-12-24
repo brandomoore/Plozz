@@ -72,7 +72,8 @@ public final class ServerPickerViewModel {
         else {
             switch provider {
             case .silo: self.discovery = SiloServerDiscovery()
-            case .emby: self.discovery = EmbyServerDiscovery()
+            case .jellyfin: self.discovery = JellyfinCompatibleDiscovery.jellyfin()
+            case .emby: self.discovery = JellyfinCompatibleDiscovery.emby()
             default: self.discovery = UDPServerDiscovery(provider: provider)
             }
         }

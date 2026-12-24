@@ -75,9 +75,11 @@ public enum HeroContentPolicy {
 
     public static func ratings(
         focused: HeroPresentation,
-        root: HeroPresentation
+        root: HeroPresentation,
+        supplemental: [ExternalRating] = []
     ) -> [ExternalRating] {
-        focused.ratings.isEmpty ? root.ratings : focused.ratings
+        let existing = focused.ratings.isEmpty && focused.kind != .episode ? root.ratings : focused.ratings
+        return supplemental.isEmpty ? existing : supplemental.mergedWithAuthoritative(existing)
     }
 
     /// Common Sense guidance covers the show, not an individual focused episode.

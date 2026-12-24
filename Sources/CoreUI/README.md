@@ -962,6 +962,11 @@ Density, Dynamic Type, and the minimum height follow the same shared metric.
   Width/height ceilings preserve aspect ratio and available screen space. The
   local `HeroLogoSizePreview` uses the same sizing math and shared illustrated
   scenery; adjustments do not change logo cache keys or prepare another bitmap.
+- **Rating marks** — Headers and detail tiles use `RatingSourceMark` with the
+  shared rating catalog. The [MDBList tracker icon](https://mdblist.com/static/android-chrome-512x512.png)
+  identifies the main score, not the separate MDBList Average. The circular
+  [Metacritic mark](https://www.metacritic.com/) sits beside the score so the
+  number appears only once. Both marks belong to their respective owners.
 - **Hero text size** — Home, Detail Page, and TV Showcase/Recommended scale text independently
   of artwork. `metadataTextScale` scales badge fonts, icons, borders, and spacing
   together without changing `mediaBadgeScale`'s existing compact-format styling.

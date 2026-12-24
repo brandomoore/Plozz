@@ -115,8 +115,8 @@ struct MdbListCachedRatings: Decodable, Sendable {
                 PlozzLog.networking.error("Server returned an invalid rating source.")
                 continue
             }
-            let family = Self.family(for: key)
-            let source = Self.source(for: family)
+            let service = RatingServiceSource(key)
+            let family = service.family
             let score: Double?
             if let normalized = entry.score {
                 score = normalized
@@ -129,20 +129,14 @@ struct MdbListCachedRatings: Decodable, Sendable {
                 PlozzLog.networking.error("Server returned a rating without a valid score or known scale.")
                 continue
             }
-            let scale: RatingScale
-            switch source {
-            case .imdb, .tmdb: scale = .outOfTen
-            case .rottenTomatoes, .rottenTomatoesAudience, .anilist: scale = .percent
-            case .letterboxd: scale = .outOfFive
-            default: scale = .outOfHundred
-            }
+            let scale = service.scale
             var rating = ExternalRating(
-                source: source, value: score / 100 * scale.maximum, scale: scale,
+                source: service.source, value: score / 100 * scale.maximum, scale: scale,
                 ratingCount: entry.votes.flatMap { $0 > 0 ? $0 : nil }
             )
             let order = indices[family] ?? result.count
             rating.providerDisplay = .init(
-                sourceID: family, name: Self.name(for: key, family: family, source: source),
+                sourceID: family, name: service.name,
                 value: rating.displayValue, order: order
             )
             if let index = indices[family] {
@@ -155,29 +149,6 @@ struct MdbListCachedRatings: Decodable, Sendable {
             }
         }
         return result
-    }
-
-    private static func family(for key: String) -> String {
-        switch key {
-        case "whatson_imdb", "simkl_imdb": return "imdb"
-        case "whatson_tmdb": return "tmdb"
-        case "whatson_trakt": return "trakt"
-        case "whatson_tomatoes": return "tomatoes"
-        case "whatson_popcorn": return "popcorn"
-        case "whatson_metacritic": return "metacritic"
-        case "metacriticus", "whatson_metacriticuser": return "metacriticuser"
-        case "whatson_letterboxd": return "letterboxd"
-        case "simkl_mal": return "myanimelist"
-        default: return key
-        }
-    }
-
-    private static func source(for family: String) -> RatingSource {
-        switch family {
-        case "tomatoes": return .rottenTomatoes
-        case "popcorn": return .rottenTomatoesAudience
-        default: return RatingSource(rawValue: family) ?? .provider
-        }
     }
 
     private static func nativeMaximum(for key: String) -> Double? {
@@ -194,25 +165,4 @@ struct MdbListCachedRatings: Decodable, Sendable {
         }
     }
 
-    private static func name(for key: String, family: String, source: RatingSource) -> String { // l10n:content — server rating-service names
-        let name: String
-        switch family {
-        case "trakt": name = "Trakt"
-        case "metacriticuser": name = "Metacritic User"
-        case "senscritique": name = "SensCritique"
-        case "betaseries": name = "BetaSeries"
-        case "myanimelist": name = "MyAnimeList"
-        case "tvmaze": name = "TVmaze"
-        case "mdblist": name = "MDBList"
-        case "simkl": name = "Simkl"
-        case "whatson": name = "WhatsOn"
-        case "allocine_critics": name = "AlloCine Critics"
-        case "allocine_users": name = "AlloCine Users"
-        case "rogerebert": name = "RogerEbert.com"
-        default: name = source == .provider ? key : source.displayName
-        }
-        if key.hasPrefix("whatson_") { return "\(name) (WhatsOn)" }
-        if key.hasPrefix("simkl_") { return "\(name) (Simkl)" }
-        return name
-    }
 }

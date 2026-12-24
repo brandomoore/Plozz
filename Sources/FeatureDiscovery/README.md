@@ -3,7 +3,7 @@
 LAN auto-discovery of Jellyfin and Emby servers (Plozz's "drop the box on the
 network and Plozz finds it" experience) plus the server-picker UI and
 last-server persistence. Plex relies on `plex.tv` for server enumeration
-in `ProviderPlex`, not LAN UDP.
+in `ProviderPlex`, including advertised port 32400 connections, not LAN UDP.
 
 ## Responsibility
 
@@ -14,9 +14,21 @@ in `ProviderPlex`, not LAN UDP.
 - `JellyfinDiscoveryParser` — parses the shared Jellyfin/Emby UDP discovery responses
   into `MediaServer` value types (independent of the transport so it's
   unit-testable on Linux).
-- On iOS and tvOS, native discovery sends the provider's UDP probe on port
-  7359 using bounded subnet unicast and best-effort broadcast. Emby also
-  browses `_emby._tcp` in the local Bonjour domain during the same scan.
+- On Apple platforms, native discovery sends the provider's UDP probe on port
+  7359 using bounded subnet unicast and best-effort broadcast. The same scan
+  browses `_jellyfin._tcp` or `_emby._tcp` in the local Bonjour domain.
+- Jellyfin and Emby setup also check `/System/Info/Public` on HTTP 8096 and
+  HTTPS 8920. Jellyfin additionally checks HTTP 3000 and 3001 for the Remux
+  [Docker](https://github.com/lostb1t/remux#docker) and
+  [Compose](https://github.com/lostb1t/remux/blob/main/docker/compose.yml)
+  configurations. Only the selected provider's verified identities appear.
+  On one host, a verified HTTPS result takes precedence over a matching HTTP
+  result from these checks. Different server IDs can share a host.
+- Default-port checks use private IPv4 addresses within the local /24 per
+  interface (512 hosts total). Jellyfin and Emby share a six-second scan
+  deadline with UDP and Bonjour and allow up to 64 simultaneous default-port
+  requests. These checks send no credentials and follow no redirects. Silo
+  checks its native API on 8090 with its own 32-request limit.
 - `ServerPickerView` + `ServerPickerViewModel` — the focusable tvOS UI
   that streams discovered servers, supports manual URL entry, validates
   the URL via the appropriate provider, and surfaces clear loading /
@@ -24,24 +36,29 @@ in `ProviderPlex`, not LAN UDP.
 - Provider setup uses `DiscoveryOnlyServerStore`: no saved household addresses
   or server logins are shown or probed. A LAN result is verified before sign-in.
 
-## When Emby and Jellyfin share a host
+## When multiple servers share a host
 
 Changing the HTTP port does not change the UDP discovery port. If only
 Jellyfin owns UDP 7359, Emby can still accept sign-ins without answering a
-native scan. Give each server its own LAN address for native discovery, or
-advertise Emby's HTTP port as `_emby._tcp` with a `.local` SRV target.
+native scan. For native responders, separate LAN addresses can resolve the
+conflict. Alternatively, advertise each HTTP port as `_emby._tcp` or
+`_jellyfin._tcp` with a `.local` SRV target.
 For example, on a host running Avahi, `avahi-publish-service "Media Room"
 _emby._tcp 18096` advertises a server listening on port 18096 while the
 command runs. Set the optional TXT record `scheme=https` for a TLS listener.
 Publish only on the intended network. Plozz checks the public identity at
 the advertised port before showing a row; it does not use a TXT-supplied URL,
-scan arbitrary HTTP ports, or sign anyone in. A server that neither answers
-native discovery nor advertises this service still needs manual URL entry.
+scan arbitrary HTTP ports, or sign anyone in. An unadvertised custom Docker
+port cannot be inferred from the host's other services. Enter the mapped
+address manually in that case.
 
 To exercise the real iPhone picker, set `PLOZZ_LIVE_EMBY_DISCOVERY_ID` in the
 test runner environment to the advertised test server's public ID and run
 `LiveMobileServerOnboardingTests/testLiveEmbyDiscoveryOpensCredentialEntry`.
 It taps the discovered row and stops at the username field without signing in.
+`ServerPickerViewModelTests/testLiveJellyfinBonjourPicker` accepts
+`PLOZZ_LIVE_JELLYFIN_DISCOVERY_ID` to verify the Bonjour-only path through
+selection of a live server without signing in.
 
 ## Invariants
 

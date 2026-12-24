@@ -1,9 +1,9 @@
 #if !os(macOS)
 import CoreUI
+import CoreModels
 #endif
 import SwiftUI
 #if os(tvOS)
-import CoreModels
 import FeatureHome
 import FeatureHomeCore
 import FeaturePlayback
@@ -47,6 +47,8 @@ struct FeatureShot: View {
         #endif
         case "view.tracker-status":
             ready(TrackerConnectedStatus(username: "Viewer"))
+        case "view.personal-rating":
+            ready(RatingFixture())
         #if os(tvOS)
         case "view.search-results", "view.search-results-seerr":
             AllSearchScopesFixture(onResults: mounted)
@@ -151,6 +153,39 @@ struct FeatureShot: View {
         }
     }
     #endif
+
+    private struct RatingFixture: View {
+        @State private var rating: Double? = 8.5
+
+        var body: some View {
+            VStack(spacing: 24) {
+                PersonalRatingMenu(rating: rating, running: false, failure: nil, setRating: { rating = $0 }, retry: {})
+                    .controlSize(.large).tint(.primary)
+                #if !os(macOS)
+                RatingsBadgeRow(ratings: [
+                    .init(source: .imdb, value: 8.2, scale: .outOfTen),
+                    .init(source: .metacritic, value: 81, scale: .outOfHundred),
+                    .init(source: .letterboxd, value: 4.1, scale: .outOfFive),
+                    .init(source: .provider, value: 85, scale: .outOfHundred,
+                          providerDisplay: .init(sourceID: "mdblist", name: "MDBList", value: "85/100"))
+                ])
+                DetailInformationSections(item: MediaItem(id: "episode", title: "Pilot", kind: .episode), horizontalInset: 24)
+                    .environment(\.detailInformationRatings, [
+                        ExternalRating(source: .imdb, value: 8.4, scale: .outOfTen, ratingCount: 421),
+                        ExternalRating(source: .provider, value: 82, scale: .outOfHundred,
+                                       providerDisplay: .init(sourceID: "mdblist", name: "MDBList", value: "82/100")),
+                        ExternalRating(source: .tmdb, value: 8, scale: .outOfTen, ratingCount: 107)
+                    ])
+                #endif
+            }
+            #if !os(macOS)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(ThemePalette.dark.backgroundBase.ignoresSafeArea())
+            .environment(\.themePalette, .dark)
+            .environment(\.colorScheme, .dark)
+            #endif
+        }
+    }
 
     // Decorative components may have neither a focus target nor an accessibility element.
     private func ready(_ content: some View) -> some View {

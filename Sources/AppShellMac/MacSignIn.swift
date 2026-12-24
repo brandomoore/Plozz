@@ -116,23 +116,7 @@ struct MacSignIn: View {
         if let iptv {
             MacPlaylistForm(model: iptv)
         } else if let plex {
-            switch plex.phase {
-            case .awaitingLink(let code, let url, let expiresAt):
-                MacAccountPairing(code: code, url: url, countdown: (expiresAt, plex.codeLifetime), method: .plex)
-                    .id(expiresAt)
-            case .selectingServer(let servers):
-                MacPlexServers(servers: servers, submit: plex.selectServers)
-            case .error(let message):
-                MacProviderSheet(title: Text("Unable to link Plex"), provider: .plex) {
-                    MacSetupIssue(message: Text(message))
-                } actions: {
-                    Button("Try Again", action: plex.retry).macProviderPrimary()
-                }
-            case .loadingServers:
-                MacProviderSheet(title: title, provider: .plex) { ProgressView("Finding your Plex servers…") } actions: {}
-            default:
-                MacProviderSheet(title: title, provider: .plex) { ProgressView("Requesting a code…") } actions: {}
-            }
+            MacPlexLink(plex: plex)
         } else if let subsonic {
             @Bindable var model = subsonic
             MacProviderSheet(title: title, height: 198, width: 504, provider: kind) {
@@ -495,6 +479,31 @@ extension View {
     func macProviderPrimary(defaultAction: Bool = true) -> some View {
         modifier(MacProviderPrimary())
             .keyboardShortcut(defaultAction ? .defaultAction : nil)
+    }
+}
+
+struct MacPlexLink: View {
+    let plex: PlexAuthViewModel
+
+    var body: some View {
+        let title = Text(verbatim: ProviderKind.plex.displayName)
+        switch plex.phase {
+        case .awaitingLink(let code, let url, let expiresAt):
+            MacAccountPairing(code: code, url: url, countdown: (expiresAt, plex.codeLifetime), method: .plex)
+                .id(expiresAt)
+        case .selectingServer(let servers):
+            MacPlexServers(servers: servers, submit: plex.selectServers)
+        case .error(let message):
+            MacProviderSheet(title: Text("Unable to link Plex"), provider: .plex) {
+                MacSetupIssue(message: Text(message))
+            } actions: {
+                Button("Try Again", action: plex.retry).macProviderPrimary()
+            }
+        case .loadingServers:
+            MacProviderSheet(title: title, provider: .plex) { ProgressView("Finding your Plex servers…") } actions: {}
+        case .idle, .requesting:
+            MacProviderSheet(title: title, provider: .plex) { ProgressView("Requesting a code…") } actions: {}
+        }
     }
 }
 

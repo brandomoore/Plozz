@@ -40,15 +40,24 @@ public struct ServerValidator: Sendable {
         let state: String
     }
 
-    /// An advertisement alone is not evidence that the endpoint speaks Emby.
+    /// Neither an advertisement nor a conventional port identifies a server.
     /// Some Emby releases omit ProductName; their public ping identifies them.
-    func validateBonjourEmby(_ baseURL: URL) async throws -> MediaServer {
+    func validateDiscoveredServer(_ baseURL: URL) async throws -> MediaServer {
         var endpoint = Endpoint(path: "/System/Info/Public", redirectPolicy: .doNotFollow)
         endpoint.maximumResponseBytes = 32 * 1024
+        endpoint.redactsURLForLogging = true
         let info = try await manualHTTP.decode(PublicInfo.self, from: endpoint, baseURL: baseURL)
-        guard let id = info.Id, !id.isEmpty, let name = info.ServerName, !name.isEmpty else {
+        guard let id = info.Id, !id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              let name = info.ServerName, !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw AppError.invalidResponse
         }
+        if provider == .jellyfin {
+            guard info.ProductName?.caseInsensitiveCompare("Jellyfin Server") == .orderedSame else {
+                throw AppError.invalidResponse
+            }
+            return MediaServer(id: id, name: name, baseURL: baseURL, provider: provider, version: info.Version)
+        }
+        guard provider == .emby else { throw AppError.invalidResponse }
         let product: String
         if let declared = info.ProductName {
             product = declared

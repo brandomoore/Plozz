@@ -24,8 +24,9 @@ retire it. The initial device request is never replayed automatically.
 
 The authenticated MDBList API requires `write` scope even to browse. It grants access to profile,
 lists, Watchlist, ratings, collection and playback information. The service
-uses bearer authentication, decodes only the username from `/user` and never
-puts credentials in a URL. See the [authentication contract](https://api.mdblist.com/docs/authentication/).
+uses bearer authentication and never puts credentials in a URL. The existing
+`/user` check supplies the username, account ID for quota sharing and Supporter
+status for episode scores. See the [authentication contract](https://api.mdblist.com/docs/authentication/).
 
 ## Grant lifecycle
 
@@ -71,12 +72,32 @@ Home keeps up to 128 API pages in memory per connection for 12 hours.
 **Trackers → MDBList → Refresh lists** expires both caches and requests a Home
 reload. A network outage can reuse an expired page; denied or missing lists cannot.
 
-Title actions require an unambiguous, item-level TMDb ID. Personal ratings
-use half steps from 1 to 10 for movies, shows and individual episodes. Movies
-and shows can also display attributed aggregate scores on request, respecting
-the profile's rating visibility, spoiler protection, source order and per-category selections.
-These scores never replace server metadata. Rating and Watchlist changes from
-the title's MDBList menu require a live connection.
+With a connected account and an unambiguous item-level TMDb ID, detail pages
+show a star for rating movies, shows and single episodes in half steps from
+1 to 10. The same control retains direct Watchlist actions for movies and shows.
+Attributed scores, MDBList's blended score and its unadjusted average (when
+different) fill gaps in the header and the Ratings section without replacing
+server scores. They follow the profile's spoiler protection, source order and
+visibility under **Movie & show details**.
+Server-curated ratings stay authoritative. Named services share the same
+identity across the server cache and direct responses.
+Episode scores require verified TMDb numbering and MDBList's per-episode
+breakdown (Supporters only). A show average never stands in for an episode.
+The personal rating uses the episode's own ID and doesn't require that breakdown.
+
+Opening a detail page can make two requests: one for all available source
+scores and one for personal rating and Watchlist state. Plozz doesn't scan the
+library for ratings. Concurrent reads share a request. Each connection keeps
+up to 64 score responses for 12 hours and 128 personal states for five minutes
+in memory, separated by viewer. Confirmed edits update cached state without
+extending its lifetime. For Supporters, one show response covers the series
+and its episodes. Known free accounts skip the episode breakdown.
+
+[MDBList limits](https://docs.mdblist.com/docs/api) apply across apps and
+devices. Authenticated requests pause on HTTP 429 (`Retry-After`) or when
+the daily remaining count reaches zero (`X-RateLimit-Reset`). Plozz shares
+that pause across known grants for the same account in the running service,
+without replaying requests or blocking fresh cache hits.
 
 ## Tracking and history
 

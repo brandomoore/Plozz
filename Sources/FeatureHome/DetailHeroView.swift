@@ -87,6 +87,8 @@ struct DetailHeroView: View, Equatable {
     @Environment(HeroTrailerController.self) private var heroTrailerController
     @Environment(HeroBackgroundSettingsModel.self) private var heroBackground
     @Environment(\.detailHeaderSettings) private var detailHeaderSettings
+    @Environment(\.personalRatingMenu) private var personalRatingMenu
+    @Environment(\.supplementalRatings) private var supplementalRatings
     @Environment(\.discPlaybackDefault) private var discPlaybackDefault
     @Environment(\.plozzHeroBaseTextScale) private var appTextScale
     @Environment(\.plozzArtworkPolicy) private var artworkPolicy
@@ -278,7 +280,7 @@ struct DetailHeroView: View, Equatable {
     /// to the hero top" correction (see ``onHeroActionFocused``); the per-button
     /// bool focus states above still own their local colour/behaviour tweaks.
     private enum HeroRowAction: Hashable {
-        case play, trailer, watchlist, watched, refresh, more, request, parent
+        case play, trailer, watchlist, watched, rating, refresh, more, request, parent
     }
 
     /// The action-row control that currently holds focus, or `nil` when focus is
@@ -650,7 +652,7 @@ struct DetailHeroView: View, Equatable {
     private var hasHeroActionButtons: Bool {
         heroWatchlistAction != nil || heroWatchedAction != nil
             || heroParentNavigationAction != nil
-            || showsMoreMenu
+            || showsMoreMenu || personalRatingMenu != nil
     }
 
     /// Whether the discovery request/status pill should render: a discovery title
@@ -715,12 +717,10 @@ struct DetailHeroView: View, Equatable {
         )
     }
 
-    /// External ratings to show. Falls back to the backdrop item (the series)
-    /// when the focused item (an episode) carries none of its own, so a show's
-    /// rating stays visible while scrubbing episodes.
     private var heroRatings: [ExternalRating] {
         headerRatingPreferences.headerRatings(
-            from: HeroContentPolicy.ratings(focused: focusedPresentation, root: rootPresentation),
+            from: HeroContentPolicy.ratings(focused: focusedPresentation, root: rootPresentation,
+                                            supplemental: supplementalRatings),
             kind: rootPresentation.kind, isAnime: rootPresentation.isAnime,
             hidesRatings: spoilerSettings.shouldHideRatings(for: item)
         )
@@ -965,7 +965,7 @@ struct DetailHeroView: View, Equatable {
             if isDiscoveryItem
                 ? (showsRequestPill
                     || onPlayTrailer != nil
-                    || heroWatchlistAction != nil)
+                    || heroWatchlistAction != nil || personalRatingMenu != nil)
                 : ((playTitle != nil && onPlay != nil) || showsPlayPlaceholder || onPlayTrailer != nil || hasHeroActionButtons) {
                 HStack(spacing: 24) {
                     if isDiscoveryItem {
@@ -1016,6 +1016,11 @@ struct DetailHeroView: View, Equatable {
                     if showsMoreMenu {
                         moreMenu()
                     }
+                    }
+                    if let personalRatingMenu {
+                        personalRatingMenu
+                            .modifier(HeroActionButtonStyle(prominent: false))
+                            .focused($heroActionRowFocus, equals: .rating)
                     }
                 }
                 .padding(.top, 8)

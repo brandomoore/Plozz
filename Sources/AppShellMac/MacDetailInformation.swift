@@ -12,12 +12,13 @@ struct MacDetailInformation: View {
     var horizontalInset: CGFloat = MacDetail.pageInset
     @Environment(\.macBrowserPath) private var path
     @Environment(\.plozzShowsContentRatings) private var showsContentRatings
+    @Environment(\.detailInformationRatings) private var detailInformationRatings
     @Environment(\.locale) private var locale
     @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
 
     var ratings: [ExternalRating] {
         guard !spoilers.shouldHideRatings(for: item), !spoilers.shouldHideText(for: item) else { return [] }
-        return MacHeroBadges.visibleRatings(item.ratings.sorted { $0.sortRank < $1.sortRank })
+        return MacHeroBadges.visibleRatings(detailInformationRatings ?? item.ratings.sorted { $0.sortRank < $1.sortRank })
     }
 
     var guidance: FamilyGuidanceSummary? {
@@ -51,7 +52,7 @@ struct MacDetailInformation: View {
                                     ForEach(scores) { score in
                                         VStack(alignment: .leading, spacing: 8) {
                                             Text(verbatim: score.displayName).font(.subheadline).foregroundStyle(.secondary)
-                                            if score.providerDisplay != nil && score.source != .tmdb {
+                                            if score.ratingMarkText != nil {
                                                 Text(verbatim: score.displayValue).font(.headline)
                                             } else {
                                                 MacHeroScore(score: score, scale: scale).font(.headline)

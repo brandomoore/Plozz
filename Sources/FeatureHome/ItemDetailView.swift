@@ -1,6 +1,7 @@
 #if canImport(SwiftUI)
 import CoreNetworking
 import SwiftUI
+import TrackerSettingsUI
 import CoreModels
 import CoreUI
 import FeatureHomeCore
@@ -873,6 +874,7 @@ public struct ItemDetailView: View {
                 // paints edge-to-edge using its explicit screen-width frame.
                 .modifier(DetailForegroundWidth())
             }
+            .mdbListDetailRatings(for: detail.item, spoilers: spoilerSettings)
             // `.userInitiated` rather than the default `.automatic`: automatic is
             // only a hint, and tvOS otherwise takes the topmost focusable element
             // — which on an episode page is the show breadcrumb above the title,

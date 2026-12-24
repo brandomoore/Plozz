@@ -464,9 +464,34 @@ public struct MusicSearchResultView: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
     #endif
 
-    public init(hit: MusicSearchHit, action: @escaping () -> Void) {
-        self.hit = hit
+    public init(hit: MusicSearchHit, accounts: [ResolvedAccount], action: @escaping () -> Void) {
+        // Keep signed URLs out of search state and only use the hit's own account.
+        let provider = accounts.first { $0.account.id == hit.accountID }?.provider
+        func restore(_ url: URL?) -> URL? {
+            guard let provider, let url else { return nil }
+            guard provider.ownsPersistedImageURL(url) else { return url }
+            return provider.reauthenticatedImageURL(url, maxWidth: nil)
+        }
+        switch hit {
+        case .artist(var artist):
+            artist.artworkURL = restore(artist.artworkURL)
+            self.hit = .artist(artist)
+        case .album(var album):
+            album.artworkURL = restore(album.artworkURL)
+            self.hit = .album(album)
+        case .track(var track):
+            track.artworkURL = restore(track.artworkURL)
+            self.hit = .track(track)
+        case .playlist(var playlist):
+            playlist.artworkURL = restore(playlist.artworkURL)
+            self.hit = .playlist(playlist)
+        }
         self.action = action
+    }
+
+    private var albumCover: (@Sendable () async -> URL?)? {
+        guard case .album(let album) = hit else { return nil }
+        return MusicArtworkFallback.albumCover(title: album.title, artist: album.artistName)
     }
 
     public var body: some View {
@@ -481,7 +506,7 @@ public struct MusicSearchResultView: View {
                 let margin = MusicTileSizing.margin(isArtist: false, metrics: metrics,
                                                     borderless: focusStyle.usesSystemEffect || cardStyle == .borderless)
                 MusicCard(artworkURL: info.url, systemPlaceholder: info.symbol, width: max(1, slot - 2 * margin) / metrics.scale,
-                          title: hit.title, subtitle: info.caption, action: action)
+                          title: hit.title, subtitle: info.caption, asyncFallbackURL: albumCover, action: action)
             }
         }
         .frame(minWidth: 0, maxWidth: .infinity)
@@ -492,7 +517,7 @@ public struct MusicSearchResultView: View {
         Button(action: action) {
             HStack(spacing: PlozziOSPageHeaderLayout.actionSpacing) {
                 MusicArtworkImage(url: info.url, systemPlaceholder: info.symbol,
-                                  cornerRadius: info.round ? size / 2 : 8, pinIdentity: hit.id)
+                                  cornerRadius: info.round ? size / 2 : 8, asyncFallbackURL: albumCover, pinIdentity: hit.id)
                     .frame(width: size, height: size)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 4) {

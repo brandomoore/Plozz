@@ -477,6 +477,7 @@ class SourceTests(unittest.TestCase):
         self.assertEqual(len(result), 1)
         self.assertEqual(result[0]["source"], self.run_git("rev-parse", "HEAD"))
         self.assertEqual(result[0]["version"], "2026.10.14")
+        self.assertEqual(APP.delivered_releases(Apple(build("MAC_OS")), github, (56, 0, 0)), [])
         github.pages.return_value = []
         self.assertEqual(APP.delivered_releases(Apple(build()), github, (56, 0, 0)), [])
         github.pages.return_value = [{"tag_name": "release/056", "draft": False}]

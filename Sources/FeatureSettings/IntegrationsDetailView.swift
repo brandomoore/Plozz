@@ -291,7 +291,11 @@ struct IntegrationsDetailView: View {
         }
         let pages = SettingsSearchPage.trackerPages(weTrakr: wetrakr.isConfigured, music: true,
                                                     publicMetaDB: publicMetaDB != nil, mdbList: mdbList != nil)
-        return pages.compactMap { page in trackers.first { $0.id == page.trackerAccount?.rowID } } + watchStatus
+        return pages.compactMap { page -> SettingsSplitRow? in
+            guard var row = trackers.first(where: { $0.id == page.trackerAccount?.rowID }) else { return nil }
+            row.leadingIcon = AnyView(TrackerMark(page: page, size: 44))
+            return row
+        } + watchStatus
     }
 
     /// The status + action controls shown in a tracker's detail pane for every

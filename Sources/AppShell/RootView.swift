@@ -1054,7 +1054,6 @@ public struct RootView: View {
                 .onDisappear { settingsCoverPresented = false })
         })
         .background { AppBackground(palette: resolvedPalette) }
-        .mdbListTitleActions(service: appState.activeMDBListService)
         .environment(\.mdbListService, appState.activeMDBListService)
         .environment(\.themePalette, resolvedPalette)
         .environment(contentRefreshCoordinator)

@@ -4,6 +4,7 @@ import CoreModels
 import CoreNetworking
 import CoreUI
 import FeatureHomeCore
+import FeatureSettings
 import FeaturePlayback
 import MediaDownloads
 import MetadataKit
@@ -827,6 +828,8 @@ private struct PlozziOSCanonicalItemDetailView: View {
             .plozzDesktopMediaRailLayout()
         }
 
+        .mdbListDetailRatings(for: detail.item, spoilers: appModel.settings.spoilers.settings,
+                              settings: appModel.settings.detailPage.settings)
         .scrollClipDisabled()
         .scrollDisabled(isInteractivePopActive)
         .background {
