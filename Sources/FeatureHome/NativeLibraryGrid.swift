@@ -28,6 +28,7 @@ final class NativeLibraryScrollTarget {
 struct NativeLibraryScrollingHeader<Content: View>: UIViewControllerRepresentable {
     let scrollTarget: NativeLibraryScrollTarget
     let content: Content
+    @Environment(\.isEnabled) private var isEnabled
 
     func makeUIViewController(context: Context) -> NativeLibraryHeaderController {
         let controller = NativeLibraryHeaderController()
@@ -39,13 +40,13 @@ struct NativeLibraryScrollingHeader<Content: View>: UIViewControllerRepresentabl
     func updateUIViewController(_ controller: NativeLibraryHeaderController, context: Context) {
         let source = context.environment
         // Another hosting tree's private accessibility state can keep restored controls hidden.
-        controller.host.rootView = AnyView(content.transformEnvironment(\.self) { target in
+        controller.host.rootView = AnyView(content.transformEnvironment(\.self) { [isEnabled] target in
             target.colorScheme = source.colorScheme
             target.locale = source.locale
             target.layoutDirection = source.layoutDirection
             target.dynamicTypeSize = source.dynamicTypeSize
             target.displayScale = source.displayScale
-            target.isEnabled = source.isEnabled
+            target.isEnabled = isEnabled
             target.redactionReasons = source.redactionReasons
             target.themePalette = source.themePalette
             target.plozzMetrics = source.plozzMetrics
@@ -107,8 +108,7 @@ struct NativeLibraryFocusHost<Content: View>: UIViewControllerRepresentable {
         scrollTarget.focusOwner = controller
         let source = context.environment
         controller.host.rootView = AnyView(content.transformEnvironment(\.self) { target in
-            target.copyHostedPresentation(from: source)
-            target.isEnabled = isEnabled
+            target.copyHostedPresentation(from: source, isEnabled: isEnabled)
             target.themeMusicController = source.themeMusicController
             target.themeMusicSettings = source.themeMusicSettings
             target.themeMusicAuthenticatedHTTPResolver = source.themeMusicAuthenticatedHTTPResolver

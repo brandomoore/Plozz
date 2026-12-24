@@ -22,6 +22,7 @@ extension EnvironmentValues {
 /// Retains one SwiftUI tree while moving its workspace outside native app navigation.
 public struct RetainedFullscreenWorkspace<Content: View>: UIViewControllerRepresentable {
     private let content: Content
+    @Environment(\.isEnabled) private var isEnabled
 
     public init(@ViewBuilder content: () -> Content) {
         self.content = content()
@@ -30,13 +31,14 @@ public struct RetainedFullscreenWorkspace<Content: View>: UIViewControllerRepres
     public struct HostedContent: View {
         let content: Content
         let environment: EnvironmentValues
+        let isEnabled: Bool
         let state: RetainedFullscreenWorkspaceState
 
         public var body: some View {
             // A whole environment snapshot also copies the presenting host's private focus context.
             content.environment(\.retainedFullscreenWorkspace, state)
                 .environment(\.scenePhase, environment.scenePhase)
-                .environment(\.isEnabled, environment.isEnabled)
+                .environment(\.isEnabled, isEnabled)
                 .environment(\.locale, environment.locale)
                 .environment(\.calendar, environment.calendar)
                 .environment(\.timeZone, environment.timeZone)
@@ -57,12 +59,13 @@ public struct RetainedFullscreenWorkspace<Content: View>: UIViewControllerRepres
 
     public func makeUIViewController(context: Context) -> Controller {
         let state = RetainedFullscreenWorkspaceState()
-        return Controller(content: HostedContent(content: content, environment: context.environment, state: state))
+        return Controller(content: HostedContent(
+            content: content, environment: context.environment, isEnabled: isEnabled, state: state))
     }
 
     public func updateUIViewController(_ controller: Controller, context: Context) {
         controller.host.rootView = HostedContent(
-            content: content, environment: context.environment, state: controller.state)
+            content: content, environment: context.environment, isEnabled: isEnabled, state: controller.state)
     }
 
     public static func dismantleUIViewController(_ controller: Controller, coordinator: ()) {
