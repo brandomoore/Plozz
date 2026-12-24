@@ -135,25 +135,13 @@ public struct MediaSeasonRequestState: Identifiable, Sendable, Equatable {
                 : "Request Declined"
         }
         if coverage == .partiallyAvailable {
-            switch effectiveRequestStatus {
-            case .pending: return "Partially Available · Requested"
-            case .processing: return "Partially Available · Processing"
-            case .failed, .declined, .completed, nil: return "Partially Available"
-            }
+            return isInFlight ? "Partially Available · Requested" : "Partially Available"
         }
         if requestStatus == .completed { return "Request Completed" }
-        if effectiveRequestStatus == .pending { return "Requested" }
         if isAwaitingRelease(now: now, calendar: calendar) {
-            return "Requested · Unreleased"
+            return HeroCTA.awaitingRelease.requestStatusTitle
         }
-        if effectiveRequestStatus == .processing { return "Processing" }
-        return switch coverage {
-        case .pending: "Requested"
-        case .processing: "Processing"
-        case .available: "Available"
-        case .partiallyAvailable: "Partially Available"
-        case .unknown, .deleted: "Request"
-        }
+        return isInFlight ? HeroCTA.requested.requestStatusTitle : "Request"
     }
 
     public var statusSystemImage: String {
@@ -163,19 +151,12 @@ public struct MediaSeasonRequestState: Identifiable, Sendable, Equatable {
         }
         if isAwaitingRelease() { return "calendar" }
         switch effectiveRequestStatus {
-        case .pending: return "clock"
-        case .processing: return "arrow.triangle.2.circlepath"
+        case .pending, .processing: return HeroCTA.requested.requestStatusSystemImage
         case .completed: return "checkmark.circle"
         case .failed, .declined: return "exclamationmark.triangle.fill"
         case nil: break
         }
-        return switch coverageStatus {
-        case .pending: "clock"
-        case .processing: "arrow.triangle.2.circlepath"
-        case .available: "checkmark.circle.fill"
-        case .partiallyAvailable: "circle.lefthalf.filled"
-        case .unknown, .deleted: "plus.circle"
-        }
+        return coverageStatus == .partiallyAvailable ? "circle.lefthalf.filled" : "plus.circle"
     }
 
     /// Only missing or in-flight seasons belong in request UI. Available and

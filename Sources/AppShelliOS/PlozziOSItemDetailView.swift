@@ -1958,12 +1958,7 @@ private struct PlozziOSRequestAction: View {
                 Label("Requested — awaiting approval", systemImage: "clock")
                     .foregroundStyle(.orange)
             case .processing:
-                Label(
-                    requestCTA == .awaitingRelease
-                        ? HeroCTA.awaitingRelease.requestStatusTitle : "Library Request Processing",
-                    systemImage: requestCTA == .awaitingRelease
-                        ? "calendar" : "arrow.down.circle"
-                )
+                Label(requestCTA.requestStatusTitle, systemImage: requestCTA.requestStatusSystemImage)
                     .foregroundStyle(.secondary)
             case .partiallyAvailable:
                 Label("Partially available", systemImage: "circle.lefthalf.filled")

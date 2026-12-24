@@ -710,8 +710,9 @@ persisted values are logged without their contents.
 
 ## Season request status
 
-Season request labels distinguish approved requests awaiting a known future
-season premiere from Seerr's generic processing state. `SeasonRequestPresentation`
+Pending and processing seasons share the Requested label and clock icon and
+count together in summaries. An approved request awaiting a known future
+premiere uses Requested · Unreleased and a calendar. `SeasonRequestPresentation`
 and per-season statuses share the calendar-day policy, independent of the release
 badge. Pending approval, missing dates, release-day/past premieres, failures,
 declines, library coverage, and download-queue evidence never claim that release

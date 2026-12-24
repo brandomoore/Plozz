@@ -40,14 +40,10 @@ public struct SeriesDownloadSeason: Identifiable, Equatable, Sendable {
         }
         if requestState.coverageStatus == .partiallyAvailable {
             switch requestState.effectiveRequestStatus {
-            case .pending:
+            case .pending, .processing:
                 return hasLibraryContent
                     ? "Partially in Library · Requested"
                     : "Partially Available on Server · Requested"
-            case .processing:
-                return hasLibraryContent
-                    ? "Partially in Library · Processing"
-                    : "Partially Available on Server · Processing"
             case .failed:
                 return hasLibraryContent
                     ? "Partially in Library · Request Failed"

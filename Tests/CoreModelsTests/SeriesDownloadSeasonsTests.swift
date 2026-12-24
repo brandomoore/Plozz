@@ -108,7 +108,7 @@ final class SeriesDownloadSeasonsTests: XCTestCase {
             librarySeasons: [librarySeason(1), librarySeason(2)], looseEpisodes: [],
             requestAvailability: .init(status: .processing, seasons: [state(1, .processing), failed])
         )
-        XCTAssertEqual(english(list.rows[0].statusTitle), "Partially in Library · Processing")
+        XCTAssertEqual(english(list.rows[0].statusTitle), "Partially in Library · Requested")
         XCTAssertEqual(english(list.rows[1].statusTitle), "Partially in Library · Request Failed")
         XCTAssertTrue(list.rows[0].requestState?.isInFlight == true)
         XCTAssertFalse(list.rows[1].canRequest)
@@ -190,7 +190,7 @@ final class SeriesDownloadSeasonsTests: XCTestCase {
         let cases: [(MediaSeasonRequestStatus?, String, String)] = [
             (nil, "Partially in Library", "Partially Available on Server"),
             (.pending, "Partially in Library · Requested", "Partially Available on Server · Requested"),
-            (.processing, "Partially in Library · Processing", "Partially Available on Server · Processing"),
+            (.processing, "Partially in Library · Requested", "Partially Available on Server · Requested"),
             (.failed, "Partially in Library · Request Failed", "Partially Available on Server · Request Failed"),
             (.declined, "Partially in Library · Request Declined", "Partially Available on Server · Request Declined"),
             (.completed, "Partially in Library", "Partially Available on Server")
@@ -228,7 +228,7 @@ final class SeriesDownloadSeasonsTests: XCTestCase {
             ])
         )
         XCTAssertEqual(list.rows.map { english($0.statusTitle) }, [
-            "Missing", "Requested", "Processing", "Request Failed", "Request Declined"
+            "Missing", "Requested", "Requested", "Request Failed", "Request Declined"
         ])
         XCTAssertEqual(list.requestableSeasonNumbers, [1])
         XCTAssertEqual(list.rows[1].statusSystemImage, "clock")

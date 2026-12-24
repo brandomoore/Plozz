@@ -266,9 +266,9 @@ final class DownloadsInteractionTests: XCTestCase {
         XCTAssertFalse(app.collectionViews.buttons["Request Season 2"].exists)
         request.tap()
         XCTAssertTrue(request.waitForNonExistence(timeout: 5))
-        let processing = app.collectionViews.descendants(matching: .any)
-            .matching(NSPredicate(format: "label CONTAINS %@", "Processing")).firstMatch
-        XCTAssertTrue(processing.waitForExistence(timeout: 10), app.debugDescription)
+        let requested = app.collectionViews.descendants(matching: .any)
+            .matching(NSPredicate(format: "label CONTAINS %@", "Requested")).firstMatch
+        XCTAssertTrue(requested.waitForExistence(timeout: 10), app.debugDescription)
     }
 
     func testApprovedFutureSeasonShowsReleaseWaitAndPremiereInRequests() {
