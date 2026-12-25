@@ -364,12 +364,12 @@ final class ProductionHomeNavigationTests: XCTestCase {
                 waitForLabel("1", on: depth)
                 assertGlobalNavigationHidden(app, navigation: navigation)
 
-                let first = app.buttons[watchlist ? "Fixture movie 0" : "Fixture movie 24"]
+                let first = app.cells[watchlist ? "Fixture movie 0" : "Fixture movie 24"]
                 XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(
                     predicate: NSPredicate { _, _ in first.exists && first.hasFocus }, object: nil
                 )], timeout: 10), .completed, "Entry must focus the first item without a Down press: \(app.debugDescription)")
                 XCUIRemote.shared.press(.right)
-                let focusedMovie = app.buttons.matching(NSPredicate(
+                let focusedMovie = app.cells.matching(NSPredicate(
                     format: "label BEGINSWITH %@ AND hasFocus == true", "Fixture movie "
                 )).firstMatch
                 XCTAssertTrue(focusedMovie.exists, app.debugDescription)
@@ -382,7 +382,7 @@ final class ProductionHomeNavigationTests: XCTestCase {
                 XCTAssertTrue(title.waitForExistence(timeout: 10), app.debugDescription)
                 waitForLabel("1", on: depth)
                 assertGlobalNavigationHidden(app, navigation: navigation)
-                XCTAssertTrue(app.buttons[movie].hasFocus, "Returning from details must not reset grid focus")
+                XCTAssertTrue(app.cells[movie].hasFocus, "Returning from details must not reset grid focus")
 
                 XCUIRemote.shared.press(.up)
                 let filter = app.buttons[watchlist ? "watchlist-filter-menu" : "home-row-filter-menu"]
@@ -490,7 +490,7 @@ final class ProductionHomeNavigationTests: XCTestCase {
         let initialTitleY = title.frame.minY
         XCTAssertTrue(app.buttons["watchlist-filter-menu"].exists)
         XCTAssertTrue(app.buttons["watchlist-sort-menu"].exists)
-        let first = app.buttons["Fixture movie 0"]
+        let first = app.cells["Fixture movie 0"]
         XCTAssertTrue(first.waitForExistence(timeout: 10), app.debugDescription)
         XCTAssertGreaterThanOrEqual(first.frame.minY, bar.frame.maxY + 16)
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(

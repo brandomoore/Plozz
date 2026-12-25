@@ -16,6 +16,15 @@ for the usual actions. The list follows the language's reading direction.
 The year, synopsis, and enabled ratings appear beside the poster when
 available. The preview follows Home's ratings and spoiler settings.
 
+With System focus, TV Library Browse, See all and Watchlist use the same
+reusable native grid and scrolling controls. Browse can scroll through unloaded
+slots because the library reports its total size. See all asks for the next page
+with about a screen and a half left, but can still reach the end of the loaded
+titles on a slow connection. Watchlist uses Home's saved items and pending
+removals. If a title moves as the shelf updates, focus follows the title
+rather than staying on its old slot. Custom focus effects retain their SwiftUI
+cards. Search keeps its mixed layout for titles, people and music.
+
 ## Browse by tag
 
 Select a tag on a title's details page to open the same sortable, filterable
@@ -162,6 +171,12 @@ and [share ID construction](../../Sources/ShareRuntimeCore/MediaShareAccountConf
 When Plozz derives a sort name, it ignores leading apostrophes: *The ’Burbs*
 sorts under **B** in either direction. Display titles and explicit sort names
 are unchanged. Server-paged libraries use the server’s own ordering.
+
+On Apple TV, the alphabet rail appears after scrolling a couple of rows in
+a large, name-sorted library with a usable index. It highlights the first
+visible row, not necessarily the focused title. Remux catalogs need an
+[explicit title sort](../../Sources/ProviderJellyfin/README.md#name-order-in-remux-catalogs)
+so their default ranking doesn't put the letters out of order.
 
 ## Sort TV shows by their newest episode addition
 

@@ -145,6 +145,8 @@ struct ChapterInfoDto: Decodable {
 }
 
 struct BaseItemDto: Decodable {
+    struct RemuxMetadata: Decodable {}
+    let Remux: RemuxMetadata?
     let Id: String
     let Name: String?
     /// The original-language title (Jellyfin's `OriginalTitle`), present when it

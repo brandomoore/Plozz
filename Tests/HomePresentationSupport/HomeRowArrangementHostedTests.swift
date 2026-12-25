@@ -928,6 +928,190 @@ extension HomeRowArrangementHostedTests {
         }
     }
 
+    func testWatchlistGridUpdatesRemovalAndFilterWithoutLosingEntryFocus() async throws {
+        let suite = "WatchlistGrid.\(UUID())"
+        defer {
+            UserDefaults.standard.removeObject(forKey: SettingsKey.scoped(WatchlistBrowsePreferencesStore.storageKey, namespace: suite))
+        }
+        let movie = MediaItem(id: "film", title: "Air", kind: .movie, productionYear: 2023)
+        let show = MediaItem(id: "show", title: "Winter", kind: .series)
+        WatchlistBrowsePreferencesStore(namespace: suite).save(.init(sort: .init(field: .name, direction: .ascending)))
+        let model = HomeViewModel(
+            accounts: [], profileNamespace: suite, layoutStore: InMemoryHomeLayoutStore(),
+            contentStore: InMemoryHomeContentStore(.init(watchlist: [show, movie])),
+            isLoadingAllowed: { false }, isSnapshotAccessAllowed: { true }
+        )
+        let actions = WatchlistGridActions()
+        try await withWindow {
+            WatchlistBrowseView(viewModel: model, visibility: .default, onSelect: { _ in })
+                .environment(\.plozzCardFocusStyle, .system)
+                .mediaItemActionHandler(actions)
+        } inspect: { window in
+            let system = try XCTUnwrap(UIFocusSystem.focusSystem(for: window))
+            let entered = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                (system.focusedItem as? NativeTVLibraryCell)?.item?.id == movie.id
+            }, object: nil)
+            await fulfillment(of: [entered], timeout: 4)
+            let first = try XCTUnwrap(system.focusedItem as? NativeTVLibraryCell)
+            let initial = first.accessibilityValue
+            actions.removing = movie.id
+            NotificationCenter.default.post(name: .watchlistIntentDidChange, object: nil)
+            let removing = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                first.accessibilityValue == String(localized: WatchlistRemovalOverlay.status)
+            }, object: nil)
+            await fulfillment(of: [removing], timeout: 3)
+            actions.removing = nil
+            NotificationCenter.default.post(name: .watchlistIntentDidChange, object: nil)
+            model.watchlistBrowse.preferences.filter = .movies
+            let updated = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                first.accessibilityValue == initial && (first.superview as? UICollectionView)?.numberOfItems(inSection: 0) == 1
+            }, object: nil)
+            await fulfillment(of: [updated], timeout: 3)
+            XCTAssertTrue(system.focusedItem === first)
+        }
+    }
+
+    func testScrolledWatchlistKeepsFocusedTitleThroughFilterAndReorder() async throws {
+        let suite = "WatchlistGrid.\(UUID())"
+        defer {
+            UserDefaults.standard.removeObject(forKey: SettingsKey.scoped(WatchlistBrowsePreferencesStore.storageKey, namespace: suite))
+        }
+        let items = (0..<105).map {
+            MediaItem(id: "\($0)", title: String(format: "Title %03d", $0), kind: $0 == 0 ? .series : .movie,
+                      allowsTitleBasedMetadataMatching: false)
+        }
+        WatchlistBrowsePreferencesStore(namespace: suite).save(.init(sort: .init(field: .name, direction: .ascending)))
+        let model = HomeViewModel(
+            accounts: [], profileNamespace: suite, layoutStore: InMemoryHomeLayoutStore(),
+            contentStore: InMemoryHomeContentStore(.init(watchlist: items)),
+            isLoadingAllowed: { false }, isSnapshotAccessAllowed: { true }
+        )
+        try await withWindow {
+            WatchlistBrowseView(viewModel: model, visibility: .default, onSelect: { _ in })
+                .environment(\.plozzCardFocusStyle, .system)
+        } inspect: { window in
+            let system = try XCTUnwrap(UIFocusSystem.focusSystem(for: window))
+            let entered = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                (system.focusedItem as? NativeTVLibraryCell)?.item?.id == "0"
+            }, object: nil)
+            await fulfillment(of: [entered], timeout: 4)
+            let collection = try XCTUnwrap(self.verticalBrowserScroll(in: window) as? UICollectionView)
+            let path = IndexPath(item: 35, section: 0)
+            collection.scrollToItem(at: path, at: .centeredVertically, animated: false)
+            collection.layoutIfNeeded()
+            try await self.focus(try XCTUnwrap(collection.cellForItem(at: path)), in: window)
+            try XCTUnwrap(window.rootViewController as? HomeRowsFocusHost).target = nil
+            XCTAssertEqual((system.focusedItem as? NativeTVLibraryCell)?.item?.id, "35")
+            @MainActor func assertRetained(at index: Int) async {
+                let retained = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                    guard let cell = system.focusedItem as? NativeTVLibraryCell else { return false }
+                    return cell.item?.id == "35" && collection.indexPath(for: cell)?.item == index
+                        && collection.bounds.intersects(cell.frame)
+                }, object: nil)
+                await self.fulfillment(of: [retained], timeout: 4)
+                XCTAssertGreaterThan(collection.contentOffset.y, 0)
+            }
+            model.watchlistBrowse.preferences.filter = .movies
+            await assertRetained(at: 34)
+            model.watchlistBrowse.preferences.sort = .init(field: .name, direction: .descending)
+            await assertRetained(at: 69)
+        }
+    }
+
+    private func verticalBrowserScroll(in view: UIView) -> UIScrollView? {
+        if let scroll = view as? UIScrollView, scroll.bounds.height > 0,
+           scroll.contentSize.height > scroll.bounds.height { return scroll }
+        for child in view.subviews {
+            if let scroll = verticalBrowserScroll(in: child) { return scroll }
+        }
+        return nil
+    }
+
+    func testPerformanceSeeAllGridTraversal() async throws {
+        try PerformanceProbe.requireEnabled()
+        let columns = PlozzMetrics.standard.posterColumns
+        let items = (0..<(columns.count * 24)).map {
+            MediaItem(id: "\($0)", title: "Movie \($0)", kind: .movie, allowsTitleBasedMetadataMatching: false)
+        }
+        let model = HomeRowBrowseModel(title: "Movies", snapshot: items)
+        try await withWindow {
+            HomeRowBrowseView(model: model, columns: columns) { item in
+                PosterCardView(item: item) {}
+            }
+            .tvListBrowsing(spoilers: .default, select: { _ in })
+            .environment(\.plozzCardFocusStyle, .system)
+            .environment(\.plozzCardStyle, .borderless)
+        } inspect: { window in
+            let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                self.verticalBrowserScroll(in: window) != nil && !model.isLoading
+            }, object: nil)
+            await fulfillment(of: [ready], timeout: 5)
+            let scroll = try XCTUnwrap(self.verticalBrowserScroll(in: window))
+            func visible(_ title: String, in view: UIView) -> Bool {
+                if view.accessibilityLabel == title, view.canBecomeFocused,
+                   view.convert(view.bounds, to: scroll).intersects(scroll.bounds) { return true }
+                return view.subviews.contains { visible(title, in: $0) }
+            }
+            try await PerformanceProbe.measure(self, scenario: "see-all-grid-scroll") {
+                for step in [1, 2, 3, 4, 5, 6, 5, 4, 3, 2, 1, 0] {
+                    let bottom = scroll.contentSize.height - scroll.bounds.height + scroll.adjustedContentInset.bottom
+                    let top = -scroll.adjustedContentInset.top
+                    XCTAssertGreaterThan(bottom - top, scroll.bounds.height * 3)
+                    let y = top + (bottom - top) * CGFloat(step) / 6
+                    scroll.setContentOffset(CGPoint(x: 0, y: y), animated: false)
+                    scroll.layoutIfNeeded()
+                    try await Task.sleep(for: .milliseconds(50))
+                    XCTAssertEqual(scroll.contentOffset.y, y, accuracy: 1)
+                    if step == 0 || step == 6 {
+                        XCTAssertTrue(visible(items[step == 0 ? 0 : items.count - 1].title, in: scroll))
+                    }
+                }
+                return ["scrolls": 12, "titles": model.items.count]
+            }
+        }
+    }
+
+    func testSeeAllRequestsNextPageBeforeRunningOutOfFocusableRows() async throws {
+        let columns = PlozzMetrics.standard.posterColumns
+        let navigation = TopNavigationScroll()
+        navigation.register(source: UUID(), offset: 80, scrollToTop: {})
+        let firstPage = (0..<(columns.count * 10)).map {
+            MediaItem(id: "\($0)", title: "Movie \($0)", kind: .movie, allowsTitleBasedMetadataMatching: false)
+        }
+        let gate = HomeBrowsePageGate()
+        defer { gate.finish(.failure(CancellationError())) }
+        let model = HomeRowBrowseModel(title: "Movies", loaders: [{ offset, _ in
+            if offset == 0 { return .init(items: firstPage, nextOffset: firstPage.count) }
+            return try await gate.page()
+        }])
+        try await withWindow {
+            HomeRowBrowseView(model: model, columns: columns) { item in
+                PosterCardView(item: item) {}
+            }
+            .tvListBrowsing(spoilers: .default, select: { _ in })
+            .environment(\.plozzCardFocusStyle, .system)
+            .environment(\.plozzTopNavigationScroll, navigation)
+        } inspect: { window in
+            let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                model.items.count == firstPage.count && self.verticalBrowserScroll(in: window) != nil
+            }, object: nil)
+            await fulfillment(of: [ready], timeout: 5)
+            let scroll = try XCTUnwrap(self.verticalBrowserScroll(in: window))
+            XCTAssertFalse(model.isLoading)
+            let bottom = scroll.contentSize.height - scroll.bounds.height
+            scroll.setContentOffset(CGPoint(x: 0, y: bottom - scroll.bounds.height), animated: false)
+            scroll.layoutIfNeeded()
+            let requested = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in gate.isWaiting }, object: nil)
+            await fulfillment(of: [requested], timeout: 3)
+            XCTAssertGreaterThan(bottom - scroll.contentOffset.y, scroll.bounds.height * 0.9)
+            gate.finish(.success(.init(items: [MediaItem(id: "end", title: "Last", kind: .movie)], nextOffset: nil)))
+            let appended = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in model.items.last?.id == "end" }, object: nil)
+            await fulfillment(of: [appended], timeout: 3)
+            XCTAssertGreaterThan(scroll.contentOffset.y, 0)
+            XCTAssertEqual(navigation.offset, 80, "A pushed browser must not take over Home's scroll position.")
+        }
+    }
+
     func testHomeBrowseWaitsForFirstCardBeforeEnablingHeaderFocus() async throws {
         for style in CardStyle.allCases {
             let gate = HomeBrowsePageGate()
@@ -1394,6 +1578,7 @@ private final class SettingsInputFixtureState {
 @MainActor
 private final class HomeBrowsePageGate {
     private var continuation: CheckedContinuation<HomeRowPage, Error>?
+    var isWaiting: Bool { continuation != nil }
 
     func page() async throws -> HomeRowPage {
         try await withCheckedThrowingContinuation { continuation = $0 }
@@ -1406,6 +1591,14 @@ private final class HomeBrowsePageGate {
 }
 
 #if os(tvOS)
+@MainActor
+private final class WatchlistGridActions: MediaItemActionHandling {
+    var removing: String?
+    func actions(for item: MediaItem, context: MediaItemActionContext) -> [MediaItemAction] { [] }
+    func perform(_ action: MediaItemAction, on item: MediaItem, context: MediaItemActionContext) {}
+    func isActivelyRemovingFromWatchlist(_ item: MediaItem) -> Bool { item.id == removing }
+}
+
 @MainActor
 @Observable
 private final class HomeBrowseNavigationProbe {
