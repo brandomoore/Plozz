@@ -1813,6 +1813,11 @@ TV libraries on Plex, Jellyfin, Emby and native Silo. The automatic path does no
 channel names, library selections or scheduling rules. **Create custom channel**
 remains available separately for users who want a particular recipe.
 
+Automatic scans include both movies and episodes in Emby mixed-content libraries.
+The server-wide Collections shortcut Plozz creates when Jellyfin or Emby omits
+that view is for browsing only. It is not a library source for automatic scans
+or custom channels.
+
 Native Silo uses concrete file durations and its protocol-3 client-owned progress
 contract, not ordinary playback reporting or the downloads API. Owned transport
 sessions are heartbeated and released independently of watch history. Only

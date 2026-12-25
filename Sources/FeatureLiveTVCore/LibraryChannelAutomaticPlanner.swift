@@ -100,9 +100,8 @@ struct LibraryChannelAutomaticCatalog: Sendable {
                 LibraryChannelLibrary(accountID: context.accountID, libraryID: $0.id)
             })
             for library in libraries.sorted(by: { $0.id < $1.id })
-                where context.allowedLibraryIDs.contains(library.id) && !library.isMusic {
-                // Unknown/mixed server libraries can contain either playable kind.
-                guard [.movie, .series, .episode, .folder, .unknown, .collection, .video].contains(library.kind) else {
+                where context.isLibrarySource(library) && !library.isMusic {
+                guard [.movie, .series, .episode, .mixedLibrary, .folder, .unknown, .collection, .video].contains(library.kind) else {
                     continue
                 }
                 let reference = LibraryChannelLibrary(accountID: context.accountID, libraryID: library.id)

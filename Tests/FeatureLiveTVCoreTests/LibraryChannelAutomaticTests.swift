@@ -94,6 +94,42 @@ final class LibraryChannelAutomaticTests: XCTestCase {
         XCTAssertTrue(PerformanceDiagnostics.shared.snapshot()?.active.isEmpty == true)
     }
 
+    func testServerCollectionDirectoryDoesNotInvalidateScannedLibraries() async throws {
+        let (service, provider, _) = try await service(items: [movie("film")])
+        let directory = MediaLibrary(
+            id: "emby:collections", title: "Collections", kind: .collection, synthesizedName: .collections
+        )
+        await provider.replaceLibraries([
+            MediaLibrary(id: "library", title: "Movies", kind: .movie),
+            MediaLibrary(id: "42", title: "Collections", kind: .collection), directory
+        ])
+        service.setContexts([LibraryChannelProviderContext(
+            accountID: "account", authorizationID: "authorized", provider: provider,
+            allowedLibraryIDs: ["library", "42", directory.id]
+        )])
+        try await service.loadLibraries()
+        XCTAssertEqual(service.libraryChoices.map(\.reference.libraryID), ["library", "42"])
+        let result = try await service.refreshAutomaticChannels(at: now)
+        XCTAssertTrue(result.unavailableSources.isEmpty)
+        XCTAssertEqual(try currentItems("v1/movies", service: service).map(\.itemID), ["film"])
+        let queries = await provider.queries
+        XCTAssertEqual(Set(queries.map(\.libraryID)), ["library", "42"])
+    }
+
+    func testMixedLibraryAloneBuildsMovieAndEpisodeChannels() async throws {
+        var episode = movie("pilot")
+        episode.kind = .episode
+        episode.seriesID = "show"
+        var series = movie("show", runtime: nil)
+        series.kind = .series
+        let (service, provider, _) = try await service(items: [movie("film"), series, episode])
+        await provider.replaceLibraries([MediaLibrary(id: "library", title: "Mixed", kind: .mixedLibrary)])
+        let summary = try await service.refreshAutomaticChannels(at: now)
+        XCTAssertEqual(summary.eligibleItemCount, 2)
+        XCTAssertEqual(try currentItems("v1/movies", service: service).map(\.itemID), ["film"])
+        XCTAssertEqual(try currentItems("v1/tv", service: service).map(\.itemID), ["pilot"])
+    }
+
     func testPreparationProgressReportsActualPagesAndOrderedStages() async throws {
         let (service, _, _) = try await service(items: (0..<501).map { movie("m\($0)") })
         let records = PreparationRecords()

@@ -18,6 +18,10 @@ public struct LibraryChannelProviderContext: Sendable {
         self.provider = provider
         self.allowedLibraryIDs = allowedLibraryIDs
     }
+
+    func isLibrarySource(_ library: MediaLibrary) -> Bool {
+        allowedLibraryIDs.contains(library.id) && !library.isServerCollectionDirectory
+    }
 }
 
 public struct LibraryChannelLibraryChoice: Identifiable, Equatable, Sendable {
@@ -240,7 +244,7 @@ public final class LibraryChannelService {
         for context in contexts.values.sorted(by: { $0.accountID < $1.accountID }) {
             let libraries = try await context.provider.libraries()
             try check(stamp)
-            choices += libraries.filter { context.allowedLibraryIDs.contains($0.id) }.map {
+            choices += libraries.filter(context.isLibrarySource).map {
                 LibraryChannelLibraryChoice(
                     reference: LibraryChannelLibrary(accountID: context.accountID, libraryID: $0.id),
                     name: $0.title, serverName: context.provider.session.server.name
