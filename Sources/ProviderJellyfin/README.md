@@ -708,6 +708,17 @@ read; its older-server stop fallback must never apply to Emby.
 checks persisted server state after marking, completion, rewatching, dismissal,
 reload, and failed-read recovery, not just successful HTTP responses.
 
+## Name order in Remux catalogs
+
+Remux smart libraries can replace `SortName` with a catalog default such as
+trending or digital release order. A `Remux` object on a view or item identifies
+that dialect for this client, not by server name or version. For movie and
+series browsing, `SeriesSortName` requests explicit title order in either
+direction. If the first page reveals the dialect before discovery, repeat that
+request once with only the key changed, before publishing any cards. Paging
+and alphabet jumps use the same server ordering without a local catalog scan.
+Ordinary Jellyfin, Emby and episode ordering are unchanged.
+
 ## Collections
 
 Unfiltered, name-sorted movie Browse leaves native collection grouping

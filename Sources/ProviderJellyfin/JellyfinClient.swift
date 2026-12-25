@@ -1,6 +1,7 @@
 import Foundation
 import CoreModels
 import CoreNetworking
+import Synchronization
 
 /// Low-level Jellyfin REST client.
 ///
@@ -9,6 +10,10 @@ import CoreNetworking
 /// a token) for browsing/playback. It deals only in DTOs; mapping to
 /// `CoreModels` happens in `JellyfinProvider`.
 public struct JellyfinClient: Sendable {
+    private final class CatalogDialect: Sendable {
+        let isRemux = Mutex(false)
+    }
+    private let catalogDialect = CatalogDialect()
     private let savedBaseURL: URL
     public var baseURL: URL { addressResolver?.current ?? savedBaseURL }
     let addressResolver: ServerAddressResolver?
@@ -362,7 +367,11 @@ public struct JellyfinClient: Sendable {
             allowsRequestCoalescing: true
         )
         return try await userViewRequests.run(key: userID) {
-            try await http.decode(UserViewsResponse.self, from: endpoint, baseURL: baseURL).Items
+            let views = try await http.decode(UserViewsResponse.self, from: endpoint, baseURL: baseURL).Items
+            if providerKind == .jellyfin, views.contains(where: { $0.Remux != nil }) {
+                catalogDialect.isRemux.withLock { $0 = true }
+            }
+            return views
         }
     }
 
@@ -1065,11 +1074,17 @@ public struct JellyfinClient: Sendable {
         tag: String? = nil,
         useServerCollections: Bool = false
     ) async throws -> ItemsResponse {
+        // Remux interprets SortName as "use this catalog's default order".
+        // Its explicit title key works for movies and series, not episode ordering.
+        let titleSort = providerKind == .jellyfin && sort.field == .name && parentID != nil
+            && !includeItemTypes.isEmpty && includeItemTypes.allSatisfy { $0 == "Movie" || $0 == "Series" }
+        let explicitTitle = titleSort && catalogDialect.isRemux.withLock { $0 }
+        let sortBy = try sort.field == .lastPlayed && includeItemTypes == ["Series"]
+            ? "SeriesDatePlayed" : Self.sortBy(for: sort.field)
         var queryItems = [
             URLQueryItem(name: "StartIndex", value: String(startIndex)),
             URLQueryItem(name: "Limit", value: String(limit)),
-            URLQueryItem(name: "SortBy", value: try sort.field == .lastPlayed && includeItemTypes == ["Series"]
-                         ? "SeriesDatePlayed" : Self.sortBy(for: sort.field)),
+            URLQueryItem(name: "SortBy", value: explicitTitle ? "SeriesSortName" : sortBy),
             URLQueryItem(name: "SortOrder", value: Self.sortOrder(for: sort.direction)),
             // Minimal fields keep the first-page payload small for a fast grid;
             // ProviderIds is included so the aggregated cross-server library
@@ -1090,11 +1105,24 @@ public struct JellyfinClient: Sendable {
         if !useServerCollections {
             queryItems.append(collectionGroupingDisabled)
         }
-        let endpoint = Endpoint(
-            path: "/Users/\(userID)/Items", queryItems: queryItems, headers: authHeaders,
-            allowsRequestCoalescing: true
-        )
-        return try await http.decode(ItemsResponse.self, from: endpoint, baseURL: baseURL)
+        func fetch(_ query: [URLQueryItem]) async throws -> ItemsResponse {
+            let endpoint = Endpoint(
+                path: "/Users/\(userID)/Items", queryItems: query, headers: authHeaders,
+                allowsRequestCoalescing: true
+            )
+            return try await http.decode(ItemsResponse.self, from: endpoint, baseURL: baseURL)
+        }
+        let response = try await fetch(queryItems)
+        // A restored library can open before /Views. Never publish a page in
+        // the wrong order or sort just the visible slice.
+        if titleSort, !explicitTitle, response.Items.contains(where: { $0.Remux != nil }) {
+            catalogDialect.isRemux.withLock { $0 = true }
+            try Task.checkCancellation()
+            return try await fetch(queryItems.map {
+                $0.name == "SortBy" ? URLQueryItem(name: "SortBy", value: "SeriesSortName") : $0
+            })
+        }
+        return response
     }
 
     private var collectionGroupingDisabled: URLQueryItem {

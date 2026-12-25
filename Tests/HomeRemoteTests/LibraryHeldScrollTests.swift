@@ -3,6 +3,90 @@ import UIKit
 
 @MainActor
 final class LibraryHeldScrollTests: XCTestCase {
+    func testSeeAllGridHitches() throws {
+        guard #available(tvOS 26.0, *),
+              let arm = ProcessInfo.processInfo.environment["PLOZZ_GRID_ARM"] else {
+            throw XCTSkip("Opt-in physical See All measurement requires tvOS 26.")
+        }
+        continueAfterFailure = false
+        XCTAssertTrue(["control", "swiftui", "native"].contains(arm))
+        let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")
+        app.launchArguments = ["--library-held-scroll-fixture", "--borderless", "--see-all-grid-fixture"]
+        if arm == "swiftui" { app.launchArguments.append("--swiftui-grid") }
+        if arm == "control" { app.launchArguments.append("--grid-hitch-positive-control") }
+        app.launch()
+        defer { app.terminate() }
+        let first = app.descendants(matching: .any).matching(NSPredicate(
+            format: "label BEGINSWITH %@ AND hasFocus == true", "Library item 000"
+        )).firstMatch
+        XCTAssertTrue(first.waitForExistence(timeout: 15), app.debugDescription)
+        XCTAssertEqual(first.elementType == .cell, arm != "swiftui")
+        let options = XCTMeasureOptions()
+        options.iterationCount = 4
+        options.invocationOptions = [.manuallyStart, .manuallyStop]
+        var descending = true
+        let rows = 14
+        let columns = 7
+        // Both renderers must complete the route. At 350 ms the old wall drops inputs.
+        let interval = 0.7
+        measure(metrics: [XCTClockMetric(), XCTHitchMetric(application: app), XCTCPUMetric(application: app)],
+                options: options) {
+            XCTAssertEqual(focusedIndex(in: app), descending ? 0 : rows * columns)
+            var lateness = 0.0
+            startMeasuring()
+            let start = ProcessInfo.processInfo.systemUptime
+            for step in 0..<rows {
+                let deadline = start + Double(step) * interval
+                Thread.sleep(forTimeInterval: max(0, deadline - ProcessInfo.processInfo.systemUptime))
+                lateness = max(lateness, ProcessInfo.processInfo.systemUptime - deadline)
+                XCUIRemote.shared.press(descending ? .down : .up)
+            }
+            Thread.sleep(forTimeInterval: max(0, start + Double(rows) * interval + 0.35 - ProcessInfo.processInfo.systemUptime))
+            let elapsed = ProcessInfo.processInfo.systemUptime - start
+            stopMeasuring()
+            let end = focusedIndex(in: app)
+            print("GRID arm=\(arm) down=\(descending) end=\(String(describing: end)) seconds=\(elapsed) late=\(lateness)")
+            XCTAssertEqual(end, descending ? rows * columns : 0)
+            XCTAssertEqual(elapsed, Double(rows) * interval + 0.35, accuracy: 0.15)
+            if arm != "control" { XCTAssertLessThan(lateness, 0.1) }
+            descending.toggle()
+        }
+    }
+
+    func testSeeAllRapidDownKeepsMovingThroughReusedCells() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")
+        app.launchArguments = ["--library-held-scroll-fixture", "--borderless", "--see-all-grid-fixture"]
+        app.launch()
+        defer { app.terminate() }
+        let first = app.cells.matching(NSPredicate(format: "label == 'Library item 000' AND hasFocus == true")).firstMatch
+        XCTAssertTrue(first.waitForExistence(timeout: 15), app.debugDescription)
+        let start = ProcessInfo.processInfo.systemUptime
+        for step in 0..<14 {
+            let deadline = start + Double(step) * 0.35
+            Thread.sleep(forTimeInterval: max(0, deadline - ProcessInfo.processInfo.systemUptime))
+            XCUIRemote.shared.press(.down)
+        }
+        XCTAssertEqual(focusedIndex(in: app), 98)
+    }
+
+    func testSeeAllHeldDownTraversesReusedRows() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")
+        app.launchArguments = ["--library-held-scroll-fixture", "--borderless", "--see-all-grid-fixture"]
+        app.launch()
+        defer { app.terminate() }
+        let first = app.cells.matching(NSPredicate(format: "label == 'Library item 000' AND hasFocus == true")).firstMatch
+        XCTAssertTrue(first.waitForExistence(timeout: 15), app.debugDescription)
+        XCUIRemote.shared.press(.down, forDuration: 4)
+        let index = app.otherElements["List index"].firstMatch
+        if index.exists && index.hasFocus { XCUIRemote.shared.press(.left) }
+        let landed = try XCTUnwrap(focusedIndex(in: app), app.debugDescription)
+        XCTAssertGreaterThanOrEqual(landed, 10 * 7, "One hold must cross at least ten seven-card rows.")
+        XCUIRemote.shared.press(.up)
+        XCTAssertEqual(focusedIndex(in: app), landed - 7, "Reversing direction must move one row without a second press.")
+    }
+
     func testVisibleCardsAndNavigationAlignInEveryLibraryMode() throws {
         continueAfterFailure = false
         let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")
@@ -211,15 +295,15 @@ final class LibraryHeldScrollTests: XCTestCase {
         }
     }
 
-    func testHeaderLetterMenuSelectsAndFocusesItsNativeDestination() throws {
-        try checkHeaderLetterJump(customFocus: false)
+    func testNativeLetterRailJumpsAndTracksScrolling() throws {
+        try checkLetterRail(customFocus: false)
     }
 
-    func testHeaderLetterMenuSelectsAndFocusesItsCustomDestination() throws {
-        try checkHeaderLetterJump(customFocus: true)
+    func testCustomLetterRailJumpsAndTracksScrolling() throws {
+        try checkLetterRail(customFocus: true)
     }
 
-    private func checkHeaderLetterJump(customFocus: Bool) throws {
+    private func checkLetterRail(customFocus: Bool) throws {
         continueAfterFailure = false
         let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")
         app.launchArguments = ["--library-held-scroll-fixture", "--library-interaction-fixture"]
@@ -228,33 +312,38 @@ final class LibraryHeldScrollTests: XCTestCase {
         defer { app.terminate() }
         XCTAssertTrue(app.buttons["library-content-mode-recommended"].waitForExistence(timeout: 15))
         try selectMode("titles", in: app)
-        let alphabet = app.buttons["library-alphabet-menu"]
-        XCTAssertTrue(alphabet.waitForExistence(timeout: 5))
-        for _ in 0..<8 where !(try focusIsWithin(alphabet, in: app)) {
+        for _ in 0..<4 where focusedIndex(in: app) == nil { XCUIRemote.shared.press(.down) }
+        XCTAssertNotNil(focusedIndex(in: app), app.debugDescription)
+        let a = app.buttons["A"]
+        let m = app.buttons["M"]
+        XCTAssertFalse(a.exists, "Keep the rail hidden on entry.")
+        for _ in 0..<6 { XCUIRemote.shared.press(.down) }
+        XCTAssertTrue(a.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(a.isSelected)
+        for _ in 0..<7 where !a.hasFocus && !m.hasFocus {
             XCUIRemote.shared.press(.right)
         }
-        XCTAssertTrue(try focusIsWithin(alphabet, in: app), app.debugDescription)
-        XCUIRemote.shared.press(.select)
-        let letter = app.descendants(matching: .any)
-            .matching(NSPredicate(format: "label == 'Jump to M' OR label == 'M'")).firstMatch
-        XCTAssertTrue(letter.waitForExistence(timeout: 5), app.debugDescription)
-        for _ in 0..<4 where !(try focusIsWithin(letter, in: app)) { XCUIRemote.shared.press(.down) }
-        XCTAssertTrue(try focusIsWithin(letter, in: app), app.debugDescription)
-        XCUIRemote.shared.press(.select)
-        let landed = XCTNSPredicateExpectation(
-            predicate: NSPredicate { _, _ in self.focusedIndex(in: app) == 250 }, object: nil
-        )
-        XCTAssertEqual(XCTWaiter.wait(for: [landed], timeout: 8), .completed,
-                       "A real menu selection must hand focus to its destination, not just scroll.")
+        if a.hasFocus { XCUIRemote.shared.press(.down) }
+        XCTAssertTrue(m.hasFocus, app.debugDescription)
+        let firstM = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label BEGINSWITH 'M: Library item 250'")).firstMatch
+        XCTAssertTrue(firstM.waitForExistence(timeout: 8), app.debugDescription)
+        XCUIRemote.shared.press(.left)
+        let selected = try XCTUnwrap(focusedIndex(in: app), app.debugDescription)
+        XCTAssertTrue((250..<268).contains(selected), "Leaving M should focus a visible title near the jump.")
         XCUIRemote.shared.press(.select)
         let detail = app.staticTexts["library-detail-identity"]
         XCTAssertTrue(detail.waitForExistence(timeout: 5))
-        XCTAssertEqual(detail.label, "held-250|fixture")
-    }
-
-    private func focusIsWithin(_ element: XCUIElement, in app: XCUIApplication) throws -> Bool {
-        guard let frame = focusedFrame(in: try app.snapshot()) else { return false }
-        return element.frame.contains(CGPoint(x: frame.midX, y: frame.midY))
+        XCTAssertEqual(detail.label, "held-\(selected)|fixture")
+        XCUIRemote.shared.press(.menu)
+        let returned = XCTNSPredicateExpectation(
+            predicate: NSPredicate { _, _ in self.focusedIndex(in: app) == selected }, object: nil
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [returned], timeout: 5), .completed, app.debugDescription)
+        for _ in 0..<5 { XCUIRemote.shared.press(.down) }
+        XCTAssertTrue(m.wait(for: \.isSelected, toEqual: true, timeout: 5), app.debugDescription)
+        for _ in 0..<9 { XCUIRemote.shared.press(.up) }
+        XCTAssertTrue(a.wait(for: \.isSelected, toEqual: true, timeout: 5), app.debugDescription)
     }
 
     private func selectMode(_ mode: String, in app: XCUIApplication) throws {
@@ -278,13 +367,6 @@ final class LibraryHeldScrollTests: XCTestCase {
             XCTAssertTrue(sort.exists, app.debugDescription)
             XCTAssertEqual(sort.frame.midY, tab.frame.midY, accuracy: 4,
                            "Sort must share the navigation row in \(mode).")
-            let alphabet = app.buttons["library-alphabet-menu"]
-            if alphabet.exists {
-                XCTAssertEqual(alphabet.frame.midY, tab.frame.midY, accuracy: 4,
-                               "Jump to letter must share the navigation row in \(mode).")
-                XCTAssertLessThanOrEqual(alphabet.frame.maxX, sort.frame.minX,
-                                         "Header menus must not overlap.")
-            }
         }
     }
 

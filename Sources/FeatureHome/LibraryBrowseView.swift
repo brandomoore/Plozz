@@ -1220,6 +1220,7 @@ private struct LibraryLetterRail: View, Equatable {
                     }
                 }
                 .accessibilityValue(isActive && isLoading ? Text("Loading") : Text(verbatim: ""))
+                .accessibilityAddTraits(isActive ? .isSelected : [])
                 .zIndex(isActive ? 1 : 0)
                 .focused($focus, equals: entry.letter)
             }

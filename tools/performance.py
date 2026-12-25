@@ -685,6 +685,13 @@ SCENARIOS = {
         "description": "Programmatic traversal of mounted production media rows; not hardware frame pacing.",
         "counters": ["scrolls"],
     },
+    "see-all-grid-scroll": {
+        "suite": "ui", "platforms": ["tvOS"],
+        "test": "HomeRowArrangementHostedTests/testPerformanceSeeAllGridTraversal",
+        "file": "Tests/HomePresentationSupport/HomeRowArrangementHostedTests.swift",
+        "description": "Traverse a 24-row production See All grid down and back; verify both end cards are visible and focusable.",
+        "counters": ["scrolls", "titles"],
+    },
     "cards-lifecycle": {
         "suite": "ui", "test": "CardPerformanceTests/testPerformanceLifecycle",
         "file": "Tests/PerformancePresentationSupport/CardPerformanceTests.swift",
