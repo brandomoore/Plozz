@@ -472,6 +472,8 @@ public struct HomeView: View {
 
     #if os(tvOS)
     @Environment(\.plozzCardFocusStyle) private var railFocusStyle
+    @Environment(\.plozzCardStyle) private var railCardStyle
+    @Environment(\.plozzCardCaptionSettings) private var railCaptions
     @Environment(\.plozzHeroBaseTextScale) private var heroBaseTextScale
 
     private func homeRailMetrics(viewportHeight: CGFloat) -> PlozzMetrics {
@@ -489,6 +491,10 @@ public struct HomeView: View {
             height = viewportHeight - lift - metrics.rowSpacing - FocusHeroLayout.nextRowPeek
         }
         return metrics.fittingRailHeight(height, focusStyle: railFocusStyle)
+            .matchingHomePosters(
+                cardStyle: railCardStyle,
+                showsCaption: railCaptions.showsLabels(in: .home, isShowcase: focusHeroSettings != nil)
+            )
     }
     #endif
 

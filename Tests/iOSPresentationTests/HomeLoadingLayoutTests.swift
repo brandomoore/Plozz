@@ -576,14 +576,22 @@ final class HomeLoadingLayoutTests: XCTestCase {
                         in: width, inset: 36, metrics: metrics, cardStyle: style, isContinueWatching: true
                     ), resolved)
                     XCTAssertEqual(resolved.fittingDesktopRail(in: width, cardStyle: style), resolved)
+                    let home = PlozziOSHomeRailLayout<EmptyView>.posterMetrics(
+                        in: width, inset: 36, metrics: metrics, cardStyle: style, alignsHomeRails: true
+                    )
+                    let available = width - DesktopMediaRailLayout.pageInset
+                    let inset = style == .framed ? metrics.cardInset : metrics.borderlessCardSideMargin
+                    let gap = 2 * inset + PlozziOSMediaRailLayout.stackSpacing(metrics: metrics, cardStyle: style)
+                    let featured = DesktopMediaRailLayout.featuredSize(in: width, metrics: home)
+                    for pitch in [home.landscapeWidth + gap, home.continueWatchingWidth + gap, featured.width + home.cardSpacing] {
+                        XCTAssertEqual(available - floor(available / pitch) * pitch, resolved.posterWidth / 4, accuracy: 0.001)
+                    }
                     for (artwork, maximum) in [
                         (resolved.posterWidth, metrics.posterWidth),
                         (resolved.landscapeWidth, metrics.landscapeWidth),
                         (resolved.continueWatchingWidth, metrics.continueWatchingWidth)
                     ] {
-                        let inset = style == .framed ? metrics.cardInset : metrics.borderlessCardSideMargin
-                        let stride = artwork + 2 * inset + PlozziOSMediaRailLayout.stackSpacing(metrics: metrics, cardStyle: style)
-                        let available = width - DesktopMediaRailLayout.pageInset
+                        let stride = artwork + gap
                         let count = floor(available / stride)
                         XCTAssertEqual(available - count * stride, artwork / 4, accuracy: 0.001)
                         XCTAssertLessThanOrEqual(artwork, maximum + 0.001)
@@ -712,6 +720,16 @@ final class HomeLoadingLayoutTests: XCTestCase {
                                            "\(width)pt \(density) \(style) \(typeSize)")
                         }
                         check(metrics.landscapeWidth, leading: inset, spacing: gap)
+                        if UIDevice.current.userInterfaceIdiom == .pad && sizeClass == .regular {
+                            let wide = PlozziOSMediaRailLayout.continueWatchingRail(
+                                in: width, inset: inset, metrics: metrics, cardStyle: style, isPhone: false
+                            )
+                            let releases = FeaturedCardLayout.releaseRail(
+                                viewportWidth: width, leadingInset: inset, metrics: metrics, cardStyle: style, isPhone: false
+                            )
+                            check(wide.metrics.continueWatchingWidth, leading: inset, spacing: wide.artworkGap)
+                            check(releases.size.width, leading: inset, spacing: releases.spacing)
+                        }
                         for isPoster in [false, true] {
                             let library = PlozziOSMediaLayout.libraryWidth(
                                 in: width, metrics: metrics, sizeClass: sizeClass, cardStyle: style, isPoster: isPoster
@@ -911,8 +929,9 @@ final class HomeLoadingLayoutTests: XCTestCase {
         }
         for (width, rtl, density): (CGFloat, Bool, UIDensity) in [
             (390, false, .micro), (390, false, .standard), (466, false, .standard), (600, false, .standard),
-            (768, false, .standard), (1194, false, .standard), (390, true, .standard)
+            (768, false, .standard), (1194, false, .standard), (390, true, .standard), (834, true, .standard)
         ] {
+            let matchesPoster = UIDevice.current.userInterfaceIdiom == .pad && width >= 600
             for cardStyle in [CardStyle.borderless, .framed] {
                 var continueWatchingPitch: CGFloat?
                 var posterPeek: CGFloat?
@@ -990,11 +1009,11 @@ final class HomeLoadingLayoutTests: XCTestCase {
                         XCTAssertEqual(peek, try XCTUnwrap(posterPeek), accuracy: 1.5, attachment.name ?? "")
                     case .featured:
                         XCTAssertEqual(last.upperBound, width, accuracy: 1)
-                        XCTAssertEqual(peek, 8, accuracy: 1)
+                        XCTAssertEqual(peek, matchesPoster ? try XCTUnwrap(posterPeek) : 8, accuracy: 1.5)
                     case .episode, .series, .release:
                         if UIDevice.current.userInterfaceIdiom != .phone {
                             XCTAssertEqual(last.upperBound, width, accuracy: 1)
-                            XCTAssertEqual(peek, paintedWidth / 4, accuracy: 1.5)
+                            XCTAssertEqual(peek, matchesPoster ? try XCTUnwrap(posterPeek) : paintedWidth / 4, accuracy: 1.5)
                         } else if density == .standard {
                             XCTAssertEqual(logical.count, 2)
                             XCTAssertEqual(last.upperBound, width, accuracy: 1)

@@ -360,7 +360,9 @@ public struct PlozziOSHomeRailLayout<Content: View>: View {
         alignsHomeRails: Bool = false
     ) -> PlozzMetrics {
         if metrics.usesDesktopSizing {
-            return metrics.fittingDesktopRail(in: width, cardStyle: cardStyle)
+            var desktop = metrics
+            if alignsHomeRails { desktop.homeRailFit = .poster }
+            return desktop.fittingDesktopRail(in: width, cardStyle: cardStyle)
         }
         let padding = cardStyle == .framed ? metrics.cardInset : metrics.borderlessCardSideMargin
         // The frame starts before the keyline; the painted picture starts on it.
@@ -378,7 +380,9 @@ public struct PlozziOSHomeRailLayout<Content: View>: View {
         let count = max(1, Int((standardCount / preferredScale).rounded()))
         let posterWidth = MediaRailLayout.slotWidth(available: available, count: count, spacing: artworkGap)
         var resolved = metrics.sizingPosters(width: posterWidth)
-        if alignsHomeRails { resolved.alignsHomeRails = true }
+        if alignsHomeRails {
+            resolved.homeRailFit = UIDevice.current.userInterfaceIdiom == .pad && safeWidth >= 600 ? .poster : .compact
+        }
         let landscapeCount = MediaRailLayout.wholeCards(
             available: pageWidth - inset, preferredSlot: max(metrics.landscapeWidth, 14 * metrics.cardTitleFontSize),
             spacing: artworkGap

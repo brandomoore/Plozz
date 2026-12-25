@@ -1075,6 +1075,49 @@ extension HomeRowArrangementHostedTests {
         }
     }
 
+    func testHomeRailsMatchTheVisiblePosterPeekWithinTheTVHeightBudget() throws {
+        for density in UIDensity.allCases {
+            for style in CardStyle.allCases {
+                for text in [DynamicTypeSize.large, .accessibility5] {
+                    let metrics = PlozzMetrics(density: density, dynamicTypeSize: text)
+                        .fittingRailHeight(622, focusStyle: .system)
+                        .matchingHomePosters(cardStyle: style, showsCaption: true)
+                    let margin = style == .framed ? metrics.cardInset : metrics.borderlessCardSideMargin
+                    for width: CGFloat in [1536, 1776, 1840] {
+                        let poster = metrics.portraitRowSlotWidth(viewportWidth: width, leadingInset: 0, cardStyle: style)
+                        let peek = (poster - 2 * margin) / 4
+                        func check(_ pitch: CGFloat, leading: CGFloat = 0) {
+                            let available = width - leading
+                            XCTAssertEqual(available - floor(available / pitch) * pitch, peek, accuracy: 0.001)
+                        }
+                        for series in [true, false] {
+                            let fitted = metrics.fittingLandscapeRow(
+                                viewportWidth: width, leadingInset: 0, cardStyle: style, showsSeriesArtwork: series,
+                                showsCaption: !series
+                            )
+                            let slot = fitted.cardSlotWidth(for: .landscape, cardStyle: style, showsSeriesArtwork: series)
+                            check(slot + metrics.cardSpacing, leading: style == .framed ? margin : 0)
+                        }
+                        let releases = FeaturedCardLayout.releaseRail(
+                            viewportWidth: width, leadingInset: 0, metrics: metrics, cardStyle: style, isPhone: false
+                        )
+                        check(releases.size.width + releases.spacing)
+                        let featured = FeaturedCardLayout.rail(
+                            viewportWidth: width, television: true, textWidthScale: metrics.railTextWidthScale,
+                            maximumArtworkWidth: metrics.maximumRailArtworkWidth(aspect: 4 / 5, cardStyle: .borderless, showsCaption: false),
+                            leadingInset: 0, peekWidth: metrics.homePosterPeek(in: width, leadingInset: 0)
+                        )
+                        check(featured.size.width + featured.spacing)
+                        XCTAssertEqual(featured.size.height, featured.size.height.rounded())
+                        XCTAssertLessThanOrEqual(featured.size.height, try XCTUnwrap(metrics.maximumRailArtworkWidth(
+                            aspect: 1, cardStyle: .borderless, showsCaption: false
+                        )))
+                    }
+                }
+            }
+        }
+    }
+
     func testFeaturedRailRevealsQuarterOfNextCardWithoutFractionalNativeClipBounds() {
         for width: CGFloat in [390, 1024, 1696, 1760.25, 1776, 1920] {
             for television in [true, false] {
@@ -2489,7 +2532,20 @@ final class HomeRowArrangementHostedTests: XCTestCase {
         let controller = HeroTrailerController()
         let coordinator = FeaturedTrailerCoordinator()
         defer { coordinator.stop() }
-        let items = (0..<6).map { MediaItem(id: "aligned-\($0)", title: "Title \($0)", kind: .movie) }
+        let cache = try XCTUnwrap(ArtworkSession.shared.configuration.urlCache)
+        let url = try XCTUnwrap(URL(string: "https://featured-keyline.invalid/\(UUID()).png"))
+        defer { cache.removeCachedResponse(for: URLRequest(url: url)) }
+        try seedArtwork(UIGraphicsImageRenderer(size: CGSize(width: 240, height: 300)).image { context in
+            UIColor.red.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 240, height: 300))
+        }, at: url, in: cache)
+        let decoded = await ArtworkImageCache.shared.image(for: .remote(url), variant: .posterCard)
+        XCTAssertNotNil(decoded)
+        let items = (0..<6).map {
+            MediaItem(id: "aligned-\($0)", title: "Title \($0)", kind: .movie,
+                      backdropURL: url, allowsTitleBasedMetadataMatching: false)
+        }
+        let metrics = PlozzMetrics.standard.matchingHomePosters(cardStyle: .borderless, showsCaption: true)
         for pinned in [false, true] {
             try await withWindow {
                 ScrollView {
@@ -2506,6 +2562,10 @@ final class HomeRowArrangementHostedTests: XCTestCase {
                 .environment(\.plozzPinnedSidebarActive, pinned)
                 .environment(\.plozzNavigationContentInset, pinned ? 64 : 0)
                 .environment(\.plozzCardFocusStyle, .system)
+                .environment(\.plozzCardStyle, .borderless)
+                .environment(\.plozzMetrics, metrics)
+                .environment(\.plozzArtworkSettings, .init(preference: .library))
+                .ignoresSafeArea(.container, edges: .trailing)
             } inspect: { window in
                 let image = try await self.snapshot(window, name: "Featured keyline pinned \(pinned)")
                 let bitmap = try XCTUnwrap(image.cgImage)
@@ -2533,11 +2593,16 @@ final class HomeRowArrangementHostedTests: XCTestCase {
                     XCTAssertEqual(actions[0].height, actions[1].height, accuracy: 3)
                 }
                 let y = Int(featured.maxY) + 150
-                let edge = try XCTUnwrap((0..<bitmap.width / 2).first { x in
-                    pixels[(y * bitmap.width + x) * 4] > 3
-                })
-                XCTAssertEqual(CGFloat(edge), reference.minX, accuracy: 4,
+                let runs = IndexSet((0..<bitmap.width).filter { x in pixels[(y * bitmap.width + x) * 4] > 100 })
+                let first = try XCTUnwrap(runs.rangeView.first)
+                let last = try XCTUnwrap(runs.rangeView.last)
+                XCTAssertEqual(CGFloat(first.lowerBound), reference.minX, accuracy: 4,
                                "The resting artwork and both headings must share the same keyline.")
+                let poster = metrics.portraitRowSlotWidth(
+                    viewportWidth: CGFloat(bitmap.width - first.lowerBound), leadingInset: 0, cardStyle: .borderless
+                ) - 2 * metrics.borderlessCardSideMargin
+                XCTAssertEqual(last.upperBound, bitmap.width)
+                XCTAssertEqual(CGFloat(last.count), poster / 4, accuracy: 1)
             }
         }
     }
@@ -3058,7 +3123,8 @@ final class HomeRowArrangementHostedTests: XCTestCase {
                             .environment(\.plozzMetrics, .touch(density: density))
                             .environment(\.plozzCardCaptionSettings, app.settings.cardStyle.captions)
                             #else
-                            .environment(\.plozzMetrics, PlozzMetrics(density: density))
+                            .environment(\.plozzMetrics, preview ? PlozzMetrics(density: density)
+                                : PlozzMetrics(density: density).matchingHomePosters(cardStyle: cardStyle, showsCaption: true))
                             #endif
                             .environment(\.plozzCardStyle, cardStyle)
                             .environment(\.plozzCardCaptionView, .home)

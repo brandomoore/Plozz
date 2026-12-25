@@ -87,11 +87,14 @@ with `browsingRow`; existing collection-detail `onSeeAll` headers elsewhere keep
 their behavior. Passing `nil` opts into Home browsing without showing an action
 or falling back to the old header action. Browse actions carry no media identity
 or context-menu actions.
-Horizontal card rails normally fit a whole number of cards plus one quarter of the next
-visible card. On touch Home, ordinary landscape and library rows match the poster
-peek in points, and Featured shows 8 points. Landscape Continue Watching and the
-default release rows keep their own fit: one full card and half the next on iPhone
-at Default density and standard text size, or whole cards plus a quarter on iPad.
+Horizontal card rails normally fit whole cards plus one quarter of the next
+picture. Home uses a quarter of the fitted poster width for landscape and
+library rows. On Apple TV, Mac and iPad with at least 600 points of usable
+width, Featured, Continue Watching and Upcoming match that same peek in
+points. On phones (including Duo) and narrower iPad windows, Featured shows
+8 points and wide Continue Watching and Upcoming cards keep their own fit:
+one full picture and half the next on iPhone at standard density and text
+size, or whole pictures plus a quarter on narrow iPad.
 On Apple TV, Text Size scales row headings
 and captions; portrait, Libraries, ordinary landscape and Featured rows make
 room for larger labels by fitting fewer cards. Two neighboring text settings
@@ -246,7 +249,8 @@ not presented-frame timing; see [diagnostic interpretation](../../docs/performan
 `PlozzMetrics.desktop` supplies artwork width limits for the iOS-on-Mac shell
 without scaling touch controls, captions, or overlays with the artwork.
 `fittingDesktopRail` resolves those limits against the content viewport, leaving
-a quarter of the next picture at every width. Touch rails using the quarter-card fit
+a quarter of a poster on Home or a quarter of the next picture elsewhere.
+Touch rails using the quarter-card fit
 also choose a whole-card count before fitting the artwork; frame insets
 and gaps do not count toward the preview. Native view alignment keeps the
 same leading inset between swipes and leaves the final card reachable.

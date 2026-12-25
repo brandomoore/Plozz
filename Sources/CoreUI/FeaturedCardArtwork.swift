@@ -32,14 +32,16 @@ public enum FeaturedCardLayout {
         #endif
         #if os(tvOS)
         let television = true
+        let peek = metrics.homePosterPeek(in: viewportWidth, leadingInset: leadingInset)
         #else
         let television = false
+        let peek = metrics.homeRailPeekWidth
         #endif
         return rail(
             viewportWidth: viewportWidth, television: television,
             textWidthScale: max(metrics.scale, metrics.cardTitleFontSize / (television ? 30 : 15)),
             maximumArtworkWidth: metrics.maximumRailArtworkWidth(aspect: 4 / 3, cardStyle: .borderless, showsCaption: false),
-            releaseCards: true, desktop: metrics.usesDesktopSizing, leadingInset: leadingInset
+            releaseCards: true, desktop: metrics.usesDesktopSizing, leadingInset: leadingInset, peekWidth: peek
         )
     }
 
@@ -55,15 +57,16 @@ public enum FeaturedCardLayout {
             available: available, preferredSlot: target * textWidthScale, spacing: spacing
         )
         let count = MediaRailLayout.fittingCount(
-            preferred, available: available, spacing: spacing, maximumArtworkWidth: maximumArtworkWidth
+            preferred, available: available, spacing: spacing, maximumArtworkWidth: maximumArtworkWidth, peekWidth: peekWidth
         )
         let width = MediaRailLayout.slotWidth(available: available, count: count, spacing: spacing, peekWidth: peekWidth)
         let heightRatio: CGFloat = releaseCards ? FeaturedArtwork.releaseHeightRatio : (television ? 1.25 : 1.125)
         guard television else { return (CGSize(width: width, height: width * heightRatio), spacing) }
         // Native clips need integral bounds. Absorb their rounding in the
-        // gutters instead of rounding away some of the quarter-card reveal.
+        // gutters instead of rounding away some of the reveal.
         let aligned = max(4, (width / 4).rounded(.down) * 4)
-        let gap = (available - aligned * (CGFloat(count) + MediaRailLayout.peekFraction)) / CGFloat(count)
+        let peek = peekWidth ?? aligned * MediaRailLayout.peekFraction
+        let gap = (available - peek) / CGFloat(count) - aligned
         return (CGSize(width: aligned, height: aligned * heightRatio), max(0, gap))
     }
 

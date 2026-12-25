@@ -68,7 +68,7 @@ final class ProductionHomeNavigationTests: XCTestCase {
         try checkContinueWatchingEnd(density: "standard")
     }
 
-    func testPinnedContinueWatchingLongRowKeepsQuarterPeekAndFocusLiftVisible() throws {
+    func testPinnedContinueWatchingLongRowKeepsPosterPeekAndFocusLiftVisible() throws {
         for density in ["micro", "extraCompact", "compact", "standard", "spacious", "extraLarge"] {
             try checkContinueWatchingEnd(density: density, count: 12)
         }
@@ -102,17 +102,27 @@ final class ProductionHomeNavigationTests: XCTestCase {
         _ = settle(app.buttons["home-hero-action-row"])
         XCUIRemote.shared.press(.down)
         let first = app.buttons["Fixture movie 0"].firstMatch
+        if density == "micro" {
+            // The hero's center can project onto the second card at this density.
+            let entry = app.buttons.matching(NSPredicate(
+                format: "hasFocus == true AND label IN %@", ["Fixture movie 0", "Fixture movie 1"]
+            )).firstMatch
+            XCTAssertTrue(entry.waitForExistence(timeout: 10), app.debugDescription)
+            if entry.label == "Fixture movie 1" { XCUIRemote.shared.press(.left) }
+        }
         let firstFrame = settle(first)
         let firstPaint = try focusedBlueArtwork(firstFrame, app: app, name: "\(density)-entry")
         let lift = firstPaint.maxX - firstFrame.maxX
         XCTAssertGreaterThan(lift, 5, "The reference must contain the rendered native focus lift.")
         if count > 5 {
+            let poster = app.buttons["Fixture movie 24"].firstMatch
+            XCTAssertTrue(poster.exists, "Expected the first Recently Added poster below Continue Watching.")
             let partial = (1..<count).map { app.buttons["Fixture movie \($0)"].firstMatch }
                 .filter(\.exists).map(\.frame)
                 .first { $0.minX < app.frame.maxX && $0.maxX > app.frame.maxX }
             let frame = try XCTUnwrap(partial, "Enough cards must leave a partially visible next card.")
-            XCTAssertEqual((app.frame.maxX - frame.minX) / frame.width, 0.25, accuracy: 0.02,
-                           "The unfocused card's visible fraction must not change with display density.")
+            XCTAssertEqual(app.frame.maxX - frame.minX, poster.frame.width / 4, accuracy: 2,
+                           "The unfocused card must reveal the same width as a quarter poster at \(density).")
         }
         for index in 1..<count {
             XCUIRemote.shared.press(.right)

@@ -48,7 +48,9 @@ enum PlozziOSMediaLayout {
         let gap = PlozziOSMediaRailLayout.visibleGap(metrics: metrics) + 2 * frame
         // Desktop tiles retain the same maximum as other landscape cards.
         return metrics.usesDesktopSizing
-            ? DesktopMediaRailLayout.width(in: viewport, maximum: target, leadingInset: inset, spacing: gap)
+            ? DesktopMediaRailLayout.width(
+                in: viewport, maximum: target, leadingInset: inset, spacing: gap, peekWidth: peekWidth
+            )
             : PlozziOSMediaRailLayout.tileWidth(
                 viewport: viewport, leadingInset: inset, preferred: target, spacing: gap, peekWidth: peekWidth
             )

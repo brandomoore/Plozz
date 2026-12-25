@@ -300,7 +300,8 @@ Home mapping cannot opt into unavailable catalog titles.
   recommendations, related titles, extras, episodes, and cast derive widths from
   their actual content viewport. `DesktopMediaRailLayout` chooses a whole-card
   count below density-scaled width limits, then distributes the width while
-  preserving a quarter of the next picture at the trailing edge. Featured rows use the same inset and
+  preserving a quarter of a poster's width on Home or a quarter of the next
+  picture elsewhere. Featured rows use the same inset and
   heading style, with 4:5 cards; they do not inherit the fixed mobile width.
   Loading and loaded rows share this geometry. Profile density and Dynamic Type
   still apply. Hero actions keep their original native large control size and

@@ -191,8 +191,24 @@ final class MacHomePolishTests: XCTestCase {
         try await verifyLeadingCard(false, width: 880)
     }
 
+    func testHomeRailsShareThePosterPeekAndLastPageInsetAcrossWindowSizes() {
+        for density in UIDensity.allCases {
+            for width: CGFloat in [520, 896, 1200, 1776] {
+                let posters = MacRailLayout(width: width, scale: density.scale)
+                for style in CollectionSection.CardStyle.allCases {
+                    let row = MacRailLayout(width: width, preferredWidth: style.macWidth, scale: density.scale, home: true)
+                    let visible = width - CGFloat(row.count) * row.pitch
+                    XCTAssertEqual(visible, posters.cardWidth / 4, accuracy: 0.001)
+                    XCTAssertEqual(row.trailingInset, row.spacing + visible, accuracy: 0.001)
+                    let other = MacRailLayout(width: width, preferredWidth: style.macWidth, scale: density.scale)
+                    XCTAssertEqual(width - CGFloat(other.count) * other.pitch, other.cardWidth / 4, accuracy: 0.001)
+                }
+            }
+        }
+    }
+
     @MainActor
-    func testMixedContinueWatchingCardsKeepQuarterPeekWhilePaging() async throws {
+    func testMixedContinueWatchingCardsKeepPosterPeekWhilePaging() async throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -213,7 +229,7 @@ final class MacHomePolishTests: XCTestCase {
         var opened: [String] = []
         let rail = MacContinueWatchingRail(title: Text("Continue Watching"), items: items, style: .thumbnail,
                                           details: .progressOnly, action: .openDetails) { opened.append($0.id) }
-        let host = NSHostingView(rootView: rail.environment(session)
+        let host = NSHostingView(rootView: rail.environment(session).environment(\.macHomeRailLayout, true)
             .environment(\.colorScheme, .dark).fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .background(Color(red: 0, green: 0, blue: 1)))
@@ -229,7 +245,8 @@ final class MacHomePolishTests: XCTestCase {
             let pixel = try XCTUnwrap(image.colorAt(x: x * scale, y: y * scale)?.usingColorSpace(.sRGB))
             return pixel.redComponent > 0.03 || pixel.blueComponent < 0.97
         }
-        let layout = MacRailLayout(width: 944 - MacRailLayout.inset, preferredWidth: 260, scale: 1)
+        let layout = MacRailLayout(width: 944 - MacRailLayout.inset, preferredWidth: 260, scale: 1, home: true)
+        let posters = MacRailLayout(width: 944 - MacRailLayout.inset, scale: 1)
         func capture(at offset: CGFloat? = nil) async throws -> NSBitmapImageRep {
             let deadline = ContinuousClock.now + .seconds(5)
             while true {
@@ -254,7 +271,7 @@ final class MacHomePolishTests: XCTestCase {
         let runs = IndexSet(try (0..<944).filter { try surface(image, $0, 62) })
         let widths = runs.rangeView.map(\.count)
         XCTAssertEqual(widths.count, 4)
-        XCTAssertEqual(try XCTUnwrap(widths.last) * 4, try XCTUnwrap(widths.first), accuracy: 4)
+        XCTAssertEqual(CGFloat(try XCTUnwrap(widths.last)), posters.cardWidth / 4, accuracy: 1)
         XCTAssertFalse(try surface(image, 0, 62))
         var artworkBounds: [Range<Int>] = []
         for x in [72, 360, 648] {

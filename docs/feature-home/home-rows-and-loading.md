@@ -443,18 +443,22 @@ read the active profile's selected-version download index; mounting a card does
 not start a registry task or scan unrelated downloads for a source ID. Detail-art prewarming validates the current viewer
 once and uses that same scope for both the snapshot cache and bitmap replay.
 
-On iPhone and iPad, ordinary Home rows and their editor previews show a quarter
-of the next poster. Landscape rows and library tiles use that same visible width,
-while Featured rows show just 8 points of the next card. Loading placeholders
-and artwork use the same edges.
+Home rows show a quarter of the next poster when more titles are available.
+Landscape rows and library tiles use the same visible width in points. On
+Apple TV, Mac and iPad with at least 600 points of usable width, Featured,
+Continue Watching and Upcoming also match the poster peek. The reference
+comes from the fitted poster, even when no poster row is visible. Loading
+placeholders and artwork use the same edges.
 
-On iPhone, landscape Continue Watching and the default Upcoming rows show one full
-picture and half the next at Default density and standard text size. The fit
+On iPhone (including Duo) and narrower iPad windows, Featured shows just
+8 points of the next card. On iPhone, landscape Continue Watching and the
+default Upcoming rows show one full picture and half the next at Default
+density and standard text size. The fit
 excludes the leading inset and the gap between pictures, including frame insets.
 Compact densities retain their smaller widths; larger density or text settings
 can show less of the next picture.
-On iPad, those two layouts show whole cards and a quarter of the next wide
-card. Standard density uses
+On iPad, those two layouts keep a quarter of the next wide card in narrow
+windows and match the poster peek in wider ones. Standard density uses
 four cards in wide windows, three at intermediate widths, and two in narrow
 windows. Density and larger text can change that count to retain readable cards.
 Series-artwork and episode-thumbnail modes share this width policy, including

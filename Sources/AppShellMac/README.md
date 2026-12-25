@@ -585,8 +585,9 @@ Display Size. Choose a colored check for watched titles, a corner flag for
 unwatched titles, or neither. Series and seasons can show an attached or
 floating unwatched count instead. Hiding watch marks leaves counts and progress
 independent. Display Size changes card widths, spacing and grid columns for
-this profile on this Mac. Grids fit whole cards. Horizontal rows show a
-quarter of the next card when more titles are available.
+this profile on this Mac. Grids fit whole cards. When more titles are
+available, Home rows show a quarter of a poster's width at the trailing edge,
+even for wider cards. Other rows show a quarter of their own next card.
 Settings > Libraries edits Browse and supported Playlist labels.
 In **Settings > Sources**, choose **Add Source** to connect a server or
 **Manage Profiles** to change which accounts a profile can use. Expand a

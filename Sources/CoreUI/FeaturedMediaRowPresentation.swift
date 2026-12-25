@@ -120,11 +120,16 @@ public struct FeaturedMediaRowPresentation<Cards: View>: View {
                 cardStyle: cardStyle, isPhone: UIDevice.current.userInterfaceIdiom == .phone
             )
         }
+        #if os(tvOS)
+        let peek = metrics.homePosterPeek(in: fittedViewportWidth, leadingInset: inset)
+        #else
+        let peek = metrics.homeFeaturedPeekWidth
+        #endif
         return FeaturedCardLayout.rail(
             viewportWidth: fittedViewportWidth, television: television,
             textWidthScale: metrics.railTextWidthScale,
             maximumArtworkWidth: metrics.maximumRailArtworkWidth(aspect: 4 / 5, cardStyle: .borderless, showsCaption: false),
-            desktop: metrics.usesDesktopSizing, leadingInset: inset, peekWidth: metrics.homeFeaturedPeekWidth
+            desktop: metrics.usesDesktopSizing, leadingInset: inset, peekWidth: peek
         )
     }
 

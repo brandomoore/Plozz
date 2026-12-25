@@ -68,7 +68,7 @@ struct MacUpcomingPreview: View {
                     ForEach(releases.prefix(8)) { release in
                         MacUpcomingCard(release: release, appearance: appearance)
                             .containerRelativeFrame(.horizontal) { width, _ in
-                                MacRailLayout(width: width, preferredWidth: preferred, scale: scale, gap: 12).cardWidth
+                                MacRailLayout(width: width, preferredWidth: preferred, scale: scale, gap: 12, home: true).cardWidth
                             }
                     }
                 }.scrollTargetLayout()

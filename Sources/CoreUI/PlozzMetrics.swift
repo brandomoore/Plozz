@@ -9,7 +9,7 @@ public extension DesktopMediaRailLayout {
     static func featuredSize(in viewportWidth: CGFloat, metrics: PlozzMetrics) -> CGSize {
         let width = width(
             in: viewportWidth, maximum: 2 * posterMaximum * metrics.scale + metrics.cardSpacing,
-            spacing: metrics.cardSpacing
+            spacing: metrics.cardSpacing, peekWidth: metrics.homeRailPeekWidth
         )
         return CGSize(width: width, height: width * 1.25)
     }
@@ -62,14 +62,36 @@ public struct PlozzMetrics: Equatable, Sendable {
     private let geometryScale: CGFloat
     /// Applies to the preferred artwork width *before* fitting whole TV cards, never to the fitted slot or gutters.
     let railTextWidthScale: CGFloat
-    /// Only touch Home and its editor align ordinary rows to the fitted poster.
-    package internal(set) var alignsHomeRails = false
+    /// Touch Home and its editor keep the compact exceptions on phones and narrow windows.
+    enum HomeRailFit: Sendable { case independent, compact, poster }
+    var homeRailFit: HomeRailFit = .independent
+    package var alignsHomeRails: Bool { homeRailFit != .independent }
     package var homeRailPeekWidth: CGFloat? { alignsHomeRails ? posterWidth * MediaRailLayout.peekFraction : nil }
-    package var homeFeaturedPeekWidth: CGFloat? { alignsHomeRails ? 8 : nil }
+    package var homeFeaturedPeekWidth: CGFloat? { homeRailFit == .compact ? 8 : homeRailPeekWidth }
     private var railCardHeightLimit: CGFloat?
     private var railCaptionHeight: CGFloat = 0
 
     #if os(tvOS)
+    private var homePosterStyle: CardStyle?
+    private var homePosterShowsCaption = true
+
+    public func matchingHomePosters(cardStyle: CardStyle, showsCaption: Bool) -> Self {
+        var result = self
+        result.homePosterStyle = cardStyle
+        result.homePosterShowsCaption = showsCaption
+        return result
+    }
+
+    // Each TV rail measures its own viewport after sidebar and safe-area insets.
+    func homePosterPeek(in viewport: CGFloat, leadingInset: CGFloat) -> CGFloat? {
+        guard let style = homePosterStyle, viewport > leadingInset else { return nil }
+        let slot = portraitRowSlotWidth(
+            viewportWidth: viewport, leadingInset: leadingInset, cardStyle: style, showsCaption: homePosterShowsCaption
+        )
+        let margin = style == .framed ? cardInset : borderlessCardSideMargin
+        return max(0, slot - 2 * margin) * MediaRailLayout.peekFraction
+    }
+
     /// Resolve the vertical budget once at the page, not in each scrolling card.
     public func fittingRailHeight(_ height: CGFloat, focusStyle: CardFocusStyle) -> Self {
         var result = self
@@ -379,6 +401,11 @@ public struct PlozzMetrics: Equatable, Sendable {
         let inset = cardStyle == .framed ? cardInset : borderlessCardSideMargin
         let enlargedText = showsSeriesArtwork
             && continueWatchingWidth > (landscapeWidth * ContinueWatchingCardShape.widthScale).rounded()
+        #if os(tvOS)
+        let peek = homePosterPeek(in: viewportWidth, leadingInset: leadingInset)
+        #else
+        let peek: CGFloat? = nil
+        #endif
         // Rounding up at larger sizes can make Huge artwork smaller than Large:
         // the same number of cards would have to share the row with wider gaps.
         let preferred = MediaRailLayout.wholeCards(
@@ -389,9 +416,11 @@ public struct PlozzMetrics: Equatable, Sendable {
             preferred, available: available, spacing: cardSpacing, sideMargin: inset,
             maximumArtworkWidth: maximumRailArtworkWidth(
                 aspect: size.width / size.height, cardStyle: cardStyle, showsCaption: showsCaption
-            )
+            ), peekWidth: peek
         )
-        let width = MediaRailLayout.slotWidth(available: available, count: count, spacing: cardSpacing, sideMargin: inset) - 2 * inset
+        let width = MediaRailLayout.slotWidth(
+            available: available, count: count, spacing: cardSpacing, sideMargin: inset, peekWidth: peek
+        ) - 2 * inset
         var result = self
         if showsSeriesArtwork {
             result.continueWatchingWidth = max(1, width)
@@ -446,11 +475,12 @@ public struct PlozzMetrics: Equatable, Sendable {
                 : span / 1.5 * sizeScale
             artworkWidth = max(1, min(span, target))
         } else {
-            // iPad retains whole columns and a quarter of the next picture, including in Split View.
+            // Keep the same whole columns even when Home aligns the reveal to a poster.
             let standardColumns = min(4, max(2, floor(available / (220 + strideOverhead))))
             let columns = max(1, Int(floor(standardColumns / sizeScale)))
             artworkWidth = max(1, MediaRailLayout.slotWidth(
-                available: available, count: columns, spacing: spacing, sideMargin: margin
+                available: available, count: columns, spacing: spacing, sideMargin: margin,
+                peekWidth: homeRailFit == .poster ? homeRailPeekWidth : nil
             ) - 2 * margin)
         }
         var result = self
@@ -568,23 +598,26 @@ public struct PlozzMetrics: Equatable, Sendable {
         var result = self
         let margin = cardStyle == .framed ? cardInset : borderlessCardSideMargin
         let available = viewportWidth - DesktopMediaRailLayout.pageInset
-        func artworkWidth(_ target: CGFloat, inset: CGFloat, spacing: CGFloat, protectText: Bool = false) -> CGFloat {
+        func artworkWidth(
+            _ target: CGFloat, inset: CGFloat, spacing: CGFloat, protectText: Bool = false, peekWidth: CGFloat? = nil
+        ) -> CGFloat {
             let count = MediaRailLayout.wholeCards(
                 available: available, preferredSlot: target + 2 * inset, spacing: spacing, sideMargin: inset,
-                rounding: protectText ? .down : .up
+                rounding: protectText ? .down : .up, peekWidth: peekWidth
             )
             return max(1, MediaRailLayout.slotWidth(
-                available: available, count: count, spacing: spacing, sideMargin: inset
+                available: available, count: count, spacing: spacing, sideMargin: inset, peekWidth: peekWidth
             ) - 2 * inset)
         }
         let spacing = cardStyle == .framed ? cardSpacing : max(0, cardSpacing - 2 * margin)
         result.posterWidth = artworkWidth(DesktopMediaRailLayout.posterMaximum * scale, inset: margin, spacing: spacing)
         result.posterHeight = result.posterWidth * 1.5
         let target = DesktopMediaRailLayout.landscapeMaximum * scale
-        result.landscapeWidth = artworkWidth(target, inset: margin, spacing: spacing)
+        result.landscapeWidth = artworkWidth(target, inset: margin, spacing: spacing, peekWidth: result.homeRailPeekWidth)
         result.landscapeHeight = result.landscapeWidth * 9 / 16
         result.continueWatchingWidth = artworkWidth(
-            continueWatchingTargetWidth, inset: margin, spacing: spacing, protectText: continueWatchingTargetWidth > target.rounded()
+            continueWatchingTargetWidth, inset: margin, spacing: spacing, protectText: continueWatchingTargetWidth > target.rounded(),
+            peekWidth: result.homeRailPeekWidth
         )
         result.castTileDiameter = artworkWidth(DesktopMediaRailLayout.castMaximum * scale, inset: 0, spacing: cardSpacing)
         return result
