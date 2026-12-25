@@ -108,7 +108,8 @@ struct LibraryHeldScrollFixture: View {
             let provider = LibraryHeldScrollProvider(
                 artwork: artwork,
                 delayed: ProcessInfo.processInfo.arguments.contains("--delayed-library-page"),
-                collectionsEnabled: exercisesNavigation
+                collectionsEnabled: exercisesNavigation,
+                titleCount: ProcessInfo.processInfo.arguments.contains("--large-library") ? 500_000 : 500
             )
             if ProcessInfo.processInfo.arguments.contains("--see-all-grid-fixture") {
                 let items = (0..<(PlozzMetrics.standard.posterColumns.count * 24)).map {
@@ -180,7 +181,7 @@ private struct LibraryScrollStatus: View {
 
     var body: some View {
         VStack {
-            Text("loaded=\(model.loadedCount) total=\(model.totalCount)")
+            Text(verbatim: "loaded=\(model.loadedCount) total=\(model.totalCount)")
                 .accessibilityIdentifier("library-hold-status")
             Text(verbatim: "\(Int(metrics.offset))|\(Int(metrics.viewport))")
                 .accessibilityIdentifier("library-scroll-position")
@@ -247,6 +248,7 @@ private struct LibraryHeldScrollProvider: MediaProvider, CapabilityReporting {
     let artwork: URL
     let delayed: Bool
     let collectionsEnabled: Bool
+    let titleCount: Int
     var capabilities: ProviderCapability {
         collectionsEnabled ? [.video, .libraryCollections, .videoPlaylists] : [.video]
     }
@@ -261,11 +263,12 @@ private struct LibraryHeldScrollProvider: MediaProvider, CapabilityReporting {
         if delayed && page.startIndex > 0 {
             try await Task.sleep(for: .seconds(20))
         }
-        let total = modeTotalCount(500)
+        let total = modeTotalCount(titleCount)
         let end = min(total, page.startIndex + page.limit)
+        let digits = String(titleCount - 1).count
         let items = (min(page.startIndex, end)..<end).map { index in
             MediaItem(
-                id: "held-\(index)", title: String(format: "%@: Library item %03d", index < 250 ? "A" : "M", index),
+                id: "held-\(index)", title: String(format: "%@: Library item %0*d", index < titleCount / 2 ? "A" : "M", digits, index),
                 kind: .movie, posterURL: artwork, sourceAccountID: "fixture"
             )
         }
@@ -273,7 +276,7 @@ private struct LibraryHeldScrollProvider: MediaProvider, CapabilityReporting {
     }
 
     func letterIndex(in containerID: String, kind: MediaItemKind, sort: CoreModels.SortDescriptor) async throws -> [LibraryLetterIndexEntry] {
-        [LibraryLetterIndexEntry(letter: "A", startIndex: 0), LibraryLetterIndexEntry(letter: "M", startIndex: 250)]
+        [LibraryLetterIndexEntry(letter: "A", startIndex: 0), LibraryLetterIndexEntry(letter: "M", startIndex: titleCount / 2)]
     }
 
     func collections(in libraryID: String, page: PageRequest) async throws -> MediaPage {

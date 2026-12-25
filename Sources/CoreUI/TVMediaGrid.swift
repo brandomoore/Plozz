@@ -157,6 +157,44 @@ package final class TVMediaGridView: UICollectionView, UICollectionViewDataSourc
         }
     }
 
+    // A shelf can remove or reorder earlier titles while a card is focused.
+    // Sparse libraries instead keep their absolute slots through page fills.
+    fileprivate func updateShelf(from previous: [MediaItem], to items: [MediaItem], placeholders: Int) {
+        let count = items.count + placeholders
+        guard total > 0, !items.isEmpty else {
+            updateCount(to: count, reset: true)
+            return
+        }
+        let oldPath = lastFocusedIndex
+        let hadFocus = oldPath.flatMap { cellForItem(at: $0) }?.isFocused == true
+        var destination = oldPath
+        if let oldPath, previous.indices.contains(oldPath.item) {
+            let id = previous[oldPath.item].stablePresentationID
+            if !items.indices.contains(oldPath.item) || items[oldPath.item].stablePresentationID != id {
+                let index = items.firstIndex { $0.stablePresentationID == id } ?? min(oldPath.item, items.count - 1)
+                destination = IndexPath(item: index, section: 0)
+            }
+        }
+        let reload = count != total && !zip(previous, items).allSatisfy {
+            $0.stablePresentationID == $1.stablePresentationID
+        }
+        if reload {
+            total = count
+            reloadData()
+        } else {
+            updateCount(to: count, reset: false)
+        }
+        lastFocusedIndex = destination
+        guard hadFocus, let destination, reload || destination != oldPath else { return }
+        requestedFocusIndex = destination
+        defer { requestedFocusIndex = nil }
+        scrollToItem(at: destination, at: [], animated: false)
+        layoutIfNeeded()
+        let system = UIFocusSystem.focusSystem(for: self)
+        system?.requestFocusUpdate(to: self)
+        system?.updateFocusIfNeeded()
+    }
+
     package func bindNavigation(_ target: TopNavigationScroll?) {
         guard navigation !== target else { return }
         navigation?.unregister(source: navigationID)
@@ -383,16 +421,18 @@ package struct TVMediaGrid: UIViewControllerRepresentable {
 
         func update(grid: TVMediaGrid, environment: EnvironmentValues) {
             loadViewIfNeeded()
-            let reset = self.grid.items.first?.stablePresentationID != grid.items.first?.stablePresentationID
-            if !reset, count != grid.items.count + grid.placeholders { collection.layoutIfNeeded() }
+            let previous = self.grid.items
+            if count != grid.items.count + grid.placeholders { collection.layoutIfNeeded() }
             self.grid = grid
             self.environment = environment
             collection.accessibilityIdentifier = grid.identifier
-            if reset || grid.loadMore == nil { requestedCount = nil }
+            if grid.loadMore == nil || previous.first?.stablePresentationID != grid.items.first?.stablePresentationID {
+                requestedCount = nil
+            }
             collection.updateChrome(
                 header: hosted(grid.header), footer: grid.footer.map(hosted), environment: environment
             )
-            collection.updateCount(to: count, reset: reset)
+            collection.updateShelf(from: previous, to: grid.items, placeholders: grid.placeholders)
             refreshVisibleCells()
             view.setNeedsLayout()
             lastRow = nil

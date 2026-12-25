@@ -971,6 +971,53 @@ extension HomeRowArrangementHostedTests {
         }
     }
 
+    func testScrolledWatchlistKeepsFocusedTitleThroughFilterAndReorder() async throws {
+        let suite = "WatchlistGrid.\(UUID())"
+        defer {
+            UserDefaults.standard.removeObject(forKey: SettingsKey.scoped(WatchlistBrowsePreferencesStore.storageKey, namespace: suite))
+        }
+        let items = (0..<105).map {
+            MediaItem(id: "\($0)", title: String(format: "Title %03d", $0), kind: $0 == 0 ? .series : .movie,
+                      allowsTitleBasedMetadataMatching: false)
+        }
+        WatchlistBrowsePreferencesStore(namespace: suite).save(.init(sort: .init(field: .name, direction: .ascending)))
+        let model = HomeViewModel(
+            accounts: [], profileNamespace: suite, layoutStore: InMemoryHomeLayoutStore(),
+            contentStore: InMemoryHomeContentStore(.init(watchlist: items)),
+            isLoadingAllowed: { false }, isSnapshotAccessAllowed: { true }
+        )
+        try await withWindow {
+            WatchlistBrowseView(viewModel: model, visibility: .default, onSelect: { _ in })
+                .environment(\.plozzCardFocusStyle, .system)
+        } inspect: { window in
+            let system = try XCTUnwrap(UIFocusSystem.focusSystem(for: window))
+            let entered = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                (system.focusedItem as? NativeTVLibraryCell)?.item?.id == "0"
+            }, object: nil)
+            await fulfillment(of: [entered], timeout: 4)
+            let collection = try XCTUnwrap(self.verticalBrowserScroll(in: window) as? UICollectionView)
+            let path = IndexPath(item: 35, section: 0)
+            collection.scrollToItem(at: path, at: .centeredVertically, animated: false)
+            collection.layoutIfNeeded()
+            try await self.focus(try XCTUnwrap(collection.cellForItem(at: path)), in: window)
+            try XCTUnwrap(window.rootViewController as? HomeRowsFocusHost).target = nil
+            XCTAssertEqual((system.focusedItem as? NativeTVLibraryCell)?.item?.id, "35")
+            @MainActor func assertRetained(at index: Int) async {
+                let retained = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                    guard let cell = system.focusedItem as? NativeTVLibraryCell else { return false }
+                    return cell.item?.id == "35" && collection.indexPath(for: cell)?.item == index
+                        && collection.bounds.intersects(cell.frame)
+                }, object: nil)
+                await self.fulfillment(of: [retained], timeout: 4)
+                XCTAssertGreaterThan(collection.contentOffset.y, 0)
+            }
+            model.watchlistBrowse.preferences.filter = .movies
+            await assertRetained(at: 34)
+            model.watchlistBrowse.preferences.sort = .init(field: .name, direction: .descending)
+            await assertRetained(at: 69)
+        }
+    }
+
     private func verticalBrowserScroll(in view: UIView) -> UIScrollView? {
         if let scroll = view as? UIScrollView, scroll.bounds.height > 0,
            scroll.contentSize.height > scroll.bounds.height { return scroll }

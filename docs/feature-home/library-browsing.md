@@ -21,8 +21,9 @@ reusable native grid and scrolling controls. Browse can scroll through unloaded
 slots because the library reports its total size. See all asks for the next page
 with about a screen and a half left, but can still reach the end of the loaded
 titles on a slow connection. Watchlist uses Home's saved items and pending
-removals. Custom focus effects retain their SwiftUI cards. Search keeps its
-mixed layout for titles, people and music.
+removals. If a title moves as the shelf updates, focus follows the title
+rather than staying on its old slot. Custom focus effects retain their SwiftUI
+cards. Search keeps its mixed layout for titles, people and music.
 
 ## Browse by tag
 

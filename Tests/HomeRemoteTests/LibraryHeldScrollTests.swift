@@ -70,6 +70,64 @@ final class LibraryHeldScrollTests: XCTestCase {
         XCTAssertEqual(focusedIndex(in: app), 98)
     }
 
+    func testPagedLibraryHeldDownHitches() throws {
+        guard #available(tvOS 26.0, *),
+              let arm = ProcessInfo.processInfo.environment["PLOZZ_GRID_ARM"],
+              ["hold500", "hold500k"].contains(arm) else {
+            throw XCTSkip("Opt-in physical Browse hold measurement requires tvOS 26.")
+        }
+        continueAfterFailure = false
+        let large = arm == "hold500k"
+        let total = large ? 500_000 : 500
+        let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")
+        app.launchArguments = ["--library-held-scroll-fixture", "--borderless"] + (large ? ["--large-library"] : [])
+        app.launch()
+        defer { app.terminate() }
+        let status = app.staticTexts["library-hold-status"]
+        XCTAssertTrue(status.waitForExistence(timeout: 15))
+        let options = XCTMeasureOptions()
+        options.iterationCount = 4
+        options.invocationOptions = [.manuallyStart, .manuallyStop]
+        measure(metrics: [XCTClockMetric(), XCTHitchMetric(application: app),
+                          XCTCPUMetric(application: app), XCTMemoryMetric(application: app)], options: options) {
+            do {
+                for _ in 0..<4 where self.focusedIndex(in: app) == nil { XCUIRemote.shared.press(.down) }
+                let start = try XCTUnwrap(self.focusedIndex(in: app))
+                XCTAssertTrue((0..<6).contains(start))
+                let before = try self.scrollPosition(in: app)
+                XCTAssertGreaterThan(before.viewport, 0)
+                self.startMeasuring()
+                let started = ProcessInfo.processInfo.systemUptime
+                XCUIRemote.shared.press(.down, forDuration: 4)
+                let elapsed = ProcessInfo.processInfo.systemUptime - started
+                self.stopMeasuring()
+                let after = try self.scrollPosition(in: app)
+                let peak = try XCTUnwrap(Int(app.staticTexts["library-peak-cells"].label))
+                let landed = try self.focusedTitleAfterHold(in: app)
+                let rows = landed / 6 - start / 6
+                let counts = try self.libraryCounts(in: app, total: total)
+                print("BROWSE_HOLD \(counts) rows=\(rows) end=\(landed) peakCells=\(peak) offset=\(before.offset)->\(after.offset) seconds=\(elapsed)")
+                XCTAssertGreaterThanOrEqual(rows, 18)
+                XCTAssertGreaterThan(after.offset - before.offset, before.viewport * 3)
+                XCTAssertTrue((1..<60).contains(peak))
+                XCUIRemote.shared.press(.up)
+                XCTAssertEqual(self.focusedIndex(in: app), landed - 6)
+                XCUIRemote.shared.press(.up, forDuration: 5)
+            } catch {
+                XCTFail("Unverified Browse hold: \(error)")
+            }
+        }
+    }
+
+    private func libraryCounts(in app: XCUIApplication, total: Int) throws -> String {
+        let status = app.staticTexts["library-hold-status"].label
+        XCTAssertTrue(status.hasSuffix("total=\(total)"))
+        let loaded = try XCTUnwrap(status.split(separator: " ").first.flatMap { Int($0.dropFirst("loaded=".count)) })
+        XCTAssertGreaterThan(loaded, 0)
+        XCTAssertLessThan(loaded, 1_000, "Neither a short hold nor a deep jump should materialize a large catalog.")
+        return status
+    }
+
     func testSeeAllHeldDownTraversesReusedRows() throws {
         continueAfterFailure = false
         let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")
@@ -79,9 +137,7 @@ final class LibraryHeldScrollTests: XCTestCase {
         let first = app.cells.matching(NSPredicate(format: "label == 'Library item 000' AND hasFocus == true")).firstMatch
         XCTAssertTrue(first.waitForExistence(timeout: 15), app.debugDescription)
         XCUIRemote.shared.press(.down, forDuration: 4)
-        let index = app.otherElements["List index"].firstMatch
-        if index.exists && index.hasFocus { XCUIRemote.shared.press(.left) }
-        let landed = try XCTUnwrap(focusedIndex(in: app), app.debugDescription)
+        let landed = try focusedTitleAfterHold(in: app)
         XCTAssertGreaterThanOrEqual(landed, 10 * 7, "One hold must cross at least ten seven-card rows.")
         XCUIRemote.shared.press(.up)
         XCTAssertEqual(focusedIndex(in: app), landed - 7, "Reversing direction must move one row without a second press.")
@@ -299,15 +355,21 @@ final class LibraryHeldScrollTests: XCTestCase {
         try checkLetterRail(customFocus: false)
     }
 
+    func testNativeHoldAfterQuarterMillionTitleJump() throws {
+        try checkLetterRail(customFocus: false, large: true)
+    }
+
     func testCustomLetterRailJumpsAndTracksScrolling() throws {
         try checkLetterRail(customFocus: true)
     }
 
-    private func checkLetterRail(customFocus: Bool) throws {
+    private func checkLetterRail(customFocus: Bool, large: Bool = false) throws {
         continueAfterFailure = false
+        let midpoint = large ? 250_000 : 250
         let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")
         app.launchArguments = ["--library-held-scroll-fixture", "--library-interaction-fixture"]
         if customFocus { app.launchArguments.append("--library-mode-custom-focus-fixture") }
+        if large { app.launchArguments.append("--large-library") }
         app.launch()
         defer { app.terminate() }
         XCTAssertTrue(app.buttons["library-content-mode-recommended"].waitForExistence(timeout: 15))
@@ -326,11 +388,11 @@ final class LibraryHeldScrollTests: XCTestCase {
         if a.hasFocus { XCUIRemote.shared.press(.down) }
         XCTAssertTrue(m.hasFocus, app.debugDescription)
         let firstM = app.descendants(matching: .any)
-            .matching(NSPredicate(format: "label BEGINSWITH 'M: Library item 250'")).firstMatch
+            .matching(NSPredicate(format: "label BEGINSWITH %@", "M: Library item \(midpoint)")).firstMatch
         XCTAssertTrue(firstM.waitForExistence(timeout: 8), app.debugDescription)
         XCUIRemote.shared.press(.left)
         let selected = try XCTUnwrap(focusedIndex(in: app), app.debugDescription)
-        XCTAssertTrue((250..<268).contains(selected), "Leaving M should focus a visible title near the jump.")
+        XCTAssertTrue((midpoint..<(midpoint + 18)).contains(selected), "Leaving M should focus a visible title near the jump.")
         XCUIRemote.shared.press(.select)
         let detail = app.staticTexts["library-detail-identity"]
         XCTAssertTrue(detail.waitForExistence(timeout: 5))
@@ -344,6 +406,20 @@ final class LibraryHeldScrollTests: XCTestCase {
         XCTAssertTrue(m.wait(for: \.isSelected, toEqual: true, timeout: 5), app.debugDescription)
         for _ in 0..<9 { XCUIRemote.shared.press(.up) }
         XCTAssertTrue(a.wait(for: \.isSelected, toEqual: true, timeout: 5), app.debugDescription)
+        if large {
+            let before = try XCTUnwrap(focusedIndex(in: app))
+            let start = try scrollPosition(in: app)
+            XCUIRemote.shared.press(.down, forDuration: 4)
+            let after = try focusedTitleAfterHold(in: app)
+            let end = try scrollPosition(in: app)
+            XCTAssertGreaterThanOrEqual(after - before, 18 * 6)
+            XCTAssertGreaterThan(end.offset - start.offset, start.viewport * 3)
+            XCTAssertTrue(m.wait(for: \.isSelected, toEqual: true, timeout: 5))
+            let status = try libraryCounts(in: app, total: 500_000)
+            print("BROWSE_DEEP_HOLD \(status) start=\(before) end=\(after) offset=\(start.offset)->\(end.offset)")
+            XCUIRemote.shared.press(.up)
+            XCTAssertEqual(focusedIndex(in: app), after - 6)
+        }
     }
 
     private func selectMode(_ mode: String, in app: XCUIApplication) throws {
@@ -538,19 +614,7 @@ final class LibraryHeldScrollTests: XCTestCase {
         XCTAssertLessThan(peakCells, 60, "The library must recycle cells rather than retain its full wall.")
         XCTAssertGreaterThan(after.offset - before.offset, after.viewport * 3,
                              "Holding Down must continue past the initial native cards.")
-        let nativeIndex = app.otherElements["List index"].firstMatch
-        XCTAssertTrue(focusedIndex(in: app) != nil || (nativeIndex.exists && nativeIndex.hasFocus),
-                      "The grid or the native fast-scroll index must still own focus.")
-        if nativeIndex.exists && nativeIndex.hasFocus {
-            XCUIRemote.shared.press(.left)
-        }
-        let returned = XCTNSPredicateExpectation(
-            predicate: NSPredicate { _, _ in self.focusedIndex(in: app) != nil },
-            object: nil
-        )
-        XCTAssertEqual(XCTWaiter.wait(for: [returned], timeout: 4), .completed,
-                       "Leaving fast scroll must restore a real card. \(app.debugDescription)")
-        let selectedIndex = try XCTUnwrap(focusedIndex(in: app))
+        let selectedIndex = try focusedTitleAfterHold(in: app)
         XCUIRemote.shared.press(.select)
         XCTAssertEqual(
             app.staticTexts["library-hold-selection"].label,
@@ -561,6 +625,19 @@ final class LibraryHeldScrollTests: XCTestCase {
         screenshot.lifetime = .keepAlways
         add(screenshot)
         print("LIBRARY_HOLD borderless=\(borderless) preloaded=\(preloaded) offset=\(before.offset)->\(after.offset) \(status.label)")
+    }
+
+    private func focusedTitleAfterHold(in app: XCUIApplication) throws -> Int {
+        let index = app.otherElements["List index"].firstMatch
+        if index.exists && index.hasFocus {
+            XCUIRemote.shared.press(.left)
+            let returned = XCTNSPredicateExpectation(
+                predicate: NSPredicate { _, _ in self.focusedIndex(in: app) != nil }, object: nil
+            )
+            XCTAssertEqual(XCTWaiter.wait(for: [returned], timeout: 4), .completed,
+                           "Leaving fast scroll must restore a real card. \(app.debugDescription)")
+        }
+        return try XCTUnwrap(focusedIndex(in: app), app.debugDescription)
     }
 
     private func scrollPosition(in app: XCUIApplication) throws -> (offset: Double, viewport: Double) {

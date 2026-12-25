@@ -31,7 +31,7 @@ if [[ ! "$REPEATS" =~ ^[1-3]$ ]]; then
 fi
 if [[ $# -ne 1 || ( "$MODE" != "--build-runner" && "$MODE" != "--build-grid-fixture" && "$MODE" != "--check-grid" && "$MODE" != "--measure-grid" && "$MODE" != "--wake" && "$MODE" != "--run" && "$MODE" != "--run-hero-off" && "$MODE" != "--run-vertical-only" && "$MODE" != "--run-horizontal-only" && "$MODE" != "--sweep-down" && "$MODE" != "--sweep-up" && "$MODE" != "--measure-right" && "$MODE" != "--measure-left" && "$MODE" != "--measure-down" && "$MODE" != "--measure-up" && "$MODE" != "--measure-hero-down" && "$MODE" != "--measure-hero-up" && "$MODE" != "--run-vertical-roundtrip" && "$MODE" != "--observe-home" && "$MODE" != "--measure-vertical-burst" && "$MODE" != "--run-showcase-mixed" && "$MODE" != "--measure-multirow-up" && "$MODE" != "--run-pinned-navigation" ) ]]; then
   echo "Usage: bash tools/run-physical-home-rows-first.sh --build-runner"
-  echo "Isolated FocusHost: --build-grid-fixture, verify and install it, then --check-grid or --measure-grid with PLOZZ_GRID_ARM=control|swiftui|native."
+  echo "Isolated FocusHost: --build-grid-fixture, verify and install it, then --check-grid or --measure-grid with PLOZZ_GRID_ARM=control|swiftui|native|hold500|hold500k."
   echo "For an approved wake only: PLOZZ_APPROVED_WAKE_DEVICE=$DEVICE bash tools/run-physical-home-rows-first.sh --wake"
   echo "Then: PLOZZ_HOME_ROWS_FIRST=$DEVICE PLOZZ_HOME_RELEASE_APP_INSTALLED=1 bash tools/run-physical-home-rows-first.sh --run-hero-off"
   echo "--run is also a hero-off alias."
@@ -197,18 +197,19 @@ if [[ "$MODE" == "--measure-grid" || "$MODE" == "--check-grid" ]]; then
   fi
   SELECTOR=PlozzHomeRemoteTests/LibraryHeldScrollTests
   if [[ "$MODE" == "--measure-grid" ]]; then
-    if [[ ! "${PLOZZ_GRID_ARM:-}" =~ ^(control|swiftui|native)$ ]]; then
-      echo "Specify PLOZZ_GRID_ARM=control|swiftui|native." >&2
-      exit 2
-    fi
+    case "${PLOZZ_GRID_ARM:-}" in
+      control|swiftui|native) GRID_TESTS=("-only-testing:$SELECTOR/testSeeAllGridHitches") ;;
+      hold500|hold500k) GRID_TESTS=("-only-testing:$SELECTOR/testPagedLibraryHeldDownHitches") ;;
+      *) echo "Specify PLOZZ_GRID_ARM=control|swiftui|native|hold500|hold500k." >&2; exit 2 ;;
+    esac
     export TEST_RUNNER_PLOZZ_GRID_ARM="$PLOZZ_GRID_ARM"
     if [[ "$PLOZZ_GRID_ARM" == control ]]; then EXPECT_HITCHES=1; fi
-    GRID_TESTS=("-only-testing:$SELECTOR/testSeeAllGridHitches")
   else
     GRID_TESTS=(
       "-only-testing:$SELECTOR/testSeeAllRapidDownKeepsMovingThroughReusedCells"
       "-only-testing:$SELECTOR/testSeeAllHeldDownTraversesReusedRows"
       "-only-testing:$SELECTOR/testNativeLetterRailJumpsAndTracksScrolling"
+      "-only-testing:$SELECTOR/testNativeHoldAfterQuarterMillionTitleJump"
       "-only-testing:$SELECTOR/testCustomLetterRailJumpsAndTracksScrolling"
       "-only-testing:$SELECTOR/testNativeContextMenuNavigationRestoresTheSameScrolledCell"
       "-only-testing:$SELECTOR/testNativeHoldKeepsScrollingWhileTheNextMetadataPagesArePending"
