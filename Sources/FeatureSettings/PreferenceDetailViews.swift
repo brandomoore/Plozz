@@ -470,7 +470,7 @@ private struct DetailHeaderRatingsSettingsForm: View {
                     "detail-ratings", fallbackFor: model.settings.showsHeaderRatings ? [] : ["detail-rating-count"]
                 )
             if model.settings.showsHeaderRatings {
-                RatingSourcesLink(settings: $model.settings).settingsSearchAnchor("detail-rating-count")
+                RatingSourcesLink(settings: $model.settings, detail: true).settingsSearchAnchor("detail-rating-count")
             }
         }
     }

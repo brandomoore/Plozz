@@ -62,6 +62,7 @@ extension MacLibrary {
     func refreshUpcoming(force: Bool = false) async {
         let scope = releaseScope
         let accounts = releaseAccounts
+        let historyAccounts = serverFeedAccounts
         let requests = hero.allowsDiscovery ? releaseRequests : nil
         let language = (viewer.appLanguage.locale ?? .current).identifier
         let region = Locale.current.region?.identifier
@@ -89,7 +90,7 @@ extension MacLibrary {
             }
             guard await current() else { throw CancellationError() }
             var result = try await UpcomingFeedLoader.load(
-                accounts: accounts, watchlist: saved, regionCode: region,
+                accounts: historyAccounts, watchlist: saved, regionCode: region,
                 interval: UpcomingFeedLoader.window(),
                 requestedTitles: {
                     guard let requests else { return [] }
@@ -280,9 +281,6 @@ struct MacUpcomingLink: View {
         }
         .modifier(MacBrowseCardInteraction())
         .contextMenu {
-            MacTitleMenuAction(item: release.item) {
-                library.active && library.upcoming.scopeKey == library.releaseScope
-            }
             Button("Hide title", systemImage: "eye.slash") {
                 guard library.active, library.upcoming.scopeKey == library.releaseScope else { return }
                 library.upcoming.hide(release)

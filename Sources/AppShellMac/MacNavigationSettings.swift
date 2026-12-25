@@ -2,7 +2,6 @@
 import CoreModels
 import SharedRendering
 import SwiftUI
-import UniformTypeIdentifiers
 
 extension MacLibrary {
     var navigationLibraries: [AggregatedLibrary] {
@@ -33,6 +32,8 @@ struct MacNavigationPlan {
         let title: Text
         let symbol: String
         let rows: [Row]
+        var showsHeader: Bool { id == NavigationLibraryLayout.liveTVKey && rows.count > 1 }
+        var tableRowCount: Int { rows.count + (showsHeader ? 1 : 0) }
     }
 
     let navigation: NavigationStyleSettingsModel
@@ -79,8 +80,9 @@ struct MacNavigationPlan {
             Row(id: .library(entry.accountID, entry.library.id), title: title,
                 source: showLibrarySource ? "\(entry.serverName) · \(entry.accountName)" : nil)
         }
-        add(Key.musicKey, Text("Music"), "music.note", music.map {
-            row($0, title: $0.library.displayName)
+        let musicTitle = music.count == 1 ? music[0].library.displayName : Text("Music")
+        add(Key.musicKey, musicTitle, "music.note", music.map {
+            row($0, title: music.count > 1 ? $0.library.displayName : nil)
         })
         if video.count > 1 {
             add(Key.allLibrariesKey, Text(AllLibrariesBrowse.title), "square.stack.3d.up", [.init(id: .allLibraries)])
@@ -89,7 +91,7 @@ struct MacNavigationPlan {
             add(entry.key, entry.library.displayName, entry.library.navigationSymbolName, [row(entry)])
         }
 
-        // Keep the Mac's existing Watchlist, Live TV and trailing Music section.
+        // Keep the Mac's existing Watchlist, Live TV and trailing music libraries.
         // Library shortcuts opt in just like iPad; Settings stays in the footer.
         var keys = NavigationDestinationDefaults.iOS(visibleLibraries: video).filter { items[$0] != nil }
         if !music.isEmpty { keys.append(Key.musicKey) }
@@ -144,21 +146,14 @@ struct MacNavigationPlan {
         navigation.applyLibrarySections(next, available: available, automaticallyHiddenKeys: automaticallyHidden)
     }
 
-    func move(_ drag: MacNavigationDrag, to target: String, editor: UUID) -> Bool {
-        guard drag.editor == editor, drag.key != target,
-              let from = sections.enabled.firstIndex(of: drag.key),
+    @discardableResult
+    func move(_ key: String, to target: String, session: MacSession, library: MacLibrary) -> Bool {
+        guard MacNavigationSettings.canEdit(session), session.library === library,
+              library.viewer.navigation === navigation, MacNavigationPlan(library: library).sections == sections,
+              key != target, let from = sections.enabled.firstIndex(of: key),
               let to = sections.enabled.firstIndex(of: target) else { return false }
         move(from: IndexSet(integer: from), to: from < to ? to + 1 : to)
         return true
-    }
-}
-
-struct MacNavigationDrag: Codable, Transferable {
-    let editor: UUID
-    let key: String
-
-    static var transferRepresentation: some TransferRepresentation {
-        CodableRepresentation(for: Self.self, contentType: .json).visibility(.ownProcess)
     }
 }
 
@@ -166,10 +161,8 @@ struct MacNavigationSettings: View {
     let session: MacSession
 
     static func canEdit(_ session: MacSession) -> Bool {
-        guard let library = session.library, library.active, session.viewer === library.viewer,
-              session.profileID == library.profileID, session.canManageProfiles,
-              session.activeProfile?.isKids == false else { return false }
-        return true
+        guard !session.switchingProfile, let library = session.library, library.active else { return false }
+        return session.viewer === library.viewer && session.activeProfile?.id == library.profileID
     }
 
     var body: some View {
@@ -192,7 +185,7 @@ private struct MacNavigationEditor: View {
     let session: MacSession
     let library: MacLibrary
     let plan: MacNavigationPlan
-    @State private var editorID = UUID()
+    @State private var reorder = MacNavigationReorder()
     @State private var renaming: MacNavigationPlan.Shortcut?
     @State private var name = ""
     @State private var resetting = false
@@ -200,14 +193,22 @@ private struct MacNavigationEditor: View {
     var body: some View {
         Group {
             MacSettingsSection(title: "Show in Sidebar", systemImage: "sidebar.left") {
-                ForEach(plan.visible) { item in
-                    row(item, enabled: true)
-                        .dropDestination(for: MacNavigationDrag.self) { items, _ in
-                            guard isCurrent, items.count == 1, let drag = items.first,
-                                  MacNavigationPlan(library: library).sections == plan.sections else { return false }
-                            return plan.move(drag, to: item.id, editor: editorID)
-                        }
+                VStack(spacing: 0) {
+                    ForEach(reorder.displayed(plan.visible)) { item in
+                        row(item, enabled: true)
+                            .padding(.vertical, 7)
+                            .opacity(reorder.lift?.key == item.id ? 0 : 1)
+                            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
+                                reorder.settingsFrames[item.id] = $0
+                            }
+                            .overlay(alignment: .bottom) {
+                                if item.id != plan.visible.last?.id && reorder.lift == nil { Divider() }
+                            }
+                    }
                 }
+                .modifier(MacNavigationLift(reorder: reorder, plan: plan) { item in
+                    row(item, enabled: true)
+                })
             }
             .macSetting("navigation-order")
             if !plan.sections.disabled.isEmpty {
@@ -265,7 +266,11 @@ private struct MacNavigationEditor: View {
                     .foregroundStyle(.secondary)
                     .frame(width: 24, height: 24)
                     .contentShape(.rect)
-                    .draggable(MacNavigationDrag(editor: editorID, key: key))
+                    .overlay {
+                        MacNavigationGrip(reorder: reorder, key: key, plan: plan) { target in
+                            plan.move(key, to: target, session: session, library: library)
+                        }
+                    }
                     .help("Drag to reorder")
                     .accessibilityHidden(true)
             }

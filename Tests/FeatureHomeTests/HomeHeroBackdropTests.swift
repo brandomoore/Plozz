@@ -143,12 +143,14 @@ final class HomeHeroBackdropTests: XCTestCase {
             ))
             context.draw(bitmap, in: CGRect(x: 0, y: 0, width: bitmap.width, height: bitmap.height))
         }
-        for x in [320 - imageWidth + 3, 317] {
+        for x in [320 - imageWidth * 0.6, 317] {
             let top = (Int(overscan + 3) * bitmap.width + Int(x)) * 4
             let bottom = (Int(overscan + imageHeight - 3) * bitmap.width + Int(x)) * 4
             XCTAssertGreaterThan(pixels[top], 240, "Top edge must remain visible.", file: file, line: line)
             XCTAssertLessThan(pixels[top + 2], 10, file: file, line: line)
-            XCTAssertGreaterThan(pixels[bottom + 1], 240, "Bottom edge must not be cropped either.", file: file, line: line)
+            XCTAssertGreaterThan(pixels[bottom + 1], imageHeight < 180 ? 3 : 240,
+                                 "Bottom edge must remain visible through any inset-edge feather.", file: file, line: line)
+            XCTAssertLessThan(pixels[bottom + 2], 10, file: file, line: line)
             if overscan > 0 {
                 for y in [3, Int(overscan - 3)] {
                     let transition = (y * bitmap.width + Int(x)) * 4

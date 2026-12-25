@@ -1,6 +1,7 @@
 #if canImport(SwiftUI)
 import CoreNetworking
 import SwiftUI
+import TrackerSettingsUI
 import CoreModels
 import CoreUI
 import FeatureHomeCore
@@ -505,6 +506,7 @@ public struct ItemDetailView: View {
             let result = await onRequest(intent.item)
             if let status = result.status {
                 requestOverride = status
+                if status == .pending { await viewModel.refreshDiscoveryStatusNow() }
             } else {
                 requestOverride = nil
                 if let message = result.confirmation {
@@ -696,9 +698,9 @@ public struct ItemDetailView: View {
             || !hasValidatedPlayableSource
         let canPlay = isPlayable(detail.item)
             && hasValidatedPlayableSource
-        let effectiveAvailability = requestOverride ?? detail.item.availability
         let requestCTA = MediaItem.heroCTA(
-            availability: effectiveAvailability,
+            availability: detail.item.availability,
+            requestOverride: requestOverride,
             downloadProgress: detail.item.downloadProgress,
             hasValidatedPlayableSource: hasValidatedPlayableSource,
             seerConnected: seerConnected,
@@ -873,6 +875,7 @@ public struct ItemDetailView: View {
                 // paints edge-to-edge using its explicit screen-width frame.
                 .modifier(DetailForegroundWidth())
             }
+            .mdbListDetailRatings(for: detail.item, spoilers: spoilerSettings)
             // `.userInitiated` rather than the default `.automatic`: automatic is
             // only a hint, and tvOS otherwise takes the topmost focusable element
             // — which on an episode page is the show breadcrumb above the title,

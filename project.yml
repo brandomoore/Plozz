@@ -1024,6 +1024,7 @@ targets:
       - path: Sources
         includes:
           - "**/TrackerConnectedStatus.swift"
+          - "**/PersonalRatingMenu.swift"
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.thatcube.Plozz.MacOffscreenTests

@@ -2615,7 +2615,6 @@ struct PlozziOSHomeHeroCarousel: View {
               item.kind == .movie || item.kind == .series else {
             return nil
         }
-        let availability = requestStatus(item) ?? item.availability
         let isSeries = item.kind == .series
         let supportsSeasonRequests = isSeries
             && appModel.seerService.hasRequestIdentity(for: item)
@@ -2629,7 +2628,8 @@ struct PlozziOSHomeHeroCarousel: View {
         }
         return PlozziOSHeroRequest(
             cta: MediaItem.heroCTA(
-                availability: availability,
+                availability: item.availability,
+                requestOverride: requestStatus(item),
                 downloadProgress: item.downloadProgress,
                 hasValidatedPlayableSource:
                     item.hasPlayableLibraryTarget(additionalSources: indexed),

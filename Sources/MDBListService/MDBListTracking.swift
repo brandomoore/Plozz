@@ -41,12 +41,13 @@ struct MDBListTrackingIDs: Codable, Hashable, Sendable {
 /// address a specific episode by ID, even when the server uses a different order.
 public struct MDBListHistoryExportTarget: Codable, Hashable, Sendable {
     let ids: MDBListTrackingIDs
+    package var hasTMDbSeries: Bool { season != nil && ids.tmdb != nil }
     let season: Int?
     let number: Int?
     let episodeIDs: MDBListTrackingIDs?
     let usesTMDbOrder: Bool
 
-    init?(item: MediaItem) {
+    package init?(item: MediaItem) {
         guard !item.isExtra, !item.isTrailer, !item.isYouTubeTrailer, !item.isPersonalVideo else { return nil }
         self.init(kind: item.kind, providers: item.providerIDs, season: item.seasonNumber,
                   number: item.episodeNumber, end: item.episodeNumberEnd, ordering: item.episodeOrdering)

@@ -2,7 +2,7 @@ import Foundation
 
 /// Reflects Seerr's request/availability coverage onto a series' scheduled episode —
 /// **reflection only**. It decides how an upcoming/missing episode should read when
-/// Seerr is configured (Requested/Processing instead of Missing) and *which* season a
+/// Seerr is configured (Requested instead of Missing) and *which* season a
 /// user could hand to the existing request control, but it never itself requests or
 /// downloads anything.
 public enum SeriesScheduleSeerReflection {

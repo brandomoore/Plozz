@@ -83,6 +83,11 @@ final class MacShares {
 final class MacLibrary {
     let account: Account
     let plexGrant: MacPlexGrant?
+    // A Plex Home viewer can use their cloud watchlist without a share on this server.
+    var hasServerGrant: Bool {
+        guard let plexGrant else { return true }
+        return plexGrant.serverToken != nil
+    }
     var resolvedAccount: ResolvedAccount {
         ResolvedAccount(account: plexGrant?.source ?? account, provider: provider,
                         plexHomeUserID: plexGrant?.user.id, credentialRevision: account.credentialRevision)
@@ -588,16 +593,18 @@ final class MacLibrary {
         return copy
     }
 
+    func permitsCatalogDetail(_ item: MediaItem) -> Bool {
+        if let universal, !item.locallyValidatedPlayableSource, item.watchlistAliasID != nil {
+            return universal.authorized && universal.universalWatchlistMembership(item)
+        }
+        return item.sourceAccountID == nil && !item.locallyValidatedPlayableSource && hero.allowsDiscovery
+            && item.watchlistAliasID == nil && [.movie, .series].contains(item.kind)
+    }
+
     func detail(for item: MediaItem) async throws -> MediaItem {
         guard authorized, item.sourceAccountID == nil || item.sourceAccountID == account.id else { throw AppError.accessRestricted }
-        if let universal, !item.locallyValidatedPlayableSource, item.watchlistAliasID != nil {
-            guard universal.authorized, universal.universalWatchlistMembership(item) else { throw AppError.accessRestricted }
-            return item
-        }
-        if item.sourceAccountID == nil, !item.locallyValidatedPlayableSource {
-            // Catalog IDs are not item IDs on the primary server.
-            guard hero.allowsDiscovery, item.watchlistAliasID == nil,
-                  [.movie, .series].contains(item.kind) else { throw AppError.accessRestricted }
+        if !item.locallyValidatedPlayableSource, item.sourceAccountID == nil || (universal != nil && item.watchlistAliasID != nil) {
+            guard permitsCatalogDetail(item) else { throw AppError.accessRestricted }
             return item
         }
         let id = await Self.watchlistCandidate(for: item, provider: provider)?.id ?? item.id
@@ -1238,9 +1245,11 @@ public final class MacSession {
         }
         next?.include(members.dropFirst(), store: store, profileID: id, localState: localState,
                       playlistDirectory: playlistDirectory, grants: grants)
-        next?.feeds.cacheDirectory = homeCacheDirectory
+        if !grants.values.contains(where: { $0.serverToken == nil }) {
+            next?.feeds.cacheDirectory = homeCacheDirectory
+        }
         if let next, let localState, !target.isKids, !grants.values.contains(where: { $0.user.isRestricted }) {
-            for owner in [next] + next.additional {
+            for owner in [next] + next.additional where owner.hasServerGrant {
                 do {
                     try owner.enableDownloads(profileID: id, store: localState) { [weak self, weak next, weak owner] in
                         guard let self, let next, let owner, self.authorizesLinks(to: next),
@@ -1409,17 +1418,39 @@ public final class MacSession {
         downloadNotifications.cancelPending()
     }
 
-    func advancePlexSwitch(_ request: MacPlexHome.Switch, challenge: Account?, pin: String) async throws -> Account? {
+    private func validatePlexSwitch(_ request: MacPlexHome.Switch) throws -> AccountStore {
+        try Task.checkCancellation()
         guard let store, plexHome.pending === request else { throw CancellationError() }
         let current = try profiles.readProfiles()
+        try validateHousehold(current)
+        let from = profiles.activeProfileID(in: current)
+        let ids = Set(request.selection.membership ?? []).subtracting(RemovedAccountsStore(defaults: defaults).removedIDs)
+        let members = try store.confirmedSyncAccounts().filter { ids.contains($0.id) }
         guard current.contains(request.selection.target),
-              profiles.activeProfileID(in: current) == request.selection.from?.id,
+              current.first(where: { $0.id == from }) == request.selection.from,
+              Set(members) == Set(request.members),
               try profiles.readActiveAccountIDs(forProfile: request.selection.target.id) == request.selection.membership,
               try profiles.householdPIN(in: current) == request.selection.parentalPIN,
               current.first?.effectiveParentalPINRevision == request.selection.parentalRevision else {
             cancelPlexSwitch()
             throw AppError.accessRestricted
         }
+        return store
+    }
+
+    func reconnectPlex(_ login: UserSession, account: Account, request: MacPlexHome.Switch) throws {
+        let store = try validatePlexSwitch(request)
+        guard request.rejectedAccount == account, request.members.contains(account),
+              !offlineMode, player == nil else { throw AppError.accessRestricted }
+        try store.replaceAuthenticatedSession(login, expected: account)
+        cloud.signedIn([account])
+        // The new credential invalidates the old activation and all of its PIN approvals.
+        retireViewer()
+        select(profile: request.selection.target.id, account: request.selection.preferredAccount)
+    }
+
+    func advancePlexSwitch(_ request: MacPlexHome.Switch, challenge: Account?, pin: String) async throws -> Account? {
+        let store = try validatePlexSwitch(request)
         if let next = try await plexHome.advance(request, store: store, challenge: challenge, pin: pin.isEmpty ? nil : pin) {
             return next
         }
@@ -2695,7 +2726,7 @@ struct MacTitleActions: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .mdbListTitleActions(service: session.switchingProfile || session.offlineMode ? nil : session.library?.activeMDBList)
+            .environment(\.mdbListService, session.switchingProfile || session.offlineMode ? nil : session.library?.activeMDBList)
             .environment(session.viewer?.detailPage)
             .environment(session.viewer?.spoilers)
     }
@@ -3085,6 +3116,7 @@ struct MacPINField: View {
     @Binding var pin: String
     let variableLength: Bool
     @FocusState private var focused: Bool
+    @Environment(\.labelsVisibility) private var labelsVisibility
     @Environment(\.themePalette) private var palette
 
     init(_ label: LocalizedStringResource, pin: Binding<String>, variableLength: Bool = false) {
@@ -3097,7 +3129,9 @@ struct MacPINField: View {
         let count = variableLength ? max(ProfileLock.pinLength, pin.count) : ProfileLock.pinLength
         let segmented = count <= 8
         VStack(spacing: 6) {
-            Text(label).font(.subheadline).foregroundStyle(.secondary).accessibilityHidden(true)
+            if labelsVisibility != .hidden {
+                Text(label).font(.subheadline).foregroundStyle(.secondary).accessibilityHidden(true)
+            }
             // One native secure editor keeps paste, deletion, tab order and VoiceOver intact.
             SecureField(text: $pin, prompt: Text(verbatim: "")) { Text(label) }
                 .labelsHidden()

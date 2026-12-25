@@ -2380,16 +2380,18 @@ private struct PlozziOSDetailRatingSources: View {
 
 private struct PlozziOSDetailRatingPriorityView: View {
     @Bindable var model: DetailPageSettingsModel
+    @Environment(\.mdbListService) private var mdbList
     @State private var measuredListHeight: CGFloat?
     @Environment(\.themePalette) private var palette
 
     var body: some View {
-        let sources = model.settings.orderedSources.filter { $0 != .provider }
+        let sample = RatingAvailability().includingOnline(mdbList?.detailRatingProviders ?? [:])
+        let sources = sample.providers(for: .anime, settings: model.settings)
         SettingsPageScroll {
             VStack(alignment: .leading, spacing: 8) {
                 List {
                     ForEach(sources, id: \.self) { source in
-                        RatingSourceName(source: source)
+                        RatingSourceName(source: source.source, name: sample.names[source])
                             .listRowSeparator(.hidden, edges: source == sources.last ? .bottom : [])
                             .listRowSeparatorTint(palette.separator)
                             .listRowInsets(EdgeInsets(
@@ -2400,7 +2402,7 @@ private struct PlozziOSDetailRatingPriorityView: View {
                     .onMove { offsets, destination in
                         var order = sources
                         order.move(fromOffsets: offsets, toOffset: destination)
-                        model.settings.ratingSourceOrder = order + [.provider]
+                        model.settings.setProviderOrder(order)
                     }
                 }
                 .listStyle(.plain)

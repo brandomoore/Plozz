@@ -412,6 +412,7 @@ private struct PlozziOSSearchPage: View {
             .padding(.top, fieldBarHeight)
         case let .loaded(sections):
             PlozziOSSearchResults(sections: sections, selection: selection, headerHeight: fieldBarHeight,
+                                  musicAccounts: Self.musicContext(appModel, audience: audience)?.accounts ?? [],
                                   recordItem: { record(.item($0)) }, openPerson: open, openMusic: openMusic) { scope in
                 selection = scope
                 isSearchFocused = false
@@ -453,6 +454,7 @@ struct PlozziOSSearchResults: View {
     let sections: [SearchSection]
     let selection: SearchSection.Kind
     let headerHeight: CGFloat
+    let musicAccounts: [ResolvedAccount]
     let recordItem: (MediaItem) -> Void
     let openPerson: (SearchPerson) -> Void
     let openMusic: (MusicSearchHit) -> Void
@@ -480,7 +482,7 @@ struct PlozziOSSearchResults: View {
                         Section {
                             rows(items[group.itemRange], outside: outside, more: !group.people.isEmpty)
                             ForEach(group.music) { hit in
-                                MusicSearchResultView(hit: hit) { openMusic(hit) }
+                                MusicSearchResultView(hit: hit, accounts: musicAccounts) { openMusic(hit) }
                             }
                             ForEach(group.people) { hit in
                                 PlozziOSSearchPersonRow(hit: hit, listStyle: peopleList,
@@ -705,7 +707,9 @@ private struct PlozziOSSearchResultRow: View {
         if let libraryMark {
             switch libraryMark {
             case .requestable, .requested:
-                let status = libraryMark == .requested ? Text("Requested") : Text("Available to request")
+                let status = libraryMark == .requested
+                    ? Text(item.heroCTA(seerConnected: seerConnected).requestStatusTitle)
+                    : Text("Available to request")
                 return line.accessibilityLabel(Self.join(line, status))
             case .notInLibrary:
                 return Self.join(line, Text(libraryMark.accessibilityLabel))

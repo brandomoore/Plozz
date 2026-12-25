@@ -371,7 +371,8 @@ struct HomeHeroView: View {
     /// availability override so the pill reflects a just-sent request instantly.
     private func heroCTA(for item: MediaItem) -> HeroCTA {
         MediaItem.heroCTA(
-            availability: requestOverrides[item.id] ?? item.availability,
+            availability: item.availability,
+            requestOverride: requestOverrides[item.id],
             downloadProgress: item.downloadProgress,
             hasValidatedPlayableSource: item.hasPlayableLibraryTarget(),
             seerConnected: seerConnected && canRequestDiscoveryItem(item),
@@ -390,7 +391,7 @@ struct HomeHeroView: View {
         switch heroCTA(for: item) {
         case .play: return .play
         case .request: return .request
-        case .downloading, .requested, .awaitingRelease: return .downloadStatus
+        case .downloading, .requested, .awaitingApproval, .awaitingRelease: return .downloadStatus
         case .unavailable: return nil
         }
     }

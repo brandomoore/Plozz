@@ -341,6 +341,25 @@ final class MusicNowPlayingOwnershipTests: XCTestCase {
         XCTAssertEqual(same.state.value?.playlists.map(\.id), ["mine"])
     }
 
+    #if os(tvOS) || os(iOS)
+    func testSearchAlbumRestoresOnlyItsOwnLibraryArtworkForDisplay() throws {
+        let owner = MusicTestProvider().resolved()
+        let other = MusicTestProvider(userID: "other")
+        let accounts = [ResolvedAccount(account: Account(id: "other", from: other.session), provider: other), owner]
+        let resource = try XCTUnwrap(URL(string: "https://music.example/cover"))
+        func cover(_ url: URL, account: String) -> URL? {
+            let hit = MusicSearchHit.album(.init(id: "album", title: "Dawn", artworkURL: url, sourceAccountID: account))
+            let card = MusicSearchResultView(hit: hit, accounts: accounts) {}
+            guard case .album(let album) = card.hit else { XCTFail("Expected album"); return nil }
+            return album.artworkURL
+        }
+        XCTAssertEqual(cover(resource, account: "account"), resource.appendingPathComponent("user"))
+        XCTAssertNil(cover(resource, account: "removed"))
+        let publicCover = try XCTUnwrap(URL(string: "https://art.example/cover"))
+        XCTAssertEqual(cover(publicCover, account: "account"), publicCover)
+    }
+    #endif
+
     func testSearchOpensDetailsOrQueuesOnlyAnAuthorizedSong() {
         let context = MusicContext(accounts: [MusicTestProvider().resolved()])
         let controller = AudioPlaybackController(nowPlayingPublisher: MusicPublisherSpy())
@@ -560,6 +579,10 @@ final class MusicNowPlayingOwnershipTests: XCTestCase {
         func playbackInfo(for itemID: String) async throws -> PlaybackRequest { throw AppError.notFound }
         func reportPlayback(_ progress: PlaybackProgress, event: PlaybackEvent) async throws {}
         func imageURL(itemID: String, kind: ImageKind, maxWidth: Int?) -> URL? { nil }
+        func ownsPersistedImageURL(_ url: URL) -> Bool { url.host == "music.example" && url.path == "/cover" }
+        func reauthenticatedImageURL(_ url: URL, maxWidth: Int?) -> URL? {
+            ownsPersistedImageURL(url) ? url.appendingPathComponent(session.userID) : nil
+        }
     }
 }
 

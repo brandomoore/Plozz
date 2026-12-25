@@ -3,6 +3,21 @@ import XCTest
 @testable import FeatureHomeCore
 
 final class SeriesDetailHeaderTests: XCTestCase {
+    func testEpisodeScoresFillGapsWithoutBorrowingTheShowOrReplacingServerScores() {
+        let root = HeroPresentation(item: series(), artworkStyle: .landscape, surface: .detail)
+        var item = child()
+        item.ratings = []
+        let empty = HeroPresentation(item: item, artworkStyle: .landscape, surface: .detail)
+        XCTAssertTrue(HeroContentPolicy.ratings(focused: empty, root: root).isEmpty)
+        let server = ExternalRating(source: .imdb, value: 8, scale: .outOfTen)
+        let extra = ExternalRating(source: .tmdb, value: 7.1, scale: .outOfTen)
+        item.ratings = [server]
+        let episode = HeroPresentation(item: item, artworkStyle: .landscape, surface: .detail)
+        XCTAssertEqual(HeroContentPolicy.ratings(focused: episode, root: root, supplemental: [
+            extra, ExternalRating(source: .imdb, value: 5, scale: .outOfTen)
+        ]), [server, extra])
+    }
+
     func testSeriesSubjectDoesNotFollowEpisodeSeasonOrResumeSelection() {
         let show = series()
         for kind in [MediaItemKind.episode, .season, .series] {

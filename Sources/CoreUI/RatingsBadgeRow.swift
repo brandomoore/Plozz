@@ -103,7 +103,7 @@ public struct FamilyGuidanceAgeBadge: View {
 
 /// A single source's rating: a compact branded icon (a filled star for
 /// user/community scores, the IMDb / TMDB logo chips, a tomato/popcorn for
-/// Rotten Tomatoes, or the Metacritic logo) beside the formatted score.
+/// Rotten Tomatoes, or the Metacritic and MDBList logos) beside the formatted score.
 /// The score itself is rendered in one neutral, uniform-weight style so the row
 /// reads as a single line of facts; only the icons carry brand colour.
 public struct RatingBadge: View {
@@ -231,14 +231,17 @@ struct RatingValue: View {
     var body: some View {
         VStack(spacing: 4) {
             HStack(spacing: valueSpacing) {
-                RatingSourceIcon(rating: rating, size: iconSize)
-                    .frame(height: iconRowHeight)
+                if rating.source != .provider || rating.usesMDBListLogo || rating.providerDisplay?.order != nil {
+                    RatingSourceIcon(rating: rating, size: iconSize)
+                        .frame(height: iconRowHeight)
+                }
                 Text(rating.displayValue)
                     .font(valueFont)
                     .plozzForeground(.primary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
             }
+            .frame(minHeight: iconRowHeight)
             subtitle
                 .frame(height: subtitleHeight)
         }

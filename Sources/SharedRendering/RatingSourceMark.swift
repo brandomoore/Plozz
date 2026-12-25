@@ -2,6 +2,12 @@
 import CoreModels
 import SwiftUI
 
+public extension EnvironmentValues {
+    @Entry var personalRatingMenu: PersonalRatingMenu? = nil
+    @Entry var supplementalRatings: [ExternalRating] = []
+    @Entry var detailInformationRatings: [ExternalRating]? = nil
+}
+
 package enum RatingSourceMetrics {
     package static let regularSize: CGFloat = 20
     package static let iconToValue: CGFloat = 4
@@ -209,6 +215,17 @@ package struct UnavailableRatingSourcesLabel: View {
     }
 }
 
+package extension ExternalRating {
+    var usesMDBListLogo: Bool {
+        source == .provider && providerDisplay?.sourceID == "mdblist"
+    }
+
+    var ratingMarkText: String? {
+        guard !usesMDBListLogo, source != .tmdb, source != .letterboxd, source != .metacritic else { return nil }
+        return providerDisplay?.name
+    }
+}
+
 #if os(macOS)
 package struct MacHeroScore: View {
     let score: ExternalRating
@@ -265,9 +282,10 @@ package struct RatingSourceMark<Critic: View>: View {
 
     @ViewBuilder
     private var mark: some View {
-        if let display = rating.providerDisplay, rating.source != .tmdb,
-           rating.source != .letterboxd, rating.source != .metacritic {
-            Text(verbatim: display.name)
+        if rating.usesMDBListLogo {
+            ratingArtwork("MDBListLogo", aspect: 1)
+        } else if let name = rating.ratingMarkText {
+            Text(verbatim: name)
                 .font(.system(size: size * 0.65, weight: .semibold))
                 .lineLimit(1)
                 .minimumScaleFactor(0.5)

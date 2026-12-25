@@ -4,40 +4,6 @@ import MediaDownloads
 import SharedRendering
 import SwiftUI
 
-extension MacSession {
-    func titleAction(for item: MediaItem, provider: (any MediaTitleActionProviding)?) -> MediaTitleAction? {
-        guard let provider, let root = library, root.active, viewer === root.viewer,
-              !switchingProfile, !offlineMode, let action = provider.action(for: item) else { return nil }
-        if let id = item.sourceAccountID {
-            guard root.source(id)?.active == true,
-                  root.discoveryScope.allows(accountID: id, libraryID: item.libraryID) else { return nil }
-        }
-        return MediaTitleAction(scope: action.scope, title: action.title, symbol: action.symbol) { [weak self, weak root] in
-            guard let self, let root, !switchingProfile, !offlineMode, authorizesLinks(to: root) else { return }
-            if let id = item.sourceAccountID {
-                guard root.source(id)?.authorized == true,
-                      root.discoveryScope.allows(accountID: id, libraryID: item.libraryID) else { return }
-            }
-            action.perform()
-        }
-    }
-}
-
-struct MacTitleMenuAction: View {
-    let item: MediaItem
-    var isCurrent: @MainActor () -> Bool = { true }
-    @Environment(MacSession.self) private var session
-    @Environment(\.mediaTitleActions) private var titleActions
-
-    var body: some View {
-        if isCurrent(), let action = session.titleAction(for: item, provider: titleActions) {
-            Button { if isCurrent() { action.perform() } } label: {
-                Label(action.title, systemImage: action.symbol)
-            }
-        }
-    }
-}
-
 struct MacProviderActions: View {
     let item: MediaItem
     var context: MediaItemActionContext = .none
@@ -45,7 +11,6 @@ struct MacProviderActions: View {
     @Environment(MacSession.self) private var session
 
     var body: some View {
-        MacTitleMenuAction(item: item, isCurrent: isCurrent)
         if let root = session.library,
            let target = MacProviderActionTarget(item: item, root: root, session: session, context: context, isCurrent: isCurrent) {
             ForEach(target.actions) { action in
