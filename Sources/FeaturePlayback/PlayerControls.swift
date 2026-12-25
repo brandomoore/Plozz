@@ -984,19 +984,7 @@ struct PlayerControls: View {
     }
 
     private var scrubberRow: some View {
-        VStack(spacing: 8) {
-            ScrubBar(
-                model: model,
-                palette: palette,
-                leadingInset: 60,
-                trailingInset: 60
-            )
-                .frame(height: 44)
-                .frame(maxWidth: .infinity)
-            PlayerTimelineTimes(model: model)
-                .frame(height: 30)
-                .frame(maxWidth: .infinity)
-        }
+        PlayerTimeline(model: model, palette: palette, leadingInset: 60, trailingInset: 60)
     }
 
     // MARK: Control rows
