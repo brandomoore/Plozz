@@ -149,7 +149,7 @@ final class SeasonRequestStateTests: XCTestCase {
         let season = MediaSeasonRequestState(
             number: 7, title: "Season 7", status: .unknown, requestStatus: .processing
         )
-        XCTAssertEqual(season.statusTitle, "Processing")
+        XCTAssertEqual(season.statusTitle, "Requested")
         XCTAssertTrue(season.isInFlight)
         XCTAssertFalse(season.isRequestable)
     }

@@ -44,7 +44,7 @@ final class SeasonRequestPresentationTests: XCTestCase {
             XCTAssertTrue(requested.isAwaitingRelease(now: releaseDay.addingTimeInterval(-1), calendar: calendar))
             for now in [releaseDay, releaseDay.addingTimeInterval(86_400)] {
                 XCTAssertFalse(requested.isAwaitingRelease(now: now, calendar: calendar))
-                XCTAssertEqual(english(requested.statusTitle(now: now, calendar: calendar)), "Processing")
+                XCTAssertEqual(english(requested.statusTitle(now: now, calendar: calendar)), "Requested")
             }
         }
         XCTAssertFalse(season(1, .processing).isAwaitingRelease())
@@ -85,10 +85,10 @@ final class SeasonRequestPresentationTests: XCTestCase {
         }
         XCTAssertEqual(english(SeasonRequestPresentation(
             availability: .init(status: .processing, downloadProgress: 0.25, seasons: [base]), now: now
-        ).title), "S1 Processing")
+        ).title), "S1 Requested")
         XCTAssertEqual(english(SeasonRequestPresentation(
             availability: .init(status: .processing, hasDownloadActivity: true, seasons: [base]), now: now
-        ).title), "S1 Processing")
+        ).title), "S1 Requested")
     }
 
     func testMixedReleaseWaitCountsDoNotCallEverySeasonUnreleased() throws {
@@ -100,12 +100,12 @@ final class SeasonRequestPresentationTests: XCTestCase {
         let mixed = [season(1, .processing), season(2, .pending), future]
         let presentation = SeasonRequestPresentation(availability: availability(mixed), now: now)
         XCTAssertEqual(english(presentation.title), "3 Seasons Requested")
-        XCTAssertEqual(presentation.detail.map(english), "1 Requested, 1 Processing · 1 Unreleased")
+        XCTAssertEqual(presentation.detail.map(english), "2 Requested · 1 Unreleased")
         let failure = SeasonRequestPresentation(
             availability: availability(mixed + [season(4, .pending, failed: true)]), now: now
         )
         XCTAssertEqual(english(failure.title), "S4 Request Failed")
-        XCTAssertEqual(failure.detail.map(english), "1 Requested, 1 Processing, 1 Failed · 1 Unreleased")
+        XCTAssertEqual(failure.detail.map(english), "2 Requested, 1 Failed · 1 Unreleased")
     }
 
     func testDuplicateAndOptimisticSeasonStatesPreserveReleaseEvidence() throws {
@@ -129,15 +129,15 @@ final class SeasonRequestPresentationTests: XCTestCase {
     func testPendingLabelsCoverOneArbitraryAndAllSeasons() {
         XCTAssertEqual(
             english(presentation(pending: [1], total: 20).title),
-            "S1 Requested"
+            "S1 Requested · Awaiting Approval"
         )
         XCTAssertEqual(
             english(presentation(pending: [2, 7, 14], total: 20).title),
-            "3 Seasons Requested"
+            "3 Seasons Requested · Awaiting Approval"
         )
         XCTAssertEqual(
             english(presentation(pending: Array(1...20), total: 20).title),
-            "20 Seasons Requested"
+            "20 Seasons Requested · Awaiting Approval"
         )
     }
 
@@ -156,12 +156,12 @@ final class SeasonRequestPresentationTests: XCTestCase {
         )
         let presentation = SeasonRequestPresentation(availability: availability)
 
-        XCTAssertEqual(english(presentation.title), "S7 Requested")
+        XCTAssertEqual(english(presentation.title), "S7 Requested · Awaiting Approval")
         XCTAssertEqual(english(presentation.requestAllTitle), "Request All Missing (1)")
         XCTAssertEqual(availability.requestableSeasonNumbers, [2])
     }
 
-    func testProcessingIsTruthfulWithoutDownloadLanguage() {
+    func testApprovedAndMixedRequestsDoNotImplyEverySeasonNeedsApproval() {
         let one = SeasonRequestPresentation(
             availability: availability([season(7, .processing)])
         )
@@ -169,10 +169,16 @@ final class SeasonRequestPresentationTests: XCTestCase {
             availability: availability([season(2, .processing), season(14, .processing)])
         )
 
-        XCTAssertEqual(english(one.title), "S7 Processing")
-        XCTAssertEqual(english(many.title), "2 Seasons Processing")
-        XCTAssertEqual(one.systemImage, "arrow.triangle.2.circlepath")
-        XCTAssertFalse(english(one.title).localizedCaseInsensitiveContains("download"))
+        let mixed = SeasonRequestPresentation(
+            availability: availability([season(2, .pending), season(14, .processing)])
+        )
+        XCTAssertEqual(english(one.title), "S7 Requested")
+        XCTAssertEqual(one.systemImage, "clock")
+        for summary in [many, mixed] {
+            XCTAssertEqual(english(summary.title), "2 Seasons Requested")
+            XCTAssertEqual(summary.systemImage, "clock")
+            XCTAssertNil(summary.detail)
+        }
     }
 
     func testPartialAvailabilityCanRetainActiveRequestWorkflow() {
@@ -188,8 +194,9 @@ final class SeasonRequestPresentationTests: XCTestCase {
 
         XCTAssertTrue(partial.isInFlight)
         XCTAssertFalse(partial.isRequestable)
-        XCTAssertEqual(english(partial.statusTitle), "Partially Available · Processing")
-        XCTAssertEqual(english(presentation.title), "S7 Processing")
+        XCTAssertEqual(english(partial.statusTitle), "Partially Available · Requested")
+        XCTAssertEqual(partial.statusSystemImage, "clock")
+        XCTAssertEqual(english(presentation.title), "S7 Requested")
         XCTAssertTrue(presentation.hasActiveRequests)
     }
 
@@ -208,7 +215,7 @@ final class SeasonRequestPresentationTests: XCTestCase {
         XCTAssertEqual(mixed.systemImage, "exclamationmark.triangle.fill")
         XCTAssertEqual(
             mixed.detail.map { english($0) },
-            "1 Requested, 1 Processing, 1 Failed"
+            "2 Requested, 1 Failed"
         )
     }
 
@@ -278,8 +285,8 @@ final class SeasonRequestPresentationTests: XCTestCase {
 
     func testPerSeasonStatusPresentation() {
         let cases: [(MediaSeasonRequestState, String, String)] = [
-            (season(1, .pending), "Requested", "clock"),
-            (season(2, .processing), "Processing", "arrow.triangle.2.circlepath"),
+            (season(1, .pending), "Requested · Awaiting Approval", "clock"),
+            (season(2, .processing), "Requested", "clock"),
             (season(3, .available), "Available", "checkmark.circle.fill"),
             (season(4, .partiallyAvailable), "Partially Available", "circle.lefthalf.filled"),
             (season(5, .processing, failed: true), "Request Failed", "exclamationmark.triangle.fill"),
@@ -448,17 +455,31 @@ final class SeasonRequestPresentationTests: XCTestCase {
         let reconciled = availability([])
             .reconcilingAccepted([7, 0, -1], previous: nil)
 
-        XCTAssertEqual(
-            reconciled.seasons,
-            [
-                MediaSeasonRequestState(
-                    number: 7,
-                    title: "Season 7",
-                    status: .pending,
-                    requestStatus: .pending
-                )
-            ]
-        )
+        XCTAssertEqual(reconciled.seasons.map(\.number), [7])
+        XCTAssertEqual(reconciled.seasons.first?.title, "Season 7")
+        XCTAssertEqual(reconciled.seasons.first?.status, .pending)
+        XCTAssertEqual(reconciled.seasons.first?.requestStatus, .pending)
+        XCTAssertEqual(reconciled.seasons.first.map { english($0.statusTitle) }, "Requested")
+    }
+
+    func testOnlyServerConfirmedSeasonWaitsForApproval() {
+        let missing = availability([season(7, .unknown)])
+        var state = SeasonRequestState(availability: missing)
+        state.accept([7])
+        func check(_ title: String) {
+            guard let current = state.availability else { return XCTFail("Missing request state") }
+            XCTAssertEqual(english(SeasonRequestPresentation(availability: current).title), "S7 \(title)")
+            XCTAssertEqual(current.seasons.first.map { english($0.statusTitle) }, title)
+            XCTAssertEqual(current.seasons.first?.statusSystemImage, "clock")
+            XCTAssertTrue(current.requestableSeasonNumbers.isEmpty)
+        }
+        check("Requested")
+        state.apply(missing)
+        check("Requested")
+        state.apply(availability([season(7, .pending)]))
+        check("Requested · Awaiting Approval")
+        state.apply(availability([season(7, .processing)]))
+        check("Requested")
     }
 
     private func presentation(pending: [Int], total: Int) -> SeasonRequestPresentation {
