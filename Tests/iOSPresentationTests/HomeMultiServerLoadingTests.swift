@@ -4,7 +4,7 @@ import CoreModels
 import CoreNetworking
 import CoreUI
 import FeatureAuth
-import FeatureHomeCore
+@testable import FeatureHomeCore
 import SwiftUI
 import Synchronization
 import UIKit

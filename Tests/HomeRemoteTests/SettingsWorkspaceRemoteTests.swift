@@ -3671,7 +3671,7 @@ final class SettingsWorkspaceRemoteTests: XCTestCase {
         XCTAssertEqual(avatar.frame.height, scope.frame.height, accuracy: 1)
         XCTAssertEqual(scope.frame.width, 52, accuracy: 1)
         capture("aligned-settings-headers", in: app)
-        try focus(section("servers", in: app), in: app)
+        try focus(section("profile", in: app), in: app)
         capture("everyone-circular-badge-and-divider", in: app)
 
         try focus(section("screensNavigation", in: app), in: app)

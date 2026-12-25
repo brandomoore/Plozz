@@ -1,5 +1,5 @@
 #if os(iOS)
-import CoreModels
+@testable import CoreModels
 import CoreUI
 import FeatureAuth
 import FeatureHomeCore

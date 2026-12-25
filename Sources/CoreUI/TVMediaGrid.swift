@@ -353,6 +353,7 @@ package struct TVMediaGrid: UIViewControllerRepresentable {
     let isPendingRemoval: (MediaItem) -> Bool
     let identifier: String?
     let loadMore: (() -> Void)?
+    @Environment(\.isEnabled) private var isEnabled
 
     package init(
         items: [MediaItem], placeholders: Int = 0, style: PosterCardView.Style = .poster,
@@ -449,7 +450,9 @@ package struct TVMediaGrid: UIViewControllerRepresentable {
 
         private func hosted(_ content: AnyView) -> AnyView {
             let source = environment
-            return AnyView(content.transformEnvironment(\.self) { $0.copyHostedPresentation(from: source) })
+            return AnyView(content.transformEnvironment(\.self) { [isEnabled = grid.isEnabled] target in
+                target.copyHostedPresentation(from: source, isEnabled: isEnabled)
+            })
         }
 
         package override func viewDidLayoutSubviews() {
