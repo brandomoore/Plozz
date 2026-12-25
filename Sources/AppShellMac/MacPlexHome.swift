@@ -150,6 +150,7 @@ struct MacPlexUserChoices: View {
 struct MacPlexUnlock: View {
     let session: MacSession
     let request: MacPlexHome.Switch
+    var chooserIdentity: MacProfileChoiceLabel?
     @State private var challenge: Account?
     @State private var pin = ""
     @State private var running = true
@@ -165,15 +166,23 @@ struct MacPlexUnlock: View {
                 })
                 .interactiveDismissDisabled()
                 .onDisappear { signIn.cancel() }
-        } else {
+        } else if chooserIdentity != nil {
             unlock
+        } else {
+            unlock.macSheetSurface()
         }
     }
 
     private var unlock: some View {
         VStack(spacing: 16) {
             let profile = request.selection.target
-            if request.choices.isEmpty {
+            if let chooserIdentity, request.choices.isEmpty,
+               challenge.map({ request.selections[$0.id] == nil }) ?? true {
+                chooserIdentity.accessibilityAddTraits(.isHeader)
+                if let user = request.pinUser, user.name != profile.name {
+                    Text(verbatim: user.name).font(.headline)
+                }
+            } else if request.choices.isEmpty {
                 if let user = request.pinUser, let challenge {
                     MacServerPortrait(name: user.name, url: challenge.homePhotoURL(userID: user.id, fallback: user.avatarURL),
                                       source: .init(accountID: challenge.id, homeUserID: user.id), size: 80)
@@ -185,12 +194,19 @@ struct MacPlexUnlock: View {
                 Text("Which Plex user are you?").font(.title.bold()).accessibilityAddTraits(.isHeader)
                     .padding(.horizontal, 36)
             }
-            if running { ProgressView() }
-            else if let challenge {
+            if running {
+                // Keep the portrait at its PIN position while Plex checks the selected viewer.
+                ProgressView()
+                    .frame(height: chooserIdentity == nil ? nil : MacPINField.slotHeight + 16 + MacPageLayout.headerHeight)
+            } else if let challenge {
                 if request.choices.isEmpty {
                     MacPINField("Plex PIN", pin: $pin)
                         .labelsHidden()
                         .accessibilityHint(Text(verbatim: challenge.server.name))
+                        .onSubmit {
+                            if !running, !session.offlineMode, request.rejectedAccount == nil,
+                               ProfileLock.isValidPIN(pin) { running = true }
+                        }
                 } else {
                     Text(verbatim: challenge.server.name).foregroundStyle(.secondary)
                     MacPlexUserChoices(account: challenge, users: request.choices) { user in
@@ -232,10 +248,11 @@ struct MacPlexUnlock: View {
                     running = true
                 }.padding(16)
             } else {
-                MacSheetNavigationButton(back: false) { session.cancelPlexSwitch() }.padding(16)
+                MacSheetNavigationButton(back: chooserIdentity != nil) {
+                    if session.plexHome.pending === request { session.cancelPlexSwitch() }
+                }.padding(16)
             }
         }
-        .macSheetSurface()
         .interactiveDismissDisabled()
         .task(id: running) {
             guard running else { return }

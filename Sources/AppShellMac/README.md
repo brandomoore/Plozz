@@ -93,6 +93,9 @@ The profile chooser restores local thumbnails and refreshes server photos
 at launch and on foreground return without switching viewers. A
 Plex Home member uses their own portrait, not the server owner's. Profile
 photos carry through to the PIN prompt; a missing picture never blocks selection.
+In the profile chooser, the selected picture and name move above the PIN field.
+Back or Escape returns them to their place in the grid. Reduce Motion skips
+the animation. Switching profiles from a menu still uses a separate sheet.
 Plex Home shows the server name when choosing a user. The unlock prompt
 keeps the portrait and name above the PIN slots.
 PIN prompts focus the first field automatically. When changing a PIN, type

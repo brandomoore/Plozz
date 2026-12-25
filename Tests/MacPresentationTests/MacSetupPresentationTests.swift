@@ -54,6 +54,24 @@ func click(_ window: NSWindow, at point: CGPoint) throws {
 
 @MainActor
 extension XCTestCase {
+    func profileChooserWindow(_ session: MacSession, reduceMotion: Bool = false) -> (NSWindow, NSView) {
+        let host = NSHostingView(rootView: MacRootView(session: session).defaultAppStorage(session.cloud.defaults)
+            .environment(\.locale, Locale(identifier: "en_US")).environment(\._accessibilityReduceMotion, reduceMotion))
+        host.sizingOptions = []
+        let window = keyboardFixtureWindow(size: .init(width: 760, height: 480))
+        window.contentView = host
+        window.orderBack(nil)
+        window.makeKey()
+        return (window, host)
+    }
+
+    func sendPINKey(_ characters: String, code: UInt16, to window: NSWindow) throws {
+        let key = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+            characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code))
+        window.sendEvent(key)
+    }
+
     func waitForSheet(_ window: NSWindow, open: Bool, file: StaticString = #filePath, line: UInt = #line) async throws {
         let deadline = ContinuousClock.now + .seconds(5)
         while (window.attachedSheet?.contentView != nil) != open {
@@ -420,12 +438,113 @@ final class MacSetupPresentationTests: XCTestCase {
                 try click(window, at: .init(x: name.x, y: name.y + 68))
                 try await waitFor("Locked avatar bypassed the PIN prompt") { session.unlockRequest?.profile.id == locked.id }
                 XCTAssertNil(session.viewer)
-                let request = try XCTUnwrap(session.unlockRequest)
-                try await render("Chooser-PIN", size: .init(width: 460, height: 380), scheme: .dark) {
-                    MacProfilePIN(request: request).environment(session)
-                }
+                _ = try await renderedPoint("Unlock", in: host, capture: "Chooser-PIN")
             }
         }
+    }
+
+    func testProfileChooserMovesTheSelectedIdentityToImmediatePINEntryAndBack() async throws {
+        for reduced in [false, true] {
+            let suite = UUID().uuidString
+            let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+            defer { defaults.removePersistentDomain(forName: suite) }
+            let profiles = ProfileStore(defaults: defaults)
+            let owner = Profile(id: ProfileStore.defaultProfileID, name: "Alex")
+            let others = reduced ? [] : (1...10).map { Profile(name: "Viewer \($0)") }
+            let locked = Profile(name: "Morgan", avatarSymbol: "moon.stars.fill", colorIndex: 23,
+                                 lock: try XCTUnwrap(ProfileLock.make(pin: "0123", iterations: 10)))
+            let roster = [owner] + others + [locked]
+            profiles.saveProfiles(roster)
+            profiles.setFirstRunProfileSetupComplete(true)
+            for profile in roster { profiles.setActiveAccountIDs([], forProfile: profile.id) }
+            let session = MacSession(defaults: defaults, initialVolume: 0)
+            session.restore { AccountStore(secureStore: InMemorySecureStore()) }
+            let (window, host) = profileChooserWindow(session, reduceMotion: reduced)
+            defer { window.close() }
+
+            if !others.isEmpty {
+                _ = try await renderedPoint(owner.name, in: host)
+                let grid = try XCTUnwrap(firstView(NSScrollView.self, in: host))
+                let document = try XCTUnwrap(grid.documentView)
+                let end = document.isFlipped ? document.bounds.maxY - grid.contentSize.height : document.bounds.minY
+                XCTAssertGreaterThan(abs(end - grid.documentVisibleRect.minY), 50)
+                document.scroll(.init(x: 0, y: end))
+            }
+            let start = try await renderedPoint(locked.name, in: host)
+            XCTAssertGreaterThan(start.x, host.bounds.midX + 50)
+            try click(window, at: start)
+            try await waitForPINFocus(in: window, host: host)
+            XCTAssertNil(window.attachedSheet)
+            try sendPINKey("0", code: 29, to: window)
+            try await waitFor("The chooser dropped the first digit") {
+                firstView(NSSecureTextField.self, in: host)?.currentEditor()?.string.count == 1
+            }
+            _ = try await renderedPoint("Unlock", in: host)
+            let centered = try await renderedPoint(locked.name, in: host, capture: "Inline-PIN-reduced-\(reduced)")
+            XCTAssertEqual(centered.x, host.bounds.midX, accuracy: 16)
+            XCTAssertNil(session.viewer)
+            try sendPINKey("\u{1b}", code: 53, to: window)
+            try await waitFor("Escape should cancel the request and remove the secure editor") {
+                !session.switchingProfile && firstView(NSSecureTextField.self, in: host) == nil
+            }
+            XCTAssertNil(session.viewer)
+            let restored = try await renderedPoint(locked.name, in: host)
+            XCTAssertEqual(restored.x, start.x, accuracy: 3)
+            XCTAssertEqual(restored.y, start.y, accuracy: 3)
+            try click(window, at: restored)
+            try await waitForPINFocus(in: window, host: host)
+            let editor = try XCTUnwrap(window.firstResponder as? NSTextView)
+            XCTAssertTrue(editor.string.isEmpty)
+            editor.insertText("0123", replacementRange: editor.selectedRange())
+            try await waitFor("PIN entry did not accept all four digits") { editor.string.count == 4 }
+            try sendPINKey("\r", code: 36, to: window)
+            try await waitFor("Return should open the selected profile") { session.viewer?.profileID == locked.id }
+
+            session.select(profile: owner.id)
+            session.select(profile: locked.id)
+            try await waitForSheet(window, open: true)
+            let sheet = try XCTUnwrap(window.attachedSheet)
+            try await waitForPINFocus(in: sheet, host: XCTUnwrap(sheet.contentView))
+            try sendPINKey("\u{1b}", code: 53, to: sheet)
+            try await waitForSheet(window, open: false)
+            XCTAssertEqual(session.viewer?.profileID, owner.id)
+            XCTAssertFalse(session.switchingProfile)
+        }
+    }
+
+    func testChooserKeepsParentalAndProfilePINsInlineWithSeparateEditors() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let profiles = ProfileStore(defaults: defaults)
+        var adult = Profile(id: ProfileStore.defaultProfileID, name: "Morgan",
+                            lock: try XCTUnwrap(ProfileLock.make(pin: "6789", iterations: 10)))
+        adult.replaceParentalPIN(with: try XCTUnwrap(ParentalPIN.make(pin: "2345", iterations: 10)))
+        let child = Profile(name: "Sam", isKidsProfile: true)
+        profiles.saveProfiles([adult, child])
+        for profile in [adult, child] { profiles.setActiveAccountIDs([], forProfile: profile.id) }
+        let session = MacSession(defaults: defaults, initialVolume: 0)
+        session.restore { AccountStore(secureStore: InMemorySecureStore()) }
+        let (window, host) = profileChooserWindow(session)
+        defer { window.close() }
+        try click(window, at: await renderedPoint(adult.name, in: host))
+        try await waitForPINFocus(in: window, host: host)
+        XCTAssertTrue(try XCTUnwrap(session.unlockRequest).parental)
+        let first = try XCTUnwrap(window.firstResponder as? NSTextView)
+        first.insertText("2345", replacementRange: first.selectedRange())
+        try sendPINKey("\r", code: 36, to: window)
+        try await waitFor("Expected the destination profile lock") { session.unlockRequest?.parental == false }
+        try await waitForPINFocus(in: window, host: host)
+        XCTAssertNil(window.attachedSheet)
+        XCTAssertTrue(try XCTUnwrap(window.firstResponder as? NSTextView).string.isEmpty)
+        try sendPINKey("\u{1b}", code: 53, to: window)
+        try await waitFor("Escape should discard both approvals") {
+            !session.switchingProfile && firstView(NSSecureTextField.self, in: host) == nil
+        }
+        XCTAssertNil(session.viewer)
+        try click(window, at: await renderedPoint(adult.name, in: host))
+        try await waitForPINFocus(in: window, host: host)
+        XCTAssertTrue(try XCTUnwrap(session.unlockRequest).parental)
     }
 
     @Observable fileprivate final class PINEntryFixture { var value = "" }
@@ -435,13 +554,6 @@ final class MacSetupPresentationTests: XCTestCase {
             guard let editor = firstView(NSSecureTextField.self, in: host)?.currentEditor() else { return false }
             return window.firstResponder === editor
         }
-    }
-
-    private func sendPINKey(_ characters: String, code: UInt16, to window: NSWindow) throws {
-        let key = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
-            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
-            characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code))
-        window.sendEvent(key)
     }
 
     func testChangePINStartsInCurrentPINAndAllowsTabToNewPIN() async throws {

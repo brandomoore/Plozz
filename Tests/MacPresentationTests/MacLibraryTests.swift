@@ -851,6 +851,27 @@ final class MacLibraryTests: XCTestCase {
         XCTAssertNil(session.viewer)
     }
 
+    func testPlexHomeChosenAfterDismissingStartupUnlockUsesTheGridInsteadOfAnotherSheet() async throws {
+        let http = StubHTTPClient()
+        http.stub(pathSuffix: "/api/v2/home/users", json: #"{"users":[{"uuid":"member","title":"Morgan","protected":true}]}"#)
+        let session = try restoredHome([.plex], http: http)
+        session.cancelPlexSwitch()
+        let (window, host) = profileChooserWindow(session)
+        defer { window.close() }
+        try click(window, at: await renderedPoint("Morgan", in: host))
+        let unlock = try await renderedPoint("Unlock", in: host)
+        let name = try await renderedPoint("Morgan", in: host, capture: "Plex-Chooser-PIN")
+        XCTAssertGreaterThan(name.y - unlock.y, 90)
+        XCTAssertNil(window.attachedSheet)
+        XCTAssertTrue(window.firstResponder is NSTextView)
+        XCTAssertEqual(session.plexHome.pending?.pinUser?.id, "member")
+        try sendPINKey("\u{1b}", code: 53, to: window)
+        _ = try await renderedPoint("Profiles", in: host)
+        XCTAssertFalse(session.switchingProfile)
+        XCTAssertNil(session.viewer)
+        XCTAssertFalse(http.sentPaths.contains { $0.hasSuffix("/switch") })
+    }
+
     func testPlexHomeRecoveryRejectsWrongOrSupersededLogin() async throws {
         let http = StubHTTPClient()
         http.stub(pathSuffix: "/api/v2/home/users", json: "{}", status: 403)

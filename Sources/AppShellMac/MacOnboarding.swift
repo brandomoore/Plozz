@@ -77,25 +77,39 @@ struct MacPageBackground: View {
 }
 
 private struct MacSetupPage<Content: View>: View {
-    @ViewBuilder let content: (_ compact: Bool, _ width: CGFloat) -> Content
+    var choosingProfile = false
+    @ViewBuilder let content: (_ compact: Bool) -> Content
     @Environment(\.themePalette) private var palette
 
     var body: some View {
         GeometryReader { proxy in
-            let compact = proxy.size.height < 600
-            ScrollView {
-                VStack(spacing: compact ? 16 : 28) { content(compact, min(600, proxy.size.width - 64)) }
-                    .frame(maxWidth: 600)
-                    .padding(.horizontal, 32)
-                    .padding(.vertical, compact ? 18 : 32)
-                    .frame(maxWidth: .infinity, minHeight: proxy.size.height)
+            if choosingProfile {
+                MacSetupProfiles(size: proxy.size)
+            } else {
+                MacSetupScroll(size: proxy.size) { content(proxy.size.height < 600) }
             }
-            .scrollBounceBehavior(.basedOnSize)
         }
         .background { MacPageBackground() }
         .controlSize(.large)
         .tint(palette.accent)
         .macContentScheme()
+    }
+}
+
+private struct MacSetupScroll<Content: View>: View {
+    let size: CGSize
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        let compact = size.height < 600
+        ScrollView {
+            VStack(spacing: compact ? 16 : 28, content: content)
+                .frame(maxWidth: 600)
+                .padding(.horizontal, 32)
+                .padding(.vertical, compact ? 18 : 32)
+                .frame(maxWidth: .infinity, minHeight: size.height)
+        }
+        .scrollBounceBehavior(.basedOnSize)
     }
 }
 
@@ -115,54 +129,144 @@ private struct MacWelcomeHeader: View {
 }
 
 private struct MacSetupProfiles: View {
-    let width: CGFloat
+    let size: CGSize
+    @Environment(MacSession.self) private var session
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.themePalette) private var palette
+    @Namespace private var identity
+    @FocusState private var focusedProfile: Profile.ID?
+    @State private var flight: UUID?
+
+    var body: some View {
+        let profiles = session.selectableProfiles
+        let layout = ProfilePickerGridLayout(width: min(600, size.width - 64), itemCount: profiles.count,
+                                             usesAccessibleText: dynamicTypeSize.isAccessibilitySize, horizontalInset: 0)
+        let columns = CGFloat(layout.columnCount)
+        let gridWidth = min(layout.contentWidth, columns * 156)
+        let tileWidth = (gridWidth - (columns - 1) * layout.columnSpacing) / columns
+        let selection = session.unlockRequest?.selection ?? session.plexHome.pending?.selection
+        let selected = selection?.fromChooser == true ? selection?.target : nil
+        let inPrompt = selected != nil && (flight == nil || reduceMotion)
+        ZStack {
+            MacSetupScroll(size: size) {
+                VStack(spacing: 24) {
+                    Text(profiles.count > 1 ? "Who’s watching?" : "Profiles")
+                        .font(.largeTitle.bold()).foregroundStyle(palette.primaryText).accessibilityAddTraits(.isHeader)
+                        .modifier(MacProfileDeparture(departing: selected != nil))
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: layout.columnSpacing, alignment: .top),
+                                             count: layout.columnCount), spacing: 24) {
+                        ForEach(profiles) { profile in
+                            Button {
+                                session.select(profile: profile.id, fromChooser: true)
+                                if session.switchingProfile, !reduceMotion { flight = UUID() }
+                            } label: {
+                                MacProfileChoiceLabel(profile: profile, size: layout.avatarSize, namespace: identity,
+                                                      isSource: selected?.id != profile.id)
+                                    .frame(maxWidth: .infinity)
+                                    .contentShape(.rect)
+                            }
+                            .buttonStyle(MacProfileChoiceStyle())
+                            .focused($focusedProfile, equals: profile.id)
+                            .help(Text(verbatim: profile.name))
+                            .zIndex(selected?.id == profile.id ? 1 : 0)
+                            .modifier(MacProfileDeparture(departing: selected != nil && selected?.id != profile.id))
+                            .animation(nil) { $0.opacity(inPrompt && selected?.id == profile.id ? 0 : 1) }
+                        }
+                    }
+                    .frame(maxWidth: gridWidth)
+                }
+                if session.viewer != nil {
+                    Button("Open File", systemImage: "folder") { session.importing = true }.macPageControl()
+                        .modifier(MacProfileDeparture(departing: selected != nil))
+                }
+            }
+            .disabled(selected != nil)
+            .allowsHitTesting(selected == nil)
+            .accessibilityHidden(selected != nil)
+
+            if let selected {
+                // Keep the same line breaks when the prompt takes over the moving label.
+                let label = MacProfileChoiceLabel(profile: selected, size: layout.avatarSize, namespace: identity,
+                                                  drawsIdentity: inPrompt, nameWidth: tileWidth)
+                MacSetupScroll(size: size) {
+                    if let request = session.unlockRequest {
+                        MacProfilePIN(request: request, chooserIdentity: label).id(request.id)
+                    } else if let request = session.plexHome.pending {
+                        MacPlexUnlock(session: session, request: request, chooserIdentity: label).id(request.id)
+                    }
+                }
+                .transition(reduceMotion ? .identity : .asymmetric(
+                    insertion: .opacity.animation(.easeOut(duration: 0.16).delay(0.18)),
+                    removal: .opacity.animation(.easeOut(duration: 0.09))
+                ))
+            }
+        }
+        .transaction(value: selected?.id) { transaction in
+            transaction.animation = reduceMotion ? nil : .smooth(duration: 0.36)
+            guard let flight, selected != nil else { return }
+            // A fast PIN submission can advance to a new challenge during the same flight.
+            transaction.addAnimationCompletion(criteria: .removed) {
+                if self.flight == flight { self.flight = nil }
+            }
+        }
+        .onChange(of: selected?.id) { previous, current in
+            if current == nil { flight = nil }
+            focusedProfile = current == nil ? previous : nil
+        }
+    }
+}
+
+private struct MacProfileDeparture: ViewModifier {
+    let departing: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(departing ? 0 : 1)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.12).delay(departing ? 0 : 0.16), value: departing)
+    }
+}
+
+struct MacProfileChoiceLabel: View {
+    let profile: Profile
+    let size: CGFloat
+    let namespace: Namespace.ID
+    var isSource = true
+    var drawsIdentity = true
+    var nameWidth: CGFloat?
     @Environment(MacSession.self) private var session
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.themePalette) private var palette
 
     var body: some View {
-        let profiles = session.selectableProfiles
-        let layout = ProfilePickerGridLayout(width: width, itemCount: profiles.count,
-                                             usesAccessibleText: dynamicTypeSize.isAccessibilitySize, horizontalInset: 0)
-        VStack(spacing: 24) {
-            Text(profiles.count > 1 ? "Who’s watching?" : "Profiles")
-                .font(.largeTitle.bold()).foregroundStyle(palette.primaryText).accessibilityAddTraits(.isHeader)
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: layout.columnSpacing, alignment: .top),
-                                     count: layout.columnCount), spacing: 24) {
-                ForEach(profiles) { profile in
-                    Button { session.select(profile: profile.id) } label: {
-                        VStack(spacing: 14) {
-                            MacProfileAvatar(profile: profile, size: layout.avatarSize, photo: session.portraits[profile])
-                                .overlay { Circle().strokeBorder(.primary.opacity(0.12)) }
-                            ProfileNameLabel(profile: profile)
-                                .font(.title3.weight(.medium)).foregroundStyle(palette.primaryText)
-                                .multilineTextAlignment(.center)
-                                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                        .frame(maxWidth: .infinity)
-                        .contentShape(.rect)
-                    }
-                    .buttonStyle(MacProfileChoiceStyle())
-                    .help(Text(verbatim: profile.name))
-                }
-            }
-            .frame(maxWidth: min(layout.contentWidth, CGFloat(layout.columnCount) * 156))
+        VStack(spacing: 14) {
+            MacProfileAvatar(profile: profile, size: size, photo: session.portraits[profile])
+                .overlay { Circle().strokeBorder(.primary.opacity(0.12)) }
+            ProfileNameLabel(profile: profile)
+                .font(.title3.weight(.medium)).foregroundStyle(palette.primaryText)
+                .multilineTextAlignment(.center)
+                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: nameWidth)
         }
+        .matchedGeometryEffect(id: profile.id, in: namespace, properties: .position, isSource: isSource)
+        .opacity(drawsIdentity ? 1 : 0)
     }
 }
 
 private struct MacProfileChoiceStyle: ButtonStyle {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.isEnabled) private var enabled
     @State private var hovered = false
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .padding(.vertical, 10)
-            .background(.primary.opacity(configuration.isPressed ? 0.12 : hovered ? 0.07 : 0),
+            .background(.primary.opacity(configuration.isPressed ? 0.12 : hovered && enabled ? 0.07 : 0),
                         in: RoundedRectangle(cornerRadius: 20, style: .continuous))
             .contentShape(.focusEffect, RoundedRectangle(cornerRadius: 20, style: .continuous))
-            .scaleEffect(reduceMotion ? 1 : configuration.isPressed ? 0.98 : hovered ? 1.035 : 1)
+            .scaleEffect(reduceMotion || !enabled ? 1 : configuration.isPressed ? 0.98 : hovered ? 1.035 : 1)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: hovered)
             .onHover { hovered = $0 }
     }
@@ -193,13 +297,11 @@ struct MacWelcome: View {
     @State private var managingProfiles = false
 
     var body: some View {
-        MacSetupPage { compact, width in
+        MacSetupPage(choosingProfile: session.store != nil && session.viewer == nil) { compact in
             if session.store == nil {
                 MacWelcomeHeader(compact: compact)
                 Button("Retry", action: session.restore)
                     .macPageControl()
-            } else if session.viewer == nil {
-                MacSetupProfiles(width: width)
             } else {
                 MacWelcomeHeader(compact: compact)
                 if session.selectableProfiles.count > 1 { MacProfilePicker().frame(maxWidth: 300) }
@@ -583,12 +685,8 @@ struct MacFirstRun: View {
     }
 
     var body: some View {
-        MacSetupPage { compact, width in
-            if paused {
-                MacSetupProfiles(width: width)
-                Button("Open File", systemImage: "folder") { session.importing = true }
-                    .macPageControl()
-            } else {
+        MacSetupPage(choosingProfile: paused) { compact in
+            Group {
                 switch viewer.step {
                 case .details:
                     MacProfileEditor(profile: profile, onboarding: true) { move(.source) }

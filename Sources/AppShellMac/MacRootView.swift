@@ -840,6 +840,7 @@ public final class MacSession {
         let preferredAccount: String?
         let parentalPIN: ParentalPIN?
         let parentalRevision: ProfileLockRevision?
+        let fromChooser: Bool
     }
     struct UnlockRequest: Identifiable {
         let id = UUID()
@@ -1141,7 +1142,7 @@ public final class MacSession {
     }
 
     private func activate(_ id: String, preferring accountID: String? = nil, verified: UnlockRequest? = nil,
-                          resolved: MacPlexHome.Switch? = nil, restoring: Bool = false) throws {
+                          resolved: MacPlexHome.Switch? = nil, restoring: Bool = false, fromChooser: Bool = false) throws {
         guard let store, player == nil else { throw AppError.accessRestricted }
         var current = try profiles.readProfiles()
         try validateHousehold(current)
@@ -1157,7 +1158,8 @@ public final class MacSession {
         let remembered = profiles.activeProfileID(in: current)
         let from = current.first { $0.id == remembered }
         let selection = Selection(from: from, target: target, membership: membership, preferredAccount: accountID,
-                                  parentalPIN: pin, parentalRevision: current.first?.effectiveParentalPINRevision)
+                                  parentalPIN: pin, parentalRevision: current.first?.effectiveParentalPINRevision,
+                                  fromChooser: verified?.selection.fromChooser ?? resolved?.selection.fromChooser ?? fromChooser)
         if let verified {
             guard unlockRequest?.id == verified.id, selection == verified.selection else { throw AppError.accessRestricted }
         }
@@ -1390,7 +1392,7 @@ public final class MacSession {
         cloud.setupCompleted(profileID: profileID)
     }
 
-    func select(profile: String, account: String? = nil) {
+    func select(profile: String, account: String? = nil, fromChooser: Bool = false) {
         if downloadNotifications.pending?.target.profileID != profile { downloadNotifications.cancelPending() }
         if viewer != nil || switchingProfile {
             setupInvitations.cancel()
@@ -1398,7 +1400,7 @@ public final class MacSession {
         }
         plexHome.pending = nil
         unlockRequest = nil
-        do { try activate(profile, preferring: account) }
+        do { try activate(profile, preferring: account, fromChooser: fromChooser) }
         catch {
             downloadNotifications.cancelPending()
             failure = (error as? AppError)?.userMessage ?? "Couldn’t switch libraries."
@@ -1446,7 +1448,8 @@ public final class MacSession {
         cloud.signedIn([account])
         // The new credential invalidates the old activation and all of its PIN approvals.
         retireViewer()
-        select(profile: request.selection.target.id, account: request.selection.preferredAccount)
+        select(profile: request.selection.target.id, account: request.selection.preferredAccount,
+               fromChooser: request.selection.fromChooser)
     }
 
     func advancePlexSwitch(_ request: MacPlexHome.Switch, challenge: Account?, pin: String) async throws -> Account? {
@@ -2922,15 +2925,17 @@ public struct MacRootView: View {
                 .macAppearancePreferences(session.viewer)
                 .interactiveDismissDisabled()
         }
-        .sheet(item: Binding(get: { session.unlockRequest }, set: { request in
-            if request == nil, session.unlockRequest != nil { session.cancelProfileUnlock() }
-            else { session.unlockRequest = request }
+        .sheet(item: Binding(get: {
+            session.unlockRequest.flatMap { $0.selection.fromChooser ? nil : $0 }
+        }, set: { request in
+            if request == nil, session.unlockRequest?.selection.fromChooser == false { session.cancelProfileUnlock() }
         })) { request in
             MacProfilePIN(request: request).id(request.id).environment(session)
         }
-        .sheet(item: Binding(get: { session.plexHome.pending }, set: { request in
-            if request == nil, session.plexHome.pending != nil { session.cancelPlexSwitch() }
-            else { session.plexHome.pending = request }
+        .sheet(item: Binding(get: {
+            session.plexHome.pending.flatMap { $0.selection.fromChooser ? nil : $0 }
+        }, set: { request in
+            if request == nil, session.plexHome.pending?.selection.fromChooser == false { session.cancelPlexSwitch() }
         })) { request in
             MacPlexUnlock(session: session, request: request).id(request.id).macAppearance(session.appearance)
         }
@@ -3112,6 +3117,7 @@ private struct MacPINInsertionPoint: NSViewRepresentable {
 }
 
 struct MacPINField: View {
+    static let slotHeight: CGFloat = 44
     let label: LocalizedStringResource
     @Binding var pin: String
     let variableLength: Bool
@@ -3153,7 +3159,7 @@ struct MacPINField: View {
                     }
                 }
                 .padding(.horizontal, 10)
-                .frame(width: segmented ? CGFloat(count) * 46 - 8 : 220, height: 44)
+                .frame(width: segmented ? CGFloat(count) * 46 - 8 : 220, height: Self.slotHeight)
                 .background {
                     if !segmented { RoundedRectangle(cornerRadius: 10).fill(palette.fill) }
                 }
@@ -3176,7 +3182,7 @@ struct MacPINField: View {
                                                 .offset(x: index < pin.count ? 10 : 0)
                                         }
                                     }
-                                    .frame(width: 38, height: 44)
+                                    .frame(width: 38, height: Self.slotHeight)
                             }
                         }
                         .environment(\.layoutDirection, .leftToRight)
@@ -3189,7 +3195,7 @@ struct MacPINField: View {
         }
         .task(id: isEnabled) {
             guard initialFocus, isEnabled else { return }
-            // Let AppKit attach the secure editor to the sheet's key view loop.
+            // Let AppKit attach the secure editor to the window's key view loop.
             await Task.yield()
             if !Task.isCancelled { focused = true }
         }
@@ -3198,6 +3204,7 @@ struct MacPINField: View {
 
 struct MacProfilePIN: View {
     let request: MacSession.UnlockRequest?
+    var chooserIdentity: MacProfileChoiceLabel?
     var editing = false
     var removing = false
     var parental = false
@@ -3210,8 +3217,19 @@ struct MacProfilePIN: View {
     @State private var submitting = false
 
     var body: some View {
+        if chooserIdentity != nil {
+            form
+        } else {
+            form.macSheetSurface()
+        }
+    }
+
+    private var form: some View {
         VStack(spacing: 16) {
-            if let request {
+            if let chooserIdentity {
+                chooserIdentity.accessibilityAddTraits(.isHeader)
+                if request?.parental == true { Text(KidsProfileCopy.parentalPIN).foregroundStyle(.secondary) }
+            } else if let request {
                 MacProfileAvatar(profile: request.profile, size: 88, photo: session.portraits[request.profile])
                 VStack(spacing: 4) {
                     Text(verbatim: request.profile.name).font(.title2.bold()).lineLimit(2)
@@ -3226,6 +3244,9 @@ struct MacProfilePIN: View {
             if editing { MacPINField("Current PIN", pin: $currentPIN) }
             if !removing {
                 MacPINField(editing ? "New 4-digit PIN" : "4-digit PIN", pin: $pin, initialFocus: !editing)
+                    .onSubmit {
+                        if request != nil, !submitting, ProfileLock.isValidPIN(pin) { submitting = true }
+                    }
                 if request == nil { MacPINField("Confirm PIN", pin: $confirmation, initialFocus: false) }
             }
             if failed { Text(request == nil ? "Couldn’t update the PIN." : "Couldn’t unlock this profile.") }
@@ -3243,11 +3264,14 @@ struct MacProfilePIN: View {
         .textFieldStyle(.roundedBorder).controlSize(.regular)
         .padding(24).frame(width: 360)
         .overlay(alignment: .topLeading) {
-            if request != nil {
+            if let request, chooserIdentity != nil {
+                MacSheetNavigationButton(back: true) {
+                    if session.unlockRequest?.id == request.id { session.cancelProfileUnlock() }
+                }.padding(16).disabled(submitting)
+            } else if request != nil {
                 MacSheetNavigationButton(back: false) { dismiss() }.padding(16).disabled(submitting)
             }
         }
-        .macSheetSurface()
         .interactiveDismissDisabled(submitting)
         .task(id: submitting) {
             guard submitting else { return }
