@@ -871,20 +871,23 @@ on compact screens and the leading edge on regular-width screens.
 No artwork lookup is needed for these fictional previews.
 
 **Rating sources** selects individual header scores for Movies, TV Shows and Anime.
-Home (including Showcase) and detail headers share one profile selection and order,
+Home (including Showcase) and detail headers share one profile selection, order and limit,
 stored with the detail settings; `HeroSettingsModel.ratingSources` edits it and
 `effectiveSettings` applies it. Each surface keeps its own **Show ratings** and age
 guidance switches.
-Movies and TV Shows start with Rotten Tomatoes critics and audience, IMDb, TMDB
-and Letterboxd. Anime starts with AniList, MyAnimeList, IMDb and TMDB. An
-uncustomized category falls back to the server's Community score only when none
-of those scores is present. Other services are opt-in, not a fixed catalog of
-missing providers. Selecting more sources does not impose a numeric limit.
-The old all-on baseline adopts these defaults; saved overrides, custom orders
-and empty selections carry forward.
+**Maximum ratings shown** defaults to five. Choose 1–10 or **Unlimited**.
+Movies and TV Shows prioritize Rotten Tomatoes critics and audience, IMDb,
+Letterboxd, Metacritic and TMDB, in that order. TMDB fits when any of the
+first five is missing. Anime starts with AniList, MyAnimeList, IMDb and TMDB.
+If a title has none of its category's preferred scores, an uncustomized
+selection shows other applicable scores, starting with Community and Critics.
+Explicit selections never backfill. Earlier defaults adopt the new priority;
+saved overrides, custom orders and empty selections carry forward.
 Connected MDBList scores appear with other detail scores, not in poster menus.
 Choose **Order** on mobile, **Rating order** on TV or the arrows on Mac. Named
-services have separate switches and positions. Explicit server order still wins.
+services have separate switches and positions. Priority determines which scores
+fit after merging sources. Servers that specify an order keep it for those scores.
+The full Ratings section has no limit.
 Spoiler protection and age guidance are independent.
 
 Opening the picker samples recent titles from active sources, not the full catalog.
@@ -899,8 +902,8 @@ scores tuck away before the icons travel back. Expanding still exposes all
 the switches, including those turned off.
 The server or tracker requirement and switches follow the preview.
 Reduce Motion switches states immediately. Settings search opens
-the row for a missing source. Each open section previews its own enabled sources
-for the chosen category.
+the row for a missing source. Each section previews its own enabled sources
+up to the shared limit for the chosen category.
 Only partial coverage without an online fallback shows a count, based on distinct
 servers with sampled titles in that category rather than logins or titles.
 Unseen sources stay selectable because missing metadata doesn't prove lack of support.
@@ -1630,7 +1633,7 @@ watch history and planning-list behavior are documented in
   count, and automatic changes together, shared by TV and mobile. **Ratings** and
   **Trailers** each show their current On/Off state and open their detailed
   controls; neither is hidden behind a generic Appearance label.
-  The shared **Rating sources** picker previews selected badges without a count limit.
+  The shared **Rating sources** picker previews selected badges up to the header limit.
   **Hero content sources** is the source-selection page; its link summarizes the
   currently permitted selections using the current app locale for both source
   labels and list formatting. Library, collection, Watchlist variety, and

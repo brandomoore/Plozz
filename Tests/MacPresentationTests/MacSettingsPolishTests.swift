@@ -184,7 +184,7 @@ final class MacSettingsPolishTests: XCTestCase {
         viewer.hero.settings.showsRatings = true
         XCTAssertTrue(ids().isSuperset(of: ["hero-logo-size", "hero-text-size", "hero-rating-count",
                                             "detail-logo-size", "detail-text-size", "detail-rating-count",
-                                            "detail-rating-source-imdb", "mac-related"]))
+                                            "detail-rating-source-imdb", "rating-limit", "mac-related"]))
         XCTAssertFalse(ids().contains("hero-rating-source-imdb"))
         XCTAssertEqual(routes["detail-rating-source-imdb"], .ratingsAndSpoilers)
         viewer.detailPage.settings.showsHeaderRatings = false
@@ -1149,7 +1149,15 @@ final class MacSettingsPolishTests: XCTestCase {
             }
             return nil
         }
+        let defaultX = try XCTUnwrap(firstRedMark(in: renderedShelf(host)))
+        let limit = try await renderedPoint("Maximum ratings shown", in: host)
+        try await selectMenuItem("Unlimited", replacing: "5", in: window, at: .init(x: host.bounds.maxX - 44, y: limit.y),
+                                 choices: (1...10).map(String.init) + ["Unlimited"])
+        XCTAssertEqual(viewer.hero.effectiveSettings.ratingPreferences.headerRatingLimit, .unlimited)
+        XCTAssertEqual(MacViewer(profileID: viewer.profileID, defaults: defaults).detailPage.settings.headerRatingLimit,
+                       .unlimited)
         let collapsedX = try XCTUnwrap(firstRedMark(in: renderedShelf(host)))
+        XCTAssertLessThan(collapsedX, defaultX, "Unlimited should reveal the sixth source.")
         try click(window, at: disclosure)
         let animationDeadline = ContinuousClock.now + .seconds(2)
         while true {

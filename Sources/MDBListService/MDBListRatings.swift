@@ -24,7 +24,10 @@ package struct MDBListRatingVisibility {
     }
 
     package func visibleScores(_ ratings: [ExternalRating]) -> [ExternalRating] {
-        settings.headerRatings(from: ratings, kind: kind, isAnime: isAnime, hidesRatings: hidden)
+        // The header applies the limit after merging these scores with the title's own ratings.
+        var sources = settings
+        sources.headerRatingLimit = .unlimited
+        return sources.headerRatings(from: ratings, kind: kind, isAnime: isAnime, hidesRatings: hidden)
     }
 
     package func informationScores(_ ratings: [ExternalRating], existing: [ExternalRating]) -> [ExternalRating]? {

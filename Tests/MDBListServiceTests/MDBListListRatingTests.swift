@@ -42,6 +42,25 @@ final class MDBListListRatingTests: XCTestCase {
         }
     }
 
+    func testHeaderLimitAppliesAfterMergingAndDoesNotTrimFullInformation() throws {
+        let item = MediaItem(id: "movie", title: "Film", kind: .movie)
+        let settings = DetailPageSettings(headerRatingLimit: .two)
+        let visibility = MDBListRatingVisibility(item: item, settings: settings, spoilers: .default)
+        let native = ExternalRating(source: .rottenTomatoes, value: 90, scale: .percent)
+        let scores = [
+            ExternalRating(source: .tmdb, value: 7, scale: .outOfTen),
+            ExternalRating(source: .metacritic, value: 80, scale: .outOfHundred),
+            ExternalRating(source: .letterboxd, value: 4, scale: .outOfFive)
+        ]
+        let supplemental = visibility.visibleScores(scores)
+        XCTAssertEqual(supplemental.count, 3)
+        let header = settings.headerRatings(from: supplemental.mergedWithAuthoritative([native]),
+                                            isAnime: false, hidesRatings: false)
+        XCTAssertEqual(header, [native, scores[2]])
+        let full = try XCTUnwrap(visibility.informationScores(scores, existing: [native]))
+        XCTAssertEqual(full, [native, scores[2], scores[1], scores[0]])
+    }
+
     func testRatingIsPreciseAndWritesAndRemovalUseEpisodeIDOnly() async throws {
         let http = RecordingHTTPClient()
         let client = MDBListClient(http: http, accessToken: "fixture")

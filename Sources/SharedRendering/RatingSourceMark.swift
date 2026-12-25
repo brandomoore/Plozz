@@ -8,6 +8,26 @@ public extension EnvironmentValues {
     @Entry var detailInformationRatings: [ExternalRating]? = nil
 }
 
+package extension HeaderRatingLimit {
+    var label: Text {
+        self == .unlimited ? Text("Unlimited") : Text(rawValue, format: .number)
+    }
+}
+
+package struct HeaderRatingLimitPicker: View {
+    @Binding private var selection: HeaderRatingLimit
+
+    package init(selection: Binding<HeaderRatingLimit>) {
+        _selection = selection
+    }
+
+    package var body: some View {
+        Picker("Maximum ratings shown", selection: $selection) {
+            ForEach(HeaderRatingLimit.allCases, id: \.self) { $0.label.tag($0) }
+        }
+    }
+}
+
 package enum RatingSourceMetrics {
     package static let regularSize: CGFloat = 20
     package static let iconToValue: CGFloat = 4

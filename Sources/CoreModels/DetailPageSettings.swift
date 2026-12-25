@@ -13,6 +13,15 @@ public enum SeasonPickerStyle: String, Codable, CaseIterable, Sendable {
     }
 }
 
+public enum HeaderRatingLimit: Int, Codable, CaseIterable, Sendable {
+    case one = 1, two, three, four, five, six, seven, eight, nine, ten
+    case unlimited = 0
+
+    func applying(to ratings: [ExternalRating]) -> [ExternalRating] {
+        self == .unlimited ? ratings : Array(ratings.prefix(rawValue))
+    }
+}
+
 /// The compact detail header is a preview; complete ratings remain in title information.
 public struct DetailPageSettings: Codable, Equatable, Sendable {
     public var logoSize: HeroLogoSize
@@ -20,6 +29,7 @@ public struct DetailPageSettings: Codable, Equatable, Sendable {
     public var seasonPickerStyle: SeasonPickerStyle
     public var showsHeaderRatings: Bool
     public var showsHeaderFamilyGuidance: Bool
+    public var headerRatingLimit: HeaderRatingLimit
     // Sparse overrides inherit pre-existing profile choices, including an empty selection.
     fileprivate var ratingChoices: [String: [String: Bool]] = [:]
     fileprivate var providerOrder: [String] = []
@@ -30,15 +40,20 @@ public struct DetailPageSettings: Codable, Equatable, Sendable {
         .rottenTomatoesAudience, .rottenTomatoes, .imdb, .anilist, .tmdb,
         .metacritic, .letterboxd, .community, .critic, .provider
     ]
-    public static let defaultRatingOrder: [RatingSource] = [
+    private static let previousCuratedOrder: [RatingSource] = [
         .anilist, .rottenTomatoes, .rottenTomatoesAudience, .imdb, .tmdb,
         .letterboxd, .metacritic, .community, .critic, .provider
+    ]
+    public static let defaultRatingOrder: [RatingSource] = [
+        .anilist, .rottenTomatoes, .rottenTomatoesAudience, .imdb, .letterboxd,
+        .metacritic, .tmdb, .community, .critic, .provider
     ]
     public static let `default` = DetailPageSettings()
 
     public init(
         showsHeaderRatings: Bool = true,
         showsHeaderFamilyGuidance: Bool = true,
+        headerRatingLimit: HeaderRatingLimit = .five,
         ratingSourceOrder: [RatingSource] = defaultRatingOrder,
         enabledRatingSources: Set<RatingSource>? = nil,
         logoSize: HeroLogoSize = .default,
@@ -47,9 +62,10 @@ public struct DetailPageSettings: Codable, Equatable, Sendable {
     ) {
         self.showsHeaderRatings = showsHeaderRatings
         self.showsHeaderFamilyGuidance = showsHeaderFamilyGuidance
+        self.headerRatingLimit = headerRatingLimit
         self.ratingSourceOrder = ratingSourceOrder
         self.enabledRatingSources = enabledRatingSources ?? [
-            .rottenTomatoes, .rottenTomatoesAudience, .imdb, .tmdb, .letterboxd, .anilist
+            .rottenTomatoes, .rottenTomatoesAudience, .imdb, .letterboxd, .metacritic, .tmdb, .anilist
         ]
         self.logoSize = logoSize
         self.textSize = textSize
@@ -57,14 +73,15 @@ public struct DetailPageSettings: Codable, Equatable, Sendable {
         if enabledRatingSources == nil {
             ratingChoices[RatingCategory.anime.rawValue] = [
                 RatingSource.rottenTomatoes.rawValue: false, RatingSource.rottenTomatoesAudience.rawValue: false,
-                RatingSource.letterboxd.rawValue: false, RatingProviderID.myAnimeList.key: true
+                RatingSource.letterboxd.rawValue: false, RatingSource.metacritic.rawValue: false,
+                RatingProviderID.myAnimeList.key: true
             ]
         }
     }
 
     private enum CodingKeys: String, CodingKey {
         case showsHeaderRatings, showsHeaderFamilyGuidance, ratingChoices, ratingSourceOrder, enabledRatingSources
-        case logoSize, textSize, seasonPickerStyle, providerOrder
+        case logoSize, textSize, seasonPickerStyle, providerOrder, headerRatingLimit
     }
 
     public init(from decoder: Decoder) throws {
@@ -72,6 +89,7 @@ public struct DetailPageSettings: Codable, Equatable, Sendable {
         self.init(
             showsHeaderRatings: try values.decodeIfPresent(Bool.self, forKey: .showsHeaderRatings) ?? true,
             showsHeaderFamilyGuidance: try values.decodeIfPresent(Bool.self, forKey: .showsHeaderFamilyGuidance) ?? true,
+            headerRatingLimit: try values.decodeIfPresent(HeaderRatingLimit.self, forKey: .headerRatingLimit) ?? .five,
             ratingSourceOrder: try values.decodeIfPresent([RatingSource].self, forKey: .ratingSourceOrder)
                 ?? Self.defaultRatingOrder,
             enabledRatingSources: try values.decodeIfPresent(Set<RatingSource>.self, forKey: .enabledRatingSources),
@@ -80,15 +98,23 @@ public struct DetailPageSettings: Codable, Equatable, Sendable {
             seasonPickerStyle: try values.decodeIfPresent(SeasonPickerStyle.self, forKey: .seasonPickerStyle) ?? .tabs
         )
         providerOrder = try values.decodeIfPresent([String].self, forKey: .providerOrder) ?? []
-        restoreChoices(try values.decodeIfPresent([String: [String: Bool]].self, forKey: .ratingChoices) ?? [:])
+        restoreChoices(try values.decodeIfPresent([String: [String: Bool]].self, forKey: .ratingChoices) ?? [:],
+                       legacy: !values.contains(.headerRatingLimit))
     }
 
-    fileprivate mutating func restoreChoices(_ stored: [String: [String: Bool]]) {
-        // Earlier builds saved the all-on baseline even when only an unrelated setting changed.
-        if enabledRatingSources == Set(RatingSource.allCases) {
+    fileprivate mutating func restoreChoices(_ stored: [String: [String: Bool]], legacy: Bool) {
+        // Earlier builds saved the baseline even when only an unrelated setting changed.
+        let wasCurated = enabledRatingSources == Self.default.enabledRatingSources.subtracting([.metacritic])
+        if legacy && (enabledRatingSources == Set(RatingSource.allCases) || wasCurated) {
             enabledRatingSources = Self.default.enabledRatingSources
             ratingChoices = Self.default.ratingChoices
-            if providerOrder.isEmpty && ratingSourceOrder == Self.previousRatingOrder {
+            // Don't add Metacritic to a customized selection, including one with every switch off.
+            if wasCurated {
+                for category in [RatingCategory.movies, .shows] where stored[category.rawValue]?.isEmpty == false {
+                    setEnabled(false, provider: .init(.metacritic), for: category)
+                }
+            }
+            if providerOrder.isEmpty && [Self.previousRatingOrder, Self.previousCuratedOrder].contains(ratingSourceOrder) {
                 ratingSourceOrder = Self.defaultRatingOrder
             }
         }
@@ -111,9 +137,10 @@ public struct DetailPageSettings: Codable, Equatable, Sendable {
         ratingChoices[category.rawValue, default: [:]][provider.key] = enabled
     }
 
-    /// Adopts the shared source choices and order while keeping this surface's display switches.
+    /// Shares rating selection, order and limit while keeping this surface's display switches.
     public func sharingRatingSources(of shared: DetailPageSettings) -> DetailPageSettings {
         var copy = self
+        copy.headerRatingLimit = shared.headerRatingLimit
         copy.ratingChoices = shared.ratingChoices
         copy.providerOrder = shared.providerOrder
         copy.ratingSourceOrder = shared.ratingSourceOrder
@@ -154,21 +181,32 @@ public struct DetailPageSettings: Codable, Equatable, Sendable {
     ) -> [ExternalRating] {
         guard showsHeaderRatings, !hidesRatings else { return [] }
         let category = RatingCategory(kind: kind, isAnime: isAnime)
-        let selected = available.filter { isEnabled(RatingProviderID($0), for: category) }
-        if selected.isEmpty, enabledRatingSources == Self.default.enabledRatingSources,
-           ratingChoices[category.rawValue] == Self.default.ratingChoices[category.rawValue],
-           let community = available.first(where: { $0.source == .community }) {
-            return [community]
+        let applicable = available.filter {
+            (isAnime || !RatingProviderID($0).isAnimeOnly) && (0...$0.scale.maximum).contains($0.value)
         }
-        return orderedRatings(selected)
+        var selected = applicable.filter { isEnabled(RatingProviderID($0), for: category) }
+        if selected.isEmpty, enabledRatingSources == Self.default.enabledRatingSources,
+           ratingChoices[category.rawValue] == Self.default.ratingChoices[category.rawValue] {
+            selected = applicable
+        }
+        return orderedRatings(selected, limit: headerRatingLimit)
     }
 
-    package func orderedRatings(_ ratings: [ExternalRating]) -> [ExternalRating] {
-        if ratings.contains(where: { $0.providerDisplay?.order != nil }) {
-            return ratings.sorted { $0.sortRank < $1.sortRank }
-        }
+    package func ratingPreview(_ providers: [RatingProviderID], for category: RatingCategory,
+                               names: [RatingProviderID: String]) -> [ExternalRating] {
+        let selected = providers.filter { isEnabled($0, for: category) }
+        return headerRatingLimit.applying(to: RatingAvailability.preview(selected, names: names))
+    }
+
+    package func orderedRatings(_ ratings: [ExternalRating], limit: HeaderRatingLimit = .unlimited) -> [ExternalRating] {
         let scores = Dictionary(ratings.map { (RatingProviderID($0), $0) }, uniquingKeysWith: { first, _ in first })
-        return orderedProviders(Array(scores.keys)).compactMap { scores[$0] }
+        let ranked = orderedProviders(Array(scores.keys)).compactMap { scores[$0] }
+        // Priority decides which scores fit. A server may specify their presentation order.
+        let visible = limit.applying(to: ranked)
+        if visible.contains(where: { $0.providerDisplay?.order != nil }) {
+            return visible.sorted { $0.sortRank < $1.sortRank }
+        }
+        return visible
     }
 
     public func headerFamilyGuidanceAge(from age: Double?, hidesRatings: Bool) -> Double? {
@@ -198,6 +236,7 @@ public final class DetailPageSettingsStore: DetailPageSettingsStoring, @unchecke
         var settings = DetailPageSettings(
             showsHeaderRatings: values["showsHeaderRatings"] as? Bool ?? true,
             showsHeaderFamilyGuidance: values["showsHeaderFamilyGuidance"] as? Bool ?? true,
+            headerRatingLimit: (values["headerRatingLimit"] as? Int).flatMap(HeaderRatingLimit.init(rawValue:)) ?? .five,
             ratingSourceOrder: (values["ratingSourceOrder"] as? [String])?
                 .compactMap(RatingSource.init(rawValue:)) ?? DetailPageSettings.defaultRatingOrder,
             enabledRatingSources: (values["enabledRatingSources"] as? [String])
@@ -207,7 +246,8 @@ public final class DetailPageSettingsStore: DetailPageSettingsStoring, @unchecke
             seasonPickerStyle: (values["seasonPickerStyle"] as? String).flatMap(SeasonPickerStyle.init(rawValue:)) ?? .tabs
         )
         settings.providerOrder = values["providerOrder"] as? [String] ?? []
-        settings.restoreChoices(values["ratingChoices"] as? [String: [String: Bool]] ?? [:])
+        settings.restoreChoices(values["ratingChoices"] as? [String: [String: Bool]] ?? [:],
+                                legacy: values["headerRatingLimit"] == nil)
         return settings
     }
 
@@ -215,6 +255,7 @@ public final class DetailPageSettingsStore: DetailPageSettingsStoring, @unchecke
         defaults.set([
             "showsHeaderRatings": settings.showsHeaderRatings,
             "showsHeaderFamilyGuidance": settings.showsHeaderFamilyGuidance,
+            "headerRatingLimit": settings.headerRatingLimit.rawValue,
             "ratingChoices": settings.ratingChoices,
             "providerOrder": settings.providerOrder,
             "ratingSourceOrder": settings.orderedSources.map(\.rawValue),

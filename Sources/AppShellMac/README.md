@@ -160,12 +160,13 @@ Hover over a format for its full name.
 **Settings > Movie & show details** adjusts logo and text size, ratings and age guidance.
 The featured area has its own controls under **Settings > Edit Home**. Both keep their
 **Show ratings** switch; their **Rating sources** row opens **Settings > Ratings & spoilers**,
-which holds the one source list Home and details share. **Available** includes sampled scores
+which holds the source list and **Maximum ratings shown** setting Home and details
+share. The default is five; choose 1–10 or **Unlimited**. **Available** includes sampled scores
 and online lookups. **Unavailable** previews only selected missing sources. Expand it
 to reveal scores beside the enabled icons on the same line; each score slides out
 from behind its icon and tucks away before the icons return. The preview wraps
 below the title only when needed. Reduce Motion skips the disclosure animation.
-Server-ordered scores keep their order.
+Source priority determines which scores fit. Server-ordered scores keep their display order.
 Card labels in Related and Known for can be set separately.
 **Settings > Ratings & spoilers > Show content ratings** controls classifications
 such as PG-13 on Home, featured cards and Details for the current profile.

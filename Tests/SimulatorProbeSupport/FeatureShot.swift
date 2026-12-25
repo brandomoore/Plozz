@@ -44,7 +44,10 @@ struct FeatureShot: View {
         case "view.rating-marks":
             ready(RatingMarksFixture())
         case "view.rating-sources":
-            ready(RatingSourcesFixture())
+            ready(RatingSourcesFixture(online: [.tmdb]))
+        case "view.rating-limit":
+            ready(RatingSourcesFixture(online: [.rottenTomatoes, .rottenTomatoesAudience, .imdb,
+                                                .letterboxd, .metacritic, .tmdb]))
         case "view.music-artists":
             ready(MusicArtistGridFixture())
         case "view.music-search":
@@ -72,13 +75,14 @@ struct FeatureShot: View {
 
     #if !os(macOS)
     private struct RatingSourcesFixture: View {
+        let online: Set<RatingSource>
         @State private var settings = DetailPageSettings.default
 
         var body: some View {
             NavigationStack {
                 RatingSourcesView(settings: $settings)
                     .environment(\.ratingDiscovery, RatingDiscovery(
-                        scope: "ratings-preview", accounts: [], disabledLibraries: [], online: [.tmdb]
+                        scope: "ratings-preview", accounts: [], disabledLibraries: [], online: online
                     ))
             }.preferredColorScheme(.dark)
         }

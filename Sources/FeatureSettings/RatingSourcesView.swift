@@ -93,8 +93,11 @@ private struct RatingSourceChoices: View {
             #if os(tvOS)
             SettingsSegmentedPicker(options: RatingCategory.allCases, selection: $category, title: { $0.title })
                 .settingsSearchAnchor("rating-source-enabled", fallbackFor: ["rating-source-provider"])
-            if detail {
-                SettingsSectionGroup {
+            SettingsSectionGroup {
+                SettingsStepper(options: HeaderRatingLimit.allCases, selection: $settings.headerRatingLimit,
+                                compact: true, label: "Maximum ratings shown", textTitle: { $0.label })
+                    .accessibilityIdentifier("maximum-ratings-shown")
+                if detail {
                     SettingsPageLink {
                         RatingOrderView(settings: $settings, sample: sample)
                     } label: {
@@ -111,6 +114,13 @@ private struct RatingSourceChoices: View {
             }
             .pickerStyle(.segmented)
             .settingsSearchAnchor("rating-source-enabled", fallbackFor: ["rating-source-provider"])
+            SettingsSectionGroup {
+                SettingsMenuRow(title: "Maximum ratings shown", value: settings.headerRatingLimit.label) {
+                    HeaderRatingLimitPicker(selection: $settings.headerRatingLimit).labelsHidden()
+                }
+                .accessibilityIdentifier("maximum-ratings-shown")
+                .settingsSearchAnchor("rating-limit")
+            }
             #endif
             if checking && !discovery.accounts.isEmpty {
                 ProgressView("Checking ratings…")
@@ -126,7 +136,7 @@ private struct RatingSourceChoices: View {
             }
             if !unseen.isEmpty && (!checking || discovery.accounts.isEmpty) {
                 let expanded = expandedOverride ?? unseen.contains { search?.targetID == "rating-source-\($0.key)" }
-                let shown = unseen.filter { settings.isEnabled($0, for: category) }
+                let shown = settings.ratingPreview(unseen, for: category, names: sample.names)
                 SettingsSectionGroup {
                     Button {
                         withAnimation(reduceMotion ? nil : expanded ? UnavailableRatingSourcesLabel.collapse
@@ -135,7 +145,7 @@ private struct RatingSourceChoices: View {
                         }
                     } label: {
                         HStack(spacing: 12) {
-                            UnavailableRatingSourcesLabel(ratings: RatingAvailability.preview(shown, names: sample.names),
+                            UnavailableRatingSourcesLabel(ratings: shown,
                                                           assets: RatingSourceIcon.assets, expanded: expanded)
                             Image(systemName: "chevron.down")
                                 .font(.caption.weight(.semibold)).settingsRowSecondary()
@@ -253,13 +263,13 @@ private struct RatingSelectionPreview: View {
     let names: [RatingProviderID: String]
 
     var body: some View {
-        let selected = providers.filter { settings.isEnabled($0, for: category) }
+        let selected = settings.ratingPreview(providers, for: category, names: names)
         if selected.isEmpty {
             Text("No ratings selected").settingsHelperText()
         } else {
-            RatingsBadgeRow(ratings: RatingAvailability.preview(selected, names: names))
-            .accessibilityElement(children: .contain)
-            .accessibilityLabel("Preview")
+            RatingsBadgeRow(ratings: selected)
+                .accessibilityElement(children: .contain)
+                .accessibilityLabel("Preview")
         }
     }
 }

@@ -112,6 +112,9 @@ private struct MacRatingSources: View {
         let available = ids.filter { sample.found($0, category: category, online: online) }
         let unseen = ids.filter { !sample.found($0, category: category, online: online) }
         let settled = checked || !canSample
+        HeaderRatingLimitPicker(selection: $settings.headerRatingLimit)
+            .toggleStyle(.automatic)
+            .macSetting("rating-limit")
         Picker("Show for", selection: $category) {
             Text("Movies").tag(RatingCategory.movies)
             Text("TV Shows").tag(RatingCategory.shows)
@@ -143,7 +146,7 @@ private struct MacRatingSources: View {
         }
         if settled && !unseen.isEmpty {
             let expanded = expandedOverride ?? unseen.contains { target == "\(prefix)-rating-source-\($0.key)" }
-            let shown = unseen.filter { settings.isEnabled($0, for: category) }
+            let shown = settings.ratingPreview(unseen, for: category, names: sample.names)
             DisclosureGroup(isExpanded: Binding(get: { expanded }, set: { expandedOverride = $0 })) {
                 Group {
                     Text(RatingAvailability.unavailableExplanation)
@@ -153,7 +156,7 @@ private struct MacRatingSources: View {
                 }
                 .transition(UnavailableRatingSourcesLabel.reveal)
             } label: {
-                UnavailableRatingSourcesLabel(ratings: RatingAvailability.preview(shown, names: sample.names),
+                UnavailableRatingSourcesLabel(ratings: shown,
                                               assets: .main, expanded: expanded)
                     .ratingDisclosureMotion(assets: .main)
             }
@@ -164,13 +167,13 @@ private struct MacRatingSources: View {
 
     @ViewBuilder
     private func preview(_ ids: [RatingProviderID], sample: RatingAvailability) -> some View {
-        let selected = ids.filter { settings.isEnabled($0, for: category) }
+        let selected = settings.ratingPreview(ids, for: category, names: sample.names)
         if selected.isEmpty {
             Text("No ratings selected").foregroundStyle(.secondary)
         } else {
             ScrollView(.horizontal) {
                 HStack(spacing: 12) {
-                    ForEach(RatingAvailability.preview(selected, names: sample.names)) {
+                    ForEach(selected) {
                         MacHeroScore(score: $0, scale: 1)
                     }
                 }
