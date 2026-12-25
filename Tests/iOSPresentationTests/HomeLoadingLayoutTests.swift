@@ -582,8 +582,11 @@ final class HomeLoadingLayoutTests: XCTestCase {
                     let available = width - DesktopMediaRailLayout.pageInset
                     let inset = style == .framed ? metrics.cardInset : metrics.borderlessCardSideMargin
                     let gap = 2 * inset + PlozziOSMediaRailLayout.stackSpacing(metrics: metrics, cardStyle: style)
-                    let featured = DesktopMediaRailLayout.featuredSize(in: width, metrics: home)
-                    for pitch in [home.landscapeWidth + gap, home.continueWatchingWidth + gap, featured.width + home.cardSpacing] {
+                    let featured = DesktopMediaRailLayout.featuredRail(in: width, metrics: home)
+                    let original = DesktopMediaRailLayout.featuredSize(in: width, metrics: resolved)
+                    XCTAssertGreaterThanOrEqual(featured.size.width, original.width)
+                    XCTAssertLessThanOrEqual(featured.size.width, 2 * metrics.posterWidth + metrics.cardSpacing)
+                    for pitch in [home.landscapeWidth + gap, home.continueWatchingWidth + gap, featured.size.width + featured.spacing] {
                         XCTAssertEqual(available - floor(available / pitch) * pitch, resolved.posterWidth / 4, accuracy: 0.001)
                     }
                     for (artwork, maximum) in [
@@ -1010,6 +1013,8 @@ final class HomeLoadingLayoutTests: XCTestCase {
                     case .featured:
                         XCTAssertEqual(last.upperBound, width, accuracy: 1)
                         XCTAssertEqual(peek, matchesPoster ? try XCTUnwrap(posterPeek) : 8, accuracy: 1.5)
+                        let original = FeaturedCardLayout.size(viewportWidth: width, television: false)
+                        XCTAssertGreaterThanOrEqual(paintedWidth, original.width - 2)
                     case .episode, .series, .release:
                         if UIDevice.current.userInterfaceIdiom != .phone {
                             XCTAssertEqual(last.upperBound, width, accuracy: 1)

@@ -95,9 +95,12 @@ points. On phones (including Duo) and narrower iPad windows, Featured shows
 8 points and wide Continue Watching and Upcoming cards keep their own fit:
 one full picture and half the next on iPhone at standard density and text
 size, or whole pictures plus a quarter on narrow iPad.
-On Apple TV, Text Size scales row headings
-and captions; portrait, Libraries, ordinary landscape and Featured rows make
-room for larger labels by fitting fewer cards. Two neighboring text settings
+On Apple TV, Classic Home fits three full Featured cards with or without
+the hero. Match the poster peek after choosing the Featured column count;
+when the artwork reaches its height limit, widen the gaps instead of adding
+a column. Text Size scales row headings and captions; portrait, Libraries
+and ordinary landscape rows make room for larger labels by fitting fewer
+cards. Two neighboring text settings
 can therefore have different type sizes but the same card width. Continue
 Watching’s landscape width already accounts for its playback caption; it is
 not enlarged a second time. At the end of the content the last card

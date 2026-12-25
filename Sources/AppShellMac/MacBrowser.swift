@@ -2573,18 +2573,20 @@ struct MacRailLayout: Equatable {
     init(width: CGFloat, preferredWidth: CGFloat = CollectionSection.CardStyle.poster.macWidth,
          scale: CGFloat, gap: CGFloat = 20, home: Bool = false) {
         let spacing = gap * scale
-        self.spacing = spacing
-        func columns(for preferred: CGFloat, peek: CGFloat? = nil) -> Int {
-            max(MediaRailLayout.wholeCards(available: width, preferredSlot: preferred, spacing: spacing),
-                MediaRailLayout.wholeCards(available: width, preferredSlot: preferred * 1.25,
-                                           spacing: spacing, rounding: .up, peekWidth: peek))
+        func fit(_ target: CGFloat, peek: CGFloat? = nil) -> (count: Int, width: CGFloat, spacing: CGFloat) {
+            let preferred = target * scale
+            let columns = MediaRailLayout.wholeCards(available: width, preferredSlot: preferred, spacing: spacing)
+            return MediaRailLayout.fit(
+                available: width, preferredCount: columns, spacing: spacing, maximumArtworkWidth: preferred * 1.25,
+                peekWidth: peek, featured: target == CollectionSection.CardStyle.featured.macWidth
+            )
         }
         let poster = CollectionSection.CardStyle.poster.macWidth
-        let peek = home && preferredWidth != poster ? MediaRailLayout.slotWidth(
-            available: width, count: columns(for: poster * scale), spacing: spacing
-        ) * MediaRailLayout.peekFraction : nil
-        count = columns(for: preferredWidth * scale, peek: peek)
-        cardWidth = MediaRailLayout.slotWidth(available: width, count: count, spacing: spacing, peekWidth: peek)
+        let peek = home && preferredWidth != poster ? fit(poster).width * MediaRailLayout.peekFraction : nil
+        let row = fit(preferredWidth, peek: peek)
+        count = row.count
+        cardWidth = row.width
+        self.spacing = row.spacing
         peekWidth = peek ?? cardWidth * MediaRailLayout.peekFraction
     }
 }

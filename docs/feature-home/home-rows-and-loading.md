@@ -447,8 +447,10 @@ Home rows show a quarter of the next poster when more titles are available.
 Landscape rows and library tiles use the same visible width in points. On
 Apple TV, Mac and iPad with at least 600 points of usable width, Featured,
 Continue Watching and Upcoming also match the poster peek. The reference
-comes from the fitted poster, even when no poster row is visible. Loading
-placeholders and artwork use the same edges.
+comes from the fitted poster, even when no poster row is visible. Matching
+the peek must not add a Featured column. If the cards reach their size
+limit, the extra width goes into the gaps. Loading placeholders and artwork
+use the same edges and reserve the same row height.
 
 On iPhone (including Duo) and narrower iPad windows, Featured shows just
 8 points of the next card. On iPhone, landscape Continue Watching and the
@@ -909,7 +911,8 @@ server addresses, credentials, media IDs/titles or response bodies.
   Libraries still open libraries, Live TV tunes channels without video previews,
   and Upcoming retains its release dates. Large media artwork cards
   place the title logo (or text fallback) and real metadata at the lower left.
-  On tvOS, Classic rows retain these large cards with or without the Home hero.
+  On tvOS, Classic shows three full Featured cards and a peek of the fourth
+  across all three navigation styles, with or without the Home hero.
   Showcase and Hero + Showcase instead render standard poster cards, leaving
   the focused title's artwork and metadata to Showcase. This presentation-only
   adaptation preserves the saved Featured preference, row order, and contents;

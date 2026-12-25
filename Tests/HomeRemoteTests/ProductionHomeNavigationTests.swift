@@ -2,6 +2,57 @@ import XCTest
 
 @MainActor
 final class ProductionHomeNavigationTests: XCTestCase {
+    func testClassicHomeShowsThreeFeaturedCardsAndMatchesTheNextPosterPeek() throws {
+        #if targetEnvironment(simulator)
+        continueAfterFailure = false
+        for navigation in ["--pinned-home", "--native-sidebar-home", "--top-bar-home"] {
+            var heroCardSize: CGSize?
+            for hero in [true, false] {
+                let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")
+                app.launchArguments = [
+                    "--production-home-fixture", "--featured-row", "--real-root-pages",
+                    navigation, "-AppleLanguages", "(en)", "-AppleLocale", "en_US"
+                ] + (hero ? [] : ["--hero-disabled-home"])
+                app.launch()
+                defer { app.terminate() }
+                let configuration = "Featured \(navigation) hero=\(hero)"
+                func waitForFocus(_ item: XCUIElement) {
+                    let focused = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                        item.exists && item.hasFocus
+                    }, object: nil)
+                    XCTAssertEqual(XCTWaiter.wait(for: [focused], timeout: 15), .completed, configuration)
+                }
+                if hero {
+                    waitForFocus(app.buttons["home-hero-action-row"])
+                    XCUIRemote.shared.press(.down)
+                }
+                waitForFocus(app.buttons["Fixture movie 0"].firstMatch)
+                captureNavigation(configuration, app: app)
+                let frames = (0...3).map { app.buttons["Fixture movie \($0)"].firstMatch.frame }
+                let screen = app.frame
+                if hero { heroCardSize = frames[0].size }
+                for card in frames.prefix(3) {
+                    XCTAssertTrue(screen.contains(card), "\(configuration): \(card)")
+                    XCTAssertGreaterThan(card.width, screen.width / 4, configuration)
+                    XCTAssertEqual(card.size, heroCardSize, configuration)
+                }
+                let peek = screen.maxX - frames[3].minX
+                XCTAssertGreaterThan(peek, 0, configuration)
+                XCTAssertLessThan(peek, frames[3].width, configuration)
+                XCUIRemote.shared.press(.down)
+                // The center of the wide first card can project onto either of the first two posters.
+                let poster = app.buttons.matching(NSPredicate(
+                    format: "hasFocus == true AND label IN %@", ["Fixture movie 24", "Fixture movie 25"]
+                )).firstMatch
+                XCTAssertTrue(poster.waitForExistence(timeout: 10), configuration)
+                XCTAssertEqual(peek, poster.frame.width / 4, accuracy: 2, configuration)
+            }
+        }
+        #else
+        throw XCTSkip("Uses an owned simulator with local fixture data.")
+        #endif
+    }
+
     func testContinueWatchingContextMenuAcrossCardAndFocusStyles() throws {
         try exerciseContinueWatchingContextMenu(episode: false, portrait: false)
     }

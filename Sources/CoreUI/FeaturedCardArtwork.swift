@@ -56,17 +56,18 @@ public enum FeaturedCardLayout {
         let preferred = MediaRailLayout.wholeCards(
             available: available, preferredSlot: target * textWidthScale, spacing: spacing
         )
-        let count = MediaRailLayout.fittingCount(
-            preferred, available: available, spacing: spacing, maximumArtworkWidth: maximumArtworkWidth, peekWidth: peekWidth
+        let fit = MediaRailLayout.fit(
+            available: available, preferredCount: preferred, spacing: spacing, maximumArtworkWidth: maximumArtworkWidth,
+            peekWidth: peekWidth, featured: !releaseCards
         )
-        let width = MediaRailLayout.slotWidth(available: available, count: count, spacing: spacing, peekWidth: peekWidth)
+        let width = fit.width
         let heightRatio: CGFloat = releaseCards ? FeaturedArtwork.releaseHeightRatio : (television ? 1.25 : 1.125)
-        guard television else { return (CGSize(width: width, height: width * heightRatio), spacing) }
+        guard television else { return (CGSize(width: width, height: width * heightRatio), fit.spacing) }
         // Native clips need integral bounds. Absorb their rounding in the
         // gutters instead of rounding away some of the reveal.
         let aligned = max(4, (width / 4).rounded(.down) * 4)
         let peek = peekWidth ?? aligned * MediaRailLayout.peekFraction
-        let gap = (available - peek) / CGFloat(count) - aligned
+        let gap = (available - peek) / CGFloat(fit.count) - aligned
         return (CGSize(width: aligned, height: aligned * heightRatio), max(0, gap))
     }
 

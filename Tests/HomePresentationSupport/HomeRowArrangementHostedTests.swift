@@ -1104,7 +1104,7 @@ extension HomeRowArrangementHostedTests {
                         check(releases.size.width + releases.spacing)
                         let featured = FeaturedCardLayout.rail(
                             viewportWidth: width, television: true, textWidthScale: metrics.railTextWidthScale,
-                            maximumArtworkWidth: metrics.maximumRailArtworkWidth(aspect: 4 / 5, cardStyle: .borderless, showsCaption: false),
+                            maximumArtworkWidth: metrics.maximumFeaturedArtworkWidth,
                             leadingInset: 0, peekWidth: metrics.homePosterPeek(in: width, leadingInset: 0)
                         )
                         check(featured.size.width + featured.spacing)
@@ -1114,6 +1114,52 @@ extension HomeRowArrangementHostedTests {
                         )))
                     }
                 }
+            }
+        }
+    }
+
+    func testHomePosterPeekDoesNotAddAFeaturedColumnAtTheTVHeightLimit() throws {
+        let metrics = PlozzMetrics.standard.fittingRailHeight(622, focusStyle: .system, featuredHeight: 784)
+            .matchingHomePosters(cardStyle: .borderless, showsCaption: true)
+        let maximum = try XCTUnwrap(metrics.maximumFeaturedArtworkWidth)
+        for width: CGFloat in [1776, 1840] {
+            let original = FeaturedCardLayout.rail(viewportWidth: width, television: true, maximumArtworkWidth: maximum)
+            let peek = try XCTUnwrap(metrics.homePosterPeek(in: width, leadingInset: 0))
+            let home = FeaturedCardLayout.rail(
+                viewportWidth: width, television: true, maximumArtworkWidth: maximum, peekWidth: peek
+            )
+            XCTAssertGreaterThanOrEqual(home.size.width, original.size.width)
+            XCTAssertLessThanOrEqual(home.size.width, maximum)
+            XCTAssertEqual(home.size.height, home.size.width * 1.25)
+            XCTAssertEqual(width - 3 * (home.size.width + home.spacing), peek, accuracy: 0.001)
+        }
+    }
+
+    func testFeaturedLoadingRailReservesTheLoadedHeight() async throws {
+        for pinned in [false, true] {
+            var heights: [Bool: CGFloat] = [:]
+            try await withWindow {
+                ScrollView {
+                    VStack {
+                        ForEach([true, false], id: \.self) { loading in
+                            FeaturedMediaRowPresentation(title: Text("Featured"), isLoading: loading) { size in
+                                ForEach(0..<5) { _ in
+                                    Color.red.frame(width: size.width, height: size.height)
+                                }
+                            }
+                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { heights[loading] = $0 }
+                        }
+                    }
+                }
+                .environment(\.plozzPinnedSidebarActive, pinned)
+                .environment(\.plozzNavigationContentInset, pinned ? 64 : 0)
+                .environment(\.plozzMetrics, PlozzMetrics.standard.matchingHomePosters(cardStyle: .borderless, showsCaption: true))
+                .ignoresSafeArea(.container, edges: .trailing)
+            } inspect: { window in
+                _ = try await self.snapshot(window, name: "Featured loading pinned \(pinned)")
+                let loaded = try XCTUnwrap(heights[false])
+                XCTAssertGreaterThan(loaded, 600)
+                XCTAssertEqual(try XCTUnwrap(heights[true]), loaded, accuracy: 1)
             }
         }
     }

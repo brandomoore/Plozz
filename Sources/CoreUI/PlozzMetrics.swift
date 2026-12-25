@@ -6,12 +6,20 @@ import UIKit
 #endif
 
 public extension DesktopMediaRailLayout {
-    static func featuredSize(in viewportWidth: CGFloat, metrics: PlozzMetrics) -> CGSize {
-        let width = width(
-            in: viewportWidth, maximum: 2 * posterMaximum * metrics.scale + metrics.cardSpacing,
-            spacing: metrics.cardSpacing, peekWidth: metrics.homeRailPeekWidth
+    static func featuredRail(in viewportWidth: CGFloat, metrics: PlozzMetrics) -> (size: CGSize, spacing: CGFloat) {
+        let maximum = 2 * posterMaximum * metrics.scale + metrics.cardSpacing
+        guard viewportWidth.isFinite, viewportWidth > pageInset + 2 * metrics.cardSpacing else {
+            return (CGSize(width: maximum, height: maximum * 1.25), metrics.cardSpacing)
+        }
+        let fit = MediaRailLayout.fit(
+            available: viewportWidth - pageInset, preferredCount: 1, spacing: metrics.cardSpacing,
+            maximumArtworkWidth: maximum, peekWidth: metrics.homeRailPeekWidth, featured: true
         )
-        return CGSize(width: width, height: width * 1.25)
+        return (CGSize(width: fit.width, height: fit.width * 1.25), fit.spacing)
+    }
+
+    static func featuredSize(in viewportWidth: CGFloat, metrics: PlozzMetrics) -> CGSize {
+        featuredRail(in: viewportWidth, metrics: metrics).size
     }
 }
 
@@ -69,6 +77,7 @@ public struct PlozzMetrics: Equatable, Sendable {
     package var homeRailPeekWidth: CGFloat? { alignsHomeRails ? posterWidth * MediaRailLayout.peekFraction : nil }
     package var homeFeaturedPeekWidth: CGFloat? { homeRailFit == .compact ? 8 : homeRailPeekWidth }
     private var railCardHeightLimit: CGFloat?
+    private(set) var maximumFeaturedArtworkWidth: CGFloat?
     private var railCaptionHeight: CGFloat = 0
 
     #if os(tvOS)
@@ -93,10 +102,12 @@ public struct PlozzMetrics: Equatable, Sendable {
     }
 
     /// Resolve the vertical budget once at the page, not in each scrolling card.
-    public func fittingRailHeight(_ height: CGFloat, focusStyle: CardFocusStyle) -> Self {
+    public func fittingRailHeight(_ height: CGFloat, focusStyle: CardFocusStyle, featuredHeight: CGFloat? = nil) -> Self {
         var result = self
         let heading = UIFont.systemFont(ofSize: sectionHeaderFontSize, weight: .bold).lineHeight.rounded(.up)
-        result.railCardHeightLimit = max(1, height - heading - sectionTitleSpacing - railTopPadding - railVerticalPadding)
+        let chrome = heading + sectionTitleSpacing + railTopPadding + railVerticalPadding
+        result.railCardHeightLimit = max(1, height - chrome)
+        result.maximumFeaturedArtworkWidth = max(1, (featuredHeight ?? height) - chrome) * 4 / 5
         let title = UIFont.systemFont(ofSize: cardTitleFontSize, weight: .semibold).lineHeight.rounded(.up)
         let subtitle = UIFont.systemFont(ofSize: cardSubtitleFontSize).lineHeight.rounded(.up)
         result.railCaptionHeight = title + subtitle + 4 + nativePosterCaptionSpacing

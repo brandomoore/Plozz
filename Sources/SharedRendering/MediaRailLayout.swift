@@ -50,6 +50,23 @@ public enum MediaRailLayout {
             spacing: spacing, sideMargin: sideMargin, rounding: .up, peekWidth: peekWidth
         ))
     }
+
+    public static func fit(
+        available: CGFloat, preferredCount: Int, spacing: CGFloat, maximumArtworkWidth: CGFloat?,
+        peekWidth: CGFloat?, featured: Bool
+    ) -> (count: Int, width: CGFloat, spacing: CGFloat) {
+        // Select Featured columns with their own quarter-card reveal. A smaller
+        // Home peek can widen those cards or their gaps, not add another column.
+        let count = fittingCount(
+            preferredCount, available: available, spacing: spacing, maximumArtworkWidth: maximumArtworkWidth,
+            peekWidth: featured ? nil : peekWidth
+        )
+        let width = slotWidth(available: available, count: count, spacing: spacing, peekWidth: peekWidth)
+        if let maximumArtworkWidth, width > maximumArtworkWidth {
+            return (count, maximumArtworkWidth, spacing + (width - maximumArtworkWidth))
+        }
+        return (count, width, spacing)
+    }
 }
 
 public enum DesktopMediaRailLayout {

@@ -193,7 +193,7 @@ final class MacHomePolishTests: XCTestCase {
 
     func testHomeRailsShareThePosterPeekAndLastPageInsetAcrossWindowSizes() {
         for density in UIDensity.allCases {
-            for width: CGFloat in [520, 896, 1200, 1776] {
+            for width: CGFloat in [520, 896, 944, 1200, 1776] {
                 let posters = MacRailLayout(width: width, scale: density.scale)
                 for style in CollectionSection.CardStyle.allCases {
                     let row = MacRailLayout(width: width, preferredWidth: style.macWidth, scale: density.scale, home: true)
@@ -202,6 +202,10 @@ final class MacHomePolishTests: XCTestCase {
                     XCTAssertEqual(row.trailingInset, row.spacing + visible, accuracy: 0.001)
                     let other = MacRailLayout(width: width, preferredWidth: style.macWidth, scale: density.scale)
                     XCTAssertEqual(width - CGFloat(other.count) * other.pitch, other.cardWidth / 4, accuracy: 0.001)
+                    if style == .featured {
+                        XCTAssertEqual(row.count, other.count)
+                        XCTAssertGreaterThanOrEqual(row.cardWidth, other.cardWidth)
+                    }
                 }
             }
         }
