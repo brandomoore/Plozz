@@ -370,6 +370,79 @@ final class ScrubPreviewLoaderTests: XCTestCase {
         XCTAssertEqual(extractor.requestedSeconds, [100, 80])
     }
 
+    /// Lands a first session at 10s with a red frame, then ends it the way a committed
+    /// swipe does. Returns the coordinator with the extractor still wired to it.
+    private func coordinatorAfterALandedSwipe(
+        extractor: ControlledScrubStillExtractor, red: CGImage, published: @escaping (Bool) -> Void
+    ) async throws -> ScrubPreviewCoordinator {
+        let started = expectation(description: "first frame requested")
+        let shown = expectation(description: "first frame shown")
+        extractor.onStart = { _ in started.fulfill() }
+        let coordinator = try XCTUnwrap(ScrubPreviewCoordinator(source: nil, generatedStills: extractor))
+        coordinator.onImageChange = { image in
+            published(image != nil)
+            if image != nil { shown.fulfill() }
+        }
+        coordinator.update(for: 10)
+        await fulfillment(of: [started], timeout: 2)
+        extractor.finish(at: 10, with: red)
+        await fulfillment(of: [shown], timeout: 2)
+        coordinator.endSession()
+        extractor.onStart = nil
+        return coordinator
+    }
+
+    func testNextSwipeStartsOnTheLandedFrameInsteadOfAGap() async throws {
+        let extractor = ControlledScrubStillExtractor()
+        let red = makeSolidCGImage(color: .red)
+        let blue = makeSolidCGImage(color: .blue)
+        var changes: [Bool] = []
+        let coordinator = try await coordinatorAfterALandedSwipe(
+            extractor: extractor, red: red, published: { changes.append($0) }
+        )
+        defer { coordinator.clear() }
+
+        // The new position isn't loaded, so the swipe begins without a frame of its own.
+        let started = expectation(description: "next frame requested")
+        extractor.onStart = { _ in started.fulfill() }
+        XCTAssertFalse(coordinator.update(for: 12))
+        await fulfillment(of: [started], timeout: 2)
+        XCTAssertTrue(coordinator.image === red, "The landed frame stays up while the next one loads")
+        XCTAssertEqual(changes, [true], "The thumbnail never went blank between the swipes")
+
+        let shown = expectation(description: "next frame shown")
+        coordinator.onImageChange = { if $0 != nil { shown.fulfill() } }
+        extractor.finish(at: 12, with: blue)
+        await fulfillment(of: [shown], timeout: 2)
+        XCTAssertTrue(coordinator.image === blue)
+    }
+
+    func testAFrameFarFromTheNewPositionIsNotReused() async throws {
+        let extractor = ControlledScrubStillExtractor()
+        var changes: [Bool] = []
+        let coordinator = try await coordinatorAfterALandedSwipe(
+            extractor: extractor, red: makeSolidCGImage(color: .red), published: { changes.append($0) }
+        )
+        defer { coordinator.clear() }
+
+        // A skip or chapter jump moved the playhead well past the kept frame.
+        XCTAssertFalse(coordinator.update(for: 300))
+        XCTAssertNil(coordinator.image)
+        XCTAssertEqual(changes, [true, false])
+    }
+
+    func testClearStillDropsTheFrameForANewSource() async throws {
+        let extractor = ControlledScrubStillExtractor()
+        let coordinator = try await coordinatorAfterALandedSwipe(
+            extractor: extractor, red: makeSolidCGImage(color: .red), published: { _ in }
+        )
+        XCTAssertNotNil(coordinator.image)
+        coordinator.clear()
+        XCTAssertNil(coordinator.image)
+        XCTAssertFalse(coordinator.update(for: 12), "Nothing is carried over after a full clear")
+        coordinator.clear()
+    }
+
     func testCachedFrameCannotBeOverwrittenByAnOlderExtraction() async throws {
         let warm = expectation(description: "cache warmup")
         let cached = expectation(description: "cached frame")

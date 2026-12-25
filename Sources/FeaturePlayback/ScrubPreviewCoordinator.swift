@@ -30,6 +30,9 @@ public final class ScrubPreviewCoordinator {
     private var previousSeconds: TimeInterval?
     @ObservationIgnored
     private var direction = 0
+    /// The playhead position the published `image` was loaded for.
+    @ObservationIgnored
+    private var imageSeconds: TimeInterval?
     @ObservationIgnored
     var onImageChange: ((CGImage?) -> Void)?
 
@@ -74,6 +77,11 @@ public final class ScrubPreviewCoordinator {
     @discardableResult
     public func update(for seconds: TimeInterval) -> Bool {
         revision &+= 1
+        // A new session opens on the frame the last one landed on, unless the
+        // playhead has since moved somewhere that frame no longer describes.
+        if previousSeconds == nil, let imageSeconds, abs(seconds - imageSeconds) > Self.reuseWindow {
+            setImage(nil)
+        }
         if let previousSeconds, seconds != previousSeconds {
             let nextDirection = seconds > previousSeconds ? 1 : -1
             if direction != 0, nextDirection != direction { publicationFloor = revision }
@@ -83,7 +91,7 @@ public final class ScrubPreviewCoordinator {
         if let cached = loader.cachedThumbnail(forSeconds: seconds) {
             pendingRequest = nil
             publicationFloor = revision
-            setImage(cached)
+            setImage(cached, forSeconds: seconds)
             return true
         }
 
@@ -98,7 +106,7 @@ public final class ScrubPreviewCoordinator {
                 // Finish useful work during motion, but never overwrite a newer
                 // cache hit or move the preview back across a direction change.
                 if request.revision >= publicationFloor {
-                    if let requestedImage { setImage(requestedImage) }
+                    if let requestedImage { setImage(requestedImage, forSeconds: request.seconds) }
                     else if !isAvailable { setImage(nil) }
                 }
             }
@@ -107,17 +115,32 @@ public final class ScrubPreviewCoordinator {
         return false
     }
 
-    public func clear() {
+    /// Stops loading at the end of a scrub that landed, but keeps the last frame.
+    ///
+    /// The next swipe starts from the position this one committed, so that frame is
+    /// the right one to show the moment the thumbnail comes back. Clearing it made
+    /// the thumbnail vanish between swipes whenever the next position wasn't in
+    /// memory yet, which on a paused video reads as flicker.
+    public func endSession() {
         thumbnailTask?.cancel()
         thumbnailTask = nil
         pendingRequest = nil
         previousSeconds = nil
         direction = 0
         loader.cancelPendingThumbnail()
+    }
+
+    public func clear() {
+        endSession()
         setImage(nil)
     }
 
-    private func setImage(_ image: CGImage?) {
+    /// How far (seconds) the playhead may move between sessions before the kept
+    /// frame stops describing it. Past this, the next session starts blank.
+    static let reuseWindow: TimeInterval = 10
+
+    private func setImage(_ image: CGImage?, forSeconds seconds: TimeInterval? = nil) {
+        imageSeconds = image == nil ? nil : seconds ?? imageSeconds
         guard image !== self.image else { return }
         self.image = image
         onImageChange?(image)
