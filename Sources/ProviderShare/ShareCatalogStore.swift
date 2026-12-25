@@ -163,8 +163,9 @@ actor ShareCatalogStore {
         guard !isSuspended else { return }
         if connection.isClosed { studioFacetCache = ShareStudioFacetCache() }
         let becameReady = connection.ensureOpen(legacyMetadataMigration: { conn in
-            guard !self.enrichmentRepo.metadataMigrationComplete() else { return true }
-            guard self.enrichmentRepo.migrateLegacyEnrichmentMetadata(),
+            let migration = EnrichmentRepository(connection: conn)
+            guard !migration.metadataMigrationComplete() else { return true }
+            guard migration.migrateLegacyEnrichmentMetadata(),
                   conn.exec("""
                       INSERT INTO meta(key, value) VALUES('metadata_values_migrated_v1', '1')
                       ON CONFLICT(key) DO UPDATE SET value=excluded.value;

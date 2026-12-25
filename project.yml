@@ -937,6 +937,7 @@ targets:
       - path: Tests/CoreUITests/DetailHeaderMetadataRowTests.swift
       - path: Tests/CoreUITests/EdgeFadeMaskTests.swift
       - path: Tests/CoreUITests/PlozzStartupLogoTests.swift
+      - path: Tests/CoreUITests/NowPlayingSessionTests.swift
       - path: Tests/EnginePlozzigenTests/SpatialAudioLayoutPreferenceTests.swift
       - path: Tests/FeaturePlaybackTests/NativePlaybackLifecycleTests.swift
       - path: Tests/FeaturePlaybackTests/LiveChannelExternalPlaybackPolicyTests.swift

@@ -1,6 +1,7 @@
 import XCTest
 @testable import ProviderShare
 import CoreModels
+import MediaTransportCore
 import SQLite3
 
 /// Coverage for the SQLite-backed share catalog — the index that makes a share's
@@ -228,6 +229,73 @@ final class ShareCatalogStoreTests: XCTestCase {
         XCTAssertEqual(sqlite3_exec(blocker, "ROLLBACK;", nil, nil, nil), SQLITE_OK)
         XCTAssertTrue(connection.ensureOpen { _ in true })
         XCTAssertNotNil(connection.db)
+    }
+
+    @MainActor
+    func testCancelledMigrationWithOutstandingStatementNeverPublishesItsHandle() async throws {
+        let directory = tempDir()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let connection = CatalogConnection(url: directory.appendingPathComponent("retry.sqlite"))
+        var statement: OpaquePointer?
+        defer { sqlite3_finalize(statement) }
+
+        let committed = await Task { @MainActor in
+            connection.ensureOpen { migration in
+                XCTAssertNil(connection.db, "Readers must not see an unfinished schema")
+                XCTAssertEqual(sqlite3_prepare_v2(migration.db, "SELECT 42;", -1, &statement, nil), SQLITE_OK)
+                withUnsafeCurrentTask { $0?.cancel() }
+                return true
+            }
+        }.value
+
+        XCTAssertFalse(committed)
+        XCTAssertNil(connection.db)
+        XCTAssertFalse(connection.isClosed)
+        XCTAssertFalse(connection.ensureOpen { _ in XCTFail("Statement still owned"); return false })
+        XCTAssertNil(connection.db)
+        let pending = try XCTUnwrap(statement)
+        XCTAssertEqual(sqlite3_step(pending), SQLITE_ROW)
+        XCTAssertEqual(sqlite3_column_int(pending, 0), 42)
+        XCTAssertEqual(sqlite3_finalize(pending), SQLITE_OK)
+        statement = nil
+        XCTAssertTrue(connection.ensureOpen { _ in true })
+        XCTAssertTrue(connection.exec("INSERT INTO meta(key, value) VALUES('ready', 'yes');"))
+    }
+
+    func testForegroundArtworkAndHomeReadsRecoverTogetherAfterContendedOpen() async throws {
+        let directory = tempDir()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let key = "foreground"
+        let seed = ShareCatalogStore(accountKey: key, directory: directory)
+        await seed.upsert([movie("Movies/Film.mkv", title: "Film", year: 2026)], scanID: 1)
+        let closed = await seed.prepareForSuspension(revision: 1)
+        XCTAssertTrue(closed)
+        var writer: OpaquePointer?
+        XCTAssertEqual(sqlite3_open(catalogURL(accountKey: key, in: directory).path, &writer), SQLITE_OK)
+        defer { sqlite3_close(writer) }
+        XCTAssertEqual(sqlite3_exec(writer, "BEGIN IMMEDIATE;", nil, nil, nil), SQLITE_OK)
+
+        let store = ShareCatalogStore(accountKey: key, directory: directory)
+        let reader: any ShareCatalogReading = store
+        let revision = CredentialRevision()
+        func foreground() async -> [Int] {
+            async let artwork: Void = store.configureArtworkReferenceContext(accountID: key, credentialRevision: revision)
+            async let counts = reader.libraryCounts()
+            async let latest = reader.latest(limit: 1)
+            async let search = reader.search(query: "Film", limit: 1)
+            let result = await (artwork, counts, latest, search)
+            return [result.1.movies, result.2.count, result.3.count]
+        }
+
+        let blocked = await foreground()
+        XCTAssertEqual(blocked, [0, 0, 0])
+        XCTAssertEqual(sqlite3_exec(writer, "ROLLBACK;", nil, nil, nil), SQLITE_OK)
+        let recovered = await foreground()
+        XCTAssertEqual(recovered, [1, 1, 1])
+        let preparations = await store.artworkReferenceContextPreparationCountForTesting()
+        XCTAssertEqual(preparations, 1)
+        let suspended = await store.prepareForSuspension(revision: 2)
+        XCTAssertTrue(suspended)
     }
 
     @MainActor

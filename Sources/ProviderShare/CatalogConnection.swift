@@ -22,9 +22,10 @@ final class CatalogConnection {
 
     private let url: URL
     private var handle: OpaquePointer?
+    private var needsClose = false
     private var accessSuspended = false
     var db: OpaquePointer? {
-        accessSuspended ? nil : handle
+        accessSuspended || needsClose ? nil : handle
     }
     private var schemaReadyForLifetime = false
     private(set) var schemaMigrationAttemptCount = 0
@@ -40,7 +41,9 @@ final class CatalogConnection {
 
     deinit {
         if let handle {
-            let result = sqlite3_close(handle)
+            // No owner remains to retry a busy close. SQLite releases the handle
+            // when the last caller-owned statement is finalized.
+            let result = sqlite3_close_v2(handle)
             if result != SQLITE_OK {
                 PlozzLog.boot(
                     "share.catalog DEINIT CLOSE FAILED file=\(url.lastPathComponent) code=\(result)"
@@ -60,19 +63,47 @@ final class CatalogConnection {
     /// owning store can run its one-time post-open projection repairs exactly once.
     /// Already-cancelled callers leave unopened catalogs and existing handles untouched.
     func ensureOpen(legacyMetadataMigration: (CatalogConnection) -> Bool) -> Bool {
-        guard !Task.isCancelled, !accessSuspended, handle == nil else { return false }
-        guard open(flags: SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX) else {
+        guard !Task.isCancelled, !accessSuspended else { return false }
+        if needsClose, !closeIfIdle() { return false }
+        guard handle == nil else { return false }
+        // Stage the one handle locally. A failed attempt must never become the
+        // store's live connection, even if a migration statement outlives it.
+        let pending = CatalogConnection(url: url)
+        guard pending.open(flags: SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX) else {
             return false
         }
-        _ = exec("PRAGMA journal_mode=WAL;")
-        _ = exec("PRAGMA synchronous=NORMAL;")
-        if schemaReadyForLifetime, schemaIsCurrent() {
+        _ = pending.exec("PRAGMA journal_mode=WAL;")
+        _ = pending.exec("PRAGMA synchronous=NORMAL;")
+        if schemaReadyForLifetime, pending.schemaIsCurrent() {
+            adopt(pending)
             return false
         }
         schemaReadyForLifetime = false
         schemaMigrationAttemptCount += 1
+        let result = pending.migrate(legacyMetadataMigration: legacyMetadataMigration)
+        adopt(pending)
+        guard result == .committed else {
+            PlozzLog.boot("share.catalog MIGRATION FAILED result=\(String(describing: result))")
+            // A rolled-back schema change can still serve the legacy flat
+            // projection. Contention, interruption and failed commits must retry.
+            if result != .rolledBack || isInTransaction {
+                needsClose = true
+                _ = closeIfIdle()
+            }
+            return false
+        }
+        schemaReadyForLifetime = true
+        return true
+    }
+
+    private func adopt(_ pending: CatalogConnection) {
+        handle = pending.handle
+        pending.handle = nil
+    }
+
+    private func migrate(legacyMetadataMigration: (CatalogConnection) -> Bool) -> ImmediateTransactionResult {
         var migrationSucceeded = true
-        let transactionResult = immediateTransaction {
+        return immediateTransaction {
             func apply(_ sql: String) {
                 if !exec(sql) { migrationSucceeded = false }
             }
@@ -477,17 +508,6 @@ final class CatalogConnection {
         }
         return migrationSucceeded
         }
-        if transactionResult == .committed {
-            schemaReadyForLifetime = true
-            return true
-        }
-        PlozzLog.boot("share.catalog MIGRATION FAILED result=\(String(describing: transactionResult))")
-        if transactionResult == .couldNotBegin
-            || transactionResult == .cancelled
-            || transactionResult == .commitFailed {
-            _ = closeForSuspension()
-        }
-        return false
     }
 
     // MARK: - Small SQLite helpers
@@ -620,29 +640,30 @@ final class CatalogConnection {
     /// it did not begin. A busy result is actionable lifecycle failure, not success.
     @discardableResult
     func closeForSuspension() -> Bool {
+        closeIfIdle()
+    }
+
+    private func closeIfIdle() -> Bool {
         guard let handle else {
             return true
         }
         guard !isInTransaction else {
             PlozzLog.boot(
-                "share.catalog SUSPEND CLOSE BLOCKED transaction file=\(url.lastPathComponent)"
+                "share.catalog CLOSE BLOCKED transaction file=\(url.lastPathComponent)"
             )
             return false
         }
-        guard sqlite3_next_stmt(handle, nil) == nil else {
-            PlozzLog.boot(
-                "share.catalog SUSPEND CLOSE BLOCKED statement file=\(url.lastPathComponent)"
-            )
-            return false
-        }
+        // Unlike deferred teardown, suspension and retry require a definite close.
+        // sqlite3_close itself returns SQLITE_BUSY for outstanding statements.
         let result = sqlite3_close(handle)
         guard result == SQLITE_OK else {
             PlozzLog.boot(
-                "share.catalog SUSPEND CLOSE FAILED file=\(url.lastPathComponent) code=\(result)"
+                "share.catalog CLOSE FAILED file=\(url.lastPathComponent) code=\(result)"
             )
             return false
         }
         self.handle = nil
+        needsClose = false
         return true
     }
 

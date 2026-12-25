@@ -650,6 +650,9 @@ On macOS 26 and later, Home and detail artwork extends behind the
 translucent sidebar as each image loads. Reducing transparency turns off
 the reflection.
 Other pages keep interactive rows clear of the window controls.
+The titlebar accessory handles Search first and forwards empty space to the
+sidebar controls. If AppKit visits the accessory again during that lookup,
+it passes the hit through instead of restarting the lookup.
 Home shares the iPad-on-Mac top alignment, responsive height and mirrored
 slide motion, leaving the first row visible. Reduce Motion switches titles
 without sliding. The artwork and shading dissolve together into the page.
