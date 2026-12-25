@@ -2218,7 +2218,7 @@ final class SettingsWorkspaceRemoteTests: XCTestCase {
         #endif
     }
 
-    func testTrackerOnlyWatchHistoryHasExperimentalLabel() throws {
+    func testWatchStatusShowsExperimentalLabelAndMovesFocusBetweenSwitches() throws {
         #if targetEnvironment(simulator)
         let app = try launchSettings(style: "tabBar", syncEnabled: false)
         try focus(section("integrations", in: app), in: app)
@@ -2230,6 +2230,14 @@ final class SettingsWorkspaceRemoteTests: XCTestCase {
         try focus(toggle, in: app)
         XCTAssertTrue(toggle.label.contains("Experimental"), toggle.label)
         capture("tracker-only-experimental", in: app)
+
+        let sync = app.switches["Sync across servers"]
+        XCTAssertTrue(sync.exists, app.debugDescription)
+        XCUIRemote.shared.press(.down)
+        XCTAssertTrue(sync.wait(for: \.hasFocus, toEqual: true, timeout: 3), app.debugDescription)
+        capture("sync-across-servers-focused", in: app)
+        XCUIRemote.shared.press(.up)
+        XCTAssertTrue(toggle.wait(for: \.hasFocus, toEqual: true, timeout: 3), app.debugDescription)
         #else
         throw XCTSkip("Simulator-only Settings review.")
         #endif

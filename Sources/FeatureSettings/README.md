@@ -120,6 +120,8 @@ The replacement and disconnect launchers are ordinary native buttons; only
 their confirmed actions have the destructive role.
 The server watch-status setting uses marking a movie watched as its example:
 the update applies to matching copies on all the viewer's servers.
+On Apple TV, **Sync across servers** stays focusable whenever visible, so
+viewers can set the preference before adding a second server.
 **Use only trackers for watch history** is an experimental per-profile opt-in under Trackers.
 It leaves the cross-server sync preference intact but hides it while on. Servers
 and media shares still supply playable titles, not watched status or resume

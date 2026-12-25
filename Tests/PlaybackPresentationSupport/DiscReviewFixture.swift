@@ -476,7 +476,7 @@ private struct AtlasAnimeHTTP: HTTPClient {
                     makePublicMetaDBHistoryImport: data.makeSession, makeTraktHistoryImport: data.makeSession,
                     makeSimklHistoryImport: data.makeSession, makeWetrakrHistoryImport: data.makeSession,
                     makeAniListHistoryImport: data.makeSession, makeMALHistoryImport: data.makeSession,
-                    anilist: ani, mal: mal, lastfm: last, playback: playback, serverCount: 2
+                    anilist: ani, mal: mal, lastfm: last, playback: playback
                 )
             } destination: { _ in EmptyView() }
             .safeAreaPadding(.top, 36)
