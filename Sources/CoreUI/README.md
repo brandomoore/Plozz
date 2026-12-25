@@ -964,9 +964,11 @@ Density, Dynamic Type, and the minimum height follow the same shared metric.
   scenery; adjustments do not change logo cache keys or prepare another bitmap.
 - **Rating marks** — Headers, settings previews and detail tiles use
   `RatingSourceMark`. `ExternalRating.icon` resolves service IDs and aliases,
-  never display names. A chart distinguishes MDBList Average from the main
-  score; a person distinguishes Metacritic and AlloCiné user scores from
-  critics. RogerEbert.com and WhatsOn use local monograms. Unknown services
+  never display names. Inline “Avg” and “Users” labels distinguish MDBList
+  Average and the Metacritic and AlloCiné user scores without covering the
+  logos. Tiles use their existing captions instead. TVmaze uses a transparent
+  mark with a light frame on dark surfaces and a dark frame on light surfaces.
+  RogerEbert.com and WhatsOn use local monograms. Unknown services
   keep their names beside a star or in the tile caption. Each score appears once.
   The shared catalog reuses the [tracker icons](../FeatureSettings/README.md#tracker-icons)
   and includes marks from [Metacritic](https://www.metacritic.com/),

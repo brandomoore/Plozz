@@ -589,6 +589,12 @@ final class MacHeroBadgeTests: XCTestCase {
                   providerDisplay: .init(sourceID: "rogerebert", name: "RogerEbert.com", value: "100/100")),
             .init(source: .provider, value: 80, scale: .outOfHundred,
                   providerDisplay: .init(sourceID: "trakt", name: "Trakt", value: "80/100")),
+            .init(source: .provider, value: 83, scale: .outOfHundred,
+                  providerDisplay: .init(sourceID: "score_average", name: "MDBList Average", value: "83/100")),
+            .init(source: .provider, value: 81, scale: .outOfHundred,
+                  providerDisplay: .init(sourceID: "metacriticuser", name: "Metacritic User", value: "81/100")),
+            .init(source: .provider, value: 76, scale: .outOfHundred,
+                  providerDisplay: .init(sourceID: "tvmaze", name: "TVmaze", value: "76/100")),
             .init(source: .imdb, value: 8.2, scale: .outOfTen)
         ]
         func render(_ ratings: [ExternalRating], spoilers: SpoilerSettings = .default) throws -> NSBitmapImageRep {
@@ -606,6 +612,11 @@ final class MacHeroBadgeTests: XCTestCase {
         let empty = try render([])
         XCTAssertGreaterThan(shown.pixelsHigh, empty.pixelsHigh)
         XCTAssertEqual(try render(scores, spoilers: .init(hideRatingsUntilWatched: true)).pixelsHigh, empty.pixelsHigh)
+        var average = try XCTUnwrap(scores.first { $0.icon == .mdbListAverage })
+        let captioned = try render([average])
+        average.providerDisplay?.sourceID = "mdblist"
+        XCTAssertEqual(try render([average]).tiffRepresentation, captioned.tiffRepresentation,
+                       "The caption already identifies the average; the tile should show the plain logo.")
         let shot = XCTAttachment(data: try XCTUnwrap(shown.representation(using: .png, properties: [:])),
                                  uniformTypeIdentifier: "public.png")
         shot.name = "Connected ratings"
@@ -773,6 +784,41 @@ final class MacHeroBadgeTests: XCTestCase {
     }
 
     @MainActor
+    func testAlternateScoresReserveSpaceForAnInlineLabel() throws {
+        func width(_ key: String) throws -> CGFloat {
+            let rating = ExternalRating(source: .provider, value: 80, scale: .outOfHundred,
+                                        providerDisplay: .init(sourceID: key, name: key, value: "80/100"))
+            let badges = MacHeroBadges(ratings: [rating], familyGuidanceAge: nil, formats: [])
+            return try XCTUnwrap(ImageRenderer(content: badges.fixedSize()).nsImage).size.width
+        }
+        for (primary, alternate) in [("mdblist", "score_average"), ("metacritic", "metacriticuser"),
+                                     ("allocine_critics", "allocine_users")] {
+            XCTAssertGreaterThan(try width(alternate), try width(primary), alternate)
+        }
+    }
+
+    @MainActor
+    func testTVmazeContrastsWithTheActivePaletteWithoutABackgroundTile() throws {
+        let rating = ExternalRating(source: .provider, value: 76, scale: .outOfHundred,
+                                    providerDisplay: .init(sourceID: "tvmaze", name: "TVmaze", value: "76/100"))
+        for palette in [ThemePalette.light, .dark, .pureBlack] {
+            let badges = MacHeroBadges(ratings: [rating], familyGuidanceAge: nil, formats: [])
+                .fixedSize()
+                .environment(\.themePalette, palette)
+                .environment(\.colorScheme, palette.isLight ? .dark : .light)
+            let renderer = ImageRenderer(content: badges)
+            renderer.scale = 8
+            let image = NSBitmapImageRep(cgImage: try XCTUnwrap(renderer.cgImage))
+            // Sample the left bezel and the empty space beside the antenna.
+            let frame = try XCTUnwrap(image.colorAt(x: 10, y: image.pixelsHigh / 2)?.usingColorSpace(.sRGB))
+            XCTAssertGreaterThan(frame.alphaComponent, 0.95)
+            XCTAssertEqual(frame.brightnessComponent, palette.isLight ? 0 : 1, accuracy: 0.1)
+            let gap = try XCTUnwrap(image.colorAt(x: 10, y: image.pixelsHigh / 2 - 38))
+            XCTAssertLessThan(gap.alphaComponent, 0.05)
+        }
+    }
+
+    @MainActor
     func testHeroUsesSourceIdentityForMDBListAndShowsMetascoreOnce() throws {
         var score = ExternalRating(source: .provider, value: 85, scale: .outOfHundred,
                                    providerDisplay: .init(sourceID: "mdblist", name: "MDBList", value: "85/100"))
@@ -859,7 +905,8 @@ final class MacHeroBadgeTests: XCTestCase {
             for asset in ["RatingTomatoFresh", "RatingTomatoRotten", "RatingPopcornFresh" + variant,
                           "RatingPopcornRotten" + variant, "IMDbLogo", "TMDBPrimaryShortBlue",
                           "MDBListLogo", "MetacriticLogo", "TraktLogo", "MyAnimeListLogo", "SimklLogo",
-                          "PublicMetaDBLogo", "AlloCineLogo", "BetaSeriesLogo", "SensCritiqueLogo", "TVmazeLogo",
+                          "PublicMetaDBLogo", "AlloCineLogo", "BetaSeriesLogo", "SensCritiqueLogo",
+                          palette.isLight ? "TVmazeLogo" : "TVmazeLogoOnDark",
                           palette.isLight ? "AniListLogoOnLight" : "AniListLogoOnDark"] {
                 XCTAssertNotNil(NSImage(named: asset), asset)
             }

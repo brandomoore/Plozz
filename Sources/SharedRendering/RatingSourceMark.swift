@@ -63,19 +63,34 @@ package struct RatingSourceMark<Critic: View>: View {
 
     package var body: some View {
         let icon = rating.icon
-        switch icon {
-        case .star, .custom:
-            HStack(spacing: size * 0.2) {
-                Image(systemName: "star.fill")
-                    .font(.system(size: size * 0.8, weight: .semibold))
-                    .foregroundStyle(Self.starGold)
-                if icon == .custom && showsProviderName {
+        HStack(spacing: size * 0.2) {
+            mark(icon)
+            if showsProviderName {
+                switch icon {
+                case .metacriticUser, .alloCineUsers:
+                    Text("Users", comment: "Short rating label for the audience score rather than the critics' score.")
+                case .mdbListAverage:
+                    Text("Avg", comment: "Short rating label for the unadjusted average rather than the blended score.")
+                case .custom:
                     Text(verbatim: rating.displayName)
                         .font(.system(size: size * 0.65, weight: .semibold))
-                        .lineLimit(1)
                         .minimumScaleFactor(0.5)
+                default:
+                    EmptyView()
                 }
             }
+        }
+        .font(.system(size: size * 0.78, weight: .medium))
+        .lineLimit(1)
+    }
+
+    @ViewBuilder
+    private func mark(_ icon: RatingIcon) -> some View {
+        switch icon {
+        case .star, .custom:
+            Image(systemName: "star.fill")
+                .font(.system(size: size * 0.8, weight: .semibold))
+                .foregroundStyle(Self.starGold)
         case .letterboxd:
             ratingArtwork("LetterboxdDots", aspect: 2.7)
         case .anilist:
@@ -97,19 +112,10 @@ package struct RatingSourceMark<Critic: View>: View {
             ratingArtwork(palette.isLight ? base + "OnLight" : base, aspect: rotten ? 1.331 : 0.754)
         case .metacritic, .metacriticUser:
             ratingArtwork("MetacriticLogo", aspect: 1)
-                .overlay(alignment: .bottomTrailing) {
-                    if icon == .metacriticUser { qualifier("person.fill") }
-                }
         case .mdbList, .mdbListAverage:
             ratingArtwork("MDBListLogo", aspect: 1)
-                .overlay(alignment: .bottomTrailing) {
-                    if icon == .mdbListAverage { qualifier("chart.bar.fill") }
-                }
         case .alloCineCritics, .alloCineUsers:
             ratingArtwork("AlloCineLogo", aspect: 1)
-                .overlay(alignment: .bottomTrailing) {
-                    if icon == .alloCineUsers { qualifier("person.fill") }
-                }
         case .trakt:
             serviceArtwork("TraktLogo")
         case .myAnimeList:
@@ -123,8 +129,7 @@ package struct RatingSourceMark<Critic: View>: View {
         case .betaSeries:
             serviceArtwork("BetaSeriesLogo")
         case .tvMaze:
-            ratingArtwork("TVmazeLogo", aspect: 1)
-                .background(.white, in: .rect(cornerRadius: size * 0.21))
+            ratingArtwork(palette.isLight ? "TVmazeLogo" : "TVmazeLogoOnDark", aspect: 1)
         case .rogerEbert:
             monogram("RE", design: .serif, background: Color(red: 0.59, green: 0.12, blue: 0.16))
         case .whatsOn:
@@ -145,18 +150,6 @@ package struct RatingSourceMark<Critic: View>: View {
             .foregroundStyle(.white)
             .frame(width: size * 1.28, height: size * 0.95)
             .background(background, in: .rect(cornerRadius: size * 0.21))
-    }
-
-    private func qualifier(_ symbol: String) -> some View {
-        Image(systemName: symbol)
-            .resizable()
-            .scaledToFit()
-            .foregroundStyle(.white)
-            .frame(width: size * 0.36, height: size * 0.36)
-            .frame(width: size * 0.62, height: size * 0.62)
-            .background(.black, in: .circle)
-            .overlay { Circle().strokeBorder(.white, lineWidth: size * 0.05) }
-            .offset(x: size * 0.12, y: size * 0.08)
     }
 
     private func artwork(_ name: String) -> some View {
