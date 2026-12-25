@@ -232,3 +232,34 @@ extension MediaVersionDescriptorTests {
         XCTAssertNil([MediaVersion(id: "sd", height: 720)].bestMatch(for: descriptor))
     }
 }
+
+/// Choices are stored with the audio names that predate the more specific badge names.
+extension MediaVersionDescriptorTests {
+    private func rememberedAudio(_ audio: MediaSourceMetadata.AudioStream) -> String? {
+        let version = MediaVersion(
+            id: "v", audioCodec: audio.codec, audioChannels: audio.channels,
+            sourceMetadata: MediaSourceMetadata(audio: audio)
+        )
+        return MediaVersionDescriptor(version: version).audioProfile
+    }
+
+    func testAStoredChannelLayoutChoiceStillMatchesASevenChannelTrack() {
+        XCTAssertEqual(rememberedAudio(.init(codec: "aac", channels: 7)), "5.1")
+        XCTAssertEqual(rememberedAudio(.init(codec: "aac", channels: 8)), "7.1")
+        XCTAssertEqual(
+            MediaVersionDescriptor(version: MediaVersion(id: "v", audioChannels: 7)).audioProfile, "5.1"
+        )
+    }
+
+    func testAStoredDTSHDChoiceStillMatchesAMasterAudioTrack() {
+        XCTAssertEqual(rememberedAudio(.init(codec: "dts-hd ma", channels: 8)), "dts-hd")
+        XCTAssertEqual(rememberedAudio(.init(codec: "dts-hd", channels: 8)), "dts-hd")
+        XCTAssertEqual(rememberedAudio(.init(codec: "dca-ma", channels: 8)), "7.1")
+    }
+
+    func testAStoredChoiceStillMatchesANamedFLACOrPCMTrack() {
+        XCTAssertEqual(rememberedAudio(.init(codec: "flac", channels: 8)), "7.1")
+        XCTAssertEqual(rememberedAudio(.init(codec: "pcm", channels: 7)), "5.1")
+        XCTAssertEqual(rememberedAudio(.init(codec: "flac", channels: 2)), "stereo")
+    }
+}

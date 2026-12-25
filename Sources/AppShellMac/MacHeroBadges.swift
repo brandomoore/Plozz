@@ -83,14 +83,12 @@ struct MacHeroBadges: View {
                 ForEach(ratings) { MacHeroScore(score: $0, scale: scoreScale) }
             }
             let technical = ForEach(formats) { badge in
-                MediaFormatBadge(badge: badge, scale: badge.compactFormatScale * height / 18) { size, _ in
-                    .system(size: size, weight: .semibold)
-                }
-                .fixedSize()
-                .compositingGroup()
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(Text(verbatim: badge.accessibilityText))
-                .help(badge.accessibilityText)
+                MediaFormatBadge(badge: badge, scale: badge.compactFormatScale * height / 18, abbreviated: true)
+                    .fixedSize()
+                    .compositingGroup()
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(Text(verbatim: badge.accessibilityText))
+                    .help(badge.accessibilityText)
             }
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 9 * scale) {

@@ -244,6 +244,79 @@ final class MediaBadgesTests: XCTestCase {
         XCTAssertTrue(meta.dynamicRangeBadges.isEmpty)
     }
 
+    func testProbedHDR10PlusOnDolbyVisionChangesOnlyTheLabel() throws {
+        let probe = ProbedStreamFacts(videoRangeType: "DOVI", carriesHDR10PlusMetadata: true)
+        let withoutHDR10Plus = ProbedStreamFacts(videoRangeType: "DOVI")
+        for video in [
+            MediaSourceMetadata.VideoStream(videoRangeType: "DOVI", dolbyVisionProfile: 5),
+            .init(videoRange: "HDR", videoRangeType: "DOVI", dolbyVisionProfile: 7),
+            .init(videoRangeType: "DOVIWithEL", dolbyVisionProfile: 7),
+            .init(videoRangeType: "DOVIWithHDR10", colorTransfer: "smpte2084", dolbyVisionProfile: 8),
+            .init(videoRangeType: "DOVIWithHDR10"),
+            .init(dolbyVisionProfile: 8)
+        ] {
+            let source = MediaSourceMetadata(video: video)
+            let labelled = probe.applying(to: source)
+            let name = "\(video.videoRangeType ?? "-") P\(video.dolbyVisionProfile ?? 0)"
+            XCTAssertEqual(labelled.dynamicRangeBadges.map(\.label), ["Dolby Vision", "HDR10+"], name)
+            XCTAssertEqual(labelled.technicalBadges.first?.accessibilityText, "Dolby Vision HDR10+", name)
+            // Without the label fact the metadata is exactly what the same probe gave before,
+            // so routing, direct-play and capability checks see no difference.
+            var stripped = labelled
+            stripped.video?.carriesHDR10PlusMetadata = nil
+            XCTAssertEqual(stripped, withoutHDR10Plus.applying(to: source), name)
+            XCTAssertEqual(labelled.video?.videoRange, video.videoRange, name)
+            XCTAssertEqual(labelled.video?.videoRangeType, video.videoRangeType, name)
+            XCTAssertEqual(labelled.video?.dolbyVisionProfile, video.dolbyVisionProfile, name)
+            XCTAssertEqual(SourceDynamicRange.providerHint(from: labelled), .dolbyVision, name)
+            XCTAssertEqual(
+                EffectiveDynamicRange.native(metadata: labelled),
+                .native(metadata: withoutHDR10Plus.applying(to: source)), name)
+            XCTAssertEqual(
+                SupplementalStreamProbeRequirements.missingNetworkFileFacts(in: labelled),
+                .missingNetworkFileFacts(in: withoutHDR10Plus.applying(to: source)), name)
+        }
+    }
+
+    func testProbedHDR10PlusNeedsDolbyVisionAndAPQPicture() {
+        let probe = ProbedStreamFacts(carriesHDR10PlusMetadata: true)
+        for (type, labels) in [
+            ("DOVIWithHLG", ["Dolby Vision", "HLG"]), ("DOVIWithSDR", ["Dolby Vision"]),
+            ("HDR10", ["HDR10"]), ("SDR", ["SDR"])
+        ] {
+            let source = MediaSourceMetadata(video: .init(videoRangeType: type))
+            XCTAssertEqual(probe.applying(to: source).dynamicRangeBadges.map(\.label), labels, type)
+        }
+        let audioOnly = MediaSourceMetadata(audio: .init(codec: "aac"))
+        XCTAssertEqual(probe.applying(to: audioOnly), audioOnly)
+        let dolbyVision = MediaSourceMetadata(video: .init(videoRangeType: "DOVI"))
+        XCTAssertEqual(
+            ProbedStreamFacts(videoRangeType: "DOVI").applying(to: dolbyVision).dynamicRangeBadges.map(\.label),
+            ["Dolby Vision"])
+    }
+
+    func testProbedHDR10PlusReachesTheSelectedVersionAndOlderMetadataStillDecodes() throws {
+        let item = MediaItem(
+            id: "dv", title: "DV", kind: .movie,
+            versions: [.init(id: "movie.mkv", videoRange: "DOVI"), .init(id: "other.mkv", videoRange: "DOVI")])
+        let enriched = item.applyingSupplementalStreamFacts(
+            .init(videoRangeType: "DOVI", carriesHDR10PlusMetadata: true))
+        XCTAssertEqual(enriched.versions.map(\.videoRange), ["DOVI", "DOVI"])
+        XCTAssertEqual(enriched.versions[0].technicalBadges.first?.detail, "HDR10+")
+        XCTAssertNil(enriched.versions[1].technicalBadges.first?.detail)
+
+        let old = Data(#"{"videoRangeType":"DOVIWithHDR10","dolbyVisionProfile":8}"#.utf8)
+        let decoded = try JSONDecoder().decode(MediaSourceMetadata.VideoStream.self, from: old)
+        XCTAssertNil(decoded.carriesHDR10PlusMetadata)
+        XCTAssertEqual(decoded, .init(videoRangeType: "DOVIWithHDR10", dolbyVisionProfile: 8))
+        var labelled = decoded
+        labelled.carriesHDR10PlusMetadata = true
+        XCTAssertEqual(
+            try JSONDecoder().decode(
+                MediaSourceMetadata.VideoStream.self, from: JSONEncoder().encode(labelled)),
+            labelled)
+    }
+
     // MARK: Audio
 
     func testAudioCodecAliasesAndExplicitSpatialProfiles() {
@@ -252,11 +325,21 @@ final class MediaBadgesTests: XCTestCase {
             ("eac3", "Dolby Digital Plus with Dolby Atmos", ["Dolby Digital+", "Dolby Atmos"]),
             ("ac-3", "", ["Dolby Digital"]),
             ("mlp", "Atmos", ["Dolby TrueHD", "Dolby Atmos"]),
-            ("dca", "DTS-HD MA / DTS-X", ["DTS-HD", "DTS:X"]),
+            ("dca", "DTS-HD MA / DTS-X", ["DTS-HD MA", "DTS:X"]),
             ("dts-hd", "DTS:X", ["DTS-HD", "DTS:X"]),
             ("dts", "DTS-HD HRA", ["DTS-HD"]),
             ("dts", "HRA", ["DTS-HD"]),
+            ("dts", "MA", ["DTS-HD MA"]),
+            ("dca", "DTS-HD Master Audio", ["DTS-HD MA"]),
+            ("dts-hd", "MA", ["DTS-HD MA"]),
+            ("dts-hd ma", "", ["DTS-HD MA"]),
+            ("dca-ma", "", ["DTS-HD MA"]),
+            // Negative cases: nothing says Master Audio.
+            ("dts-hd", "", ["DTS-HD"]),
+            ("dtshd", "", ["DTS-HD"]),
+            ("dts", "DTS-HD", ["DTS-HD"]),
             ("dts", "Main", ["DTS"]),
+            ("dts", "Director's Master", ["DTS"]),
             ("dts", "", ["DTS"])
         ] {
             let metadata = MediaSourceMetadata(audio: .init(codec: codec, profile: profile, channels: 6))
@@ -264,7 +347,7 @@ final class MediaBadgesTests: XCTestCase {
             XCTAssertEqual(metadata.audioBadges.first?.detail, "5.1")
             if labels.count > 1 { XCTAssertNil(metadata.audioBadges.last?.detail) }
         }
-        for codec in ["aac", "flac", "alac", "pcm_s24le", "opus"] {
+        for codec in ["aac", "alac", "opus", "mp3", "ac4", "pcm_mulaw"] {
             let version = MediaVersion(id: "file", audioCodec: codec, audioChannels: 2)
             XCTAssertTrue(version.technicalBadges.isEmpty, "Stereo codecs are detail facts, not headline badges.")
             XCTAssertNotNil(version.audioFormatLabel, codec)
@@ -296,6 +379,112 @@ final class MediaBadgesTests: XCTestCase {
     func testStereoProducesNoChannelBadge() {
         let meta = MediaSourceMetadata(audio: .init(codec: "aac", channels: 2, channelLayout: "stereo"))
         XCTAssertTrue(meta.audioBadges.isEmpty)
+    }
+
+    func testSevenChannelsReadSixPointOne() {
+        for (channels, layout, detail) in [
+            (7, nil, "6.1"), (7, "6.1", "6.1"), (7, "6.1(back)", "6.1"), (nil, "6.1", "6.1"),
+            (8, nil, "7.1"), (8, "7.1", "7.1"), (6, nil, "5.1"), (6, "5.1(side)", "5.1"), (2, "stereo", nil)
+        ] as [(Int?, String?, String?)] {
+            let audio = MediaSourceMetadata(audio: .init(codec: "truehd", channels: channels, channelLayout: layout))
+            XCTAssertEqual(audio.audioBadges.map(\.detail), [detail], "\(channels ?? 0) \(layout ?? "")")
+        }
+        XCTAssertEqual(MediaVersion(id: "v", audioChannels: 7).audioLabel, "6.1")
+    }
+
+    func testRepresentativeAudioRanksSixPointOneBetweenFiveAndSevenPointOne() {
+        func source(_ channels: Int) -> MediaSourceMetadata {
+            .init(audio: .init(codec: "truehd", channels: channels))
+        }
+        for (sources, detail) in [([source(6), source(7)], "6.1"), ([source(8), source(7)], "7.1")] {
+            for order in [sources, sources.reversed()] {
+                let badges = MediaSourceMetadata.representativeTechnicalBadges(from: order)
+                XCTAssertEqual(badges.map(\.detail), [detail])
+            }
+        }
+    }
+
+    func testRepresentativeAudioPrefersMasterAudioOverOtherDTSHD() {
+        let master = MediaSourceMetadata(audio: .init(codec: "dts", profile: "DTS-HD MA", channels: 6))
+        let highResolution = MediaSourceMetadata(audio: .init(codec: "dts", profile: "DTS-HD HRA", channels: 8))
+        let trueHD = MediaSourceMetadata(audio: .init(codec: "truehd", channels: 6))
+        for (sources, label) in [([master, highResolution], "DTS-HD MA"), ([master, trueHD], "Dolby TrueHD")] {
+            for order in [sources, sources.reversed()] {
+                let badges = MediaSourceMetadata.representativeTechnicalBadges(from: order)
+                XCTAssertEqual(badges.map(\.label), [label])
+            }
+        }
+    }
+
+    func testLosslessFLACAndPCMAreNamed() {
+        for (codec, name) in [("flac", "FLAC"), ("pcm", "PCM"), ("lpcm", "PCM"),
+                              ("pcm_s24le", "PCM"), ("pcm_bluray", "PCM"), ("pcm_s32be", "PCM")] {
+            for (channels, layout) in [(1, nil), (2, nil), (6, "5.1"), (7, "6.1"), (8, "7.1")] as [(Int, String?)] {
+                let badges = MediaSourceMetadata(audio: .init(codec: codec, channels: channels)).audioBadges
+                XCTAssertEqual(badges, [MediaBadge(name, style: .audio, detail: layout)], "\(codec) \(channels)")
+            }
+        }
+        // Negative cases: these keep only a surround layout.
+        for codec in ["aac", "alac", "opus", "mp3", "ac4", "pcm_alaw"] {
+            let badges = MediaSourceMetadata(audio: .init(codec: codec, channels: 6)).audioBadges
+            XCTAssertEqual(badges, [MediaBadge("5.1", style: .audio)], codec)
+        }
+    }
+
+    /// The detail Quality line, the download sheet and the Mac information panel print this label.
+    func testTextSummariesKeepTheFLACAndPCMLayout() {
+        for (codec, channels, label) in [
+            ("flac", 8, "FLAC 7.1"), ("flac", 7, "FLAC 6.1"), ("flac", 6, "FLAC 5.1"),
+            ("flac", 2, "FLAC Stereo"), ("flac", 1, "FLAC"),
+            ("pcm_s24le", 6, "PCM 5.1"), ("pcm", 2, "PCM Stereo")
+        ] {
+            let version = MediaVersion(
+                id: "v", sourceMetadata: .init(audio: .init(codec: codec, channels: channels))
+            )
+            XCTAssertEqual(version.audioLabel, label)
+        }
+        // Negative cases: a named format still reads without its layout.
+        for (codec, profile, label) in [
+            ("truehd", "Atmos", "Dolby Atmos"), ("eac3", nil, "Dolby Digital+"),
+            ("dts", "DTS-HD MA", "DTS-HD MA")
+        ] as [(String, String?, String)] {
+            let version = MediaVersion(
+                id: "v", sourceMetadata: .init(audio: .init(codec: codec, profile: profile, channels: 8))
+            )
+            XCTAssertEqual(version.audioLabel, label)
+        }
+    }
+
+    func testRepresentativeAudioRanksLosslessPCMBelowTheHeadlineFormats() {
+        func source(_ codec: String, _ profile: String? = nil, _ channels: Int) -> MediaSourceMetadata {
+            .init(audio: .init(codec: codec, profile: profile, channels: channels))
+        }
+        let surround = source("flac", nil, 8)
+        for (other, expected) in [
+            (source("eac3", "Atmos", 6), ["Dolby Digital+", "Dolby Atmos"]),
+            (source("dts", "DTS:X", 6), ["DTS", "DTS:X"]),
+            (source("truehd", nil, 6), ["Dolby TrueHD"]),
+            (source("dts", "DTS-HD MA", 6), ["DTS-HD MA"]),
+            (source("dts", "DTS-HD HRA", 8), ["FLAC"]),
+            (source("eac3", nil, 8), ["FLAC"])
+        ] {
+            for order in [[surround, other], [other, surround]] {
+                let badges = MediaSourceMetadata.representativeTechnicalBadges(from: order)
+                XCTAssertEqual(badges.map(\.label), expected)
+            }
+        }
+        // Stereo FLAC yields to any surround track and any named format, but beats no badge.
+        let stereo = source("flac", nil, 2)
+        for (other, expected) in [
+            (source("aac", nil, 6), ["5.1"]),
+            (source("ac3", nil, 2), ["Dolby Digital"]),
+            (source("aac", nil, 2), ["FLAC"])
+        ] {
+            for order in [[stereo, other], [other, stereo]] {
+                let badges = MediaSourceMetadata.representativeTechnicalBadges(from: order)
+                XCTAssertEqual(badges.map(\.label), expected)
+            }
+        }
     }
 
     func testSurroundFromChannelCountWhenNoLayout() {

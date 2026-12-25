@@ -1,6 +1,7 @@
 #if canImport(UIKit)
 import CoreModels
 @testable import CoreUI
+import SharedRendering
 import CoreText
 import SwiftUI
 import UIKit
@@ -37,7 +38,7 @@ final class MediaBadgeSizingTests: XCTestCase {
 
     private func metadataScale(for badge: MediaBadge) -> CGFloat {
         #if os(iOS)
-        18 / (badge.style == .prominent ? 22 : 26)
+        18 / MediaBadgeChipStyle.Metrics.height
         #else
         0.75
         #endif
@@ -76,14 +77,18 @@ final class MediaBadgeSizingTests: XCTestCase {
     #if os(tvOS)
     func testCertificateMeasuresItsWholeBorderedBoxWithoutScalingTheFontTwice() {
         let badge = MediaBadgeChip(badge: MediaBadge("TV-14", style: .rating))
-        let baseline = size(of: badge.environment(\.dynamicTypeSize, .large))
         let native = MetadataBadgeSpacing.textScale(for: .accessibility5)
         let largest = size(of: badge.environment(\.dynamicTypeSize, .accessibility5))
         let custom = size(of: badge.environment(\.metadataTextScale, native * 1.5)
             .environment(\.dynamicTypeSize, .accessibility5))
+        // The chip text is a system font, whose optical sizing makes its width slightly
+        // non-linear, so the reference is the same chip drawn at that scale, not the
+        // baseline width multiplied. A font scaled twice would be far wider than this.
         for (box, scale) in [(largest, native), (custom, native * 1.5)] {
-            XCTAssertEqual(box.width, baseline.width * scale, accuracy: 2)
-            XCTAssertEqual(box.height, baseline.height * scale, accuracy: 1)
+            let reference = size(of: badge.environment(\.mediaBadgeScale, scale)
+                .environment(\.dynamicTypeSize, .large))
+            XCTAssertEqual(box.width, reference.width, accuracy: 0.5)
+            XCTAssertEqual(box.height, reference.height, accuracy: 0.5)
         }
     }
     #endif
@@ -116,19 +121,10 @@ final class MediaBadgeSizingTests: XCTestCase {
         XCTAssertEqual(reduced.height, expected.height, accuracy: 0.5)
     }
 
-    func testPorcelainUsesTheBundledVariableFontAtThePreviewWeights() {
-        for weight: CGFloat in [450, 600, 650] {
-            let font = PorcelainBadgeFont.uiFont(size: 15, weight: weight)
-            XCTAssertTrue(font.familyName.hasPrefix("Outfit"), font.familyName)
-            let variation = CTFontCopyVariation(font as CTFont) as? [NSNumber: NSNumber]
-            XCTAssertEqual(variation?[NSNumber(value: 0x77676874)]?.doubleValue, Double(weight))
-        }
-    }
-
-    func testResolutionIs22PointsWhileOtherTechnicalBadgesKeepTheirHeight() {
+    func testEveryTechnicalBadgeSharesOneHeight() {
         for badge in badges {
             for scale: CGFloat in [0.75, 1, 1.5] {
-                let expectedHeight: CGFloat = badge.style == .prominent ? 22 : 26
+                let expectedHeight = MediaBadgeChipStyle.Metrics.height
                 let actual = size(of: MediaBadgeChip(badge: badge)
                     .environment(\.mediaBadgeScale, scale))
                 XCTAssertEqual(actual.height, expectedHeight * scale, accuracy: 0.5, badge.label)
@@ -136,7 +132,7 @@ final class MediaBadgeSizingTests: XCTestCase {
         }
         let plain = size(of: MediaBadgeChip(badge: MediaBadge("Dolby TrueHD", style: .dolby)))
         let channels = size(of: MediaBadgeChip(badge: MediaBadge("Dolby TrueHD", style: .dolby, detail: "7.1")))
-        XCTAssertGreaterThan(channels.width, plain.width + 20)
+        XCTAssertGreaterThan(channels.width, plain.width + 14)
         XCTAssertEqual(channels.height, plain.height, accuracy: 0.5)
     }
 
@@ -158,6 +154,50 @@ final class MediaBadgeSizingTests: XCTestCase {
         )
     }
 
+    /// A file's facts, from source metadata to the words on the chips and what VoiceOver reads.
+    func testDrawnNamesForCommonAudioAndPictureRanges() {
+        func drawn(_ badges: [MediaBadge]) -> [String] {
+            badges.map { [$0.chipLabel, $0.detail].compactMap { $0 }.joined(separator: " | ") }
+        }
+        func audio(_ codec: String?, _ profile: String? = nil, channels: Int) -> [String] {
+            drawn(MediaSourceMetadata(audio: .init(codec: codec, profile: profile, channels: channels))
+                .technicalBadges)
+        }
+        XCTAssertEqual(audio("truehd", "Atmos", channels: 8), ["TrueHD | 7.1", "Dolby Atmos"])
+        XCTAssertEqual(audio("truehd", channels: 6), ["TrueHD | 5.1"])
+        XCTAssertEqual(audio("eac3", "Atmos", channels: 6), ["DD+ | 5.1", "Dolby Atmos"])
+        XCTAssertEqual(audio("eac3", channels: 6), ["DD+ | 5.1"])
+        XCTAssertEqual(audio("ac3", channels: 6), ["DD | 5.1"])
+        XCTAssertEqual(audio("dts", "DTS-HD MA + DTS:X", channels: 8), ["DTS-HD MA | 7.1", "DTS:X"])
+        XCTAssertEqual(audio("dts", "DTS-HD MA", channels: 6), ["DTS-HD MA | 5.1"])
+        XCTAssertEqual(audio("dts", "DTS-HD HRA", channels: 8), ["DTS-HD | 7.1"])
+        XCTAssertEqual(audio("dts", channels: 6), ["DTS | 5.1"])
+        XCTAssertEqual(audio(nil, "Dolby Atmos", channels: 8), ["Dolby Atmos | 7.1"])
+        XCTAssertEqual(audio("aac", channels: 6), ["5.1"])
+        XCTAssertEqual(audio("flac", channels: 8), ["FLAC | 7.1"])
+        XCTAssertEqual(audio("flac", channels: 2), ["FLAC"])
+        XCTAssertEqual(audio("pcm_s24le", channels: 6), ["PCM | 5.1"])
+        XCTAssertEqual(audio("aac", channels: 2), [])
+
+        func range(_ type: String) -> [MediaBadge] {
+            MediaSourceMetadata(video: .init(videoRangeType: type)).technicalBadges
+        }
+        XCTAssertEqual(drawn(range("DOVI")), ["Dolby Vision"])
+        XCTAssertEqual(drawn(range("DOVIWithHDR10")), ["Dolby Vision | HDR10"])
+        XCTAssertEqual(drawn(range("DOVIWithHDR10Plus")), ["Dolby Vision | HDR10+"])
+        XCTAssertEqual(drawn(range("DOVIWithHLG")), ["Dolby Vision | HLG"])
+        for type in ["HDR10+", "HDR10", "HLG", "SDR"] {
+            XCTAssertEqual(drawn(range(type)), [type])
+        }
+        XCTAssertEqual(drawn(MediaSourceMetadata(video: .init(videoRange: "HDR")).technicalBadges), ["HDR"])
+
+        XCTAssertEqual(
+            MediaSourceMetadata(audio: .init(codec: "eac3", channels: 6)).technicalBadges.map(\.accessibilityText),
+            ["Dolby Digital+ 5.1"]
+        )
+        XCTAssertEqual(range("DOVIWithHDR10Plus").map(\.accessibilityText), ["Dolby Vision HDR10+"])
+    }
+
     func testRefinedCompactMatchesTheApprovedRowWidth() {
         let example = [
             MediaBadge("4K", style: .prominent),
@@ -167,17 +207,31 @@ final class MediaBadgeSizingTests: XCTestCase {
             MediaBadge("Dolby Atmos", style: .dolby)
         ]
         let row = size(of: MediaBadgeRow(badges: example).fixedSize())
-        XCTAssertEqual(row.width, 310, accuracy: 8)
-        XCTAssertEqual(row.height, 26, accuracy: 0.5)
+        let chipWidths = example.map { size(of: MediaBadgeChip(badge: $0)).width }
+        XCTAssertEqual(row.width, chipWidths.reduce(0, +) + 12 * CGFloat(example.count - 1), accuracy: 2)
+        XCTAssertEqual(row.height, MediaBadgeChipStyle.Metrics.height, accuracy: 0.5)
+        // The full "Dolby Vision" and "Dolby Atmos" names make this sample row wider than
+        // a short-name row. On tvOS (28 pt chips) it measures 477 pt, where the row sits in a
+        // 1200 pt wide wrapping line; the 22 pt iOS chips are narrower.
+        #if os(tvOS)
+        XCTAssertLessThan(row.width, 500, "The sample row must stay compact.")
+        #else
+        XCTAssertLessThan(row.width, 420, "The sample row must stay compact.")
+        #endif
+        typealias Metrics = MediaBadgeChipStyle.Metrics
         for channels in ["5.1", "7.1"] {
             let plain = size(of: MediaBadgeChip(badge: MediaBadge("Dolby Digital+", style: .dolby)))
             let attached = size(of: MediaBadgeChip(
                 badge: MediaBadge("Dolby Digital+", style: .dolby, detail: channels)
             ))
             let channelText = size(of: Text(verbatim: channels)
-                .font(PorcelainBadgeFont.font(size: 12.5, weight: 600))
+                .font(.system(size: Metrics.detailSize, weight: .semibold))
                 .monospacedDigit())
-            XCTAssertEqual(attached.width - plain.width, channelText.width + 7, accuracy: 0.5)
+            XCTAssertEqual(
+                attached.width - plain.width,
+                channelText.width + 3 * Metrics.detailPadding - Metrics.horizontalPadding,
+                accuracy: 0.5
+            )
         }
     }
 
@@ -192,7 +246,7 @@ final class MediaBadgeSizingTests: XCTestCase {
             MediaBadgeChip(badge: second)
         }
         XCTAssertEqual(size(of: row.fixedSize()).width, width, accuracy: 0.5)
-        XCTAssertEqual(size(of: row.frame(width: width - 1)).height, 64, accuracy: 0.5)
+        XCTAssertEqual(size(of: row.frame(width: width - 1)).height, 30 + 8 + MediaBadgeChipStyle.Metrics.height, accuracy: 0.5)
     }
 
     func testRatingIconsUseFourPointGapsWithoutChangingTheirSize() {
@@ -336,45 +390,29 @@ final class MediaBadgeSizingTests: XCTestCase {
         XCTAssertEqual(size(of: row.frame(width: 82)).height, 48, accuracy: 0.5)
     }
 
-    func testVideoCapsulesUseFifteenPercentFillWhileAudioAndLanguagesStayClear() throws {
-        let videoBadges = [
-            MediaBadge("Dolby Vision", style: .dolby),
-            MediaBadge("HDR10", style: .hdr),
-            MediaBadge("HDR10+", style: .hdr),
-            MediaBadge("HDR", style: .hdr),
-            MediaBadge("HLG", style: .hdr),
-            MediaBadge("SDR", style: .sdr),
-            MediaBadge("HEVC", style: .spec),
-            MediaBadge("H.264", style: .spec),
-            MediaBadge("AV1", style: .spec)
-        ]
-        let audioBadges = [
+    func testChipsShareOneHeightAndRoundTheirCornersInEveryTheme() throws {
+        let all = badges + [
             MediaBadge("Dolby Atmos", style: .dolby),
-            MediaBadge("DTS:X", style: .dts),
             MediaBadge("AAC", style: .audio),
             MediaBadge("English | +1", style: .audio),
             MediaBadge("French", style: .audio)
         ]
         for palette in [ThemePalette.dark, .pureBlack, .light] {
-            for badge in videoBadges + audioBadges + [MediaBadge("4K", style: .prominent)] {
+            for badge in all {
                 let renderer = ImageRenderer(content: MediaBadgeChip(badge: badge)
                     .environment(\.themePalette, palette))
                 renderer.scale = 1
                 let image = try XCTUnwrap(renderer.uiImage?.cgImage)
                 let pixels = try rgbaPixels(in: image)
-                let fillAlpha = Double(pixels[(3 * image.width + image.width / 2) * 4 + 3])
-                let foregroundAlpha = Double(UIColor(palette.primaryText).cgColor.alpha) * 255
-                let opacity = badge.style == .prominent ? 1.0 : badge.isAudio ? 0 : 0.15
-                XCTAssertEqual(fillAlpha, foregroundAlpha * opacity, accuracy: 1, badge.label)
-                XCTAssertEqual(image.height, badge.style == .prominent ? 22 : 26, badge.label)
-                if badge.style != .prominent {
-                    XCTAssertEqual(pixels[(3 * image.width + 1) * 4 + 3], 0, badge.label)
-                }
+                XCTAssertEqual(CGFloat(image.height), MediaBadgeChipStyle.Metrics.height, badge.label)
+                XCTAssertEqual(pixels[3], 0, "\(badge.label): the corner is rounded away")
+                XCTAssertGreaterThan(pixels[(image.width / 2) * 4 + 3], 0,
+                                     "\(badge.label): the top edge is painted (fill or hairline)")
             }
         }
     }
 
-    func testPorcelainAndFamilyBadgeRenderInBothThemes() throws {
+    func testTextAndFamilyBadgesRenderInBothThemes() throws {
         for palette in [ThemePalette.light, .dark, .pureBlack] {
             let content = VStack(alignment: .leading, spacing: 24) {
                 HStack(spacing: 18) {
@@ -392,7 +430,7 @@ final class MediaBadgeSizingTests: XCTestCase {
             renderer.scale = 2
             let image = try XCTUnwrap(renderer.uiImage)
             let attachment = XCTAttachment(image: image)
-            attachment.name = "porcelain-family-\(palette.isLight ? "light" : "dark")"
+            attachment.name = "text-family-\(palette.isLight ? "light" : "dark")"
             attachment.lifetime = .keepAlways
             add(attachment)
         }

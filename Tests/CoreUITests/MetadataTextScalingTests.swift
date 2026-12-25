@@ -1,6 +1,7 @@
 #if canImport(UIKit)
 import CoreModels
 @testable import CoreUI
+import SharedRendering
 import SwiftUI
 import UIKit
 import XCTest
@@ -38,14 +39,9 @@ final class MetadataTextScalingTests: XCTestCase {
         }
     }
 
-    func testCertificateBorderThicknessAndHeightTrackItsText() throws {
-        #if os(iOS)
-        let border: CGFloat = 2
-        let height: CGFloat = 32
-        #else
-        let border: CGFloat = 3
-        let height: CGFloat = 36
-        #endif
+    func testRatingChipBorderThicknessAndHeightTrackItsText() throws {
+        let border = MediaBadgeChipStyle.Metrics.borderWidth
+        let height = MediaBadgeChipStyle.Metrics.ratingHeight
         for scale: CGFloat in [0.75, 1, 1.25, 1.5] {
             let badge = MediaBadgeChip(badge: MediaBadge("PG", style: .rating))
                 .environment(\.horizontalSizeClass, .regular)
@@ -84,7 +80,7 @@ final class MetadataTextScalingTests: XCTestCase {
                 .environment(\.mediaBadgeScale, 0.8)
                 .environment(\.metadataTextScale, scale))
             // Native hosting rounds to display pixels, not necessarily whole points.
-            let expected = size(of: Color.clear.frame(width: 1, height: 22 * 0.8 * scale))
+            let expected = size(of: Color.clear.frame(width: 1, height: MediaBadgeChipStyle.Metrics.height * (0.8 * scale)))
             XCTAssertEqual(combined.height, expected.height, accuracy: 0.01)
         }
     }

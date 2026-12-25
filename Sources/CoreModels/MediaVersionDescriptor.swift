@@ -168,7 +168,28 @@ public struct MediaVersionDescriptor: Codable, Hashable, Sendable {
         if let profile = normalized(version.audioProfile) {
             return profile.contains("atmos") ? "atmos" : profile
         }
-        return normalized(version.audioLabel)
+        return normalized(rememberedAudioName(version))
+    }
+
+    /// The audio name a stored choice is matched on. Badge names have since become more
+    /// specific, and choices remembered before that must keep matching.
+    private static func rememberedAudioName(_ version: MediaVersion) -> String? {
+        let label = version.audioLabel
+        let layout = version.sourceMetadata?.audioBadges.first?.detail
+        let layoutName = layout.map { $0 == "6.1" ? "5.1" : $0 }
+            ?? ((version.audioChannels ?? 0) >= 2 ? "Stereo" : version.audioCodec?.uppercased())
+        switch label {
+        case "6.1":
+            return "5.1"
+        case "DTS-HD", "DTS-HD MA":
+            // These two codec tokens had no format name, only their layout.
+            let codec = version.sourceMetadata?.audio?.codec?.lowercased()
+            return codec == "dca-ma" || codec == "dtshd" ? layoutName : "DTS-HD"
+        default:
+            // FLAC and PCM were matched on their layout alone.
+            let format = label?.split(separator: " ").first
+            return format == "FLAC" || format == "PCM" ? layoutName : label
+        }
     }
 
     fileprivate struct MatchEvaluation {

@@ -177,6 +177,10 @@ public struct MediaSourceMetadata: Hashable, Sendable, Codable {
         /// exposes this directly; Jellyfin-backed callers may derive it from
         /// `videoRangeType` when only the single-layer token is known.
         public var dolbyVisionProfile: Int?
+        /// HDR10+ metadata that a probe of the file found in a Dolby Vision stream. It only
+        /// labels the badge: playback is decided on the range fields above, which stay Dolby
+        /// Vision. nil (including in older persisted metadata) means unconfirmed.
+        public var carriesHDR10PlusMetadata: Bool?
 
         public init(
             codec: String? = nil,
@@ -191,7 +195,8 @@ public struct MediaSourceMetadata: Hashable, Sendable, Codable {
             videoRange: String? = nil,
             videoRangeType: String? = nil,
             colorTransfer: String? = nil,
-            dolbyVisionProfile: Int? = nil
+            dolbyVisionProfile: Int? = nil,
+            carriesHDR10PlusMetadata: Bool? = nil
         ) {
             self.codec = codec
             self.codecTag = codecTag
@@ -206,6 +211,7 @@ public struct MediaSourceMetadata: Hashable, Sendable, Codable {
             self.videoRangeType = videoRangeType
             self.colorTransfer = colorTransfer
             self.dolbyVisionProfile = dolbyVisionProfile
+            self.carriesHDR10PlusMetadata = carriesHDR10PlusMetadata
         }
     }
 

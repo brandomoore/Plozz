@@ -5,6 +5,8 @@ import UIKit
 import XCTest
 @testable import CoreUI
 @testable import FeatureHome
+import SharedRendering
+import SwiftUI
 
 @MainActor
 final class HeroForegroundRatingsStateTests: XCTestCase {
@@ -49,6 +51,50 @@ final class HeroForegroundRatingsStateTests: XCTestCase {
         XCTAssertEqual(logo.frame.maxX, overview.frame.maxX, accuracy: 1)
     }
 
+    func testReducedGlassDrawsTheAgeRatingOutlineOpaque() async throws {
+        try XCTSkipIf(UIAccessibility.isReduceTransparencyEnabled)
+        let model = HeroForegroundModel(
+            itemID: "glass-fixture", title: "NORTHSTAR", logoURL: nil, metadataText: "Drama",
+            ratingBadgeText: "PG", scheduleLine: nil, overview: nil, ratings: [], familyGuidanceAge: nil,
+            pills: [], selectedIndex: 0, heroFocused: false, dots: nil
+        )
+        func outlineAlpha(_ view: UIView) throws -> CGFloat {
+            let rating = try XCTUnwrap(view.subviews.compactMap { $0 as? UILabel }.first { $0.text == "PG" })
+            return try XCTUnwrap(rating.layer.borderColor).alpha
+        }
+        let foreground = HeroForegroundUIView(frame: CGRect(x: 0, y: 0, width: 1500, height: 850))
+        defer { foreground.stopContinuousUpdates() }
+        foreground.apply(model, logo: nil, metadataVisible: true, slideChanged: false)
+        XCTAssertLessThan(try outlineAlpha(foreground), 1)
+        foreground.reducesTransparency = true
+        XCTAssertEqual(try outlineAlpha(foreground), 1)
+        foreground.reducesTransparency = false
+        XCTAssertLessThan(try outlineAlpha(foreground), 1)
+
+        // The SwiftUI bridge hands the app setting to the view.
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 1500, height: 850))
+        window.rootViewController = UIHostingController(rootView:
+            HeroForegroundRepresentable(
+                model: model, neighbours: [], logoFallbacks: [:], logoReferences: [:],
+                backgroundSample: nil, metadataVisible: true, width: 1500, height: 850
+            )
+            .environment(\.plozzReducePanelGlass, true)
+        )
+        window.isHidden = false
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+        }
+        window.layoutIfNeeded()
+        func find(_ view: UIView) -> HeroForegroundUIView? {
+            (view as? HeroForegroundUIView) ?? view.subviews.lazy.compactMap(find).first
+        }
+        for _ in 0..<50 where find(window) == nil { try await Task.sleep(for: .milliseconds(20)) }
+        let bridged = try XCTUnwrap(find(window))
+        XCTAssertTrue(bridged.reducesTransparency)
+        XCTAssertEqual(try outlineAlpha(bridged), 1)
+    }
+
     func testPersistentForegroundScalesTextAndBordersWithoutMovingOrResizingButtons() throws {
         let foreground = HeroForegroundUIView(frame: CGRect(x: 0, y: 0, width: 1500, height: 850))
         defer { foreground.stopContinuousUpdates() }
@@ -84,9 +130,13 @@ final class HeroForegroundRatingsStateTests: XCTestCase {
                            + paragraph.lineSpacing * CGFloat(description.numberOfLines - 1), accuracy: 1)
             XCTAssertEqual(metadata.font.pointSize, 23 * metadataScale)
             XCTAssertEqual(title.font.pointSize, 64 * scale)
-            XCTAssertEqual(certificate.font.pointSize, 18 * metadataScale)
-            XCTAssertEqual(certificate.layer.borderWidth, 3 * metadataScale)
-            XCTAssertEqual(certificate.frame.height, 36 * metadataScale)
+            // The rating chip is drawn from the same tokens as `MediaBadgeChip`.
+            typealias Chip = MediaBadgeChipStyle.Metrics
+            let ratingScale = Chip.ratingScale * metadataScale
+            XCTAssertEqual(certificate.font.pointSize, Chip.labelSize * ratingScale, accuracy: 0.01)
+            XCTAssertEqual(certificate.layer.borderWidth, Chip.borderWidth * metadataScale, accuracy: 0.01)
+            XCTAssertEqual(certificate.layer.cornerRadius, Chip.cornerRadius * ratingScale, accuracy: 0.01)
+            XCTAssertEqual(certificate.frame.height, Chip.ratingHeight * metadataScale, accuracy: 0.5)
             XCTAssertEqual(schedule.font.pointSize, 24 * metadataScale)
             XCTAssertEqual(schedule.frame.height, 52 * metadataScale)
             XCTAssertEqual(pills.frame, buttonsFrame)

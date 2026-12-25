@@ -366,32 +366,31 @@ final class ArtworkSettingsHostedTests: XCTestCase {
             context.draw(crop, in: CGRect(x: 0, y: 0, width: crop.width, height: crop.height))
         }
         let background = Int(try XCTUnwrap(pixels.first))
-        func hasContrast(x: Int, y: Int) -> Bool {
-            abs(Int(pixels[y * crop.width + x]) - background) > 80
+        // The example chips are small (the 28 pt chip at 0.65), so their one-point outline is
+        // drawn at under a pixel and fades to about 40 % ink. Measure each chip as a run of
+        // columns that hold any ink, then look for full-strength glyph ink inside it.
+        func differs(x: Int, y: Int, by threshold: Int) -> Bool {
+            abs(Int(pixels[y * crop.width + x]) - background) > threshold
         }
-        // Outlines have taller vertical strokes than the small glyphs. Single-letter
-        // OCR confuses the outlined R with B, so measure each badge's actual ink.
-        let columns = (0..<crop.width).filter { x in
-            (0..<crop.height).filter { hasContrast(x: x, y: $0) }.count >= 14
-        }
-        var edges: [ClosedRange<Int>] = []
-        for column in columns {
-            if let last = edges.last, last.upperBound + 1 == column {
-                edges[edges.count - 1] = last.lowerBound...column
+        let inked = (0..<crop.width).filter { x in (0..<crop.height).contains { differs(x: x, y: $0, by: 30) } }
+        var chips: [ClosedRange<Int>] = []
+        for column in inked {
+            if let last = chips.last, column - last.upperBound <= 2 {
+                chips[chips.count - 1] = last.lowerBound...column
             } else {
-                edges.append(column...column)
+                chips.append(column...column)
             }
         }
-        XCTAssertEqual(edges.count, 4, "Both example badges must have two contrasting vertical outline edges.")
-        guard edges.count == 4 else { return }
-        for index in [0, 2] {
-            let left = edges[index].upperBound + 3
-            let right = edges[index + 1].lowerBound - 2
+        XCTAssertEqual(chips.count, 2, "Both example badges must be drawn as separate chips.")
+        guard chips.count == 2 else { return }
+        for chip in chips {
+            let left = chip.lowerBound + 3
+            let right = chip.upperBound - 2
             XCTAssertGreaterThan(right, left)
             guard right > left else { return }
             let ink = (left..<right).reduce(0) { count, x in
-                count + ((crop.height / 2 - 6)..<(crop.height / 2 + 6)).filter {
-                    hasContrast(x: x, y: $0)
+                count + ((crop.height / 2 - 4)..<(crop.height / 2 + 4)).filter {
+                    differs(x: x, y: $0, by: 80)
                 }.count
             }
             XCTAssertGreaterThan(ink, 8, "Each outlined example must contain a visible rating glyph.")

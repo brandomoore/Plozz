@@ -264,17 +264,22 @@ public struct MediaVersion: Codable, Hashable, Identifiable, Sendable {
             .replacingOccurrences(of: "-", with: "")
     }
 
-    /// A compact audio badge label, e.g. `Atmos`, `7.1`, `5.1`, `Stereo`.
+    /// A compact audio label for text summaries, e.g. `Dolby Atmos`, `FLAC 7.1`, `5.1`.
     /// Prefers the authoritative `sourceMetadata` audio classification.
     public var audioLabel: String? {  // l10n:content — brand/format name (Atmos, channel layout), never translated
         if let sourceMetadata, let headline = sourceMetadata.audioBadges.first(where: {
             $0.label == "Dolby Atmos" || $0.label == "DTS:X"
         }) ?? sourceMetadata.audioBadges.first {
-            return headline.label
+            // FLAC and PCM say how the track is stored, not what it carries, so keep the layout.
+            guard headline.label == "FLAC" || headline.label == "PCM" else { return headline.label }
+            let channels = sourceMetadata.audio?.channels ?? audioChannels
+            let layout = headline.detail ?? (channels == 2 ? "Stereo" : nil)
+            return [headline.label, layout].compactMap { $0 }.joined(separator: " ")
         }
         if let profile = audioProfile, profile.lowercased().contains("atmos") { return "Atmos" }
         switch audioChannels {
         case .some(let c) where c >= 8: return "7.1"
+        case 7: return "6.1"
         case .some(let c) where c >= 6: return "5.1"
         case .some(let c) where c >= 2: return "Stereo"
         default:
@@ -424,8 +429,11 @@ public struct MediaVersion: Codable, Hashable, Identifiable, Sendable {
             let video = version.sourceMetadata?.video
             let codec = PlaybackDiagnostics.friendlyCodecName(video?.codec ?? version.videoCodec)
             var formats = version.technicalBadges
+            // The DTS core is part of a DTS-HD track, so its name is not a second format.
+            let hasDTSHD = formats.contains { $0.label.hasPrefix("DTS-HD") }
+            let repeatsCore = { (fact: String) in hasDTSHD && (fact == "DTS" || fact.hasPrefix("DTS ")) }
             for fact in version.audioFormatLabel?.components(separatedBy: " + ") ?? [] {
-                guard !formats.contains(where: {
+                guard !repeatsCore(fact), !formats.contains(where: {
                     $0.label == fact || $0.accessibilityText == fact || $0.detail == fact
                 }) else { continue }
                 if let index = formats.firstIndex(where: { fact.hasPrefix($0.label + " ") }) {
@@ -465,7 +473,7 @@ public struct MediaVersion: Codable, Hashable, Identifiable, Sendable {
             supplementalFactsWithoutBadges = supplementalFacts
                 .filter { $0 != languages.joined(separator: ", ") }
                 .flatMap { $0.components(separatedBy: " + ") }
-                .filter { !representedFacts.contains($0) }
+                .filter { !representedFacts.contains($0) && !repeatsCore($0) }
             let release = fileName ?? MediaSourceDisplayName.name(from: version.name)
             releaseName = release == title ? nil : release
         }

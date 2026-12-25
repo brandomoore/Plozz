@@ -349,13 +349,19 @@ version order and playback negotiation are independent of this recommendation.
 
 Technical badges use the same stream classifier for detail heroes, version
 pickers, and cached share facts. Confirmed Dolby Vision compatibility is one
-badge (`DV HDR10+`, `DV HDR10`, or `DV HLG`), with the full format names retained
-for accessibility. Missing or unrecognized range metadata is not evidence of
+badge (`Dolby Vision HDR10+`, `HDR10` or `HLG`). HDR10+ that a file probe finds
+in a Dolby Vision stream is kept in `VideoStream.carriesHDR10PlusMetadata`, which
+the format badges read; the range fields stay Dolby Vision. Missing or unrecognized range metadata is not evidence of
 SDR. A profile number alone never establishes a compatible Dolby Vision base
 layer. Resolution uses effective dimensions, including cropped 4K and 8K.
 Audio keeps the selected track's carrier codec, spatial format, and channel
-layout together. Stereo codecs remain in detailed format information rather
-than adding headline badges. Video codecs remain separate version/diagnostic
+layout together: `7.1`, `6.1` or `5.1`. `DTS-HD MA` needs a codec or profile
+that says Master Audio; otherwise DTS-HD stays `DTS-HD`. Lossless `FLAC` and
+`PCM` are named even in stereo or mono; a surround layout follows the name, and
+text summaries (`MediaVersion.audioLabel`) read `FLAC 7.1` or `PCM Stereo`.
+Other stereo codecs remain in detailed format information rather than adding
+headline badges. Remembered version choices are matched on the shorter names
+they were stored with (`MediaVersionDescriptor`). Video codecs remain separate version/diagnostic
 facts; these badges describe source metadata, not the active output format.
 
 `RuntimeFeatureFlags.buildDefault` is the shared application rollout selection.

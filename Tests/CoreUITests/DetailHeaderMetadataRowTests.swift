@@ -49,11 +49,12 @@ final class DetailHeaderMetadataRowTests: XCTestCase {
     }
 
     private func inline(
-        ratings: [ExternalRating], badges: [MediaBadge], age: Double?, showsDisclosure: Bool = true
+        ratings: [ExternalRating], badges: [MediaBadge], age: Double?, showsDisclosure: Bool = true,
+        compact: Bool = false
     ) -> some View {
         HStack(spacing: 12) {
             if age != nil || !ratings.isEmpty || !badges.isEmpty {
-                InlineBadges(ratings: ratings, badges: badges, age: age)
+                InlineBadges(ratings: ratings, badges: badges, age: age, compact: compact)
             }
             if showsDisclosure { chevron }
         }
@@ -64,6 +65,7 @@ final class DetailHeaderMetadataRowTests: XCTestCase {
         let ratings: [ExternalRating]
         let badges: [MediaBadge]
         let age: Double?
+        let compact: Bool
         @Environment(\.dynamicTypeSize) private var textSize
 
         private var scale: CGFloat {
@@ -82,8 +84,13 @@ final class DetailHeaderMetadataRowTests: XCTestCase {
                     }
                 }
                 if !badges.isEmpty {
-                    HStack(spacing: 12 * scale) {
-                        ForEach(badges) { MetadataMediaBadgeChip(badge: $0) }
+                    HStack(spacing: (compact ? 8 : 12) * scale) {
+                        ForEach(badges) {
+                            MetadataMediaBadgeChip(
+                                badge: compact ? $0.withoutChannelLayout : $0,
+                                adjacentSpacing: compact ? 8 * scale : nil, abbreviated: true
+                            )
+                        }
                     }
                 }
             }
@@ -113,17 +120,24 @@ final class DetailHeaderMetadataRowTests: XCTestCase {
         ratings: [ExternalRating], badges: [MediaBadge], age: Double?,
         width: CGFloat, textSize: DynamicTypeSize
     ) -> AnyView {
-        let complete = inline(ratings: ratings, badges: badges, age: age, showsDisclosure: false)
-        if size(of: complete, width: 4_000, textSize: textSize).width <= width {
-            return AnyView(referenceStaticRow(complete))
+        for compact in [false, true] {
+            let complete = inline(
+                ratings: ratings, badges: badges, age: age, showsDisclosure: false, compact: compact
+            )
+            if size(of: complete, width: 4_000, textSize: textSize).width <= width {
+                return AnyView(referenceStaticRow(complete))
+            }
         }
         for count in stride(from: ratings.count, through: 0, by: -1) {
             for badgeCount in stride(from: badges.count, through: 0, by: -1) {
-                let candidate = inline(
-                    ratings: Array(ratings.prefix(count)), badges: Array(badges.prefix(badgeCount)), age: age
-                )
-                if size(of: candidate, width: 4_000, textSize: textSize).width <= width {
-                    return AnyView(referenceButton(candidate))
+                for compact in [false, true] {
+                    let candidate = inline(
+                        ratings: Array(ratings.prefix(count)), badges: Array(badges.prefix(badgeCount)), age: age,
+                        compact: compact
+                    )
+                    if size(of: candidate, width: 4_000, textSize: textSize).width <= width {
+                        return AnyView(referenceButton(candidate))
+                    }
                 }
             }
         }
@@ -215,6 +229,55 @@ final class DetailHeaderMetadataRowTests: XCTestCase {
         }
     }
 
+    func testShortBadgeNamesKeepDolbyAtmosOnAPhoneWidthRow() throws {
+        let formats: [MediaBadge] = [
+            .init("4K", style: .prominent),
+            .init("Dolby Vision", style: .dolby, detail: "HDR10"),
+            .init("Dolby TrueHD", style: .dolby),
+            .init("Dolby Atmos", style: .dolby)
+        ]
+        let short = inline(ratings: [], badges: formats, age: nil, showsDisclosure: false)
+        let width = ceil(size(of: short, width: 4_000).width) + 1
+        let full = HStack(spacing: 12) {
+            ForEach(formats) { MetadataMediaBadgeChip(badge: $0) }
+        }.fixedSize()
+        XCTAssertGreaterThan(size(of: full, width: 4_000).width, width)
+        XCTAssertLessThanOrEqual(width, 320)
+        try assertSameRendering(
+            render(DetailHeaderMetadataRow(ratings: [], badges: formats), width: width),
+            render(referenceStaticRow(short), width: width), context: "short-names-fit"
+        )
+    }
+
+    func testChannelLayoutsGiveWayBeforeAWholeBadge() throws {
+        let formats: [MediaBadge] = [
+            .init("4K", style: .prominent),
+            .init("Dolby Vision", style: .dolby, detail: "HDR10"),
+            .init("Dolby TrueHD", style: .dolby, detail: "7.1"),
+            .init("Dolby Atmos", style: .dolby)
+        ]
+        let full = inline(ratings: [], badges: formats, age: nil, showsDisclosure: false)
+        let compact = inline(ratings: [], badges: formats, age: nil, showsDisclosure: false, compact: true)
+        let width = ceil(size(of: compact, width: 4_000).width) + 1
+        XCTAssertGreaterThan(size(of: full, width: 4_000).width, width)
+        // Narrower than the earlier badge artwork drew the same four formats with "7.1".
+        XCTAssertLessThanOrEqual(width, 222)
+        try assertSameRendering(
+            render(DetailHeaderMetadataRow(ratings: [], badges: formats), width: width),
+            render(referenceStaticRow(compact), width: width), context: "channels-give-way"
+        )
+    }
+
+    func testADroppedChannelLayoutIsStillSpoken() {
+        let track = MediaBadge("Dolby TrueHD", style: .dolby, detail: "7.1")
+        for (compact, drawn) in [(false, track), (true, MediaBadge("Dolby TrueHD", style: .dolby))] {
+            let chip = DetailHeaderMetadataRow.formatChip(track, compact: compact, adjacentSpacing: nil)
+            let mark = MediaBadgeChip(badge: chip.badge, drawsChannelLayout: chip.drawsChannelLayout)
+            XCTAssertEqual(mark.drawnBadge, drawn)
+            XCTAssertEqual(mark.spokenLabel, "Dolby TrueHD 7.1")
+        }
+    }
+
     func testSparseKorraMetadataRemainsOneLine() throws {
         let score = ExternalRating(source: .community, value: 8.2, scale: .outOfTen)
         let formats = [
@@ -250,8 +313,11 @@ final class DetailHeaderMetadataRowTests: XCTestCase {
                             )
                             let expectedSize = size(of: expected, width: width, textSize: textSize)
                             XCTAssertEqual(actualSize.height, expectedSize.height, accuracy: 0.5, context)
-                            let complete = inline(ratings: scores, badges: formats, age: age, showsDisclosure: false)
-                            if size(of: complete, width: 4_000, textSize: textSize).width > width {
+                            // Only a line that does not fit without channel layouts needs the disclosure.
+                            let shortest = inline(
+                                ratings: scores, badges: formats, age: age, showsDisclosure: false, compact: true
+                            )
+                            if size(of: shortest, width: 4_000, textSize: textSize).width > width {
                                 XCTAssertGreaterThanOrEqual(actualSize.height, 44, context)
                             }
                             try assertSameRendering(

@@ -95,6 +95,10 @@ public extension ProbedStreamFacts {
             )
             copy.video = video
         }
+        // Dolby Vision stays the range, so HDR10+ found beside it is kept as a label fact.
+        if carriesHDR10PlusMetadata == true, SourceDynamicRange.providerHint(from: copy) == .dolbyVision {
+            copy.video?.carriesHDR10PlusMetadata = true
+        }
         if audioCodec != nil || audioChannels != nil || audioIsAtmos {
             var audio = copy.audio ?? MediaSourceMetadata.AudioStream()
             if let audioCodec { audio.codec = audioCodec }

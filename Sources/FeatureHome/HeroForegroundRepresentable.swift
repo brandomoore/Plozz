@@ -43,6 +43,7 @@ struct HeroForegroundRepresentable: UIViewRepresentable {
         view.logoSize = logoSize
         view.textSize = textSize
         view.appTextScale = context.environment.plozzHeroBaseTextScale
+        view.reducesTransparency = context.environment.plozzReducePanelGlass
         view.semanticContentAttribute =
             context.environment.layoutDirection == .rightToLeft
             ? .forceRightToLeft
@@ -62,6 +63,7 @@ struct HeroForegroundRepresentable: UIViewRepresentable {
         uiView.logoSize = logoSize
         uiView.textSize = textSize
         uiView.appTextScale = context.environment.plozzHeroBaseTextScale
+        uiView.reducesTransparency = context.environment.plozzReducePanelGlass
         uiView.semanticContentAttribute =
             context.environment.layoutDirection == .rightToLeft
             ? .forceRightToLeft

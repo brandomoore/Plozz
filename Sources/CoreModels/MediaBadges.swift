@@ -82,6 +82,15 @@ public struct MediaBadge: Hashable, Sendable, Identifiable {
         }
     }
 
+    /// This badge without an attached channel layout ("TrueHD" for "TrueHD 7.1"), for a row
+    /// too narrow to hold both: the layout gives way before a whole badge does.
+    public var withoutChannelLayout: MediaBadge {
+        guard isAudio, detail != nil else { return self }
+        var badge = self
+        badge.detail = nil
+        return badge
+    }
+
     public init(_ label: String, style: Style = .spec, detail: String? = nil) {  // l10n:content — technical spec/brand name, never translated
         self.label = label
         self.style = style
@@ -163,7 +172,11 @@ public extension MediaSourceMetadata {
             // Only explicit compatibility facts establish a base layer, not
             // the Dolby Vision profile number or its PQ transfer function.
             let compatibility = rangeType.isEmpty ? range : rangeType
-            if compatibility.contains("HDR10PLUS") {
+            // HDR10+ the file's own probe found. It is metadata on a PQ picture, so an HLG
+            // or SDR base keeps its own label.
+            let probedHDR10Plus = video.carriesHDR10PlusMetadata == true
+                && !compatibility.contains("HLG") && !compatibility.contains("SDR")
+            if compatibility.contains("HDR10PLUS") || probedHDR10Plus {
                 badges.append(MediaBadge("HDR10+", style: .hdr))
             } else if compatibility.contains("HDR10") {
                 badges.append(MediaBadge("HDR10", style: .hdr))
@@ -265,17 +278,19 @@ public extension MediaSourceMetadata {
         var format: MediaBadge?
         if codec == "Dolby TrueHD" {
             format = MediaBadge("Dolby TrueHD", style: .dolby)
-        } else if codec == "DTS-HD" || codec == "DTS-HD MA" {
-            format = MediaBadge("DTS-HD", style: .dts)
-        } else if codec == "DTS" {
+        } else if codec == "DTS" || codec == "DTS-HD" || codec == "DTS-HD MA" {
             let tokens = profile.split(whereSeparator: { !$0.isLetter })
-            let highDefinition = tokens.contains("hd") || tokens.contains("ma")
-                || tokens.contains("hra") || profile.contains("master audio")
-            format = MediaBadge(highDefinition ? "DTS-HD" : "DTS", style: .dts)
+            // Master Audio is claimed only where the codec or the profile says so.
+            let master = codec == "DTS-HD MA" || tokens.contains("ma") || profile.contains("master audio")
+            let highDefinition = codec == "DTS-HD" || tokens.contains("hd") || tokens.contains("hra")
+            format = MediaBadge(master ? "DTS-HD MA" : highDefinition ? "DTS-HD" : "DTS", style: .dts)
         } else if codec == "Dolby Digital+" {
             format = MediaBadge("Dolby Digital+", style: .dolby)
         } else if codec == "Dolby Digital" {
             format = MediaBadge("Dolby Digital", style: .dolby)
+        } else if codec == "FLAC" || codec == "PCM" {
+            // Lossless, so named even in stereo, where there is no layout to add.
+            format = MediaBadge(codec ?? "", style: .audio)
         }
         var result: [MediaBadge] = []
         if var format {
@@ -320,15 +335,17 @@ public extension MediaSourceMetadata {
         badges.append(contentsOf: audio)
         return badges
     }
-    /// A surround-channel label (`7.1`, `5.1`) from a layout string or channel
+    /// A surround-channel label (`7.1`, `6.1`, `5.1`) from a layout string or channel
     /// count. Returns `nil` for stereo/mono (not a highlight) or unknown.
     private static func surroundLabel(channelLayout: String?, channels: Int?) -> String? {
         if let layout = channelLayout?.lowercased() {
             if layout.contains("7.1") { return "7.1" }
+            if layout.contains("6.1") { return "6.1" }
             if layout.contains("5.1") { return "5.1" }
         }
         switch channels {
         case .some(let c) where c >= 8: return "7.1"
+        case 7: return "6.1"
         case .some(let c) where c >= 6: return "5.1"
         default: return nil
         }
@@ -637,12 +654,13 @@ public extension MediaSourceMetadata {
         }
 
         let audio = sources.map(\.audioBadges).max { lhs, rhs in
-            let leftFormat = lhs.map { audioFormatRank($0.label) }.max() ?? 0
-            let rightFormat = rhs.map { audioFormatRank($0.label) }.max() ?? 0
+            let leftFormat = lhs.map(audioFormatRank).max() ?? 0
+            let rightFormat = rhs.map(audioFormatRank).max() ?? 0
             if leftFormat != rightFormat { return leftFormat < rightFormat }
             let leftChannels = lhs.map { channelRank($0.detail ?? $0.label) }.max() ?? 0
             let rightChannels = rhs.map { channelRank($0.detail ?? $0.label) }.max() ?? 0
-            return leftChannels < rightChannels
+            if leftChannels != rightChannels { return leftChannels < rightChannels }
+            return lhs.isEmpty && !rhs.isEmpty
         } ?? []
         return orderedTechnicalBadges(
             resolution: resolution,
@@ -680,11 +698,14 @@ public extension MediaSourceMetadata {
         }
     }
 
-    private static func audioFormatRank(_ label: String) -> Int {  // l10n:content — brand/format name, never translated
-        switch label {
-        case "Dolby Atmos": return 7
-        case "DTS:X": return 6
-        case "Dolby TrueHD": return 5
+    private static func audioFormatRank(_ badge: MediaBadge) -> Int {
+        switch badge.label {
+        case "Dolby Atmos": return 9
+        case "DTS:X": return 8
+        case "Dolby TrueHD": return 7
+        case "DTS-HD MA": return 6
+        // Lossless surround stays under the formats above; in stereo it outranks none.
+        case "FLAC", "PCM": return badge.detail == nil ? 0 : 5
         case "DTS-HD": return 4
         case "Dolby Digital+": return 3
         case "Dolby Digital": return 2
@@ -695,7 +716,8 @@ public extension MediaSourceMetadata {
 
     private static func channelRank(_ label: String) -> Int {  // l10n:content — technical spec label, never translated
         switch label {
-        case "7.1": return 2
+        case "7.1": return 3
+        case "6.1": return 2
         case "5.1": return 1
         default: return 0
         }
