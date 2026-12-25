@@ -1705,6 +1705,28 @@ and compares the detail-transition source rectangle with those pixels. Ordinary
 non-grid native lockup controls are unchanged. These simulator checks do not
 establish physical touchpad behavior or Apple TV frame-time performance.
 
+For the shared System grid, `see-all-grid-scroll` checks a complete simulator
+traversal, not display timing. On an approved physical TV, use
+`tools/run-physical-home-rows-first.sh` with the isolated, optimized
+`com.thatcube.Plozz.FocusHost` (`--build-grid-fixture`, verified install,
+then `--build-runner`). `--check-grid` exercises held and repeated inputs,
+the alphabet rail in both focus paths, delayed pages and detail return.
+`--measure-grid` with `PLOZZ_GRID_ARM=control` must register the injected
+stalls before comparing `swiftui` and `native`. Alternate the order of paired
+runs. Compare median `XCTHitchMetric` milliseconds per second only for complete
+14-row routes at 700 ms per input. The 168 titles share cached art to isolate
+scrolling; this does not measure provider latency or cold image decoding.
+
+For paged Browse, alternate `PLOZZ_GRID_ARM=hold500` and `hold500k` with
+`--measure-grid`. Each arm generates only requested pages, warms up once and
+measures four continuous four-second Down holds from the first row. Compare
+rows traveled, scroll offsets, loaded titles, sampled resident cells, physical
+memory and native hitch metrics together. Reversing direction must take one
+press. `--check-grid` also jumps to item 250,000 in the larger catalog, opens
+and returns from detail, crosses the letter boundary and holds Down again.
+This tests sparse indexing, not loading half a million images or traversing
+the entire catalog.
+
 `NativeLibraryRefreshHostedTests` covers count corrections while scrolled,
 same-count catalog updates, cell/selection identity, and retained native focus.
 Count-only changes insert/remove tail slots without resetting the collection.

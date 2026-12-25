@@ -29,7 +29,7 @@ package struct MDBListRatingVisibility {
 
     package func informationScores(_ ratings: [ExternalRating], existing: [ExternalRating]) -> [ExternalRating]? {
         guard settings.showsHeaderRatings, !hidden else { return nil }
-        return visibleScores(ratings.mergedWithAuthoritative(existing))
+        return settings.orderedRatings(ratings.mergedWithAuthoritative(existing))
     }
 }
 

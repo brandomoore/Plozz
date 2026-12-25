@@ -269,8 +269,9 @@ final class MDBListListRatingTests: XCTestCase {
         settings.setProviderOrder([.init(scores[3]), .init(.imdb), .init(scores[2])])
         let visibility = MDBListRatingVisibility(item: item, settings: settings, spoilers: .default)
         let existing = ExternalRating(source: .imdb, value: 8, scale: .outOfTen)
+        XCTAssertTrue(visibility.visibleScores(scores).isEmpty)
         let full = visibility.informationScores(scores, existing: [existing])
-        XCTAssertEqual(full?.map(\.id), ["new_service", "imdb", "myanimelist", "mdblist", "rogerebert", "score_average"])
+        XCTAssertEqual(full?.map(\.id), ["new_service", "imdb", "myanimelist", "mdblist", "rogerebert", "score_average", "trakt"])
     }
 
     func testMediaInfoUsesNestedTMDbIDAndNormalizesProviderScores() async throws {

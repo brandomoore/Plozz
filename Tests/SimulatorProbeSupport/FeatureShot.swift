@@ -1,6 +1,7 @@
 #if !os(macOS)
-import CoreUI
 import CoreModels
+import CoreUI
+import FeatureSettings
 #endif
 import SwiftUI
 #if os(tvOS)
@@ -30,8 +31,10 @@ struct FeatureShot: View {
             PlayerMotionReview(name: name, mounted: mounted)
         case "view.version-recovery":
             ready(PlaybackFailureFixture(versions: Self.recoveryVersions()))
-        case "view.media-list", "view.media-list-rtl", "view.row-list", "view.watchlist-list":
+        case "view.media-list", "view.media-list-rtl", "view.row-list", "view.watchlist-list",
+             "view.media-grid", "view.row-grid", "view.watchlist-grid":
             ready(MediaListFixture(name: name)
+                .environment(\.plozzCardFocusStyle, .system)
                 .environment(\.layoutDirection, name.hasSuffix("-rtl") ? .rightToLeft : .leftToRight))
         case "view.music-rail": ready(MusicAlbumProbe(style: .rail))
         case "view.music-top": ready(MusicAlbumProbe(style: .tabBar))
@@ -40,6 +43,8 @@ struct FeatureShot: View {
         #if !os(macOS)
         case "view.rating-marks":
             ready(RatingMarksFixture())
+        case "view.rating-sources":
+            ready(RatingSourcesFixture())
         case "view.music-artists":
             ready(MusicArtistGridFixture())
         case "view.music-search":
@@ -65,6 +70,21 @@ struct FeatureShot: View {
         }
     }
 
+    #if !os(macOS)
+    private struct RatingSourcesFixture: View {
+        @State private var settings = DetailPageSettings.default
+
+        var body: some View {
+            NavigationStack {
+                RatingSourcesView(settings: $settings)
+                    .environment(\.ratingDiscovery, RatingDiscovery(
+                        scope: "ratings-preview", accounts: [], disabledLibraries: [], online: [.tmdb]
+                    ))
+            }.preferredColorScheme(.dark)
+        }
+    }
+    #endif
+
     #if os(tvOS)
     private static func recoveryVersions() -> PlayerVersionMenuModel {
         let menu = PlayerVersionMenuModel()
@@ -83,7 +103,7 @@ struct FeatureShot: View {
         init(name: String) {
             self.name = name
             let settings = LibraryPresentationSettingsModel(store: LibraryPresentationSettingsStore(namespace: "probe-list"))
-            settings.settings.usesTVList = true
+            settings.settings.usesTVList = !name.hasSuffix("-grid")
             _presentation = State(initialValue: settings)
             let titles = ["Afterglow", "Blue Hour", "Cinder", "Daybreak", "Echoes", "Far North", "Glass Lake",
                           "High Tide", "In Orbit", "Juniper", "Last Light", "Meridian", "Nightfall", "Outpost"]
@@ -112,9 +132,9 @@ struct FeatureShot: View {
 
         var body: some View {
             NavigationStack {
-                if name == "view.watchlist-list" {
+                if name.hasPrefix("view.watchlist-") {
                     WatchlistFixture(items: items)
-                } else if name != "view.row-list" {
+                } else if !name.hasPrefix("view.row-") {
                     LibraryBrowseView(
                         viewModel: LibraryBrowseViewModel(
                             provider: LibraryShowcaseProvider(logo: items[0].posterURL!, titles: items),

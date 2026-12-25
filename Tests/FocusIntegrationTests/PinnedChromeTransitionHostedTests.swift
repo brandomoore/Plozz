@@ -257,6 +257,35 @@ final class PinnedChromeTransitionHostedTests: XCTestCase {
         try await waitUntil { fixture.model.buttonEnabled }
     }
 
+    func testRowsMountedWhileTheDestinationWaitsBecomeEnterableWhenItIsReleased() async throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .first { $0.activationState == .foregroundActive })
+        let gate = RowsGate()
+        let root = UIHostingController(rootView: GatedLibraryRows(gate: gate))
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(x: 0, y: 0, width: 1920, height: 1080)
+        window.rootViewController = root
+        window.makeKeyAndVisible()
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+        }
+        try await settle(window)
+
+        // A library's rows can finish loading in the same pass that releases the
+        // destination's focus gate, before the rows' own host renders.
+        gate.showsRows = true
+        updateGraphsOutsideTheRows(of: root)
+        gate.isWaiting = false
+        updateGraphsOutsideTheRows(of: root)
+        try await settle(window)
+        gate.rowCount += 1
+        try await settle(window)
+
+        XCTAssertTrue(entryRegions(in: window).contains { $0.preference == .content },
+                      "Rows must accept entry once the destination is released, or Down falls back to the header.")
+    }
+
     func testOpeningNavigationDoesNotReplaceTheHostedRoot() async throws {
         let fixture = try await makeFixture(hostedHeader: true)
         defer { fixture.close() }
@@ -501,6 +530,29 @@ final class PinnedChromeTransitionHostedTests: XCTestCase {
         markers(in: window).compactMap { NavigationRowFocusRequester.target(for: $0, in: window) }
     }
 
+    private func settle(_ window: UIWindow) async throws {
+        for _ in 0..<12 {
+            window.layoutIfNeeded()
+            try await Task.sleep(for: .milliseconds(20))
+        }
+    }
+
+    /// Runs the graphs of the hosts that own the gate without laying out the
+    /// rows' newly created host.
+    private func updateGraphsOutsideTheRows(of root: UIViewController) {
+        var views = [root.view!]
+        func visit(_ controller: UIViewController) {
+            if let host = controller as? NativeLibraryFocusHostController { views.append(host.host.view) }
+            controller.children.forEach(visit)
+        }
+        visit(root)
+        views.forEach { $0.layoutSubviews() }
+    }
+
+    private func entryRegions(in view: UIView) -> [NavigationEntryFocusRegionView] {
+        (view as? NavigationEntryFocusRegionView).map { [$0] } ?? view.subviews.flatMap { entryRegions(in: $0) }
+    }
+
     private func makeFixture(hostedHeader: Bool = false, libraryCount: Int = 0) async throws -> Fixture {
         try await waitUntil {
             UIApplication.shared.connectedScenes.contains { $0.activationState == .foregroundActive }
@@ -680,6 +732,48 @@ final class PinnedChromeTransitionHostedTests: XCTestCase {
                 .onChange(of: musicSettings, initial: true) { _, value in
                     model.observedMusicSettings = value
                 }
+        }
+    }
+
+    @MainActor @Observable
+    final class RowsGate {
+        var isWaiting = true
+        var showsRows = false
+        var rowCount = 2
+    }
+
+    private struct GatedLibraryRows: View {
+        let gate: RowsGate
+        @State private var model = FocusHeroModel()
+        @State private var scrollTarget = NativeLibraryScrollTarget()
+
+        var body: some View {
+            NavigationRailFocusHost { _ in
+                NavigationStack {
+                    NativeLibraryFocusHost(scrollTarget: scrollTarget, content: GatedRows(gate: gate, model: model))
+                }
+                .disabled(gate.isWaiting)
+            }
+        }
+    }
+
+    private struct GatedRows: View {
+        let gate: RowsGate
+        let model: FocusHeroModel
+
+        var body: some View {
+            if gate.showsRows {
+                FocusHeroScrollingRows(rows: (0..<gate.rowCount).map(Self.row), model: model) { row, _ in
+                    Button {} label: { Text(verbatim: row.id) }
+                        .frame(height: 200)
+                        .navigationEntryFocus(.content)
+                }
+            }
+        }
+
+        private static func row(_ index: Int) -> FocusHeroRow {
+            let item = MediaItem(id: "item-\(index)", title: "Movie \(index)", kind: .movie)
+            return FocusHeroRow(id: "row-\(index)", itemIDs: [item.id], leadItem: item, items: [item])
         }
     }
 

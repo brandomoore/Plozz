@@ -33,22 +33,17 @@ public struct HomeSectionStatusView: View {
                     .font(.headline)
             }
             if issue.reason == .empty {
-                VStack(spacing: 12) {
-                    Text(issue.summary)
-                        .font(.headline)
-                    HomeSectionSourceLabel(issue: issue)
-                        .font(.subheadline)
-                        .plozzForeground(.secondary)
-                    ViewThatFits(in: .horizontal) {
-                        HStack(spacing: 12) { emptyActions }
-                            .fixedSize(horizontal: true, vertical: false)
-                        VStack(spacing: 12) { emptyActions }
+                if issue.id.isUpcoming && !showsTitle {
+                    ScrollView {
+                        emptyContent.padding(.vertical, PlozzTheme.Spacing.xSmall)
                     }
+                    .scrollBounceBehavior(.basedOnSize)
+                    .defaultScrollAnchor(.center, for: .alignment)
+                } else {
+                    emptyContent
+                        .padding(.vertical, 24)
+                        .frame(minHeight: emptyRowHeight)
                 }
-                .multilineTextAlignment(.center)
-                .padding(.vertical, 24)
-                .frame(maxWidth: .infinity, minHeight: emptyRowHeight)
-                .accessibilityIdentifier("home-section-empty")
             } else {
                 MediaRowStatusContent(message: issue.summary, symbol: symbol) {
                     HomeSectionSourceLabel(issue: issue)
@@ -69,6 +64,29 @@ public struct HomeSectionStatusView: View {
         .plozzSheet(isPresented: $showsDetails) {
             PlaybackDiagnosticDetailsSheet(report: .homeSection(issue.reason, provider: issue.providerKind), onRetry: onRetry)
         }
+    }
+
+    private var emptyContent: some View {
+        VStack(spacing: 12) {
+            if issue.id.isUpcoming {
+                Label("No upcoming releases", systemImage: "calendar")
+                    .font(.headline)
+            } else {
+                Text(issue.summary)
+                    .font(.headline)
+                HomeSectionSourceLabel(issue: issue)
+                    .font(.subheadline)
+                    .plozzForeground(.secondary)
+            }
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) { emptyActions }
+                    .fixedSize(horizontal: true, vertical: false)
+                VStack(spacing: 12) { emptyActions }
+            }
+        }
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: .infinity)
+        .accessibilityIdentifier("home-section-empty")
     }
 
     private var emptyRowHeight: CGFloat {

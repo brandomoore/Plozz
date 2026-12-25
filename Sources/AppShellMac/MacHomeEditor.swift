@@ -63,12 +63,16 @@ struct MacUpcomingPreview: View {
         if !releases.isEmpty {
             let spacing = 12 * scale
             let preferred = appearance.style?.macWidth ?? FeaturedArtwork.releaseDesktopWidth
+            let layout = { (width: CGFloat) in
+                MacRailLayout(width: width, preferredWidth: preferred, scale: scale, gap: 12, home: true)
+            }
             ScrollView(.horizontal) {
                 LazyHStack(alignment: .top, spacing: spacing) {
                     ForEach(releases.prefix(8)) { release in
                         MacUpcomingCard(release: release, appearance: appearance)
-                            .containerRelativeFrame(.horizontal) { width, _ in
-                                MacRailLayout(width: width, preferredWidth: preferred, scale: scale, gap: 12).cardWidth
+                            .containerRelativeFrame(.horizontal) { width, _ in layout(width).cardWidth }
+                            .containerRelativeFrame(.horizontal, alignment: .leading) { width, _ in
+                                layout(width).pitch - spacing
                             }
                     }
                 }.scrollTargetLayout()

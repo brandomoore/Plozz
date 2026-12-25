@@ -555,19 +555,6 @@ final class MacHeroBadgeTests: XCTestCase {
         let reference = try render(unrated)
         viewer.contentRatings.showsRatings = false
         let hidden = try render(movie, name: "Hidden")
-        // Compare rendered glyphs, not PNG encodings or dithering in the card scrim.
-        func ink(_ image: NSBitmapImageRep) throws -> Set<Int> {
-            let width = image.pixelsWide
-            let height = image.pixelsHigh
-            var samples = [UInt8](repeating: 0, count: width * height)
-            let cgImage = try XCTUnwrap(image.cgImage)
-            try samples.withUnsafeMutableBytes { bytes in
-                let context = try XCTUnwrap(CGContext(data: bytes.baseAddress, width: width, height: height,
-                    bitsPerComponent: 8, bytesPerRow: width, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: 0))
-                context.draw(cgImage, in: .init(x: 0, y: 0, width: width, height: height))
-            }
-            return Set(samples.indices.filter { samples[$0] > 150 })
-        }
         for (index, surface) in ["hero", "featured card", "information"].enumerated() {
             let expected = try ink(reference[index])
             XCTAssertGreaterThan(try ink(shown[index]).symmetricDifference(expected).count, 100,
@@ -576,6 +563,20 @@ final class MacHeroBadgeTests: XCTestCase {
                               "Hiding classifications also changed other \(surface) metadata")
         }
         XCTAssertEqual(movie.officialRating, "PG-13")
+    }
+
+    // Compare rendered glyphs, not image encodings or dithering in the card scrim.
+    private func ink(_ image: NSBitmapImageRep) throws -> Set<Int> {
+        let width = image.pixelsWide
+        let height = image.pixelsHigh
+        var samples = [UInt8](repeating: 0, count: width * height)
+        let cgImage = try XCTUnwrap(image.cgImage)
+        try samples.withUnsafeMutableBytes { bytes in
+            let context = try XCTUnwrap(CGContext(data: bytes.baseAddress, width: width, height: height,
+                bitsPerComponent: 8, bytesPerRow: width, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: 0))
+            context.draw(cgImage, in: .init(x: 0, y: 0, width: width, height: height))
+        }
+        return Set(samples.indices.filter { samples[$0] > 150 })
     }
 
     @MainActor
@@ -615,8 +616,10 @@ final class MacHeroBadgeTests: XCTestCase {
         var average = try XCTUnwrap(scores.first { $0.icon == .mdbListAverage })
         let captioned = try render([average])
         average.providerDisplay?.sourceID = "mdblist"
-        XCTAssertEqual(try render([average]).tiffRepresentation, captioned.tiffRepresentation,
-                       "The caption already identifies the average; the tile should show the plain logo.")
+        let plain = try render([average])
+        XCTAssertEqual(plain.size, captioned.size)
+        XCTAssertLessThan(try ink(plain).symmetricDifference(ink(captioned)).count, 20,
+                          "The caption already identifies the average; the tile should show the plain logo.")
         let shot = XCTAttachment(data: try XCTUnwrap(shown.representation(using: .png, properties: [:])),
                                  uniformTypeIdentifier: "public.png")
         shot.name = "Connected ratings"

@@ -87,12 +87,20 @@ with `browsingRow`; existing collection-detail `onSeeAll` headers elsewhere keep
 their behavior. Passing `nil` opts into Home browsing without showing an action
 or falling back to the old header action. Browse actions carry no media identity
 or context-menu actions.
-Horizontal card rails normally fit a whole number of cards plus one quarter of the next
-visible card. On iPhone, landscape Continue Watching and the default release rows instead
-show one full card and half of the next at Default density and standard text size.
-On Apple TV, Text Size scales row headings
-and captions; portrait, Libraries, ordinary landscape and Featured rows make
-room for larger labels by fitting fewer cards. Two neighboring text settings
+Horizontal card rails normally fit whole cards plus one quarter of the next
+picture. Home uses a quarter of the fitted poster width for landscape and
+library rows. On Apple TV, Mac and iPad with at least 600 points of usable
+width, Featured, Continue Watching and Upcoming match that same peek in
+points. On phones (including Duo) and narrower iPad windows, Featured shows
+8 points and wide Continue Watching and Upcoming cards keep their own fit:
+one full picture and half the next on iPhone at standard density and text
+size, or whole pictures plus a quarter on narrow iPad.
+On Apple TV, Classic Home fits three full Featured cards with or without
+the hero. Match the poster peek after choosing the Featured column count;
+when the artwork reaches its height limit, widen the gaps instead of adding
+a column. Text Size scales row headings and captions; portrait, Libraries
+and ordinary landscape rows make room for larger labels by fitting fewer
+cards. Two neighboring text settings
 can therefore have different type sizes but the same card width. Continue
 Watching’s landscape width already accounts for its playback caption; it is
 not enlarged a second time. At the end of the content the last card
@@ -244,7 +252,8 @@ not presented-frame timing; see [diagnostic interpretation](../../docs/performan
 `PlozzMetrics.desktop` supplies artwork width limits for the iOS-on-Mac shell
 without scaling touch controls, captions, or overlays with the artwork.
 `fittingDesktopRail` resolves those limits against the content viewport, leaving
-a quarter of the next picture at every width. Touch rails using the quarter-card fit
+a quarter of a poster on Home or a quarter of the next picture elsewhere.
+Touch rails using the quarter-card fit
 also choose a whole-card count before fitting the artwork; frame insets
 and gaps do not count toward the preview. Native view alignment keeps the
 same leading inset between swipes and leaves the final card reachable.
@@ -291,6 +300,8 @@ It puts the group's 16-point horizontal insets inside the button's hit area.
 Single-line actions use 10 points above and below; wrapped titles and rows
 with subtitles use 16. Both keep a 52-point minimum height. A container value tells
 the group not to add those insets twice. Keep `SettingsDisclosureLabel` padding-free.
+For custom insertion or removal timing, set `settingsRowTransition` on the
+child so the group applies it to the whole padded row.
 
 `PlozziOSSearchField` shares Search's capsule, focus, contrast fallback and
 clear button with the mobile Home pickers. The host owns placement and cancellation.

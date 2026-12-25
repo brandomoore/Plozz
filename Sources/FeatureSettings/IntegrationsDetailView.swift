@@ -27,7 +27,6 @@ struct IntegrationsDetailView: View {
     let mal: MALService
     let lastfm: LastFmService
     @Bindable var playback: PlaybackSettingsModel
-    let serverCount: Int
     @State private var confirmingTraktReconnect = false
     @State private var confirmingWetrakrReconnect = false
     @Environment(\.mdbListService) private var mdbList
@@ -242,7 +241,6 @@ struct IntegrationsDetailView: View {
                 if !playback.settings.trackerOnlyWatchHistory {
                     SettingsDescribedControl {
                         Toggle("Sync across servers", isOn: $playback.settings.syncWatchAcrossServers)
-                            .disabled(!canSyncAcrossServers)
                             .settingsSearchAnchor("cross-server-watch-sync")
                     } description: {
                         Text("Sync watched status and playback progress across all your servers. Mark a movie watched in Plozz, and it’s marked watched on every server that has it.")
@@ -360,10 +358,6 @@ struct IntegrationsDetailView: View {
             }
         }
     }
-
-    // MARK: - Row phase mapping
-
-    private var canSyncAcrossServers: Bool { serverCount >= 2 }
 }
 
 // MARK: - AniList Relay Code Entry (expanded panel)

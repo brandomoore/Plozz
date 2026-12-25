@@ -31,7 +31,7 @@ public extension EnvironmentValues {
 
 struct RatingSourcesLink: View {
     @Binding var settings: DetailPageSettings
-    var detail = false
+    var detail = true
 
     var body: some View {
         SettingsPageLink {
@@ -79,6 +79,10 @@ private struct RatingSourceChoices: View {
     @State var category: RatingCategory
     @State private var serverSample = RatingAvailability()
     @State private var checking = true
+    @State private var expandedOverride: Bool?
+    @Environment(SettingsSearchRequest.self) private var search: SettingsSearchRequest?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.layoutDirection) private var direction
 
     var body: some View {
         let sample = detail ? serverSample.includingOnline(mdbList?.detailRatingProviders ?? [:]) : serverSample
@@ -116,20 +120,47 @@ private struct RatingSourceChoices: View {
             }
             if !available.isEmpty {
                 SettingsSectionGroup("Available") {
-                    rows(available, sample: sample, previewID: "rating-preview-available")
+                    preview(available, sample: sample, id: "rating-preview-available")
+                    switches(available, sample: sample)
                 }
             }
             if !unseen.isEmpty && (!checking || discovery.accounts.isEmpty) {
-                let sampled = sample.servers[category] != nil
-                SettingsSectionGroup(sampled ? "Not provided by your servers" : "Unavailable") {
-                    rows(unseen, sample: sample, previewID: "rating-preview-other")
-                } footer: {
-                    if sampled {
-                        Text("Based on a sample of recent titles. Selected ratings appear when available.")
-                    } else {
-                        Text("Selected ratings appear when available.")
+                let expanded = expandedOverride ?? unseen.contains { search?.targetID == "rating-source-\($0.key)" }
+                let shown = unseen.filter { settings.isEnabled($0, for: category) }
+                SettingsSectionGroup {
+                    Button {
+                        withAnimation(reduceMotion ? nil : expanded ? UnavailableRatingSourcesLabel.collapse
+                                                                    : UnavailableRatingSourcesLabel.motion) {
+                            expandedOverride = !expanded
+                        }
+                    } label: {
+                        HStack(spacing: 12) {
+                            UnavailableRatingSourcesLabel(ratings: RatingAvailability.preview(shown, names: sample.names),
+                                                          assets: RatingSourceIcon.assets, expanded: expanded)
+                            Image(systemName: "chevron.down")
+                                .font(.caption.weight(.semibold)).settingsRowSecondary()
+                                .rotationEffect(.degrees(expanded ? 0 : (direction == .rightToLeft ? 90 : -90)))
+                                .accessibilityHidden(true)
+                        }
+                    }
+                    .settingsActionRow()
+                    .accessibilityIdentifier("rating-sources-unavailable")
+                    .accessibilityValue(expanded ? Text("Expanded") : Text("Collapsed"))
+                    if expanded {
+                        #if os(iOS)
+                        preview(unseen, sample: sample, id: "rating-preview-other")
+                            .revealsRatingScores()
+                            .containerValue(\.settingsRowTransition, reduceMotion ? .identity : UnavailableRatingSourcesLabel.scores)
+                        #endif
+                        Group {
+                            Text(RatingAvailability.unavailableExplanation).settingsHelperText()
+                            switches(unseen, sample: sample)
+                        }
+                        .transition(UnavailableRatingSourcesLabel.reveal)
                     }
                 }
+                .ratingDisclosureMotion(assets: RatingSourceIcon.assets)
+                .clipped()
             }
         }
         .task {
@@ -141,11 +172,13 @@ private struct RatingSourceChoices: View {
         }
     }
 
-    @ViewBuilder
-    private func rows(_ ids: [RatingProviderID], sample: RatingAvailability, previewID: String) -> some View {
+    private func preview(_ ids: [RatingProviderID], sample: RatingAvailability, id: String) -> some View {
         RatingSelectionPreview(settings: settings, category: category, providers: ids, names: sample.names)
             .padding(.vertical, 8)
-            .accessibilityIdentifier(previewID)
+            .accessibilityIdentifier(id)
+    }
+
+    private func switches(_ ids: [RatingProviderID], sample: RatingAvailability) -> some View {
         ForEach(ids, id: \.self) { id in
             let count = sample.coverage[category]?[id]?.count ?? 0
             let total = sample.servers[category]?.count ?? 0

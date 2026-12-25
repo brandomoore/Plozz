@@ -284,9 +284,10 @@ public enum HomeContentPageLoader {
         }
         guard source.isAvailable(accounts: accounts, visibility: visibility) else { throw AppError.notFound }
         if let list = source.mdbList {
-            guard let context = mdbListHome ?? HomeRecommendationScope.current?.mdbListHome else {
-                throw AppError.unauthorized
-            }
+            let scope = HomeRecommendationScope.current
+            var context = mdbListHome ?? scope?.mdbListHome
+            if context == nil { context = try await scope?.pendingMDBListHome?() }
+            guard let context else { throw AppError.unauthorized }
             return try await context.page(
                 list, start: start, limit: limit, includesUnavailableTitles: source.includesUnavailableTitles,
                 accounts: accounts, visibility: visibility

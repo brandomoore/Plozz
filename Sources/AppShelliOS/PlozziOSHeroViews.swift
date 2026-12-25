@@ -485,6 +485,15 @@ struct PlozziOSHeroRequestButton: View {
                             ?? Text(request.requestTitle)
                     )
                 }
+            case .awaitingApproval:
+                statusPill {
+                    ViewThatFits(in: .horizontal) {
+                        Label(request.cta.requestStatusTitle, systemImage: request.cta.requestStatusSystemImage)
+                        Label(HeroCTA.requested.requestStatusTitle, systemImage: request.cta.requestStatusSystemImage)
+                    }
+                    .lineLimit(1)
+                }
+                .accessibilityLabel(Text(request.cta.requestStatusTitle))
             case .requested, .awaitingRelease:
                 statusPill {
                     Label(request.cta.requestStatusTitle, systemImage: request.cta.requestStatusSystemImage)
@@ -2332,7 +2341,7 @@ struct PlozziOSHomeHeroForeground: View {
                     for: item,
                     spoilerSettings: appModel.settings.spoilers.settings
                 ),
-                ratingPreferences: appModel.settings.hero.settings.ratingPreferences,
+                ratingPreferences: appModel.settings.hero.effectiveSettings.ratingPreferences,
                 scheduleLine: resolvedScheduleLine,
                 logoFallback: frozenLogoChoice
                     ? frozenLogoFallback

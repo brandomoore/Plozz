@@ -154,6 +154,7 @@ public struct RatingBadge: View {
                 // certificate and capability chips this sits beside. At
                 // `.secondary` the score read as disabled next to them.
                 .plozzForeground(.primary)
+                .ratingScoreReveal(distance: iconSize * textScale * 0.5)
         }
         // Preserve each icon + score as one indivisible badge. Without this,
         // SwiftUI compresses the numeric text first when several ratings share a
@@ -175,6 +176,7 @@ public struct RatingBadge: View {
 
 /// The shared mark for inline badges and tiles. Tiles already caption the source.
 public struct RatingSourceIcon: View {
+    package static let assets = Bundle.module
     private let rating: ExternalRating
     private let size: CGFloat
     private let showsProviderName: Bool
@@ -186,7 +188,7 @@ public struct RatingSourceIcon: View {
     }
 
     public var body: some View {
-        RatingSourceMark(rating: rating, size: size, assets: .module, showsProviderName: showsProviderName) {
+        RatingSourceMark(rating: rating, size: size, assets: Self.assets, showsProviderName: showsProviderName) {
             $0.plozzForeground(.secondary)
         }
     }

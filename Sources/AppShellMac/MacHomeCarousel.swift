@@ -108,7 +108,6 @@ extension MacLibrary {
 
 struct MacHomeSettings: View {
     let library: MacLibrary
-    var ratingsExpanded = false
     @State private var customizing = false
 
     var body: some View {
@@ -160,8 +159,7 @@ struct MacHomeSettings: View {
                     Toggle("Show ratings", isOn: $hero.settings.showsRatings)
                         .macSetting("hero-ratings")
                     MacHeaderControls(logo: $hero.settings.logoSize, text: $hero.settings.textSize,
-                                      ratings: $hero.settings.ratingPreferences, homeRatings: hero.settings.showsRatings,
-                                      expanded: ratingsExpanded, library: library)
+                                      ratings: $hero.settings.ratingPreferences, homeRatings: hero.settings.showsRatings)
                 }
                 MacSettingsSection(title: "Hero content sources", systemImage: "square.stack") {
                     ForEach(library.macFeaturedSources) { source in

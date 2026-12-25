@@ -157,9 +157,15 @@ Play and Resume sized to their labels. The year, runtime, ratings and
 available format badges share a line below the synopsis and wrap in narrow windows.
 Hover over a format for its full name.
 
-**Settings > Movie & show details** adjusts logo and text size,
-age guidance and rating sources for movies, shows and anime. The featured area has its own
-controls under **Settings > Edit Home**. Server-ordered scores keep their order.
+**Settings > Movie & show details** adjusts logo and text size, ratings and age guidance.
+The featured area has its own controls under **Settings > Edit Home**. Both keep their
+**Show ratings** switch; their **Rating sources** row opens **Settings > Ratings & spoilers**,
+which holds the one source list Home and details share. **Available** includes sampled scores
+and online lookups. **Unavailable** previews only selected missing sources. Expand it
+to reveal scores beside the enabled icons on the same line; each score slides out
+from behind its icon and tucks away before the icons return. The preview wraps
+below the title only when needed. Reduce Motion skips the disclosure animation.
+Server-ordered scores keep their order.
 Card labels in Related and Known for can be set separately.
 **Settings > Ratings & spoilers > Show content ratings** controls classifications
 such as PG-13 on Home, featured cards and Details for the current profile.
@@ -598,8 +604,9 @@ Display Size. Choose a colored check for watched titles, a corner flag for
 unwatched titles, or neither. Series and seasons can show an attached or
 floating unwatched count instead. Hiding watch marks leaves counts and progress
 independent. Display Size changes card widths, spacing and grid columns for
-this profile on this Mac. Grids fit whole cards. Horizontal rows show a
-quarter of the next card when more titles are available.
+this profile on this Mac. Grids fit whole cards. When more titles are
+available, Home rows show a quarter of a poster's width at the trailing edge,
+even for wider cards. Other rows show a quarter of their own next card.
 Settings > Libraries edits Browse and supported Playlist labels.
 In **Settings > Sources**, choose **Add Source** to connect a server or
 **Manage Profiles** to change which accounts a profile can use. Expand a

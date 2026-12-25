@@ -707,7 +707,9 @@ private struct PlozziOSSearchResultRow: View {
         if let libraryMark {
             switch libraryMark {
             case .requestable, .requested:
-                let status = libraryMark == .requested ? Text("Requested") : Text("Available to request")
+                let status = libraryMark == .requested
+                    ? Text(item.heroCTA(seerConnected: seerConnected).requestStatusTitle)
+                    : Text("Available to request")
                 return line.accessibilityLabel(Self.join(line, status))
             case .notInLibrary:
                 return Self.join(line, Text(libraryMark.accessibilityLabel))

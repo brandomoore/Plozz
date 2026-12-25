@@ -1691,15 +1691,16 @@ final class SettingsWorkspaceRemoteTests: XCTestCase {
         XCUIRemote.shared.press(.select)
         assertInlineSettingsHeader("Screens & Navigation", back: pageBack("settings-category-back", in: app), in: app)
         XCTAssertFalse(app.buttons["settings-page-customize-home"].exists)
-        for id in ["customize-libraries", "navigation", "title-details", "music-player", "all-screens"] {
+        for id in ["customize-libraries", "navigation", "title-details", "music-player"] {
             XCTAssertTrue(app.buttons["settings-page-\(id)"].exists)
         }
         XCTAssertFalse(app.buttons["settings-page-cards"].exists)
-        XCTAssertTrue(app.staticTexts["All screens"].exists)
+        XCTAssertFalse(app.buttons["settings-page-all-screens"].exists)
         XCTAssertFalse(app.staticTexts["Customize individual screens"].exists)
         XCTAssertFalse(app.switches["settings-group-content-ratings"].exists)
-        let allScreens = app.buttons["settings-page-all-screens"]
-        try focus(allScreens, in: app)
+        XCUIRemote.shared.press(.menu)
+        waitForCategoryFocus("screensNavigation", in: app)
+        try focus(section("allScreens", in: app), in: app)
         XCUIRemote.shared.press(.select)
         let ratings = app.switches["settings-group-content-ratings"]
         XCTAssertTrue(ratings.waitForExistence(timeout: 5))
@@ -1713,10 +1714,7 @@ final class SettingsWorkspaceRemoteTests: XCTestCase {
         XCUIRemote.shared.press(.select)
         XCTAssertFalse(app.buttons["settings-page-spoilers"].exists)
         XCUIRemote.shared.press(.menu)
-        XCTAssertTrue(allScreens.waitForExistence(timeout: 5))
-        capture("screens-navigation", in: app)
-        XCUIRemote.shared.press(.menu)
-        waitForCategoryFocus("screensNavigation", in: app)
+        waitForCategoryFocus("allScreens", in: app)
         try openCustomizeHome(in: app)
         XCTAssertTrue(app.buttons["home-section-hero"].waitForExistence(timeout: 5), app.debugDescription)
         XCTAssertTrue(app.buttons["home-customize-labels"].exists)
@@ -1890,7 +1888,7 @@ final class SettingsWorkspaceRemoteTests: XCTestCase {
         try focus(section("screensNavigation", in: app), in: app)
         XCUIRemote.shared.press(.select)
         for (id, label) in [
-            ("navigation", "App navigation"), ("all-screens", "All screens"),
+            ("navigation", "App navigation"),
             ("customize-libraries", "Libraries"),
             ("title-details", "Movie & show details"), ("music-player", "Music player")
         ] {
@@ -1899,8 +1897,10 @@ final class SettingsWorkspaceRemoteTests: XCTestCase {
             XCTAssertEqual(link.label, label)
         }
         XCTAssertFalse(app.switches["settings-group-content-ratings"].exists)
-        let allScreens = app.buttons["settings-page-all-screens"]
-        try focus(allScreens, in: app)
+        XCTAssertFalse(app.buttons["settings-page-all-screens"].exists)
+        XCUIRemote.shared.press(.menu)
+        waitForCategoryFocus("screensNavigation", in: app)
+        try focus(section("allScreens", in: app), in: app)
         XCUIRemote.shared.press(.select)
         let ratings = app.switches["settings-group-content-ratings"]
         XCTAssertTrue(ratings.waitForExistence(timeout: 5))
@@ -1922,10 +1922,7 @@ final class SettingsWorkspaceRemoteTests: XCTestCase {
         XCTAssertEqual(ratings.value as? String, initialRatings)
         XCUIRemote.shared.press(.select)
         XCUIRemote.shared.press(.menu)
-        XCTAssertTrue(allScreens.waitForExistence(timeout: 5))
-        XCTAssertFalse(app.buttons["settings-page-customize-home"].exists)
-        XCUIRemote.shared.press(.menu)
-        waitForCategoryFocus("screensNavigation", in: app)
+        waitForCategoryFocus("allScreens", in: app)
         try openCustomizeHome(in: app)
         let filtering = app.buttons["home-filtering-settings"]
         XCTAssertTrue(filtering.waitForExistence(timeout: 5))
@@ -2221,7 +2218,7 @@ final class SettingsWorkspaceRemoteTests: XCTestCase {
         #endif
     }
 
-    func testTrackerOnlyWatchHistoryHasExperimentalLabel() throws {
+    func testWatchStatusShowsExperimentalLabelAndMovesFocusBetweenSwitches() throws {
         #if targetEnvironment(simulator)
         let app = try launchSettings(style: "tabBar", syncEnabled: false)
         try focus(section("integrations", in: app), in: app)
@@ -2233,6 +2230,14 @@ final class SettingsWorkspaceRemoteTests: XCTestCase {
         try focus(toggle, in: app)
         XCTAssertTrue(toggle.label.contains("Experimental"), toggle.label)
         capture("tracker-only-experimental", in: app)
+
+        let sync = app.switches["Sync across servers"]
+        XCTAssertTrue(sync.exists, app.debugDescription)
+        XCUIRemote.shared.press(.down)
+        XCTAssertTrue(sync.wait(for: \.hasFocus, toEqual: true, timeout: 3), app.debugDescription)
+        capture("sync-across-servers-focused", in: app)
+        XCUIRemote.shared.press(.up)
+        XCTAssertTrue(toggle.wait(for: \.hasFocus, toEqual: true, timeout: 3), app.debugDescription)
         #else
         throw XCTSkip("Simulator-only Settings review.")
         #endif
@@ -3674,7 +3679,7 @@ final class SettingsWorkspaceRemoteTests: XCTestCase {
         XCTAssertEqual(avatar.frame.height, scope.frame.height, accuracy: 1)
         XCTAssertEqual(scope.frame.width, 52, accuracy: 1)
         capture("aligned-settings-headers", in: app)
-        try focus(section("servers", in: app), in: app)
+        try focus(section("profile", in: app), in: app)
         capture("everyone-circular-badge-and-divider", in: app)
 
         try focus(section("screensNavigation", in: app), in: app)
@@ -3692,6 +3697,10 @@ final class SettingsWorkspaceRemoteTests: XCTestCase {
         try focus(showScores, in: app)
         let sources = app.buttons["Rating sources"]
         try focus(sources, in: app)
+        XCUIRemote.shared.press(.select)
+        let unavailable = app.buttons["rating-sources-unavailable"]
+        XCTAssertTrue(unavailable.waitForExistence(timeout: 5), app.debugDescription)
+        try focus(unavailable, in: app)
         XCUIRemote.shared.press(.select)
         let imdb = app.switches.matching(NSPredicate(format: "label BEGINSWITH %@", "IMDb")).firstMatch
         XCTAssertTrue(imdb.waitForExistence(timeout: 5), app.debugDescription)

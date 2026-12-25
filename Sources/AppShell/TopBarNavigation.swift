@@ -380,6 +380,7 @@ private struct TopBarNativeScrollSurface: UIViewControllerRepresentable {
     let content: AnyView
     let scroll: TopNavigationScroll
     let onDown: (() -> Void)?
+    @Environment(\.isEnabled) private var isEnabled
 
     func makeUIViewController(context: Context) -> Controller {
         Controller(content: hosted(context), scroll: scroll, onDown: onDown)
@@ -396,8 +397,8 @@ private struct TopBarNativeScrollSurface: UIViewControllerRepresentable {
     }
 
     private func hosted(_ context: Context) -> AnyView {
-        AnyView(content.transformEnvironment(\.self) { target in
-            target.copyHostedPresentation(from: context.environment)
+        AnyView(content.transformEnvironment(\.self) { [isEnabled] target in
+            target.copyHostedPresentation(from: context.environment, isEnabled: isEnabled)
             target.plozzReducePanelGlass = context.environment.plozzReducePanelGlass
             target.plozzHardwareTier = context.environment.plozzHardwareTier
             target.plozzHDRDisplayActive = context.environment.plozzHDRDisplayActive

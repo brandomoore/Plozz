@@ -370,7 +370,7 @@ struct PlozziOSHomeRowPreview: View {
                 )
                 let outset = HomeEditCardLayout.previewInset + PlozziOSPageHeaderLayout.horizontalInset - inset
                 let homeWidth = pageWidth + toolbarInset
-                preview(presentation)
+                PlozziOSHomeRailLayout(alignsHomeRails: true) { _ in preview(presentation) }
                     .environment(\.homeRailColumnViewport, pageWidth > 0 ? homeWidth : nil)
                     .environment(\.plozziOSHomeViewportWidth, usesHomeRailWidth ? homeWidth : max(0, pageWidth - outset))
                     .padding(.leading, -inset)

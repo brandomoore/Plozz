@@ -8,6 +8,7 @@ import UIKit
 
 struct LibraryHeldScrollFixture: View {
     @State private var model: LibraryBrowseViewModel?
+    @State private var shelf: HomeRowBrowseModel?
     @State private var metrics = LibraryScrollMetrics()
     @State private var selection = ""
     @State private var path: [LibraryFixtureRoute] = []
@@ -19,7 +20,17 @@ struct LibraryHeldScrollFixture: View {
 
     var body: some View {
         NavigationStack(path: $path) {
-            if let model {
+            if let shelf {
+                let browser = HomeRowBrowseView(model: shelf, columns: PlozzMetrics.standard.posterColumns) { item in
+                    PosterCardView(item: item) { select(item) }
+                        .navigationEntryFocus(.content)
+                }
+                if ProcessInfo.processInfo.arguments.contains("--swiftui-grid") {
+                    browser
+                } else {
+                    browser.tvListBrowsing(spoilers: .default, select: select)
+                }
+            } else if let model {
                 LibraryBrowseView(
                     viewModel: model, title: Text("Library hold fixture"),
                     onSelect: select
@@ -70,7 +81,7 @@ struct LibraryHeldScrollFixture: View {
         .mediaItemActionHandler(actions)
         .mediaItemNavigator(select)
         .task {
-            guard model == nil else { return }
+            guard model == nil, shelf == nil else { return }
             var settings = MetadataProviderSettingsStore().load()
             settings.preferOnlineArtwork = false
             MetadataProviderSettingsStore().save(settings)
@@ -97,8 +108,17 @@ struct LibraryHeldScrollFixture: View {
             let provider = LibraryHeldScrollProvider(
                 artwork: artwork,
                 delayed: ProcessInfo.processInfo.arguments.contains("--delayed-library-page"),
-                collectionsEnabled: exercisesNavigation
+                collectionsEnabled: exercisesNavigation,
+                titleCount: ProcessInfo.processInfo.arguments.contains("--large-library") ? 500_000 : 500
             )
+            if ProcessInfo.processInfo.arguments.contains("--see-all-grid-fixture") {
+                let items = (0..<(PlozzMetrics.standard.posterColumns.count * 24)).map {
+                    MediaItem(id: "\($0)", title: String(format: "Library item %03d", $0),
+                              kind: .movie, posterURL: artwork, allowsTitleBasedMetadataMatching: false)
+                }
+                shelf = HomeRowBrowseModel(title: "Movies", snapshot: items)
+                return
+            }
             self.provider = provider
             model = LibraryBrowseViewModel(
                 provider: provider,
@@ -110,7 +130,19 @@ struct LibraryHeldScrollFixture: View {
                 initialContentMode: exercisesNavigation ? nil : .titles
             )
         }
+        .task {
+            guard ProcessInfo.processInfo.arguments.contains("--grid-hitch-positive-control") else { return }
+            for _ in 0..<160 {
+                do { try await Task.sleep(for: .milliseconds(450)) }
+                catch is CancellationError { return }
+                catch { preconditionFailure("Grid calibration delay failed: \(error)") }
+                Self.stallForCalibration()
+            }
+        }
     }
+
+    @MainActor
+    private static func stallForCalibration() { Thread.sleep(forTimeInterval: 0.12) }
 
     private func select(_ item: MediaItem) {
         selection = item.title
@@ -149,7 +181,7 @@ private struct LibraryScrollStatus: View {
 
     var body: some View {
         VStack {
-            Text("loaded=\(model.loadedCount) total=\(model.totalCount)")
+            Text(verbatim: "loaded=\(model.loadedCount) total=\(model.totalCount)")
                 .accessibilityIdentifier("library-hold-status")
             Text(verbatim: "\(Int(metrics.offset))|\(Int(metrics.viewport))")
                 .accessibilityIdentifier("library-scroll-position")
@@ -216,6 +248,7 @@ private struct LibraryHeldScrollProvider: MediaProvider, CapabilityReporting {
     let artwork: URL
     let delayed: Bool
     let collectionsEnabled: Bool
+    let titleCount: Int
     var capabilities: ProviderCapability {
         collectionsEnabled ? [.video, .libraryCollections, .videoPlaylists] : [.video]
     }
@@ -230,11 +263,12 @@ private struct LibraryHeldScrollProvider: MediaProvider, CapabilityReporting {
         if delayed && page.startIndex > 0 {
             try await Task.sleep(for: .seconds(20))
         }
-        let total = modeTotalCount(500)
+        let total = modeTotalCount(titleCount)
         let end = min(total, page.startIndex + page.limit)
+        let digits = String(titleCount - 1).count
         let items = (min(page.startIndex, end)..<end).map { index in
             MediaItem(
-                id: "held-\(index)", title: String(format: "%@: Library item %03d", index < 250 ? "A" : "M", index),
+                id: "held-\(index)", title: String(format: "%@: Library item %0*d", index < titleCount / 2 ? "A" : "M", digits, index),
                 kind: .movie, posterURL: artwork, sourceAccountID: "fixture"
             )
         }
@@ -242,7 +276,7 @@ private struct LibraryHeldScrollProvider: MediaProvider, CapabilityReporting {
     }
 
     func letterIndex(in containerID: String, kind: MediaItemKind, sort: CoreModels.SortDescriptor) async throws -> [LibraryLetterIndexEntry] {
-        [LibraryLetterIndexEntry(letter: "A", startIndex: 0), LibraryLetterIndexEntry(letter: "M", startIndex: 250)]
+        [LibraryLetterIndexEntry(letter: "A", startIndex: 0), LibraryLetterIndexEntry(letter: "M", startIndex: titleCount / 2)]
     }
 
     func collections(in libraryID: String, page: PageRequest) async throws -> MediaPage {

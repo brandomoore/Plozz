@@ -1420,7 +1420,8 @@ private final class ProductionHomeState {
     let detailDepth = DetailStackDepth()
     let trailerURL: URL?
     let visibility = HomeLibraryVisibilityModel(store: HomeLibraryVisibilityStore(
-        namespace: ProcessInfo.processInfo.arguments.contains("--showcase-series-hubs") ? "ShowcaseSeriesHubs" : nil
+        namespace: ProcessInfo.processInfo.arguments.contains("--featured-row") ? "FeaturedRow"
+            : ProcessInfo.processInfo.arguments.contains("--showcase-series-hubs") ? "ShowcaseSeriesHubs" : nil
     ))
     let heroSettings = HeroSettingsModel()
     let background = HeroBackgroundSettingsModel()
@@ -1480,7 +1481,14 @@ private final class ProductionHomeState {
         for row in HomeGlobalRow.allCases {
             visibility.setGlobalRowEnabled(!libraryRows || row == .continueWatching, for: row)
         }
-        if ProcessInfo.processInfo.arguments.contains("--home-browse-fixture") {
+        if ProcessInfo.processInfo.arguments.contains("--featured-row") {
+            visibility.useRowDefaults(.combined)
+            for row in HomeGlobalRow.allCases {
+                visibility.setGlobalRowEnabled(row == .watchlist || row == .recentlyAdded, for: row)
+            }
+            visibility.setHomeRowAppearance(.init(style: .featured), for: .global(.watchlist))
+            visibility.setHomeRowAppearance(.init(style: .poster), for: .global(.recentlyAdded))
+        } else if ProcessInfo.processInfo.arguments.contains("--home-browse-fixture") {
             visibility.useRowDefaults(.combined)
             let selected: HomeGlobalRow = ProcessInfo.processInfo.arguments.contains("--home-browse-watchlist")
                 ? .watchlist : .recentlyAdded

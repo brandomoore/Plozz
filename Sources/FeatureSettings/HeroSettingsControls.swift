@@ -165,7 +165,7 @@ struct HeroRatingControls: View {
                 Toggle("Show Common Sense age", isOn: $hero.settings.ratingPreferences.showsHeaderFamilyGuidance)
                     .accessibilityIdentifier("hero-common-sense-age")
                     .settingsSearchAnchor(isShowcase ? "showcase-age" : "hero-age")
-                RatingSourcesLink(settings: $hero.settings.ratingPreferences)
+                RatingSourcesLink(settings: $hero.ratingSources)
                     .settingsSearchAnchor(isShowcase ? "showcase-rating-count" : "hero-rating-count")
             }
         }

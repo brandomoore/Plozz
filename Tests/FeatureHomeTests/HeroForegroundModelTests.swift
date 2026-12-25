@@ -68,7 +68,7 @@ final class HeroForegroundModelTests: XCTestCase {
         }
         let shown = model(visible: true)
         XCTAssertEqual(shown.familyGuidanceAge, 14)
-        XCTAssertEqual(shown.ratings.map(\.source), [.rottenTomatoesAudience, .rottenTomatoes, .imdb])
+        XCTAssertEqual(shown.ratings.map(\.source), [.rottenTomatoes, .rottenTomatoesAudience, .imdb])
         XCTAssertNil(model(visible: false).familyGuidanceAge)
         XCTAssertTrue(model(visible: false).ratings.isEmpty)
         let custom = model(visible: true, preferences: .init(

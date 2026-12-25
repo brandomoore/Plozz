@@ -962,7 +962,8 @@ private struct PlozziOSCanonicalItemDetailView: View {
         let availability = requestStatusOverride ?? item.availability
         return PlozziOSHeroRequest(
             cta: MediaItem.heroCTA(
-                availability: availability,
+                availability: item.availability,
+                requestOverride: requestStatusOverride,
                 downloadProgress: item.downloadProgress,
                 hasValidatedPlayableSource:
                     item.hasPlayableLibraryTarget(
@@ -1005,7 +1006,8 @@ private struct PlozziOSCanonicalItemDetailView: View {
             }
             let status: (symbol: String, value: Text) = if canRequest {
                 ("plus.circle", Text("Request Seasons"))
-            } else if presentation.hasFailures || presentation.allActiveRequestsAwaitRelease {
+            } else if presentation.hasFailures || presentation.allActiveRequestsAwaitRelease
+                        || presentation.allActiveRequestsAwaitApproval {
                 (presentation.systemImage, Text(presentation.title))
             } else if availability.hasDownloadActivity || presentation.hasActiveRequests {
                 ("clock", Text("Requested"))
@@ -1927,7 +1929,7 @@ private struct PlozziOSRequestAction: View {
 
     private var requestCTA: HeroCTA {
         MediaItem.heroCTA(
-            availability: availability, downloadProgress: item.downloadProgress,
+            availability: item.availability, requestOverride: availability, downloadProgress: item.downloadProgress,
             hasValidatedPlayableSource: item.hasPlayableLibraryTarget(), seerConnected: true,
             releaseDate: item.releaseDate,
             hasDownloadActivity: item.hasRequestDownloadActivity == true
@@ -1954,16 +1956,8 @@ private struct PlozziOSRequestAction: View {
                         .font(.footnote)
                         .plozzForeground(.secondary)
                 }
-            case .pending:
-                Label("Requested — awaiting approval", systemImage: "clock")
-                    .foregroundStyle(.orange)
-            case .processing:
-                Label(
-                    requestCTA == .awaitingRelease
-                        ? HeroCTA.awaitingRelease.requestStatusTitle : "Library Request Processing",
-                    systemImage: requestCTA == .awaitingRelease
-                        ? "calendar" : "arrow.down.circle"
-                )
+            case .pending, .processing:
+                Label(requestCTA.requestStatusTitle, systemImage: requestCTA.requestStatusSystemImage)
                     .foregroundStyle(.secondary)
             case .partiallyAvailable:
                 Label("Partially available", systemImage: "circle.lefthalf.filled")

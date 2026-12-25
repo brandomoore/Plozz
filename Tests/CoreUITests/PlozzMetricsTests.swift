@@ -432,7 +432,7 @@ final class PlozzMetricsTests: XCTestCase {
         var hosted = EnvironmentValues()
         for details in ContinueWatchingPlaybackDetails.allCases {
             source.plozzContinueWatchingPlaybackDetails = details
-            hosted.copyHostedPresentation(from: source)
+            hosted.copyHostedPresentation(from: source, isEnabled: source.isEnabled)
             XCTAssertEqual(hosted.plozzContinueWatchingPlaybackDetails, details)
             XCTAssertFalse(hosted.plozzContinueWatchingCaptionsHiddenWithArtworkTitle)
         }

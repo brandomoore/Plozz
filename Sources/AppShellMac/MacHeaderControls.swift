@@ -19,9 +19,7 @@ struct MacHeaderControls: View {
     @Binding var text: HeroTextSize
     @Binding var ratings: DetailPageSettings
     var homeRatings: Bool?
-    @State var expanded = false
-    var library: MacLibrary?
-    @Environment(\.macSettingsTarget) private var target
+    @Environment(\.macSettingsOpen) private var open
     private var prefix: String { homeRatings == nil ? "detail" : "hero" }
 
     var body: some View {
@@ -35,26 +33,22 @@ struct MacHeaderControls: View {
             Toggle("Show ratings", isOn: $ratings.showsHeaderRatings).macSetting("detail-ratings")
         }
         if homeRatings ?? ratings.showsHeaderRatings {
-            DisclosureGroup("Rating sources", isExpanded: $expanded) {
-                if expanded {
-                    MacRatingSources(settings: $ratings, prefix: prefix, library: library,
-                                     category: target?.hasSuffix("-anilist") == true ? .anime : .movies)
-                        .id(SampleScope(activation: library?.contextID, hidden: library?.home.visibility.disabledKeys,
-                                        offline: OfflineMode.shared.isEnabled))
+            Button { open?(.ratingsAndSpoilers) } label: {
+                HStack {
+                    Text("Rating sources")
+                    Spacer()
+                    Image(systemName: "chevron.forward").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
                 }
+                .frame(minHeight: 24).contentShape(.rect)
             }
+            .buttonStyle(.plain)
             .macSetting("\(prefix)-rating-count")
         }
         if homeRatings != false {
             Toggle("Show Common Sense age", isOn: $ratings.showsHeaderFamilyGuidance)
                 .macSetting("\(prefix)-age")
         }
-    }
-
-    private struct SampleScope: Hashable {
-        let activation: String?
-        let hidden: Set<String>?
-        let offline: Bool
     }
 
     private func sizeControl(_ label: LocalizedStringResource, scale: Double, position: Binding<Double>,
@@ -70,14 +64,36 @@ struct MacHeaderControls: View {
     }
 }
 
+/// The shared rating-source list on Ratings & spoilers; Home and details both read it.
+struct MacRatingSourceList: View {
+    @Binding var settings: DetailPageSettings
+    let library: MacLibrary?
+    @Environment(\.macSettingsTarget) private var target
+
+    private struct SampleScope: Hashable {
+        let activation: String?
+        let hidden: Set<String>?
+        let offline: Bool
+    }
+
+    var body: some View {
+        MacRatingSources(settings: $settings, prefix: "detail", library: library,
+                         category: target?.hasSuffix("-anilist") == true ? .anime : .movies)
+            .id(SampleScope(activation: library?.contextID, hidden: library?.home.visibility.disabledKeys,
+                            offline: OfflineMode.shared.isEnabled))
+    }
+}
+
 private struct MacRatingSources: View {
     @Binding var settings: DetailPageSettings
     let prefix: String
     let library: MacLibrary?
     @State var category: RatingCategory
     @State private var serverSample = RatingAvailability()
-    @State private var checking = false
+    @State private var checked = false
     @Environment(MacSession.self) private var session: MacSession?
+    @Environment(\.macSettingsTarget) private var target
+    @State private var expandedOverride: Bool?
     @State private var online: Set<RatingSource> = []
 
     private struct Lookup: Equatable {
@@ -85,27 +101,84 @@ private struct MacRatingSources: View {
         let revision: Int?
     }
 
+    private var canSample: Bool {
+        library?.authorized == true && !OfflineMode.shared.isEnabled
+    }
+
     var body: some View {
         let mdbList = prefix == "detail" && session?.offlineMode == false ? library?.activeMDBList : nil
         let sample = serverSample.includingOnline(mdbList?.detailRatingProviders ?? [:])
         let ids = sample.providers(for: category, settings: settings)
-        let selected = ids.filter { settings.isEnabled($0, for: category) }
+        let available = ids.filter { sample.found($0, category: category, online: online) }
+        let unseen = ids.filter { !sample.found($0, category: category, online: online) }
+        let settled = checked || !canSample
         Picker("Show for", selection: $category) {
             Text("Movies").tag(RatingCategory.movies)
             Text("TV Shows").tag(RatingCategory.shows)
             Text("Anime").tag(RatingCategory.anime)
-        }.pickerStyle(.segmented)
+        }
+        .pickerStyle(.segmented)
+        .task(id: Lookup(providers: session?.metadata.providers.settings, revision: session?.metadata.credentialRevision)) {
+            online = session?.activeProfile?.isKids == false ? session?.metadata.availableRatingSources() ?? [] : []
+            guard let library, canSample else { return }
+            let accounts = library.customRowAccounts
+            let scope = library.discoveryScope
+            defer { checked = true }
+            guard let result = await RatingAvailability.sample(accounts: accounts, disabledLibraries: library.home.visibility.disabledKeys),
+                  !Task.isCancelled, library.active, library.discoveryScope == scope,
+                  accounts.allSatisfy({ library.source($0.account.id)?.authorized == true }) else { return }
+            serverSample = result
+        }
+        if !settled { ProgressView("Checking ratings…") }
+        if sample.incomplete { Text("Some ratings couldn’t be checked. Reopen this page to try again.") }
+        if !settled, target?.hasPrefix("\(prefix)-rating-source-") == true {
+            preview(ids, sample: sample)
+            switches(ids, sample: sample)
+        } else if !available.isEmpty {
+            Text("Available")
+                .font(.subheadline.weight(.semibold))
+                .accessibilityAddTraits(.isHeader)
+            preview(available, sample: sample)
+            switches(available, sample: sample)
+        }
+        if settled && !unseen.isEmpty {
+            let expanded = expandedOverride ?? unseen.contains { target == "\(prefix)-rating-source-\($0.key)" }
+            let shown = unseen.filter { settings.isEnabled($0, for: category) }
+            DisclosureGroup(isExpanded: Binding(get: { expanded }, set: { expandedOverride = $0 })) {
+                Group {
+                    Text(RatingAvailability.unavailableExplanation)
+                        .font(.callout).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    switches(unseen, sample: sample)
+                }
+                .transition(UnavailableRatingSourcesLabel.reveal)
+            } label: {
+                UnavailableRatingSourcesLabel(ratings: RatingAvailability.preview(shown, names: sample.names),
+                                              assets: .main, expanded: expanded)
+                    .ratingDisclosureMotion(assets: .main)
+            }
+            .disclosureGroupStyle(MacSettingsDisclosureStyle(animation: UnavailableRatingSourcesLabel.motion,
+                                                             collapse: UnavailableRatingSourcesLabel.collapse))
+        }
+    }
+
+    @ViewBuilder
+    private func preview(_ ids: [RatingProviderID], sample: RatingAvailability) -> some View {
+        let selected = ids.filter { settings.isEnabled($0, for: category) }
         if selected.isEmpty {
             Text("No ratings selected").foregroundStyle(.secondary)
         } else {
             ScrollView(.horizontal) {
                 HStack(spacing: 12) {
-                    ForEach(RatingAvailability.preview(selected, names: sample.names)) { MacHeroScore(score: $0, scale: 1) }
+                    ForEach(RatingAvailability.preview(selected, names: sample.names)) {
+                        MacHeroScore(score: $0, scale: 1)
+                    }
                 }
             }.scrollBounceBehavior(.basedOnSize).accessibilityLabel("Preview")
         }
-        if checking { ProgressView("Checking ratings…") }
-        if sample.incomplete { Text("Some ratings couldn’t be checked. Reopen this page to try again.") }
+    }
+
+    private func switches(_ ids: [RatingProviderID], sample: RatingAvailability) -> some View {
         ForEach(ids, id: \.self) { id in
             let count = sample.coverage[category]?[id]?.count ?? 0
             let total = sample.servers[category]?.count ?? 0
@@ -127,9 +200,7 @@ private struct MacRatingSources: View {
                             }
                         }
                         Spacer()
-                        if !checking && !sample.incomplete && total > 0 && !sample.found(id, category: category, online: online) {
-                            Text("Not in sample").foregroundStyle(.secondary)
-                        } else if count > 0 && count < total && !online.contains(id.source) && !sample.onlineProviders.contains(id) {
+                        if count > 0 && count < total && !online.contains(id.source) && !sample.onlineProviders.contains(id) {
                             Text("\(count) of \(total)").foregroundStyle(.secondary)
                         }
                     }
@@ -137,20 +208,6 @@ private struct MacRatingSources: View {
                 .macSetting("\(prefix)-rating-source-\(id.key)")
             }
         }
-        Text("Based on a sample of recent titles. Selected ratings appear when available.")
-            .font(.callout).foregroundStyle(.secondary)
-            .task(id: Lookup(providers: session?.metadata.providers.settings, revision: session?.metadata.credentialRevision)) {
-                online = session?.activeProfile?.isKids == false ? session?.metadata.availableRatingSources() ?? [] : []
-                guard let library, library.authorized, !OfflineMode.shared.isEnabled else { return }
-                let accounts = library.customRowAccounts
-                let scope = library.discoveryScope
-                checking = true
-                defer { checking = false }
-                guard let result = await RatingAvailability.sample(accounts: accounts, disabledLibraries: library.home.visibility.disabledKeys),
-                      !Task.isCancelled, library.active, library.discoveryScope == scope,
-                      accounts.allSatisfy({ library.source($0.account.id)?.authorized == true }) else { return }
-                serverSample = result
-            }
     }
 
     private func move(_ ids: [RatingProviderID], _ index: Int, _ step: Int, _ sample: RatingAvailability) {

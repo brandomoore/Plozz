@@ -5,7 +5,7 @@ final class ProfileSettingsCategoryTests: XCTestCase {
     func testProfileCategoriesHaveOneCrossPlatformOrder() {
         var expected: [ProfileSettingsCategory] = [.playback, .subtitles, .trailersAndMusic, .liveTV]
         #if os(iOS) || os(macOS)
-        expected += [.downloads, .appearance, .editHome, .navigation, .detail, .ratingsAndSpoilers]
+        expected += [.downloads, .appearance, .editHome, .navigation, .detail]
         #else
         expected.append(.appearance)
         #if os(tvOS)
@@ -13,7 +13,7 @@ final class ProfileSettingsCategoryTests: XCTestCase {
         #endif
         expected.append(.screensNavigation)
         #endif
-        expected += [.language, .libraries, .trackers, .seerr]
+        expected += [.ratingsAndSpoilers, .language, .libraries, .trackers, .seerr]
         let grouped = ProfileSettingsCategory.Section.allCases.flatMap {
             $0.categories(isKids: false, showsParentalControls: false)
         }

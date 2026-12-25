@@ -4,6 +4,46 @@ import XCTest
 @testable import ProviderJellyfin
 
 final class JellyfinLibraryQueryTests: XCTestCase {
+    func testRestoredRemuxLibraryUsesExplicitNameOrderAcrossPagesAndAlphabetJumps() async throws {
+        let http = StubHTTPClient()
+        let apple = #"{"Id":"a","Name":"Apple","Type":"Movie","SortName":"apple","Remux":{}}"#
+        let zebra = #"{"Id":"z","Name":"Zebra","Type":"Movie","SortName":"zebra","Remux":{}}"#
+        http.stubSequence(pathSuffix: "/Items", jsons: [zebra, apple, zebra, apple, zebra].map {
+            #"{"Items":["# + $0 + #"],"TotalRecordCount":2}"#
+        })
+        let source = provider(http)
+        var page = PageRequest(limit: 1, collectionPresentation: .serverDefault)
+        let first = try await source.items(in: "movies", kind: .movie, page: page)
+        page.startIndex = 1
+        let second = try await source.items(in: "movies", kind: .movie, page: page)
+        XCTAssertEqual((first.items + second.items).map(\.id), ["a", "z"])
+        let jump = try await source.libraryQueryLetterPosition(in: "movies", kind: .movie, letter: "Z", page: page)
+        XCTAssertEqual(jump, 1)
+        XCTAssertEqual(http.sentQueryItems.map { query in query.first { $0.name == "SortBy" }?.value },
+                       ["SortName", "SeriesSortName", "SeriesSortName", "SeriesSortName", "SeriesSortName"])
+        XCTAssertEqual(http.sentQueryItems[0].filter { $0.name != "SortBy" },
+                       http.sentQueryItems[1].filter { $0.name != "SortBy" })
+    }
+
+    func testRemuxViewSelectsTitleKeyBeforeFirstPageWithoutChangingOtherSortsOrServers() async throws {
+        for kind: ProviderKind in [.jellyfin, .emby] {
+            let http = StubHTTPClient()
+            http.stub(pathSuffix: "/Views", json: #"{"Items":[{"Id":"tv","CollectionType":"tvshows","Remux":{"CollectionKind":"smart"}}]}"#)
+            http.stub(pathSuffix: "/Items", json: #"{"Items":[],"TotalRecordCount":0}"#)
+            let source = provider(http, kind: kind)
+            _ = try await source.libraries()
+            for (type, field, key): (MediaItemKind, SortField, String) in [
+                (.series, .name, kind == .jellyfin ? "SeriesSortName" : "SortName"),
+                (.episode, .name, "SortName"), (.series, .year, "ProductionYear")
+            ] {
+                _ = try await source.items(in: "tv", kind: type, page: .init(sort: .init(field: field, direction: .descending)))
+                let query = try XCTUnwrap(http.sentQueryItems.last)
+                XCTAssertTrue(query.contains(.init(name: "SortBy", value: key)))
+                XCTAssertTrue(query.contains(.init(name: "SortOrder", value: "Descending")))
+            }
+        }
+    }
+
     func testMixedEmbyLibraryUsesOneScopedTitleQueryAndPreservesRawFolders() async throws {
         let http = StubHTTPClient()
         http.stub(pathSuffix: "/Views", json: """

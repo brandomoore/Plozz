@@ -89,6 +89,81 @@ final class HomeEmptySectionPresentationTests: XCTestCase {
         XCTAssertTrue(settings.dismissedEmptyHomeRows.isEmpty)
     }
 
+    func testUpcomingCopiesKeepSeparateEmptyMessagesAndRecoverFromFailure() async throws {
+        let original = HomeRowID.global(.upcoming)
+        let copy = HomeRowID.upcomingCopy(UUID())
+        var settings = HomeLibraryVisibility(rowCustomization: .init(
+            defaults: .custom, order: [original, copy], shown: [original, copy]
+        ))
+        settings.setUpcomingCategories([.movies], for: original)
+        settings.setUpcomingCategories([.otherEpisodes], for: copy)
+        let feed = UpcomingFeedModel()
+        let date = Date()
+        func rows() -> [HomePresentationRow] {
+            HomePresentationRow.resolve(
+                rows: [], content: .init(), visibility: settings, upcoming: feed.homeReleases(now: date),
+                fallbacks: .init(upcoming: feed.homeRowFallback)
+            )
+        }
+        XCTAssertEqual(rows().map(\.source), [.releases([]), .releases([])])
+        await feed.refresh(scope: "viewer", namespace: nil, isCurrent: { true }) { .init() }
+        settings.dismissedEmptyHomeRows = [original]
+        XCTAssertEqual(rows().map(\.id), [copy])
+        guard case let .library(empty) = try XCTUnwrap(rows().first).source else { return XCTFail("Missing empty copy") }
+        XCTAssertEqual(empty.issue?.reason, .empty)
+
+        await feed.refresh(scope: "viewer", namespace: nil, force: true, isCurrent: { true }) {
+            .init(failedSourceCount: 1)
+        }
+        XCTAssertEqual(rows().map(\.id), [original, copy])
+        for row in rows() {
+            guard case let .library(status) = row.source, case .failed = status.issue?.reason else {
+                return XCTFail("A dismissed empty message must not suppress Retry.")
+            }
+        }
+        let release = UpcomingRelease(
+            id: "film", titleKey: "film", item: .init(id: "film", title: "Film", kind: .movie),
+            date: date, datePrecision: .dateOnly, kind: .digital, interests: [.watchlist]
+        )
+        feed.refreshRevision += 1
+        await feed.refresh(scope: "viewer", namespace: nil, isCurrent: { true }) { .init(releases: [release]) }
+        XCTAssertEqual(rows().first?.source, .releases([release]))
+        XCTAssertEqual(rows().last?.source, .library(empty))
+    }
+
+    func testSupersededUpcomingRefreshKeepsTheSlotUntilTheNewRevisionFinishes() async {
+        let feed = UpcomingFeedModel()
+        await feed.refresh(scope: "viewer", namespace: nil, isCurrent: { true }) {
+            await MainActor.run { feed.refreshRevision += 1 }
+            return .init()
+        }
+        XCTAssertEqual(feed.homeRowFallback, .loading)
+        await feed.refresh(scope: "viewer", namespace: nil, isCurrent: { true }) { .init() }
+        XCTAssertEqual(feed.homeRowFallback, .empty)
+        await feed.refresh(scope: "other", namespace: nil, isCurrent: { true }) { throw CancellationError() }
+        XCTAssertEqual(feed.homeRowFallback, .hidden)
+    }
+
+    func testCustomReleaseSourceWaitsForTheFeedEvenAfterHomeFinishes() throws {
+        let section = CollectionSection(name: "Next releases", sources: [.init(home: .upcoming)])
+        let settings = HomeLibraryVisibility(
+            rowCustomization: .init(defaults: .custom, hidden: [.global(.upcoming)], shown: [section.rowID]),
+            collectionSections: [section], dismissedEmptyHomeRows: [section.rowID]
+        )
+        var content = HomeViewModel.Content(collectionRows: [.init(definition: section)])
+        content.sectionIssues = [.init(choice: .init(collectionSection: section), reason: .empty)]
+        let pending = HomePresentationRow.resolve(
+            rows: [], content: content, visibility: settings, fallbacks: .init(upcoming: .loading)
+        )
+        XCTAssertEqual(pending.map(\.id), [section.rowID])
+        guard case let .library(row) = try XCTUnwrap(pending.first).source else { return XCTFail("Missing custom row") }
+        XCTAssertTrue(row.isLoading)
+        XCTAssertNil(row.issue)
+        XCTAssertTrue(HomePresentationRow.resolve(
+            rows: [], content: content, visibility: settings, fallbacks: .init(upcoming: .empty)
+        ).isEmpty)
+    }
+
     func testSharedLoadingPlaceholdersSurviveAnEarlierEmptyResult() throws {
         let choice = try XCTUnwrap(HomeRowChoice.shared.first { $0.id == .global(.watchlist) })
         let settings = HomeLibraryVisibility(

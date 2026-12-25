@@ -184,9 +184,12 @@ final class MacSettingsPolishTests: XCTestCase {
         viewer.hero.settings.showsRatings = true
         XCTAssertTrue(ids().isSuperset(of: ["hero-logo-size", "hero-text-size", "hero-rating-count",
                                             "detail-logo-size", "detail-text-size", "detail-rating-count",
-                                            "detail-rating-source-imdb", "hero-rating-source-imdb", "mac-related"]))
+                                            "detail-rating-source-imdb", "mac-related"]))
+        XCTAssertFalse(ids().contains("hero-rating-source-imdb"))
+        XCTAssertEqual(routes["detail-rating-source-imdb"], .ratingsAndSpoilers)
         viewer.detailPage.settings.showsHeaderRatings = false
-        XCTAssertTrue(ids().isDisjoint(with: ["detail-rating-count", "detail-rating-source-imdb"]))
+        XCTAssertFalse(ids().contains("detail-rating-count"))
+        XCTAssertTrue(ids().contains("detail-rating-source-imdb"))
         XCTAssertTrue(ids().contains("hero-rating-count"))
         viewer.playback.settings.controlsAutoHide = .never
         viewer.hero.settings.isEnabled = false
@@ -331,7 +334,7 @@ final class MacSettingsPolishTests: XCTestCase {
             try command("f", 3)
             for (query, id) in [("rewind on resume", "resume-rewind"), ("search results labels", "card-label-view-search"),
                                 ("related titles", "mac-related"), ("movie show logo size", "detail-logo-size"),
-                                ("movie details IMDb", "detail-rating-source-imdb"), ("show content ratings", "content-ratings"),
+                                ("ratings spoilers IMDb", "detail-rating-source-imdb"), ("show content ratings", "content-ratings"),
                                 ("show release notes on startup", "release-notes-startup")] {
                 try await wait("Search didn't receive keyboard focus") { field(in: host)?.currentEditor() != nil }
                 let editor = try XCTUnwrap(field(in: host)?.currentEditor() as? NSTextView)
@@ -1021,7 +1024,8 @@ final class MacSettingsPolishTests: XCTestCase {
         try await wait { input.string == "show content ratings" }
         input.doCommand(by: #selector(NSResponder.insertNewline(_:)))
         try await wait { editor(in: host) == nil }
-        try click(window, at: .init(x: 712, y: 580 - 116))
+        let contentRatings = try await renderedPoint("Show content ratings", in: host)
+        try click(window, at: .init(x: 712, y: contentRatings.y))
         try await wait { !original.contentRatings.showsRatings }
         XCTAssertFalse(original.contentRatings.showsRatings)
         XCTAssertEqual(original.hero.settings, home)
@@ -1076,7 +1080,7 @@ final class MacSettingsPolishTests: XCTestCase {
         let host = NSHostingView(rootView: Form {
             MacSettingsSection(title: "Movie & show details", systemImage: "film") {
                 MacHeaderControls(logo: $model.settings.logoSize, text: $model.settings.textSize,
-                                  ratings: $model.settings, expanded: true)
+                                  ratings: $model.settings)
             }
         }.formStyle(.grouped).macAppearance(viewer.appearance).environment(\.locale, Locale(identifier: "en_US")))
         host.sizingOptions = []
@@ -1099,12 +1103,10 @@ final class MacSettingsPolishTests: XCTestCase {
         try capture("Default")
         try click(window, at: .init(x: 410, y: 720 - 66))
         try click(window, at: .init(x: 296, y: 720 - 104))
-        try click(window, at: .init(x: 512, y: 720 - 392))
         try await waitForEdits()
         func waitForEdits() async throws {
             let deadline = ContinuousClock.now + .seconds(3)
-            while model.settings.logoSize.scale <= 1 || model.settings.textSize.scale >= 1
-                    || model.settings.isEnabled(.init(.imdb), for: .movies) {
+            while model.settings.logoSize.scale <= 1 || model.settings.textSize.scale >= 1 {
                 guard ContinuousClock.now < deadline else { return XCTFail("The header controls didn't finish editing") }
                 try await Task.sleep(for: .milliseconds(20))
             }
@@ -1113,11 +1115,78 @@ final class MacSettingsPolishTests: XCTestCase {
         let restored = MacViewer(profileID: viewer.profileID, defaults: defaults)
         XCTAssertGreaterThan(restored.detailPage.settings.logoSize.scale, 1)
         XCTAssertLessThan(restored.detailPage.settings.textSize.scale, 1)
-        XCTAssertFalse(restored.detailPage.settings.isEnabled(.init(.imdb), for: .movies))
-        XCTAssertTrue(restored.detailPage.settings.isEnabled(.init(.imdb), for: .shows))
-        XCTAssertTrue(restored.detailPage.settings.isEnabled(.init(.imdb), for: .anime))
         XCTAssertEqual(restored.hero.settings, home)
         XCTAssertEqual(MacViewer(profileID: "Guest", defaults: defaults).detailPage.settings, .default)
+    }
+
+    func testRatingsPageEditsTheSourcesHomeAndDetailsShare() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let session = MacSession(defaults: defaults, initialVolume: 0)
+        session.restore { AccountStore(secureStore: InMemorySecureStore()) }
+        let viewer = try XCTUnwrap(session.viewer)
+        let host = NSHostingView(rootView: MacPlaybackSettings(session: session, page: .ratingsAndSpoilers)
+            .environment(\._accessibilityReduceMotion, false)
+            .defaultAppStorage(defaults).environment(\.locale, Locale(identifier: "en_US")))
+        host.sizingOptions = []
+        let window = offscreenWindow(size: .init(width: 800, height: 900))
+        window.contentView = host
+        window.orderBack(nil)
+        defer { window.close() }
+        let disclosure = try await renderedPoint("Unavailable", in: host, capture: "Ratings-collapsed")
+        let collapsedSpoilers = try await renderedPoint("Hide spoilers", in: host)
+        // The red marks spread out for scores without leaving the disclosure's title line.
+        func firstRedMark(in frame: NSBitmapImageRep) throws -> Int? {
+            let scale = CGFloat(frame.pixelsWide) / host.bounds.width
+            let top = Int(host.bounds.height - disclosure.y)
+            for x in stride(from: Int(disclosure.x) + 50, to: Int(host.bounds.width), by: 3) {
+                for y in stride(from: top - 6, through: top + 6, by: 3) {
+                    let color = try XCTUnwrap(frame.colorAt(x: Int(CGFloat(x) * scale),
+                                                            y: Int(CGFloat(y) * scale))?.usingColorSpace(.sRGB))
+                    if color.redComponent - max(color.greenComponent, color.blueComponent) > 0.55 { return x }
+                }
+            }
+            return nil
+        }
+        let collapsedX = try XCTUnwrap(firstRedMark(in: renderedShelf(host)))
+        try click(window, at: disclosure)
+        let animationDeadline = ContinuousClock.now + .seconds(2)
+        while true {
+            let frame = try renderedShelf(host)
+            if let x = try firstRedMark(in: frame), x < collapsedX - 20 {
+                try captureControl(frame, name: "Ratings-opening")
+                break
+            }
+            guard ContinuousClock.now < animationDeadline else { return XCTFail("Rating marks didn't move into the preview") }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let lastSource = try await renderedPoint("Critics", in: host)
+        let explanation = try await renderedPoint("connect a server or tracker", in: host)
+        let imdb = try await renderedPoint("IMDb", in: host, capture: "Ratings-page")
+        let expandedX = try XCTUnwrap(firstRedMark(in: renderedShelf(host)))
+        XCTAssertLessThan(expandedX, collapsedX - 80)
+        XCTAssertGreaterThan(explanation.y, imdb.y, "Explain availability before the rating switches.")
+        XCTAssertGreaterThan(imdb.y, lastSource.y)
+        try click(window, at: .init(x: host.convert(CGPoint(x: host.bounds.maxX - 40, y: 0), to: nil).x, y: imdb.y))
+        let deadline = ContinuousClock.now + .seconds(3)
+        while viewer.detailPage.settings.isEnabled(.init(.imdb), for: .movies) {
+            guard ContinuousClock.now < deadline else { return XCTFail("The IMDb source didn't toggle") }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertTrue(viewer.detailPage.settings.isEnabled(.init(.imdb), for: .shows))
+        XCTAssertFalse(viewer.hero.effectiveSettings.ratingPreferences.isEnabled(.init(.imdb), for: .movies))
+        XCTAssertFalse(MacViewer(profileID: viewer.profileID, defaults: defaults).detailPage.settings
+            .isEnabled(.init(.imdb), for: .movies))
+        try click(window, at: try await renderedPoint("Unavailable", in: host))
+        let collapseDeadline = ContinuousClock.now + .seconds(4)
+        while abs(try await renderedPoint("Hide spoilers", in: host).y - collapsedSpoilers.y) > 1 {
+            guard ContinuousClock.now < collapseDeadline else { return XCTFail("Rating switches didn't collapse") }
+        }
+        let edited = try renderedShelf(host)
+        XCTAssertGreaterThan(try XCTUnwrap(firstRedMark(in: edited)), collapsedX + 15,
+                             "Turning off IMDb should shorten the collapsed icon strip.")
+        try captureControl(edited, name: "Ratings-collapsed-after-edit")
     }
 
     func testSettingsPagesFadeOnlyWhenMotionIsEnabled() async throws {

@@ -22,8 +22,10 @@ public extension MediaItem {
 }
 
 public struct RatingProviderID: Hashable, Sendable {
+    public static let myAnimeList = RatingProviderID(.provider, service: "myanimelist")
     public let source: RatingSource
     public let key: String
+    var isAnimeOnly: Bool { source.isAnimeOnly || self == .myAnimeList }
 
     public init(_ source: RatingSource, service: String? = nil) {
         self.source = source
@@ -35,13 +37,18 @@ public struct RatingProviderID: Hashable, Sendable {
     }
 
     public init(_ rating: ExternalRating) {
-        self.init(rating.source, service: rating.providerDisplay?.sourceID)
+        if rating.source == .provider, let service = rating.providerDisplay?.sourceID,
+           RatingServiceSource(service).family == "myanimelist" {
+            self = .myAnimeList
+        } else {
+            self.init(rating.source, service: rating.providerDisplay?.sourceID)
+        }
     }
 }
 
 /// Positive observations only. Neither a sparse title nor a failed request proves absence.
 public struct RatingAvailability: Sendable {
-    public private(set) var names: [RatingProviderID: String] = [:]
+    public private(set) var names: [RatingProviderID: String] = [.myAnimeList: RatingServiceSource("myanimelist").name]
     public private(set) var servers: [RatingCategory: Set<String>] = [:]
     public private(set) var coverage: [RatingCategory: [RatingProviderID: Set<String>]] = [:]
     public private(set) var incomplete = false
@@ -50,10 +57,9 @@ public struct RatingAvailability: Sendable {
     public init() {}
 
     public func providers(for category: RatingCategory, settings: DetailPageSettings) -> [RatingProviderID] {
-        let known = settings.orderedSources.filter {
-            $0 != .provider && (!$0.isAnimeOnly || category == .anime)
-        }.map { RatingProviderID($0) }
-        return settings.orderedProviders(known + names.keys.filter { $0.source == .provider })
+        let known = settings.orderedSources.filter { $0 != .provider }.map { RatingProviderID($0) }
+        let providers = known + names.keys.filter { $0.source == .provider }
+        return settings.orderedProviders(providers.filter { !$0.isAnimeOnly || category == .anime })
     }
 
     public func includingOnline(_ providers: [RatingProviderID: String]) -> Self {
@@ -65,6 +71,10 @@ public struct RatingAvailability: Sendable {
 
     public func found(_ id: RatingProviderID, category: RatingCategory, online: Set<RatingSource>) -> Bool {
         online.contains(id.source) || onlineProviders.contains(id) || coverage[category]?[id] != nil
+    }
+
+    package static var unavailableExplanation: LocalizedStringResource {
+        "To see these ratings, connect a server or tracker that provides them."
     }
 
     public static func preview(_ ids: [RatingProviderID], names: [RatingProviderID: String]) -> [ExternalRating] {

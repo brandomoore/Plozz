@@ -1149,7 +1149,7 @@ public struct SettingsView: View {
                 mdbListHistory: mdbListHistory,
                 makeAniListHistoryImport: makeAniListHistoryImport,
                 makeMALHistoryImport: makeMALHistoryImport,
-                anilist: anilist, mal: mal, lastfm: lastfm, playback: playback, serverCount: activeProfileServerCount
+                anilist: anilist, mal: mal, lastfm: lastfm, playback: playback
             )
         case .metadata:
             if let metadataSettings {
@@ -1370,14 +1370,6 @@ public struct SettingsView: View {
         return Text(verbatim: Set(accounts.map { $0.server.id }).count.formatted())
     }
 
-    /// Number of distinct servers the active profile can watch from. Cross-server
-    /// watch-status sync is only meaningful when this is 2+ (otherwise there's
-    /// nowhere to fan out to), so the Trackers page uses it to gate that toggle.
-    private var activeProfileServerCount: Int {
-        let relevant = accounts.filter { isAccountIncludedInActiveProfile($0.id) }
-        return Set(relevant.map { $0.server.id }).count
-    }
-
     /// Hosts of already-configured media servers, deduplicated. Seerr auto-
     /// discovery probes these first — Overseerr/Jellyseerr is very commonly
     /// co-hosted on the same box as the Jellyfin/Plex server it manages, so
@@ -1494,6 +1486,7 @@ private extension ProfileSettingsCategory {
         case .appearance: .appearance
         case .customizeHome: .customizeHome
         case .screensNavigation: .screensNavigation
+        case .ratingsAndSpoilers: .allScreens
         case .trackers: .integrations
         case .seerr: .seerr
         case .language: .language

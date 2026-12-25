@@ -14,7 +14,7 @@ final class DetailPageSettingsTests: XCTestCase {
         XCTAssertNil(settings.headerFamilyGuidanceAge(from: nil, hidesRatings: false))
         XCTAssertEqual(settings.headerRatings(
             from: [imdb, audience, critics], isAnime: false, hidesRatings: false
-        ), [audience, critics, imdb])
+        ), [critics, audience, imdb])
     }
 
     func testAgeVisibilityIsIndependentOfReviewScoresAndHonorsSpoilers() {
@@ -69,10 +69,108 @@ final class DetailPageSettingsTests: XCTestCase {
         XCTAssertEqual(restored.showsRatings, home.showsRatings)
     }
 
-    func testDefaultPrefersAudienceAndCriticsRatherThanServerOrder() {
-        XCTAssertEqual(DetailPageSettings.default.headerRatings(
-            from: [tmdb, imdb, critics, audience], isAnime: false, hidesRatings: false
-        ), [audience, critics, imdb, tmdb])
+    @MainActor
+    func testHomeSharesDetailRatingSourcesButKeepsItsOwnSwitches() throws {
+        let suite = "SharedRatings.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let detail = DetailPageSettingsModel(store: DetailPageSettingsStore(defaults: defaults))
+        let hero = HeroSettingsModel(store: HeroSettingsStore(defaults: defaults))
+        hero.settings.ratingPreferences.setEnabled(false, provider: .init(.tmdb), for: .movies)
+        hero.settings.ratingPreferences.showsHeaderFamilyGuidance = false
+        hero.setRatingSources { detail }
+        XCTAssertTrue(hero.effectiveSettings.ratingPreferences.isEnabled(.init(.tmdb), for: .movies),
+                      "The details selection replaces an earlier Home-only choice.")
+
+        hero.ratingSources.setEnabled(false, provider: .init(.imdb), for: .movies)
+        XCTAssertFalse(detail.settings.isEnabled(.init(.imdb), for: .movies))
+        XCTAssertFalse(DetailPageSettingsStore(defaults: defaults).load().isEnabled(.init(.imdb), for: .movies))
+        XCTAssertFalse(hero.effectiveSettings.ratingPreferences.isEnabled(.init(.imdb), for: .movies))
+        XCTAssertTrue(hero.effectiveSettings.ratingPreferences.isEnabled(.init(.imdb), for: .shows))
+
+        let order = [RatingProviderID(.provider, service: "mdblist"), RatingProviderID(.tmdb)]
+        detail.settings.setProviderOrder(order)
+        XCTAssertEqual(hero.effectiveSettings.ratingPreferences.orderedProviders([order[1], order[0]]), order)
+
+        detail.settings.showsHeaderRatings = false
+        detail.settings.showsHeaderFamilyGuidance = true
+        XCTAssertTrue(hero.effectiveSettings.ratingPreferences.showsHeaderRatings)
+        XCTAssertFalse(hero.effectiveSettings.ratingPreferences.showsHeaderFamilyGuidance)
+    }
+
+    func testDefaultsPreviewOnlySelectedSourcesAndKeepOtherServicesSelectable() {
+        let extra = RatingProviderID(.provider, service: "trakt")
+        let sample = RatingAvailability().includingOnline([
+            extra: "Trakt", .init(.provider, service: "score_average"): "MDBList Average",
+            .init(.provider, service: "custom"): "Server"
+        ])
+        var settings = DetailPageSettings.default
+        let all = sample.providers(for: .anime, settings: settings)
+        let ratings = RatingAvailability.preview(all.reversed(), names: sample.names)
+        let standard: [RatingProviderID] = [.init(.rottenTomatoes), .init(.rottenTomatoesAudience), .init(.imdb),
+                                            .init(.tmdb), .init(.letterboxd)]
+        for category in RatingCategory.allCases {
+            let ids = sample.providers(for: category, settings: settings)
+            let anime = category == .anime
+            let expected = anime ? [.init(.anilist), .myAnimeList, .init(.imdb), .init(.tmdb)] : standard
+            XCTAssertEqual(ids.contains(.myAnimeList), anime)
+            XCTAssertTrue(ids.contains(extra))
+            XCTAssertEqual(ids.filter { settings.isEnabled($0, for: category) }, expected)
+            let header = settings.headerRatings(from: ratings, kind: category == .shows ? .episode : .movie,
+                                                isAnime: anime, hidesRatings: false)
+            XCTAssertEqual(header.map(RatingProviderID.init), expected)
+        }
+        XCTAssertFalse(sample.found(.myAnimeList, category: .anime, online: []))
+        settings.setEnabled(true, provider: extra, for: .movies)
+        XCTAssertEqual(settings.headerRatings(from: ratings, isAnime: false, hidesRatings: false)
+            .map(RatingProviderID.init), standard + [extra])
+    }
+
+    func testMyAnimeListAliasesShareOneAnimeOnlySwitch() {
+        let scores = ["mal", "simkl_mal", "myanimelist"].map {
+            ExternalRating(source: .provider, value: 80, scale: .outOfHundred,
+                           providerDisplay: .init(sourceID: $0, name: "MyAnimeList", value: "80/100"))
+        }
+        var settings = DetailPageSettings.default
+        XCTAssertEqual(settings.headerRatings(from: scores, isAnime: true, hidesRatings: false), [scores[0]])
+        XCTAssertTrue(settings.headerRatings(from: scores, isAnime: false, hidesRatings: false).isEmpty)
+        settings.setEnabled(false, provider: .myAnimeList, for: .anime)
+        XCTAssertTrue(settings.headerRatings(from: scores, isAnime: true, hidesRatings: false).isEmpty)
+    }
+
+    func testOnlyUncustomizedSparseHeadersFallBackToServerCommunity() {
+        let community = ExternalRating(source: .community, value: 7.5, scale: .outOfTen)
+        var settings = DetailPageSettings.default
+        XCTAssertEqual(settings.headerRatings(from: [community], isAnime: false, hidesRatings: false), [community])
+        XCTAssertEqual(settings.headerRatings(from: [community, imdb], isAnime: false, hidesRatings: false), [imdb])
+        XCTAssertTrue(settings.headerRatings(from: [community], isAnime: false, hidesRatings: true).isEmpty)
+        settings.setEnabled(false, provider: .init(.imdb), for: .movies)
+        XCTAssertTrue(settings.headerRatings(from: [community, imdb], isAnime: false, hidesRatings: false).isEmpty)
+        settings.setEnabled(true, provider: .init(.community), for: .movies)
+        XCTAssertEqual(settings.headerRatings(from: [community, tmdb], isAnime: false, hidesRatings: false), [tmdb, community])
+    }
+
+    func testPreviousAllOnBaselineAdoptsDefaultsWithoutResettingExplicitOverrides() throws {
+        let suite = "RatingMigration.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let legacy: [String: Any] = [
+            "enabledRatingSources": RatingSource.allCases.map(\.rawValue),
+            "ratingSourceOrder": ["rottenTomatoesAudience", "rottenTomatoes", "imdb", "anilist", "tmdb",
+                                  "metacritic", "letterboxd", "community", "critic", "provider"],
+            "ratingChoices": ["movies": ["provider:trakt": true, "imdb": false], "anime": ["letterboxd": true]]
+        ]
+        let store = DetailPageSettingsStore(defaults: defaults)
+        defaults.set(legacy, forKey: DetailPageSettingsStore.baseKey)
+        var expected = DetailPageSettings.default
+        expected.setEnabled(true, provider: .init(.provider, service: "trakt"), for: .movies)
+        expected.setEnabled(false, provider: .init(.imdb), for: .movies)
+        expected.setEnabled(true, provider: .init(.letterboxd), for: .anime)
+        XCTAssertEqual(store.load(), expected)
+        let data = try JSONSerialization.data(withJSONObject: legacy)
+        XCTAssertEqual(try JSONDecoder().decode(DetailPageSettings.self, from: data), expected)
+        store.save(expected)
+        XCTAssertEqual(store.load(), expected)
     }
 
     func testSelectionPreservesPriorityAndSpoilerFiltering() {
@@ -80,10 +178,10 @@ final class DetailPageSettingsTests: XCTestCase {
         let available = [tmdb, anilist, imdb, critics, audience]
         XCTAssertEqual(settings.headerRatings(
             from: available, isAnime: false, hidesRatings: false
-        ), [audience, critics, imdb, tmdb])
+        ), [critics, audience, imdb, tmdb])
         XCTAssertEqual(settings.headerRatings(
             from: available, isAnime: true, hidesRatings: false
-        ), [audience, critics, imdb, anilist, tmdb])
+        ), [anilist, imdb, tmdb])
         settings.enabledRatingSources.remove(.rottenTomatoes)
         XCTAssertEqual(settings.headerRatings(
             from: available, isAnime: false, hidesRatings: false
@@ -123,6 +221,7 @@ final class DetailPageSettingsTests: XCTestCase {
         XCTAssertEqual(sample.coverage[.movies]?[.init(.imdb)]?.count, 3)
         XCTAssertEqual(sample.coverage[.shows]?[.init(.imdb)]?.count, 1)
         var settings = DetailPageSettings()
+        settings.setEnabled(true, provider: .init(second), for: .movies)
         settings.setEnabled(false, provider: .init(first), for: .movies)
         XCTAssertEqual(settings.headerRatings(from: [first, second], isAnime: false, hidesRatings: false), [second])
     }
@@ -133,6 +232,8 @@ final class DetailPageSettingsTests: XCTestCase {
         let sample = RatingAvailability().includingOnline([first: "Trakt", second: "MDBList"])
         XCTAssertTrue(sample.found(first, category: .movies, online: []))
         var settings = DetailPageSettings()
+        settings.setEnabled(true, provider: first, for: .movies)
+        settings.setEnabled(true, provider: second, for: .shows)
         settings.setEnabled(false, provider: first, for: .shows)
         let order = [first, RatingProviderID(.imdb), second]
         settings.setProviderOrder(order)

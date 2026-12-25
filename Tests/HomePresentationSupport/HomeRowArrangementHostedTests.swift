@@ -928,6 +928,190 @@ extension HomeRowArrangementHostedTests {
         }
     }
 
+    func testWatchlistGridUpdatesRemovalAndFilterWithoutLosingEntryFocus() async throws {
+        let suite = "WatchlistGrid.\(UUID())"
+        defer {
+            UserDefaults.standard.removeObject(forKey: SettingsKey.scoped(WatchlistBrowsePreferencesStore.storageKey, namespace: suite))
+        }
+        let movie = MediaItem(id: "film", title: "Air", kind: .movie, productionYear: 2023)
+        let show = MediaItem(id: "show", title: "Winter", kind: .series)
+        WatchlistBrowsePreferencesStore(namespace: suite).save(.init(sort: .init(field: .name, direction: .ascending)))
+        let model = HomeViewModel(
+            accounts: [], profileNamespace: suite, layoutStore: InMemoryHomeLayoutStore(),
+            contentStore: InMemoryHomeContentStore(.init(watchlist: [show, movie])),
+            isLoadingAllowed: { false }, isSnapshotAccessAllowed: { true }
+        )
+        let actions = WatchlistGridActions()
+        try await withWindow {
+            WatchlistBrowseView(viewModel: model, visibility: .default, onSelect: { _ in })
+                .environment(\.plozzCardFocusStyle, .system)
+                .mediaItemActionHandler(actions)
+        } inspect: { window in
+            let system = try XCTUnwrap(UIFocusSystem.focusSystem(for: window))
+            let entered = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                (system.focusedItem as? NativeTVLibraryCell)?.item?.id == movie.id
+            }, object: nil)
+            await fulfillment(of: [entered], timeout: 4)
+            let first = try XCTUnwrap(system.focusedItem as? NativeTVLibraryCell)
+            let initial = first.accessibilityValue
+            actions.removing = movie.id
+            NotificationCenter.default.post(name: .watchlistIntentDidChange, object: nil)
+            let removing = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                first.accessibilityValue == String(localized: WatchlistRemovalOverlay.status)
+            }, object: nil)
+            await fulfillment(of: [removing], timeout: 3)
+            actions.removing = nil
+            NotificationCenter.default.post(name: .watchlistIntentDidChange, object: nil)
+            model.watchlistBrowse.preferences.filter = .movies
+            let updated = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                first.accessibilityValue == initial && (first.superview as? UICollectionView)?.numberOfItems(inSection: 0) == 1
+            }, object: nil)
+            await fulfillment(of: [updated], timeout: 3)
+            XCTAssertTrue(system.focusedItem === first)
+        }
+    }
+
+    func testScrolledWatchlistKeepsFocusedTitleThroughFilterAndReorder() async throws {
+        let suite = "WatchlistGrid.\(UUID())"
+        defer {
+            UserDefaults.standard.removeObject(forKey: SettingsKey.scoped(WatchlistBrowsePreferencesStore.storageKey, namespace: suite))
+        }
+        let items = (0..<105).map {
+            MediaItem(id: "\($0)", title: String(format: "Title %03d", $0), kind: $0 == 0 ? .series : .movie,
+                      allowsTitleBasedMetadataMatching: false)
+        }
+        WatchlistBrowsePreferencesStore(namespace: suite).save(.init(sort: .init(field: .name, direction: .ascending)))
+        let model = HomeViewModel(
+            accounts: [], profileNamespace: suite, layoutStore: InMemoryHomeLayoutStore(),
+            contentStore: InMemoryHomeContentStore(.init(watchlist: items)),
+            isLoadingAllowed: { false }, isSnapshotAccessAllowed: { true }
+        )
+        try await withWindow {
+            WatchlistBrowseView(viewModel: model, visibility: .default, onSelect: { _ in })
+                .environment(\.plozzCardFocusStyle, .system)
+        } inspect: { window in
+            let system = try XCTUnwrap(UIFocusSystem.focusSystem(for: window))
+            let entered = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                (system.focusedItem as? NativeTVLibraryCell)?.item?.id == "0"
+            }, object: nil)
+            await fulfillment(of: [entered], timeout: 4)
+            let collection = try XCTUnwrap(self.verticalBrowserScroll(in: window) as? UICollectionView)
+            let path = IndexPath(item: 35, section: 0)
+            collection.scrollToItem(at: path, at: .centeredVertically, animated: false)
+            collection.layoutIfNeeded()
+            try await self.focus(try XCTUnwrap(collection.cellForItem(at: path)), in: window)
+            try XCTUnwrap(window.rootViewController as? HomeRowsFocusHost).target = nil
+            XCTAssertEqual((system.focusedItem as? NativeTVLibraryCell)?.item?.id, "35")
+            @MainActor func assertRetained(at index: Int) async {
+                let retained = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                    guard let cell = system.focusedItem as? NativeTVLibraryCell else { return false }
+                    return cell.item?.id == "35" && collection.indexPath(for: cell)?.item == index
+                        && collection.bounds.intersects(cell.frame)
+                }, object: nil)
+                await self.fulfillment(of: [retained], timeout: 4)
+                XCTAssertGreaterThan(collection.contentOffset.y, 0)
+            }
+            model.watchlistBrowse.preferences.filter = .movies
+            await assertRetained(at: 34)
+            model.watchlistBrowse.preferences.sort = .init(field: .name, direction: .descending)
+            await assertRetained(at: 69)
+        }
+    }
+
+    private func verticalBrowserScroll(in view: UIView) -> UIScrollView? {
+        if let scroll = view as? UIScrollView, scroll.bounds.height > 0,
+           scroll.contentSize.height > scroll.bounds.height { return scroll }
+        for child in view.subviews {
+            if let scroll = verticalBrowserScroll(in: child) { return scroll }
+        }
+        return nil
+    }
+
+    func testPerformanceSeeAllGridTraversal() async throws {
+        try PerformanceProbe.requireEnabled()
+        let columns = PlozzMetrics.standard.posterColumns
+        let items = (0..<(columns.count * 24)).map {
+            MediaItem(id: "\($0)", title: "Movie \($0)", kind: .movie, allowsTitleBasedMetadataMatching: false)
+        }
+        let model = HomeRowBrowseModel(title: "Movies", snapshot: items)
+        try await withWindow {
+            HomeRowBrowseView(model: model, columns: columns) { item in
+                PosterCardView(item: item) {}
+            }
+            .tvListBrowsing(spoilers: .default, select: { _ in })
+            .environment(\.plozzCardFocusStyle, .system)
+            .environment(\.plozzCardStyle, .borderless)
+        } inspect: { window in
+            let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                self.verticalBrowserScroll(in: window) != nil && !model.isLoading
+            }, object: nil)
+            await fulfillment(of: [ready], timeout: 5)
+            let scroll = try XCTUnwrap(self.verticalBrowserScroll(in: window))
+            func visible(_ title: String, in view: UIView) -> Bool {
+                if view.accessibilityLabel == title, view.canBecomeFocused,
+                   view.convert(view.bounds, to: scroll).intersects(scroll.bounds) { return true }
+                return view.subviews.contains { visible(title, in: $0) }
+            }
+            try await PerformanceProbe.measure(self, scenario: "see-all-grid-scroll") {
+                for step in [1, 2, 3, 4, 5, 6, 5, 4, 3, 2, 1, 0] {
+                    let bottom = scroll.contentSize.height - scroll.bounds.height + scroll.adjustedContentInset.bottom
+                    let top = -scroll.adjustedContentInset.top
+                    XCTAssertGreaterThan(bottom - top, scroll.bounds.height * 3)
+                    let y = top + (bottom - top) * CGFloat(step) / 6
+                    scroll.setContentOffset(CGPoint(x: 0, y: y), animated: false)
+                    scroll.layoutIfNeeded()
+                    try await Task.sleep(for: .milliseconds(50))
+                    XCTAssertEqual(scroll.contentOffset.y, y, accuracy: 1)
+                    if step == 0 || step == 6 {
+                        XCTAssertTrue(visible(items[step == 0 ? 0 : items.count - 1].title, in: scroll))
+                    }
+                }
+                return ["scrolls": 12, "titles": model.items.count]
+            }
+        }
+    }
+
+    func testSeeAllRequestsNextPageBeforeRunningOutOfFocusableRows() async throws {
+        let columns = PlozzMetrics.standard.posterColumns
+        let navigation = TopNavigationScroll()
+        navigation.register(source: UUID(), offset: 80, scrollToTop: {})
+        let firstPage = (0..<(columns.count * 10)).map {
+            MediaItem(id: "\($0)", title: "Movie \($0)", kind: .movie, allowsTitleBasedMetadataMatching: false)
+        }
+        let gate = HomeBrowsePageGate()
+        defer { gate.finish(.failure(CancellationError())) }
+        let model = HomeRowBrowseModel(title: "Movies", loaders: [{ offset, _ in
+            if offset == 0 { return .init(items: firstPage, nextOffset: firstPage.count) }
+            return try await gate.page()
+        }])
+        try await withWindow {
+            HomeRowBrowseView(model: model, columns: columns) { item in
+                PosterCardView(item: item) {}
+            }
+            .tvListBrowsing(spoilers: .default, select: { _ in })
+            .environment(\.plozzCardFocusStyle, .system)
+            .environment(\.plozzTopNavigationScroll, navigation)
+        } inspect: { window in
+            let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                model.items.count == firstPage.count && self.verticalBrowserScroll(in: window) != nil
+            }, object: nil)
+            await fulfillment(of: [ready], timeout: 5)
+            let scroll = try XCTUnwrap(self.verticalBrowserScroll(in: window))
+            XCTAssertFalse(model.isLoading)
+            let bottom = scroll.contentSize.height - scroll.bounds.height
+            scroll.setContentOffset(CGPoint(x: 0, y: bottom - scroll.bounds.height), animated: false)
+            scroll.layoutIfNeeded()
+            let requested = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in gate.isWaiting }, object: nil)
+            await fulfillment(of: [requested], timeout: 3)
+            XCTAssertGreaterThan(bottom - scroll.contentOffset.y, scroll.bounds.height * 0.9)
+            gate.finish(.success(.init(items: [MediaItem(id: "end", title: "Last", kind: .movie)], nextOffset: nil)))
+            let appended = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in model.items.last?.id == "end" }, object: nil)
+            await fulfillment(of: [appended], timeout: 3)
+            XCTAssertGreaterThan(scroll.contentOffset.y, 0)
+            XCTAssertEqual(navigation.offset, 80, "A pushed browser must not take over Home's scroll position.")
+        }
+    }
+
     func testHomeBrowseWaitsForFirstCardBeforeEnablingHeaderFocus() async throws {
         for style in CardStyle.allCases {
             let gate = HomeBrowsePageGate()
@@ -1071,6 +1255,95 @@ extension HomeRowArrangementHostedTests {
                     XCTAssertTrue(UIFocusSystem.focusSystem(for: window)?.focusedItem === action)
                     assertFocusedArtworkFits()
                 }
+            }
+        }
+    }
+
+    func testHomeRailsMatchTheVisiblePosterPeekWithinTheTVHeightBudget() throws {
+        for density in UIDensity.allCases {
+            for style in CardStyle.allCases {
+                for text in [DynamicTypeSize.large, .accessibility5] {
+                    let metrics = PlozzMetrics(density: density, dynamicTypeSize: text)
+                        .fittingRailHeight(622, focusStyle: .system)
+                        .matchingHomePosters(cardStyle: style, showsCaption: true)
+                    let margin = style == .framed ? metrics.cardInset : metrics.borderlessCardSideMargin
+                    for width: CGFloat in [1536, 1776, 1840] {
+                        let poster = metrics.portraitRowSlotWidth(viewportWidth: width, leadingInset: 0, cardStyle: style)
+                        let peek = (poster - 2 * margin) / 4
+                        func check(_ pitch: CGFloat, leading: CGFloat = 0) {
+                            let available = width - leading
+                            XCTAssertEqual(available - floor(available / pitch) * pitch, peek, accuracy: 0.001)
+                        }
+                        for series in [true, false] {
+                            let fitted = metrics.fittingLandscapeRow(
+                                viewportWidth: width, leadingInset: 0, cardStyle: style, showsSeriesArtwork: series,
+                                showsCaption: !series
+                            )
+                            let slot = fitted.cardSlotWidth(for: .landscape, cardStyle: style, showsSeriesArtwork: series)
+                            check(slot + metrics.cardSpacing, leading: style == .framed ? margin : 0)
+                        }
+                        let releases = FeaturedCardLayout.releaseRail(
+                            viewportWidth: width, leadingInset: 0, metrics: metrics, cardStyle: style, isPhone: false
+                        )
+                        check(releases.size.width + releases.spacing)
+                        let featured = FeaturedCardLayout.rail(
+                            viewportWidth: width, television: true, textWidthScale: metrics.railTextWidthScale,
+                            maximumArtworkWidth: metrics.maximumFeaturedArtworkWidth,
+                            leadingInset: 0, peekWidth: metrics.homePosterPeek(in: width, leadingInset: 0)
+                        )
+                        check(featured.size.width + featured.spacing)
+                        XCTAssertEqual(featured.size.height, featured.size.height.rounded())
+                        XCTAssertLessThanOrEqual(featured.size.height, try XCTUnwrap(metrics.maximumRailArtworkWidth(
+                            aspect: 1, cardStyle: .borderless, showsCaption: false
+                        )))
+                    }
+                }
+            }
+        }
+    }
+
+    func testHomePosterPeekDoesNotAddAFeaturedColumnAtTheTVHeightLimit() throws {
+        let metrics = PlozzMetrics.standard.fittingRailHeight(622, focusStyle: .system, featuredHeight: 784)
+            .matchingHomePosters(cardStyle: .borderless, showsCaption: true)
+        let maximum = try XCTUnwrap(metrics.maximumFeaturedArtworkWidth)
+        for width: CGFloat in [1776, 1840] {
+            let original = FeaturedCardLayout.rail(viewportWidth: width, television: true, maximumArtworkWidth: maximum)
+            let peek = try XCTUnwrap(metrics.homePosterPeek(in: width, leadingInset: 0))
+            let home = FeaturedCardLayout.rail(
+                viewportWidth: width, television: true, maximumArtworkWidth: maximum, peekWidth: peek
+            )
+            XCTAssertGreaterThanOrEqual(home.size.width, original.size.width)
+            XCTAssertLessThanOrEqual(home.size.width, maximum)
+            XCTAssertEqual(home.size.height, home.size.width * 1.25)
+            XCTAssertEqual(width - 3 * (home.size.width + home.spacing), peek, accuracy: 0.001)
+        }
+    }
+
+    func testFeaturedLoadingRailReservesTheLoadedHeight() async throws {
+        for pinned in [false, true] {
+            var heights: [Bool: CGFloat] = [:]
+            try await withWindow {
+                ScrollView {
+                    VStack {
+                        ForEach([true, false], id: \.self) { loading in
+                            FeaturedMediaRowPresentation(title: Text("Featured"), isLoading: loading) { size in
+                                ForEach(0..<5) { _ in
+                                    Color.red.frame(width: size.width, height: size.height)
+                                }
+                            }
+                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { heights[loading] = $0 }
+                        }
+                    }
+                }
+                .environment(\.plozzPinnedSidebarActive, pinned)
+                .environment(\.plozzNavigationContentInset, pinned ? 64 : 0)
+                .environment(\.plozzMetrics, PlozzMetrics.standard.matchingHomePosters(cardStyle: .borderless, showsCaption: true))
+                .ignoresSafeArea(.container, edges: .trailing)
+            } inspect: { window in
+                _ = try await self.snapshot(window, name: "Featured loading pinned \(pinned)")
+                let loaded = try XCTUnwrap(heights[false])
+                XCTAssertGreaterThan(loaded, 600)
+                XCTAssertEqual(try XCTUnwrap(heights[true]), loaded, accuracy: 1)
             }
         }
     }
@@ -1305,6 +1578,7 @@ private final class SettingsInputFixtureState {
 @MainActor
 private final class HomeBrowsePageGate {
     private var continuation: CheckedContinuation<HomeRowPage, Error>?
+    var isWaiting: Bool { continuation != nil }
 
     func page() async throws -> HomeRowPage {
         try await withCheckedThrowingContinuation { continuation = $0 }
@@ -1317,6 +1591,14 @@ private final class HomeBrowsePageGate {
 }
 
 #if os(tvOS)
+@MainActor
+private final class WatchlistGridActions: MediaItemActionHandling {
+    var removing: String?
+    func actions(for item: MediaItem, context: MediaItemActionContext) -> [MediaItemAction] { [] }
+    func perform(_ action: MediaItemAction, on item: MediaItem, context: MediaItemActionContext) {}
+    func isActivelyRemovingFromWatchlist(_ item: MediaItem) -> Bool { item.id == removing }
+}
+
 @MainActor
 @Observable
 private final class HomeBrowseNavigationProbe {
@@ -2489,7 +2771,20 @@ final class HomeRowArrangementHostedTests: XCTestCase {
         let controller = HeroTrailerController()
         let coordinator = FeaturedTrailerCoordinator()
         defer { coordinator.stop() }
-        let items = (0..<6).map { MediaItem(id: "aligned-\($0)", title: "Title \($0)", kind: .movie) }
+        let cache = try XCTUnwrap(ArtworkSession.shared.configuration.urlCache)
+        let url = try XCTUnwrap(URL(string: "https://featured-keyline.invalid/\(UUID()).png"))
+        defer { cache.removeCachedResponse(for: URLRequest(url: url)) }
+        try seedArtwork(UIGraphicsImageRenderer(size: CGSize(width: 240, height: 300)).image { context in
+            UIColor.red.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 240, height: 300))
+        }, at: url, in: cache)
+        let decoded = await ArtworkImageCache.shared.image(for: .remote(url), variant: .posterCard)
+        XCTAssertNotNil(decoded)
+        let items = (0..<6).map {
+            MediaItem(id: "aligned-\($0)", title: "Title \($0)", kind: .movie,
+                      backdropURL: url, allowsTitleBasedMetadataMatching: false)
+        }
+        let metrics = PlozzMetrics.standard.matchingHomePosters(cardStyle: .borderless, showsCaption: true)
         for pinned in [false, true] {
             try await withWindow {
                 ScrollView {
@@ -2506,6 +2801,10 @@ final class HomeRowArrangementHostedTests: XCTestCase {
                 .environment(\.plozzPinnedSidebarActive, pinned)
                 .environment(\.plozzNavigationContentInset, pinned ? 64 : 0)
                 .environment(\.plozzCardFocusStyle, .system)
+                .environment(\.plozzCardStyle, .borderless)
+                .environment(\.plozzMetrics, metrics)
+                .environment(\.plozzArtworkSettings, .init(preference: .library))
+                .ignoresSafeArea(.container, edges: .trailing)
             } inspect: { window in
                 let image = try await self.snapshot(window, name: "Featured keyline pinned \(pinned)")
                 let bitmap = try XCTUnwrap(image.cgImage)
@@ -2533,11 +2832,16 @@ final class HomeRowArrangementHostedTests: XCTestCase {
                     XCTAssertEqual(actions[0].height, actions[1].height, accuracy: 3)
                 }
                 let y = Int(featured.maxY) + 150
-                let edge = try XCTUnwrap((0..<bitmap.width / 2).first { x in
-                    pixels[(y * bitmap.width + x) * 4] > 3
-                })
-                XCTAssertEqual(CGFloat(edge), reference.minX, accuracy: 4,
+                let runs = IndexSet((0..<bitmap.width).filter { x in pixels[(y * bitmap.width + x) * 4] > 100 })
+                let first = try XCTUnwrap(runs.rangeView.first)
+                let last = try XCTUnwrap(runs.rangeView.last)
+                XCTAssertEqual(CGFloat(first.lowerBound), reference.minX, accuracy: 4,
                                "The resting artwork and both headings must share the same keyline.")
+                let poster = metrics.portraitRowSlotWidth(
+                    viewportWidth: CGFloat(bitmap.width - first.lowerBound), leadingInset: 0, cardStyle: .borderless
+                ) - 2 * metrics.borderlessCardSideMargin
+                XCTAssertEqual(last.upperBound, bitmap.width)
+                XCTAssertEqual(CGFloat(last.count), poster / 4, accuracy: 1)
             }
         }
     }
@@ -3058,7 +3362,8 @@ final class HomeRowArrangementHostedTests: XCTestCase {
                             .environment(\.plozzMetrics, .touch(density: density))
                             .environment(\.plozzCardCaptionSettings, app.settings.cardStyle.captions)
                             #else
-                            .environment(\.plozzMetrics, PlozzMetrics(density: density))
+                            .environment(\.plozzMetrics, preview ? PlozzMetrics(density: density)
+                                : PlozzMetrics(density: density).matchingHomePosters(cardStyle: cardStyle, showsCaption: true))
                             #endif
                             .environment(\.plozzCardStyle, cardStyle)
                             .environment(\.plozzCardCaptionView, .home)

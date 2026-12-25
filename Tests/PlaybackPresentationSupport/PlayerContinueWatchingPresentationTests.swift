@@ -173,7 +173,7 @@ final class PlayerContinueWatchingPresentationTests: XCTestCase {
         source.plozzContinueWatchingPresentation.isShowcase = true
         source.plozzContinueWatchingPlaybackDetails = .progressOnly
         var hosted = EnvironmentValues()
-        hosted.copyHostedPresentation(from: source)
+        hosted.copyHostedPresentation(from: source, isEnabled: source.isEnabled)
         XCTAssertEqual(hosted.plozzContinueWatchingPresentation, source.plozzContinueWatchingPresentation)
         XCTAssertEqual(hosted.plozzContinueWatchingPlaybackDetails, .progressOnly)
     }

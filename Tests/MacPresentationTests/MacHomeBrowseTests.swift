@@ -268,7 +268,8 @@ final class MacHomeBrowseTests: XCTestCase {
             window.contentView = host
             try await wait { host.layoutSubtreeIfNeeded(); return height > 0 }
             let count: CGFloat = width == 214 ? 1 : 2
-            let expected = (width - 12 * (count - 1)) / count
+            let poster = MacRailLayout(width: width, scale: 1, gap: 12)
+            let expected = (width - poster.cardWidth / 4) / count - 12
             XCTAssertEqual(height, expected * 0.75, accuracy: 1)
         }
     }

@@ -112,19 +112,19 @@ struct MacSettingsCatalog {
                 add(.trackers, SettingsSearchCatalog.targets(on: page))
             }
         }
-        func addRatings(_ page: Page, prefix: String, section: SettingsSearchPage) {
-            add(page, ["\(prefix)-rating-count"])
+        func addRatingSources() {
             for source in RatingSource.allCases where source != .provider {
-                let id = "\(prefix)-rating-source-\(source.rawValue)"
-                routes[id] = page
-                nativeEntries.append(.init(id, page: section, title: source.macSettingsLabel,
+                let id = "detail-rating-source-\(source.rawValue)"
+                routes[id] = .ratingsAndSpoilers
+                nativeEntries.append(.init(id, page: .allScreens, title: source.macSettingsLabel,
                                            keywords: "review scores rating sources enable disable critics community"))
             }
         }
         add(.appearance, ["theme", "plozz-logo", "gradient-backgrounds", "progress-bars", "card-labels"])
         add(.detail, ["detail-ratings", "detail-logo-size", "detail-text-size", "detail-age", "detail-seasons"])
         add(.ratingsAndSpoilers, ["content-ratings", "hide-ratings", "spoilers"])
-        if viewer.detailPage.settings.showsHeaderRatings { addRatings(.detail, prefix: "detail", section: .detail) }
+        if viewer.detailPage.settings.showsHeaderRatings { add(.detail, ["detail-rating-count"]) }
+        addRatingSources()
         if viewer.spoilers.settings.isEnabled { add(.ratingsAndSpoilers, ["spoiler-treatment"]) }
         add(.appearance, Self.captions.map { "card-label-view-\($0.rawValue)" })
         add(.playback, ["skip-backward", "skip-forward", "auto-hide-controls", "audio-language", "read-ahead",
@@ -194,7 +194,7 @@ struct MacSettingsCatalog {
                 add(.editHome, ["hero-items", "hero-hide-watched", "hero-ratings", "hero-auto-advance", "hero-logo-size", "hero-text-size"])
                 if library.hero.settings.showsRatings {
                     add(.editHome, ["hero-age"])
-                    addRatings(.editHome, prefix: "hero", section: .heroRatings)
+                    add(.editHome, ["hero-rating-count"])
                 }
                 if library.hero.settings.autoAdvance { add(.editHome, ["hero-advance-seconds"]) }
                 add(.editHome, library.macFeaturedSources.map { "hero-source-\($0.rawValue)" })
@@ -277,6 +277,10 @@ struct MacSettingsCatalog {
         if let section { return base + Text(verbatim: " › ") + Text(section) }
         return base
     }
+}
+
+extension EnvironmentValues {
+    @Entry var macSettingsOpen: ((MacPlaybackSettings.Page) -> Void)? = nil
 }
 
 struct MacSettingsNavigation<Destination: View>: View {
@@ -393,6 +397,7 @@ struct MacSettingsNavigation<Destination: View>: View {
                         ScrollViewReader { proxy in
                             destination(visible.page, target, tracker)
                                 .environment(\.macSettingsTarget, target?.anchorID)
+                                .environment(\.macSettingsOpen) { visit(Location(page: $0)) }
                                 .onAppear {
                                     if let target { proxy.scrollTo(target.anchorID, anchor: .center) }
                                 }

@@ -4,6 +4,7 @@ import CoreUI
 import FeatureAuth
 @testable import FeatureMusic
 @testable import FeatureHomeCore
+@testable import HomeBrowseKit
 import SwiftUI
 import UIKit
 import Vision

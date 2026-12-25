@@ -1302,6 +1302,7 @@ struct MacHome: View {
                         }
                     }
                 }
+                .environment(\.macHomeRailLayout, true)
                 if case .failed(let error) = external?.collectionState {
                     HStack {
                         Text(error.userMessage)
@@ -2734,6 +2735,7 @@ private struct MacLiveCard: View {
 }
 
 extension EnvironmentValues {
+    @Entry var macHomeRailLayout = false
     @Entry var macBrowserPath: Binding<NavigationPath>? = nil
     @Entry var macHeroControlSize: ControlSize = .large
     @Entry var macPlaylistOrigin: VideoPlaylistPlaybackOrigin? = nil
@@ -2746,17 +2748,29 @@ struct MacRailLayout: Equatable {
     let count: Int
     let spacing: CGFloat
     let cardWidth: CGFloat
+    let peekWidth: CGFloat
     var pitch: CGFloat { cardWidth + spacing }
     // Leave the peek empty on the final page so the last full card still snaps to the same column.
-    var trailingInset: CGFloat { spacing + cardWidth * MediaRailLayout.peekFraction }
+    var trailingInset: CGFloat { spacing + peekWidth }
 
     init(width: CGFloat, preferredWidth: CGFloat = CollectionSection.CardStyle.poster.macWidth,
-         scale: CGFloat, gap: CGFloat = 20) {
-        spacing = gap * scale
-        let preferred = preferredWidth * scale
-        count = max(MediaRailLayout.wholeCards(available: width, preferredSlot: preferred, spacing: spacing),
-                    MediaRailLayout.wholeCards(available: width, preferredSlot: preferred * 1.25, spacing: spacing, rounding: .up))
-        cardWidth = MediaRailLayout.slotWidth(available: width, count: count, spacing: spacing)
+         scale: CGFloat, gap: CGFloat = 20, home: Bool = false) {
+        let spacing = gap * scale
+        func fit(_ target: CGFloat, peek: CGFloat? = nil) -> (count: Int, width: CGFloat, spacing: CGFloat) {
+            let preferred = target * scale
+            let columns = MediaRailLayout.wholeCards(available: width, preferredSlot: preferred, spacing: spacing)
+            return MediaRailLayout.fit(
+                available: width, preferredCount: columns, spacing: spacing, maximumArtworkWidth: preferred * 1.25,
+                peekWidth: peek, featured: target == CollectionSection.CardStyle.featured.macWidth
+            )
+        }
+        let poster = CollectionSection.CardStyle.poster.macWidth
+        let peek = home && preferredWidth != poster ? fit(poster).width * MediaRailLayout.peekFraction : nil
+        let row = fit(preferredWidth, peek: peek)
+        count = row.count
+        cardWidth = row.width
+        self.spacing = row.spacing
+        peekWidth = peek ?? cardWidth * MediaRailLayout.peekFraction
     }
 }
 
@@ -2873,6 +2887,7 @@ struct MacCardRail<Cards: View>: View {
     @ViewBuilder let cards: (CGFloat) -> Cards
     private let inset = MacRailLayout.inset
     @Environment(\.macCardScale) private var scale
+    @Environment(\.macHomeRailLayout) private var isHome
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var leadingID: Subview.ID?
     @State private var layoutRevision = 0
@@ -2882,7 +2897,7 @@ struct MacCardRail<Cards: View>: View {
     @State private var visible = false
 
     var body: some View {
-        let layout = MacRailLayout(width: viewportWidth ?? 900, preferredWidth: preferredWidth, scale: scale)
+        let layout = MacRailLayout(width: viewportWidth ?? 900, preferredWidth: preferredWidth, scale: scale, home: isHome)
         let heading = customTitle.map { Text(verbatim: $0) } ?? title
         VStack(alignment: .leading, spacing: DesktopMediaRailLayout.headingSpacing) {
             if showsHeading {
@@ -2952,7 +2967,7 @@ struct MacCardRail<Cards: View>: View {
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width - inset } action: { width in
             if viewportWidth == nil, let initialIndex, initialIndex > 0, !cells.isEmpty {
-                let fitted = MacRailLayout(width: width, preferredWidth: preferredWidth, scale: scale)
+                let fitted = MacRailLayout(width: width, preferredWidth: preferredWidth, scale: scale, home: isHome)
                 leadingID = cells[min(initialIndex, max(0, cells.count - fitted.count))].id
             }
             viewportWidth = width

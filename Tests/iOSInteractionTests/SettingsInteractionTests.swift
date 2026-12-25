@@ -2751,8 +2751,8 @@ final class SettingsInteractionTests: XCTestCase {
         }
     }
 
-    func testDetailRatingSourcesToggleDirectly() {
-        openSettingsPage("Detail Page")
+    func testUnavailableRatingSourcesExpandBeforeEditing() {
+        openSettingsPage("Ratings & spoilers")
         let priority = app.buttons["Rating sources"]
         XCTAssertTrue(priority.waitForExistence(timeout: 3), app.debugDescription)
         priority.tap()
@@ -2768,6 +2768,11 @@ final class SettingsInteractionTests: XCTestCase {
         let elements = app.descendants(matching: .any)
         let other = elements["rating-preview-other"].firstMatch
         let available = elements["rating-preview-available"].firstMatch
+        let disclosure = app.buttons["rating-sources-unavailable"]
+        XCTAssertTrue(disclosure.waitForExistence(timeout: 3), app.debugDescription)
+        XCTAssertFalse(app.switches["Letterboxd"].exists)
+        XCTAssertFalse(other.exists)
+        disclosure.tap()
         let letterboxd = NSPredicate(format: "label BEGINSWITH %@", "Letterboxd rating ")
         let badge = other.descendants(matching: .any).matching(letterboxd).firstMatch
         XCTAssertTrue(badge.waitForExistence(timeout: 3), app.debugDescription)
@@ -2782,6 +2787,9 @@ final class SettingsInteractionTests: XCTestCase {
         source.tap()
         XCTAssertEqual(source.value as? String, original)
         XCTAssertTrue(badge.waitForExistence(timeout: 3))
+        reveal(disclosure, fullyVisible: true)
+        disclosure.tap()
+        XCTAssertTrue(source.waitForNonExistence(timeout: 3))
     }
 
     func testPlaybackIntervalMenusChangeOnlyTheirOwnSelection() {

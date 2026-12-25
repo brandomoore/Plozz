@@ -31,6 +31,9 @@ public struct UpcomingFeedSnapshot: Sendable {
 public final class UpcomingFeedModel {
     public private(set) var releases: [UpcomingRelease] = []
     public private(set) var isLoading = false
+    /// Keep unresolved filters in place across partial results and the handoff
+    /// to a newer revision. Same-viewer refreshes retain the last settled state.
+    package private(set) var homeRowFallback: HomePresentationRow.Fallbacks.Upcoming = .loading
     public private(set) var failedSourceCount = 0
     // A cache, partial progress, or retained interests from a failed source aren't fresh export evidence.
     public private(set) var confirmedReleases: [UpcomingRelease]?
@@ -138,6 +141,7 @@ public final class UpcomingFeedModel {
 
     public func invalidate() {
         cancelRefresh()
+        homeRowFallback = .loading
         confirmedReleases = nil
         scopeKey = nil
         releases = []
@@ -201,12 +205,17 @@ public final class UpcomingFeedModel {
         }
         if !force, !needsRefresh() { return }
         isLoading = true
+        if homeRowFallback == .hidden { homeRowFallback = .loading }
         confirmedReleases = nil
         let generation = generation
         let revision = refreshRevision
         let work = Task { [weak self] in
             defer {
                 if let self, self.generation == generation {
+                    if self.refreshRevision == revision, self.homeRowFallback == .loading {
+                        // Cancellation without a replacement is not an empty result.
+                        self.homeRowFallback = .hidden
+                    }
                     self.isLoading = false
                     self.task = nil
                 }
@@ -226,7 +235,10 @@ public final class UpcomingFeedModel {
                         self.failedSourceCount = cached.failedSourceCount
                         if self.refreshRevision == revision, revision == 0, !force {
                             self.refreshedAt = cached.savedAt
-                            if !self.needsRefresh() { return }
+                            if !self.needsRefresh() {
+                                self.homeRowFallback = cached.failedSourceCount == 0 ? .empty : .failed
+                                return
+                            }
                         }
                     } else {
                         PlozzLog.networking.error("Upcoming cached artwork could not be restored; refreshing releases")
@@ -278,6 +290,7 @@ public final class UpcomingFeedModel {
                 }
                 self.releases = UpcomingReleaseBuilder.merging(refreshed)
                 if self.refreshRevision == revision {
+                    self.homeRowFallback = snapshot.failedSourceCount == 0 ? .empty : .failed
                     self.confirmedReleases = snapshot.failedSourceCount == 0 ? self.releases :
                         snapshot.releases.filter { !snapshot.failedEpisodeStateTitles.contains($0.titleKey) }
                 }
@@ -295,6 +308,7 @@ public final class UpcomingFeedModel {
                 guard let self, self.generation == generation, isCurrent() else { return }
                 PlozzLog.networking.error("Upcoming releases could not be refreshed")
                 self.failedSourceCount = max(1, self.failedSourceCount)
+                if self.refreshRevision == revision { self.homeRowFallback = .failed }
                 self.refreshedAt = self.refreshRevision == revision ? Date() : nil
             }
         }

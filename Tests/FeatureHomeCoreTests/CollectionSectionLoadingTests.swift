@@ -38,6 +38,68 @@ final class CollectionSectionLoadingTests: XCTestCase {
     }
 
     @MainActor
+    func testCatalogStartupKeepsServerRecommendationsAndRetiresBothReadersWithHome() async throws {
+        let provider = SectionProvider()
+        let account = ResolvedAccount(account: Account(id: "account", from: provider.session), provider: provider)
+        let settings = visibility(section())
+        let model = HomeViewModel(accounts: [account], currentVisibility: { settings })
+        await model.load()
+        let first = try XCTUnwrap(model.recommendationScope)
+        let revision = first.revision
+        let content = try XCTUnwrap(model.state.value)
+        let context = MDBListHomeContext(isCurrent: { true }, allowsDiscovery: { true }) { _, _, _, _, _ in
+            XCTFail("An unrelated Home must not load lists.")
+            throw AppError.notFound
+        }
+        model.updateMDBListHome(context)
+        let updated = try XCTUnwrap(model.recommendationScope)
+        XCTAssertNotNil(updated.mdbListHome)
+        XCTAssertNil(first.mdbListHome)
+        XCTAssertNotEqual(first.id, updated.id, "An editor sample cannot cross catalog grants.")
+        XCTAssertEqual(updated.revision, revision)
+        XCTAssertTrue(first.isActive)
+        XCTAssertEqual(model.state.value, content)
+        model.invalidate()
+        XCTAssertFalse(first.isActive)
+        XCTAssertFalse(updated.isActive)
+    }
+
+    @MainActor
+    func testCatalogRowsJoinTheFirstLoadWithoutRestartingServerRows() async throws {
+        let settings = visibility(.init(sources: [.init(mdbList: .init(id: 42, title: "Films"))]))
+        for cancel in [false, true] {
+            let provider = SectionProvider()
+            let account = ResolvedAccount(account: Account(id: "account", from: provider.session), provider: provider)
+            let model = HomeViewModel(accounts: [account], currentVisibility: { settings })
+            defer { model.invalidate() }
+            model.updateMDBListHome(nil, isPreparing: true)
+            let load = Task { await model.load() }
+            let deadline = ContinuousClock.now + .seconds(3)
+            while model.state.value?.libraries.isEmpty != false, ContinuousClock.now < deadline {
+                await Task.yield()
+            }
+            XCTAssertEqual(model.state.value?.libraries.first?.key, "account:movies")
+            XCTAssertTrue(model.state.value?.collectionRows.first?.isLoading == true)
+            XCTAssertNil(model.mdbListHome)
+            if cancel {
+                model.invalidate()
+                await load.value
+                XCTAssertNil(model.nextMDBListRefresh)
+                continue
+            }
+            let reader = MDBListHomeContext(isCurrent: { true }, allowsDiscovery: { true }) { _, _, _, _, _ in
+                HomeRowPage(items: [.init(id: "film", title: "Film", kind: .movie)], nextOffset: nil)
+            }
+            model.updateMDBListHome(reader)
+            await load.value
+            XCTAssertEqual(model.state.value?.collectionRows.first?.items.map(\.id), ["film"])
+            XCTAssertNotNil(model.nextMDBListRefresh)
+            let calls = await provider.libraryCalls
+            XCTAssertEqual(calls, 1)
+        }
+    }
+
+    @MainActor
     func testVisibleMDBListRefreshSurvivesWarmHomeLoadsAndFiresOnceWhenDue() async throws {
         let provider = SectionProvider()
         let account = ResolvedAccount(account: Account(id: "account", from: provider.session), provider: provider)
@@ -374,6 +436,7 @@ private actor SectionProvider: MediaProvider {
     private var failure: AppError?
     private var pageOverride: MediaPage?
     private(set) var requests: [PageRequest] = []
+    private(set) var libraryCalls = 0
 
     init(kind: ProviderKind = .plex, failure: AppError? = nil, pageOverride: MediaPage? = nil, viewer: String = "viewer") {
         self.kind = kind
@@ -401,7 +464,10 @@ private actor SectionProvider: MediaProvider {
                      startIndex: page.startIndex, totalCount: items.count)
     }
 
-    func libraries() async throws -> [MediaLibrary] { [.init(id: "movies", title: "Movies", kind: .movie)] }
+    func libraries() async throws -> [MediaLibrary] {
+        libraryCalls += 1
+        return [.init(id: "movies", title: "Movies", kind: .movie)]
+    }
     func continueWatching(limit: Int) async throws -> [MediaItem] { [] }
     func latest(limit: Int) async throws -> [MediaItem] { [] }
     func item(id: String) async throws -> MediaItem { throw AppError.notFound }

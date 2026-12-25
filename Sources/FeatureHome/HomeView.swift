@@ -472,10 +472,13 @@ public struct HomeView: View {
 
     #if os(tvOS)
     @Environment(\.plozzCardFocusStyle) private var railFocusStyle
+    @Environment(\.plozzCardStyle) private var railCardStyle
+    @Environment(\.plozzCardCaptionSettings) private var railCaptions
     @Environment(\.plozzHeroBaseTextScale) private var heroBaseTextScale
 
     private func homeRailMetrics(viewportHeight: CGFloat) -> PlozzMetrics {
         let height: CGFloat
+        let featuredHeight: CGFloat?
         if let focusHeroSettings {
             // The scrolling shelf and the stationary details must fit at the same time.
             let local = focusHeroSettings.showcaseTextSize.scale
@@ -484,11 +487,20 @@ public struct HomeView: View {
             height = FocusHeroLayout.rowsBottom(rowSpacing: FocusHeroLayout.rowSpacing) - FocusHeroLayout.lowestSlotTop
                 + FocusHeroLayout.rowTitleTightening + FocusHeroLayout.rowBottomTightening - FocusHeroLayout.activeTitleLift
                 - FocusHeroLayout.additionalMetadataHeight(scale: scale, metadataScale: metadataScale)
+            featuredHeight = nil
         } else {
             let lift = carouselSettings?.isActive == true ? Self.recedeRowLift : 0
-            height = viewportHeight - lift - metrics.rowSpacing - FocusHeroLayout.nextRowPeek
+            let nextRow = metrics.rowSpacing + FocusHeroLayout.nextRowPeek
+            height = viewportHeight - lift - nextRow
+            // Classic scrolls past the navigation chrome. Keep the same Featured
+            // budget without a hero, when the first row starts below navigation.
+            featuredHeight = HomeHeroLayout.screenHeight - Self.recedeRowLift - nextRow
         }
-        return metrics.fittingRailHeight(height, focusStyle: railFocusStyle)
+        return metrics.fittingRailHeight(height, focusStyle: railFocusStyle, featuredHeight: featuredHeight)
+            .matchingHomePosters(
+                cardStyle: railCardStyle,
+                showsCaption: railCaptions.showsLabels(in: .home, isShowcase: focusHeroSettings != nil)
+            )
     }
     #endif
 

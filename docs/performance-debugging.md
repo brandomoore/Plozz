@@ -1698,9 +1698,13 @@ and a passing functional test are not substitutes for presented-frame timing.
 - **Do not copy a hosting tree's private accessibility environment.** A whole
   `environment(\.self, ...)` bridge can leave a visibly rendered page absent from
   the accessibility tree. Adding a containment accessibility modifier alone does
-  not repair it. Use `copyHostedPresentation(from:)` and explicitly forward the
-  host's required observable models and ambient media context. Cover profile
-  context changes as well as enabled-state changes across nested hosts.
+  not repair it. Use `copyHostedPresentation(from:isEnabled:)` and explicitly
+  forward the host's required observable models and ambient media context. Pass
+  `isEnabled` from the representable's own `@Environment(\.isEnabled)`: reading
+  it from the forwarded environment inside a hosted transform subscribes only once
+  that content first renders, so rows mounted while a destination's focus gate is
+  closed can miss its release and stay disabled. Cover profile context changes as
+  well as enabled-state changes across nested hosts.
 - **Test destination selection separately from roundtrips.** For the physical
   pinned-navigation workload, `PLOZZ_PINNED_ENTER_LIBRARY=1` explicitly starts on
   Home, opens navigation, and selects the requested matching library. Use

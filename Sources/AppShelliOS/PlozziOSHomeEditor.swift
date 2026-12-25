@@ -46,7 +46,7 @@ struct PlozziOSSettingsHomeEditor: View {
             ) { _ in
                 if let finish { finish() } else { dismiss() }
             }
-            .id(appModel.homeModelKey)
+            .id(appModel.homeCatalogKey)
             .task(id: scope) {
                 if content.libraries.isEmpty, appModel.visibleNavigationLibraries.isEmpty {
                     await appModel.refreshNavigationLibraries()

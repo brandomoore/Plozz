@@ -38,7 +38,7 @@ struct NavigationRailFocusHost<Content: View>: UIViewControllerRepresentable {
         controller.rootUpdateCount += 1
         #endif
         controller.rootView = AnyView(content(controller).transformEnvironment(\.self) { target in
-            target.copyHostedPresentation(from: source)
+            target.copyHostedPresentation(from: source, isEnabled: isEnabled)
             target.plozzNativeControlFocusRequest = { [weak controller] marker in
                 guard let controller, let window = marker.window,
                       NavigationRailFocusHostController.containing(marker) === controller,
@@ -46,7 +46,6 @@ struct NavigationRailFocusHost<Content: View>: UIViewControllerRepresentable {
                       let item = NavigationRowFocusRequester.target(for: marker, in: window) else { return false }
                 return controller.requestFocus(to: item, using: system)
             }
-            target.isEnabled = isEnabled
             target.plozzReducePanelGlass = source.plozzReducePanelGlass
             target.plozzHardwareTier = source.plozzHardwareTier
             target.plozzHDRDisplayActive = source.plozzHDRDisplayActive

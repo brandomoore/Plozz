@@ -2,6 +2,23 @@ import CoreModels
 
 /// The same flat, profile-resolved list feeds every Home layout on every platform.
 public struct HomePresentationRow: Identifiable, Equatable, Sendable {
+    /// Supplied by layouts that keep a slot while independent Home sources settle.
+    public struct Fallbacks: Sendable {
+        public enum Upcoming: Sendable {
+            case hidden, loading, empty, failed
+        }
+
+        let upcoming: Upcoming
+        let loadingLiveTV: Bool
+        let loadingSections: Bool
+
+        public init(upcoming: Upcoming = .hidden, loadingLiveTV: Bool = false, loadingSections: Bool = false) {
+            self.upcoming = upcoming
+            self.loadingLiveTV = loadingLiveTV
+            self.loadingSections = loadingSections
+        }
+    }
+
     public enum Source: Equatable, Sendable {
         case home(HomeRow)
         case library(HomeLibrarySectionGroup.Row)
@@ -73,10 +90,11 @@ public struct HomePresentationRow: Identifiable, Equatable, Sendable {
     public static func displayState(
         _ state: LoadState<HomeContent>,
         liveTV: HomeLiveTVSnapshot, visibility: HomeLibraryVisibility,
-        upcoming: UpcomingHomeReleases = .init([])
+        upcoming: UpcomingHomeReleases = .init([]), fallbacks: Fallbacks = .init()
     ) -> LoadState<HomeContent> {
         if case .empty = state,
-           !resolve(rows: [], content: .init(), visibility: visibility, liveTV: liveTV, upcoming: upcoming).isEmpty {
+           !resolve(rows: [], content: .init(), visibility: visibility, liveTV: liveTV,
+                    upcoming: upcoming, fallbacks: fallbacks).isEmpty {
             return .loaded(.init())
         }
         return state
@@ -86,6 +104,7 @@ public struct HomePresentationRow: Identifiable, Equatable, Sendable {
         rows: [HomeRow], content: HomeContent, visibility: HomeLibraryVisibility,
         liveTV: HomeLiveTVSnapshot = .empty,
         upcoming: UpcomingHomeReleases = .init([]),
+        fallbacks: Fallbacks = .init(),
         presentation: LibraryPresentationSettings = .default,
         showsEmptySectionMessages: Bool = true,
         accounts: [ResolvedAccount] = [],
@@ -115,13 +134,23 @@ public struct HomePresentationRow: Identifiable, Equatable, Sendable {
         let releaseRows = shared.filter(\.id.isUpcoming) + visibility.upcomingCopies
         let previews = releaseRows.compactMap { choice -> Self? in
             guard visibility.isHomeRowVisible(choice) else { return nil }
-            let releases = upcoming.releases(including: visibility.upcomingCategories(for: choice.id))
-            guard !releases.isEmpty else { return nil }
-            return Self(choice: choice, source: .releases(releases))
+            let categories = visibility.upcomingCategories(for: choice.id)
+            guard !categories.isEmpty else { return nil }
+            let releases = upcoming.releases(including: categories)
+            if !releases.isEmpty { return Self(choice: choice, source: .releases(releases)) }
+            switch fallbacks.upcoming {
+            case .hidden: return nil
+            case .loading: return Self(choice: choice, source: .releases([]))
+            case .empty:
+                guard showsEmptySectionMessages, !visibility.dismissedEmptyHomeRows.contains(choice.id) else { return nil }
+                return Self.status(.init(choice: choice, reason: .empty))
+            case .failed:
+                return Self.status(.init(choice: choice, reason: .failed(.unknown("Upcoming releases could not be refreshed"))))
+            }
         }
         let afterContinueWatching = available.firstIndex { $0.id == .global(.continueWatching) }.map { $0 + 1 } ?? 0
         available.insert(contentsOf: previews, at: afterContinueWatching)
-        if !liveTV.channels.isEmpty, let choice = shared.first(where: { $0.id == .liveTV }) {
+        if !liveTV.channels.isEmpty || fallbacks.loadingLiveTV, let choice = shared.first(where: { $0.id == .liveTV }) {
             available.append(Self(choice: choice, source: .liveTV(liveTV.channels)))
         }
         if visibility.usesIndividualHomeRows {
@@ -167,6 +196,21 @@ public struct HomePresentationRow: Identifiable, Equatable, Sendable {
                     }
                 }
             }
+            // An explicitly saved section has a slot even before inventory arrives
+            // and between an empty response and the final section diagnostic.
+            if fallbacks.loadingSections, let customization = visibility.rowCustomization {
+                let missing = HomeSectionIssueResolver.savedLibraryChoices(
+                    missingFrom: Set(available.map(\.id)), libraries: content.libraries,
+                    visibility: visibility, accounts: accounts
+                )
+                for choice in missing where customization.shown.contains(choice.id) && visibility.isHomeRowVisible(choice) {
+                    let section = LibrarySection(
+                        id: choice.id.presentationID, title: choice.title, localizedTitle: choice.localizedTitle,
+                        style: choice.id.libraryKind == .nextUp ? .landscape : .poster, items: []
+                    )
+                    available.append(Self(choice: choice, source: .library(.init(section: section, isLoading: true, failure: nil))))
+                }
+            }
             for var row in content.serverRows {
                 if let libraryID = row.definition.section.libraryID,
                    !visibility.isEnabled("\(row.definition.accountID):\(libraryID)") { continue }
@@ -184,6 +228,7 @@ public struct HomePresentationRow: Identifiable, Equatable, Sendable {
                         row.items, hideWatched: visibility.hideWatchedRecentlyAdded
                     )
                 }
+                if fallbacks.loadingSections, row.items.isEmpty, row.failure == nil { row.isLoading = true }
                 guard !row.items.isEmpty || row.isLoading || row.failure != nil else { continue }
                 available.append(Self(
                     choice: HomeRowChoice(serverRow: row.definition), source: .library(row.row)
@@ -207,6 +252,12 @@ public struct HomePresentationRow: Identifiable, Equatable, Sendable {
             ], visibility: visibility, serverInfo: serverInfo, identitySources: identitySources)
             if !definition.sources.contains(where: \.isAccountWideHistory) {
                 row.items = row.items.filter { $0.isVisibleOnHome(isLibraryVisible: visibility.isEnabled) }
+            }
+            let awaitingReleases = fallbacks.upcoming == .loading && definition.sources.contains {
+                $0.home == .upcoming || $0.home == .comingSoon
+            }
+            if (fallbacks.loadingSections || awaitingReleases), row.items.isEmpty, row.failure == nil {
+                row.isLoading = true
             }
             available.append(Self(
                 choice: HomeRowChoice(collectionSection: definition), source: .library(row.row)
@@ -246,14 +297,7 @@ public struct HomePresentationRow: Identifiable, Equatable, Sendable {
                !showsEmptySectionMessages || visibility.dismissedEmptyHomeRows.contains(issue.id) {
                 continue
             }
-            available.append(Self(choice: issue.choice, source: .library(.init(
-                section: LibrarySection(
-                    id: issue.id.presentationID, title: issue.choice.title,
-                    localizedTitle: issue.choice.localizedTitle, style: style, items: []
-                ),
-                isLoading: false, failure: nil, browseItem: browseItem, issue: issue,
-                collectionCardStyle: collectionCardStyle
-            ))))
+            available.append(Self.status(issue, style: style, browseItem: browseItem, collectionCardStyle: collectionCardStyle))
         }
         let byID = Dictionary(available.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let ordered = visibility.presentedRowOrder(visibility.rowSections(choices: available.map(\.choice)).enabled)
@@ -291,5 +335,19 @@ public struct HomePresentationRow: Identifiable, Equatable, Sendable {
                 )), appearance: appearance)
             }
         }
+    }
+
+    private static func status(
+        _ issue: HomeSectionIssue, style: LibrarySection.Style = .poster,
+        browseItem: MediaItem? = nil, collectionCardStyle: CollectionSection.CardStyle? = nil
+    ) -> Self {
+        Self(choice: issue.choice, source: .library(.init(
+            section: LibrarySection(
+                id: issue.id.presentationID, title: issue.choice.title,
+                localizedTitle: issue.choice.localizedTitle, style: style, items: []
+            ),
+            isLoading: false, failure: nil, browseItem: browseItem, issue: issue,
+            collectionCardStyle: collectionCardStyle
+        )))
     }
 }

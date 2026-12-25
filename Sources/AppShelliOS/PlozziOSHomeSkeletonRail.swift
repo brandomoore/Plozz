@@ -22,7 +22,6 @@ struct PlozziOSHomeSkeletonRail: View {
 
     let title: Text
     let style: PosterCardView.Style
-    /// Enough cards to fill the widest supported screen; the rail clips the rest.
     var cardCount: Int = 8
     /// Matches the row's caption preference so replacing placeholders preserves height.
     var showsCaption: Bool = CardCaptionSettings.default.showsLabels
@@ -42,43 +41,33 @@ struct PlozziOSHomeSkeletonRail: View {
     }
 
     private func rail(metrics: PlozzMetrics, viewport: CGFloat) -> some View {
-        PlozziOSMediaSection(
+        let spacing = isLibraryRow ? PlozziOSMediaRailLayout.visibleGap(metrics: metrics)
+            : PlozziOSMediaRailLayout.stackSpacing(metrics: metrics, cardStyle: cardStyle)
+        let width = isLibraryRow ? PlozziOSMediaLayout.libraryWidth(
+            in: viewport, metrics: metrics, sizeClass: horizontalSizeClass, cardStyle: cardStyle, isPoster: style == .poster
+        ) : metrics.cardSlotWidth(for: style, cardStyle: cardStyle, showsSeriesArtwork: showsSeriesArtwork)
+        let pitch = width + spacing + (isLibraryRow && cardStyle == .framed ? 2 * metrics.cardInset : 0)
+        // The default eight placeholders can end before a dense iPad rail's trailing edge.
+        let count = metrics.alignsHomeRails ? max(cardCount, Int(ceil(viewport / pitch))) : cardCount
+        return PlozziOSMediaSection(
             title: title, artworkInset: !isLibraryRow && cardStyle == .framed ? metrics.cardInset : 0,
             reservesBrowseSpace: !isLibraryRow
         ) {
             ScrollView(.horizontal) {
                 // Match loaded rails: retain eager vertical sizing, but don't
                 // construct cards clipped beyond each horizontal viewport.
-                LazyHStack(
-                    alignment: .top,
-                    spacing: isLibraryRow ? PlozziOSMediaRailLayout.visibleGap(metrics: metrics) : PlozziOSMediaRailLayout.stackSpacing(
-                        metrics: metrics,
-                        cardStyle: cardStyle
-                    )
-                ) {
-                    ForEach(0..<cardCount, id: \.self) { _ in
+                LazyHStack(alignment: .top, spacing: spacing) {
+                    ForEach(0..<count, id: \.self) { _ in
                         if isLibraryRow {
-                            PlozziOSHomeLibraryCard(
-                                library: nil, artworkSource: nil,
-                                width: PlozziOSMediaLayout.libraryWidth(
-                                    in: viewport, metrics: metrics, sizeClass: horizontalSizeClass, cardStyle: cardStyle,
-                                    isPoster: style == .poster
-                                ), isPoster: style == .poster
-                            )
-                            .environment(\.plozzCardCaptionSettings, CardCaptionSettings(showsLabels: showsCaption))
+                            PlozziOSHomeLibraryCard(library: nil, artworkSource: nil, width: width, isPoster: style == .poster)
+                                .environment(\.plozzCardCaptionSettings, CardCaptionSettings(showsLabels: showsCaption))
                         } else {
                             SkeletonCardView(
                                 style: style == .landscape ? .landscape : .poster,
                                 showsCaption: showsCaption,
                                 showsSeriesArtwork: showsSeriesArtwork
                             )
-                            .frame(
-                                width: metrics.cardSlotWidth(
-                                    for: style,
-                                    cardStyle: cardStyle,
-                                    showsSeriesArtwork: showsSeriesArtwork
-                                )
-                            )
+                            .frame(width: width)
                         }
                     }
                 }

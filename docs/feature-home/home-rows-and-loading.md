@@ -2,11 +2,9 @@
 
 [Home task map](../../Sources/FeatureHome/README.md#where-to-look-first)
 
-On iPhone and iPad, switching profiles shows the incoming profile's ready hero
-or rows immediately. Only a Home that was visible without any media fades in
-its first content, together over 350 ms. Skeletons and page controls remain
-visible while waiting. Refreshing, scrolling and returning from detail or
-playback do not start another fade. Reduce Motion skips the animation.
+On iPhone and iPad, the hero and rows replace their placeholders in place.
+There is no page-wide content fade. A profile switch can still reveal Home
+from behind the picker, and individual artwork can arrive independently.
 
 Both shells construct Home from prepared memory only. If the profile's files
 are cold, the existing Home load prepares the rows, hero and exposure history
@@ -42,6 +40,13 @@ arranger overrides it, including for live-TV-only profiles. Library discovery
 failures retain remembered libraries; an unresolved media server keeps the tab
 available rather than treating an outage as an empty catalogue. Empty release
 results never determine navigation visibility.
+
+On iPhone and iPad, each enabled Upcoming Home row with an eligible source and
+selected categories reserves its own card layout while the feed loads. A row
+can fill from partial results without turning the other filters into empty
+messages. A completed row with no matches shows **No upcoming releases** in the
+same space. Dismiss applies to that row's empty message only. A failed feed
+with no matching cards offers Retry for Upcoming, not a reload of all Home rows.
 
 An empty agenda briefly explains which shows and movies appear, mentioning requests
 only when Seerr is connected. A failed initial refresh offers Retry instead of
@@ -385,9 +390,17 @@ an empty provider feed from local curation without recording media or account ID
 Idle, preparing, and progressively loaded Home share one scroll/presentation tree.
 The initial frame uses the same configured row plan as the first publication,
 including custom ordering, hidden rows, and permitted server/collection sections;
-there is no separate fixed three-rail loading screen. Unknown library inventory
-is not invented. An eligible durable hero paints immediately even without a row
-snapshot; otherwise the configured hero reserves its normal placeholder.
+there is no separate fixed three-rail loading screen. Match Server restores
+only the active viewer's saved layout before the network check. Without a
+matching layout, mobile shows one unlabeled placeholder until the server
+responds, rather than displaying the provider's fallback headings first. The content
+snapshot omits server and collection rows, so hydration rebuilds their slots
+from that same plan. Known navigation libraries can reserve per-library rows
+while Home prepares its inventory, but never supply cards or authorize reads.
+Unknown libraries are not invented. An eligible durable hero paints immediately
+even without a row snapshot; otherwise the configured hero reserves its normal placeholder.
+On mobile, only requests for MDBList rows wait for the profile's catalog reader.
+Attaching that reader does not restart the server requests or replace Home.
 Curation waits for preparation and its selected Home sources, not unrelated
 rows. A pending empty source is not a completed empty hero. Source readiness is
 part of the curation task identity so a genuinely empty response still finishes
@@ -430,19 +443,29 @@ read the active profile's selected-version download index; mounting a card does
 not start a registry task or scan unrelated downloads for a source ID. Detail-art prewarming validates the current viewer
 once and uses that same scope for both the snapshot cache and bitmap replay.
 
-On iPhone, landscape Continue Watching and the default release rows show one full
-picture and half the next at Default density and standard text size. The fit
+Home rows show a quarter of the next poster when more titles are available.
+Landscape rows and library tiles use the same visible width in points. On
+Apple TV, Mac and iPad with at least 600 points of usable width, Featured,
+Continue Watching and Upcoming also match the poster peek. The reference
+comes from the fitted poster, even when no poster row is visible. Matching
+the peek must not add a Featured column. If the cards reach their size
+limit, the extra width goes into the gaps. Loading placeholders and artwork
+use the same edges and reserve the same row height.
+
+On iPhone (including Duo) and narrower iPad windows, Featured shows just
+8 points of the next card. On iPhone, landscape Continue Watching and the
+default Upcoming rows show one full picture and half the next at Default
+density and standard text size. The fit
 excludes the leading inset and the gap between pictures, including frame insets.
 Compact densities retain their smaller widths; larger density or text settings
 can show less of the next picture.
-On iPad, landscape Continue Watching fits complete cards and matches the next
-poster card's visible peek at the same viewport width. Standard density uses
+On iPad, those two layouts keep a quarter of the next wide card in narrow
+windows and match the poster peek in wider ones. Standard density uses
 four cards in wide windows, three at intermediate widths, and two in narrow
 windows. Density and larger text can change that count to retain readable cards.
 Series-artwork and episode-thumbnail modes share this width policy, including
-their loading and reserved footprints. Poster-layout Continue Watching, other
-poster and landscape rails, and Mac's existing fitting policy are
-unchanged.
+their loading and reserved footprints. Poster-layout Continue Watching uses the
+ordinary poster fit.
 
 Mobile landscape playback chips give up the play glyph before compressing their
 progress gauge. Narrow cards retain a readable shorter gauge alongside episode
@@ -473,8 +496,15 @@ Matching cached content remains usable while refreshing; an unavailable response
 is not treated as an empty row. A failed global row with no usable cards regains
 its loading reservation when an interrupted load resumes or an explicit retry
 starts. Only content surviving library/tile visibility and the Recently Added
-watched filter counts as usable. Successfully empty rows stay absent; retained
+watched filter counts as usable. Successfully empty global media rows stay absent; retained
 cards stay visible.
+
+Mobile Home reserves explicitly saved sections of enabled libraries even before
+inventory arrives. It keeps their slots, server rows and custom rows (including
+MDBList) through the handoff to final section status. A custom row sourcing
+Upcoming can still be waiting for that feed after the server finishes. Live TV
+reserves a slot while checking cached channels for the active viewer, without
+showing channel information before approval.
 
 The vertical stack remains eager to avoid estimated-height changes. Loading-rail
 geometry is retained offscreen; its horizontal stack is lazy, like the loaded
@@ -881,7 +911,8 @@ server addresses, credentials, media IDs/titles or response bodies.
   Libraries still open libraries, Live TV tunes channels without video previews,
   and Upcoming retains its release dates. Large media artwork cards
   place the title logo (or text fallback) and real metadata at the lower left.
-  On tvOS, Classic rows retain these large cards with or without the Home hero.
+  On tvOS, Classic shows three full Featured cards and a peek of the fourth
+  across all three navigation styles, with or without the Home hero.
   Showcase and Hero + Showcase instead render standard poster cards, leaving
   the focused title's artwork and metadata to Showcase. This presentation-only
   adaptation preserves the saved Featured preference, row order, and contents;
