@@ -73,6 +73,7 @@ struct MacBrowser: View {
     @State private var paths: [Destination: NavigationPath] = [:]
     @State private var pendingHeroStack: UUID?
     @State private var sharesHomeHero = false
+    @State private var heroScroll = MacHeroScroll()
     @State private var search = MacSearchState()
     @State private var addingProfile = false
     @State private var managingProfiles = false
@@ -239,6 +240,7 @@ struct MacBrowser: View {
                         }) { entry in
                             page.wrappedValue = .library(entry.accountID, entry.library.id)
                         }
+                        .environment(\.macHeroScroll, heroScroll)
                         .environment(\.macOpenHomeHero, { item, opening in
                             guard activation == stackID, selection == .home, paths[.home]?.isEmpty != false else { return }
                             pendingHeroStack = activation
@@ -321,7 +323,7 @@ struct MacBrowser: View {
         .background {
             MacPageBackground()
             MacPageTransition(stack: activation, depth: presentedDepth, motion: library.viewer.pageMotion,
-                              sharesHomeHero: current == .home && sharesHomeHero)
+                              sharesHomeHero: current == .home && sharesHomeHero, heroScroll: heroScroll)
             Button("Toggle Sidebar") { sidebar.toggle(reduceMotion: reduceMotion) }
                 .keyboardShortcut("s", modifiers: [.control, .command])
                 .frame(width: 0, height: 0).clipped().accessibilityHidden(true).allowsHitTesting(false)
@@ -492,6 +494,7 @@ struct MacBrowser: View {
             } else {
                 MacSourceDetail(root: library, owner: owner, item: item, opensSeries: route.opensSeries)
                     .environment(\.macOpeningHero, route.homeOpening)
+                    .environment(\.macHeroScroll, route.homeOpening == nil ? nil : heroScroll)
                     .environment(\.macBrowserPath, path)
                     .environment(\.macPlaylistOrigin, route.playlistOrigin)
             }
@@ -1922,6 +1925,7 @@ struct MacHero: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.macOpenHomeHero) private var openHomeHero
     @Environment(\.macOpeningHero) private var openingHero
+    @Environment(\.macHeroScroll) private var heroScroll
     @Environment(\.locale) private var locale
 
     static func detailHeight(width: CGFloat, viewport: CGFloat) -> CGFloat {
@@ -1989,6 +1993,11 @@ struct MacHero: View {
                 }
             }
             .modifier(MacHeroPull())
+            .background {
+                if usesHomeLayout, let heroScroll {
+                    MacHeroScrollMarker(scroll: heroScroll, detail: detail)
+                }
+            }
             .allowsHitTesting(false)
             .overlay {
                 if !detail, openHomeHero != nil, slide == nil, picture != nil || showingTrailer {
@@ -2069,8 +2078,7 @@ struct MacHero: View {
 
     private func backdrop(_ image: Image?, reference: ArtworkReference? = nil,
                           showingTrailer: Bool, scrimScale: CGFloat) -> some View {
-        let anchorsPicture = !reduceMotion && (!detail || openingHero != nil)
-        return ZStack {
+        ZStack {
             if let slide {
                 MacSlidingBackdrop(slide: slide, outgoing: image) { finishSlide?(slide) }.id(slide.id)
             } else if let image {
@@ -2090,12 +2098,6 @@ struct MacHero: View {
                 }
             }
             if showingTrailer { MacTrailerLayer(player: session.ambient.trailer.player) }
-        }
-        .visualEffect { picture, geometry in
-            // Keep a shared picture in the same window coordinates even when the two pages
-            // have different scroll positions. The scrim and mask scroll with the controls.
-            let top = geometry.frame(in: .scrollView(axis: .vertical)).minY
-            return picture.offset(y: anchorsPicture ? max(0, -top) : 0)
         }
         .overlay {
             HeroLegibilityScrim.landscape(isLight: palette.isLight, extendsArtwork: true,

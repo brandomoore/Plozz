@@ -491,6 +491,12 @@ final class MacPosterFadeTests: XCTestCase {
         try await checkHomeArtworkOpening(.movie)
     }
 
+    func testScrolledHomeHeroAlignsOnPushAndBackUnlessMotionIsReduced() async throws {
+        for reduced in [false, true] {
+            try await checkHomeArtworkOpening(.movie, homeOffset: 64, reduced: reduced)
+        }
+    }
+
     func testSeasonHeroSkipsProvisionalArtworkAndRestoresHomeOnBack() async throws {
         try await checkHomeArtworkOpening(.season)
     }
@@ -503,7 +509,8 @@ final class MacPosterFadeTests: XCTestCase {
         try await checkHomeArtworkOpening(.episode, episodeStill: true)
     }
 
-    private func checkHomeArtworkOpening(_ kind: MediaItemKind, episodeStill: Bool = false) async throws {
+    private func checkHomeArtworkOpening(_ kind: MediaItemKind, episodeStill: Bool = false,
+                                         homeOffset: CGFloat = 0, reduced: Bool = false) async throws {
         let gate = AsyncStream.makeStream(of: Void.self)
         defer { gate.continuation.finish() }
         func landscape(_ color: Color) throws -> Data {
@@ -566,9 +573,10 @@ final class MacPosterFadeTests: XCTestCase {
         window.toolbarStyle = .unified
         let host = NSHostingView(rootView: MacBrowser(library: library, sidebar: sidebar)
             .environment(session).environment(\.locale, Locale(identifier: "en_US"))
-            .environment(\.macTransparencyPreference, .off).environment(\._accessibilityReduceMotion, false))
+            .environment(\.macTransparencyPreference, .off).environment(\._accessibilityReduceMotion, reduced))
         host.sizingOptions = []
         window.contentView = host
+        if homeOffset > 0 { window.alphaValue = 1 }
         window.orderBack(nil)
         func picture() throws -> NSColor {
             let frame = try capture(host)
@@ -576,8 +584,14 @@ final class MacPosterFadeTests: XCTestCase {
         }
         let heading = kind == .season ? "Bay" : "Continue Watching"
         _ = try await renderedPoint(heading, in: host)
+        if homeOffset > 0 {
+            let root = try XCTUnwrap(heroScroll(in: host))
+            root.documentView?.scroll(.init(x: 0, y: homeOffset))
+            XCTAssertEqual(root.contentView.bounds.minY, homeOffset, accuracy: 1)
+        }
         XCTAssertGreaterThan(try picture().greenComponent, 0.4)
         try click(window, at: .init(x: 480, y: 480))
+        if homeOffset > 0 { try await checkAlignment(in: host, from: homeOffset, to: 0, reduced: reduced) }
         let deadline = ContinuousClock.now + .seconds(4)
         var requested = false
         repeat {
@@ -602,6 +616,7 @@ final class MacPosterFadeTests: XCTestCase {
         let back = try XCTUnwrap(window.toolbar?.visibleItems?.first { $0.label == "Back" }?.view)
         let rect = back.convert(back.bounds, to: nil)
         try queueClick(window, at: .init(x: rect.midX, y: rect.midY))
+        if homeOffset > 0 { try await checkAlignment(in: host, from: 0, to: homeOffset, reduced: reduced) }
         let returning = ContinuousClock.now + .seconds(4)
         while window.toolbar?.visibleItems?.contains(where: { $0.label == "Back" }) == true {
             guard ContinuousClock.now < returning else { return XCTFail("Back did not return to Home") }
@@ -611,21 +626,48 @@ final class MacPosterFadeTests: XCTestCase {
         XCTAssertEqual(sidebar.columns, .detailOnly)
         XCTAssertGreaterThan(try picture().greenComponent, 0.4)
         XCTAssertFalse(session.busy)
-        guard kind == .movie else { return }
+        guard kind == .movie, homeOffset == 0 else { return }
         defer { session.cancelPreparation() }
         let heroBottom = host.bounds.height - DesktopHomeHero.height(in: host.bounds.height)
         try click(window, at: .init(x: DesktopMediaRailLayout.pageInset + 48, y: heroBottom + 58))
         XCTAssertTrue(session.busy, "The artwork must not intercept Resume")
     }
 
-    func testSharedHeroKeepsTheSameCropAtDifferentHomeAndDetailScrollPositions() async throws {
+    private func heroScroll(in host: NSView) -> NSScrollView? {
+        var hit = host.hitTest(host.convert(.init(x: 480, y: 350), from: nil))
+        while let view = hit, !(view is NSScrollView) { hit = view.superview }
+        return hit as? NSScrollView
+    }
+
+    private func checkAlignment(in host: NSView, from source: CGFloat, to destination: CGFloat, reduced: Bool) async throws {
+        let deadline = ContinuousClock.now + .seconds(4)
+        var aligned = false
+        var moving = false
+        while ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(12))
+            guard let scroll = heroScroll(in: host), abs(scroll.contentView.bounds.minY - destination) < 1,
+                  let layer = scroll.documentView?.layer, let visible = layer.presentation() else { continue }
+            let shift = visible.position.y - layer.position.y
+            if reduced {
+                XCTAssertEqual(shift, 0, accuracy: 1)
+                return
+            }
+            let progress = shift / (destination - source)
+            if abs(shift - (destination - source)) < 1 { aligned = true }
+            if aligned, (0.05...0.95).contains(progress) { moving = true }
+            if moving, abs(shift) < 1 { return }
+        }
+        XCTFail("Hero never settled from \(source) to \(destination), aligned: \(aligned), moving: \(moving)")
+    }
+
+    func testSharedHeroAndReflectionScrollPointForPointWithHomeAndDetail() async throws {
         let base = try XCTUnwrap(URL(string: "https://fixture.invalid"))
         let session = try makeSession(base)
         let library = try XCTUnwrap(session.library)
         defer { library.deactivate() }
         let movie = MediaItem(id: "coast", title: "Coast", kind: .movie).taggingSource(library.account.id)
         let bands = VStack(spacing: 0) {
-            Color.green.frame(height: 48)
+            Color.green.frame(height: 152)
             Color.blue
         }.frame(width: 800, height: 450)
         let picture = try XCTUnwrap(MacHeroPicture(ImageRenderer(content: bands).cgImage, .remote(base)))
@@ -646,9 +688,7 @@ final class MacPosterFadeTests: XCTestCase {
                 window.contentView = host
                 window.orderBack(nil)
                 host.layoutSubtreeIfNeeded()
-                var hit = host.hitTest(host.convert(.init(x: 480, y: 350), from: nil))
-                while let view = hit, !(view is NSScrollView) { hit = view.superview }
-                let scroll = try XCTUnwrap(hit as? NSScrollView)
+                let scroll = try XCTUnwrap(heroScroll(in: host))
                 let offset: CGFloat = detail ? 64 : 96
                 scroll.documentView?.scroll(.init(x: 0, y: offset))
                 await Task.yield()
@@ -657,10 +697,14 @@ final class MacPosterFadeTests: XCTestCase {
                 let scale = frame.pixelsWide / 960
                 var positions = [240]
                 if #available(macOS 26, *), detail { positions.append(80) }
+                let boundary = Int(152 * DesktopHomeHero.height(in: 640) / 450 - offset)
                 for x in positions {
-                    let pixel = try XCTUnwrap(frame.colorAt(x: x * scale, y: 24 * scale)?.usingColorSpace(.sRGB))
-                    let green = pixel.greenComponent - pixel.blueComponent
-                    XCTAssertGreaterThan(reduced ? -green : green, 0.15, "detail: \(detail), reduced: \(reduced), x: \(x)")
+                    for delta in [-3, 3] {
+                        let color = frame.colorAt(x: x * scale, y: (boundary + delta) * scale)
+                        let pixel = try XCTUnwrap(color?.usingColorSpace(.sRGB))
+                        let green = pixel.greenComponent - pixel.blueComponent
+                        XCTAssertGreaterThan(delta < 0 ? green : -green, 0.15, "detail: \(detail), reduced: \(reduced), x: \(x)")
+                    }
                 }
                 let row = try XCTUnwrap(frame.colorAt(x: 240 * scale, y: 500 * scale)?.usingColorSpace(.sRGB))
                 let below = try XCTUnwrap(frame.colorAt(x: 240 * scale, y: 600 * scale)?.usingColorSpace(.sRGB))

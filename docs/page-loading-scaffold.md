@@ -169,10 +169,11 @@ loading and reveal behavior stable:
   bitmap. A season can reuse its own backdrop; an episode opening its series
   can pass only known parent artwork, never an episode still. Wait for the
   detail request to finish before selecting a replacement so a cached
-  alternate from the Home listing cannot flash first. Anchor the picture and
-  reflection to the viewport behind the scrolling scrim and mask so different
-  scroll positions don't double the image. Reduce Motion keeps the picture
-  in the normal scroll flow and skips the transition. Blend a different
+  alternate from the Home listing cannot flash first. Scroll the artwork,
+  reflection and controls together. On push and Back, align the incoming
+  document with the visible hero during the dissolve, then ease it to its
+  native position without changing either scroll offset. Skip alignment
+  when the hero is offscreen. Reduce Motion skips the transition. Blend a different
   backdrop beneath the shared shading and reflection. Without a seed, fade
   in late artwork and its reflection together, not the controls or a warm image.
 - Reserve every asynchronously resolved action slot (trailer, versions, menu)
