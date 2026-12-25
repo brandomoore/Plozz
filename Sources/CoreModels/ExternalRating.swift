@@ -24,7 +24,7 @@ public enum RatingSource: String, Codable, Sendable, Hashable, CaseIterable {
     /// A backend's generic critic rating when the upstream source is
     /// unspecified.
     case critic
-    /// A server-selected rating service not otherwise known to this client.
+    /// A named service identified by the provider rather than a built-in source.
     case provider
 
     /// Human-readable label for the badge.
@@ -187,6 +187,22 @@ public enum RatingIcon: String, Sendable, Hashable {
     case popcorn
     /// Metacritic's circular mark.
     case metacritic
+    case metacriticUser
+    case trakt
+    case sensCritique
+    case betaSeries
+    case myAnimeList
+    case tvMaze
+    case mdbList
+    case mdbListAverage
+    case simkl
+    case whatsOn
+    case alloCineCritics
+    case alloCineUsers
+    case rogerEbert
+    case publicMetaDB
+    /// An unrecognized service needs its name alongside the generic mark.
+    case custom
     /// A provider-supplied critic aggregate whose originating service is unknown.
     case critic
 }
@@ -217,6 +233,7 @@ package struct RatingServiceSource {
     package let family: String
     package let source: RatingSource
     package let name: String
+    let icon: RatingIcon
 
     package init(_ key: String) {
         switch key {
@@ -237,30 +254,31 @@ package struct RatingServiceSource {
         case "popcorn": source = .rottenTomatoesAudience
         default: source = RatingSource(rawValue: family) ?? .provider
         }
-        name = Self.name(for: key, family: family, source: source)
-    }
-
-    private static func name(for key: String, family: String, source: RatingSource) -> String { // l10n:content — rating-service names
-        let name: String
-        switch family {
-        case "trakt": name = "Trakt"
-        case "metacriticuser": name = "Metacritic User"
-        case "senscritique": name = "SensCritique"
-        case "betaseries": name = "BetaSeries"
-        case "myanimelist": name = "MyAnimeList"
-        case "tvmaze": name = "TVmaze"
-        case "mdblist": name = "MDBList"
-        case "score_average": name = "MDBList Average"
-        case "simkl": name = "Simkl"
-        case "whatson": name = "WhatsOn"
-        case "allocine_critics": name = "AlloCine Critics"
-        case "allocine_users": name = "AlloCine Users"
-        case "rogerebert": name = "RogerEbert.com"
-        default: name = source == .provider ? key : source.displayName
+        let service: (name: String, icon: RatingIcon) = switch family { // l10n:content — rating-service names
+        case "trakt": ("Trakt", .trakt)
+        case "metacriticuser": ("Metacritic User", .metacriticUser)
+        case "senscritique": ("SensCritique", .sensCritique)
+        case "betaseries": ("BetaSeries", .betaSeries)
+        case "myanimelist": ("MyAnimeList", .myAnimeList)
+        case "tvmaze": ("TVmaze", .tvMaze)
+        case "mdblist": ("MDBList", .mdbList)
+        case "score_average": ("MDBList Average", .mdbListAverage)
+        case "simkl": ("Simkl", .simkl)
+        case "whatson": ("WhatsOn", .whatsOn)
+        case "allocine_critics": ("AlloCine Critics", .alloCineCritics)
+        case "allocine_users": ("AlloCine Users", .alloCineUsers)
+        case "rogerebert": ("RogerEbert.com", .rogerEbert)
+        case "publicmetadb.overall": ("PublicMetaDB", .publicMetaDB)
+        default: source == .provider ? (key, .custom) : (source.displayName, source.icon)
         }
-        if key.hasPrefix("whatson_") { return "\(name) (WhatsOn)" }
-        if key.hasPrefix("simkl_") { return "\(name) (Simkl)" }
-        return name
+        icon = service.icon
+        if key.hasPrefix("whatson_") {
+            name = "\(service.name) (WhatsOn)"
+        } else if key.hasPrefix("simkl_") {
+            name = "\(service.name) (Simkl)"
+        } else {
+            name = service.name
+        }
     }
 
     package var scale: RatingScale {
@@ -301,13 +319,24 @@ public struct ExternalRating: Codable, Hashable, Sendable, Identifiable {
     public var ratingCount: Int?
     /// Upstream-provided verdict, when available.
     public var verdict: RatingVerdict?
-    /// A provider's selected text mark, formatted score and ordering.
+    /// A provider's selected source, formatted score and ordering.
     public var providerDisplay: ProviderDisplay?
 
     public var id: String { providerDisplay?.sourceID ?? source.rawValue }
     public var displayName: String { providerDisplay?.name ?? source.displayName }
     public var shortLabel: String { providerDisplay?.name ?? source.shortLabel }
     public var sortRank: Int { providerDisplay?.order ?? source.sortRank }
+
+    /// Resolve aliases by service ID, never by a server's free-form display name.
+    public var icon: RatingIcon {
+        guard let providerDisplay else { return source.icon }
+        // Keep the established typed marks, including Silo's rt_critic / rt_audience.
+        if source.hasFreshness || source == .tmdb || source == .letterboxd || source == .metacritic {
+            return source.icon
+        }
+        let service = RatingServiceSource(providerDisplay.sourceID)
+        return source == .provider || source == service.source ? service.icon : .custom
+    }
 
     public init(
         source: RatingSource,
@@ -377,7 +406,10 @@ public struct ExternalRating: Codable, Hashable, Sendable, Identifiable {
     /// carry freshness (IMDb, Metacritic, user scores). The 60% cutoff matches
     /// Rotten Tomatoes' own "Fresh" threshold.
     public var freshness: RatingFreshness {
-        guard source.hasFreshness else { return .none }
+        switch icon {
+        case .tomato, .popcorn: break
+        default: return .none
+        }
         switch verdict {
         case .fresh, .hot, .positive: return .fresh
         case .rotten, .stale, .negative: return .rotten

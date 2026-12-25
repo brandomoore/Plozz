@@ -101,9 +101,7 @@ public struct FamilyGuidanceAgeBadge: View {
     }
 }
 
-/// A single source's rating: a compact branded icon (a filled star for
-/// user/community scores, the IMDb / TMDB logo chips, a tomato/popcorn for
-/// Rotten Tomatoes, or the Metacritic and MDBList logos) beside the formatted score.
+/// A single source's rating: a compact service mark beside the formatted score.
 /// The score itself is rendered in one neutral, uniform-weight style so the row
 /// reads as a single line of facts; only the icons carry brand colour.
 public struct RatingBadge: View {
@@ -175,22 +173,20 @@ public struct RatingBadge: View {
     }
 }
 
-/// The branded icon for a rating source, extracted so both the inline
-/// ``RatingBadge`` and the larger ``RatingTile`` render an identical logo (a
-/// filled star for user/community scores, the IMDb / TMDB logo chips, a
-/// tomato/popcorn for Rotten Tomatoes, or the Metacritic and MDBList logos). `size` is
-/// the shared cap height the glyph is laid out against.
+/// The shared mark for inline badges and tiles. Tiles already caption the source.
 public struct RatingSourceIcon: View {
     private let rating: ExternalRating
     private let size: CGFloat
+    private let showsProviderName: Bool
 
-    public init(rating: ExternalRating, size: CGFloat) {
+    public init(rating: ExternalRating, size: CGFloat, showsProviderName: Bool = true) {
         self.rating = rating
         self.size = size
+        self.showsProviderName = showsProviderName
     }
 
     public var body: some View {
-        RatingSourceMark(rating: rating, size: size, assets: .module) {
+        RatingSourceMark(rating: rating, size: size, assets: .module, showsProviderName: showsProviderName) {
             $0.plozzForeground(.secondary)
         }
     }
@@ -231,10 +227,8 @@ struct RatingValue: View {
     var body: some View {
         VStack(spacing: 4) {
             HStack(spacing: valueSpacing) {
-                if rating.source != .provider || rating.usesMDBListLogo || rating.providerDisplay?.order != nil {
-                    RatingSourceIcon(rating: rating, size: iconSize)
-                        .frame(height: iconRowHeight)
-                }
+                RatingSourceIcon(rating: rating, size: iconSize, showsProviderName: false)
+                    .frame(height: iconRowHeight)
                 Text(rating.displayValue)
                     .font(valueFont)
                     .plozzForeground(.primary)

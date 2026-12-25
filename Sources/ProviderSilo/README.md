@@ -444,8 +444,9 @@ These contracts were checked against native v2 revision
 ## Detail ratings
 
 Native v2 detail ratings use the server-selected `ratings` list, preserving its
-order, plain-text source marks and preformatted values (including plugin
-sources). TMDB may use its approved mark. An explicit empty list stays empty:
+order, source names and preformatted values (including plugin sources).
+Known service IDs use local icons; custom names remain visible.
+An explicit empty list stays empty:
 external rating lookups, cached ratings and duplicate-title merges must not
 restore a source the administrator excluded. Raw `rating_*` values remain
 sorting facts, not a substitute display list. Older responses without `ratings`

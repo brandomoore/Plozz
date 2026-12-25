@@ -218,8 +218,8 @@ or Emby, where this Jellyfin-specific API is unavailable. Plex and Silo retain
 their existing server-rating integrations.
 
 A nonempty valid cached set replaces ambiguous native scores and uses the shared
-provider-display contract: plain-text service names (except the existing approved
-TMDb mark), stable server order, and normalized scores with explicit scales.
+provider-display contract: local icons for known services, names for custom
+sources, stable server order, and normalized scores with explicit scales.
 Equivalent sources are deduplicated by positive vote count, keeping the first
 on ties. Existing Plozz rating visibility and spoiler controls still apply.
 No new setting is added, and the plugin's web-only presentation toggle is not

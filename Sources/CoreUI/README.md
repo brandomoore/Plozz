@@ -962,11 +962,19 @@ Density, Dynamic Type, and the minimum height follow the same shared metric.
   Width/height ceilings preserve aspect ratio and available screen space. The
   local `HeroLogoSizePreview` uses the same sizing math and shared illustrated
   scenery; adjustments do not change logo cache keys or prepare another bitmap.
-- **Rating marks** — Headers and detail tiles use `RatingSourceMark` with the
-  shared rating catalog. The [MDBList tracker icon](https://mdblist.com/static/android-chrome-512x512.png)
-  identifies the main score, not the separate MDBList Average. The circular
-  [Metacritic mark](https://www.metacritic.com/) sits beside the score so the
-  number appears only once. Both marks belong to their respective owners.
+- **Rating marks** — Headers, settings previews and detail tiles use
+  `RatingSourceMark`. `ExternalRating.icon` resolves service IDs and aliases,
+  never display names. A chart distinguishes MDBList Average from the main
+  score; a person distinguishes Metacritic and AlloCiné user scores from
+  critics. RogerEbert.com and WhatsOn use local monograms. Unknown services
+  keep their names beside a star or in the tile caption. Each score appears once.
+  The shared catalog reuses the [tracker icons](../FeatureSettings/README.md#tracker-icons)
+  and includes marks from [Metacritic](https://www.metacritic.com/),
+  [AlloCiné](https://assets.allocine.fr/apple-touch-icon/allocine.png),
+  [BetaSeries](https://www.betaseries.com/images/site/apple-touch-icon.png),
+  [SensCritique](https://www.senscritique.com/app-icons/apple-touch-icon-152x152.png)
+  and [TVmaze](https://static.tvmaze.com/images/favico/apple-touch-icon-144x144.png).
+  Marks belong to their respective owners. No artwork is fetched at runtime.
 - **Hero text size** — Home, Detail Page, and TV Showcase/Recommended scale text independently
   of artwork. `metadataTextScale` scales badge fonts, icons, borders, and spacing
   together without changing `mediaBadgeScale`'s existing compact-format styling.

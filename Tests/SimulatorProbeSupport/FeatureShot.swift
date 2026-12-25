@@ -38,6 +38,8 @@ struct FeatureShot: View {
         case "view.music-sidebar": ready(MusicAlbumProbe(style: .sidebar))
         #endif
         #if !os(macOS)
+        case "view.rating-marks":
+            ready(RatingMarksFixture())
         case "view.music-artists":
             ready(MusicArtistGridFixture())
         case "view.music-search":
@@ -150,6 +152,42 @@ struct FeatureShot: View {
             WatchlistBrowseView(
                 viewModel: home, visibility: .default, spoilerSettings: SpoilerSettings(isEnabled: true), onSelect: { _ in }
             )
+        }
+    }
+    #endif
+
+    #if !os(macOS)
+    private struct RatingMarksFixture: View {
+        private let ratings: [ExternalRating] = [
+            ("mdblist", "MDBList", 79), ("rogerebert", "RogerEbert.com", 100), ("trakt", "Trakt", 80),
+            ("score_average", "MDBList Average", 83), ("myanimelist", "MyAnimeList", 88),
+            ("metacriticuser", "Metacritic User", 81), ("simkl", "Simkl", 75), ("whatson", "WhatsOn", 79),
+            ("allocine_critics", "AlloCine Critics", 82), ("allocine_users", "AlloCine Users", 74),
+            ("betaseries", "BetaSeries", 77), ("senscritique", "SensCritique", 72), ("tvmaze", "TVmaze", 76),
+            ("publicmetadb.overall", "PublicMetaDB", 85), ("club", "Film Club", 83)
+        ].map { key, name, value in
+            ExternalRating(source: .provider, value: Double(value), scale: .outOfHundred,
+                           providerDisplay: .init(sourceID: key, name: name, value: "\(value)/100"))
+        }
+
+        var body: some View {
+            VStack(spacing: 32) {
+                RatingsBadgeRow(ratings: ratings).padding(.horizontal, 24)
+                ViewThatFits(in: .vertical) {
+                    tiles(count: 6)
+                    tiles(count: 3)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(ThemePalette.dark.backgroundBase.ignoresSafeArea())
+            .environment(\.themePalette, .dark)
+            .environment(\.colorScheme, .dark)
+        }
+
+        private func tiles(count: Int) -> some View {
+            DetailInformationSections(item: MediaItem(id: "film", title: "The Coast", kind: .movie), horizontalInset: 24)
+                .environment(\.detailInformationRatings, Array(ratings.prefix(count)))
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
     #endif

@@ -585,6 +585,10 @@ final class MacHeroBadgeTests: XCTestCase {
             .init(source: .letterboxd, value: 4, scale: .outOfFive),
             .init(source: .provider, value: 85, scale: .outOfHundred,
                   providerDisplay: .init(sourceID: "mdblist", name: "MDBList", value: "85/100")),
+            .init(source: .provider, value: 100, scale: .outOfHundred,
+                  providerDisplay: .init(sourceID: "rogerebert", name: "RogerEbert.com", value: "100/100")),
+            .init(source: .provider, value: 80, scale: .outOfHundred,
+                  providerDisplay: .init(sourceID: "trakt", name: "Trakt", value: "80/100")),
             .init(source: .imdb, value: 8.2, scale: .outOfTen)
         ]
         func render(_ ratings: [ExternalRating], spoilers: SpoilerSettings = .default) throws -> NSBitmapImageRep {
@@ -736,6 +740,39 @@ final class MacHeroBadgeTests: XCTestCase {
     }
 
     @MainActor
+    func testKnownServerRatingsUseDirectArtworkWithoutLosingTheFormattedValue() throws {
+        for (source, key) in [(RatingSource.imdb, "imdb"), (.rottenTomatoes, "rt_critic"),
+                              (.rottenTomatoesAudience, "popcorn"), (.anilist, "anilist")] {
+            let direct = ExternalRating(source: source, value: 42, scale: .percent)
+            var server = direct
+            server.providerDisplay = .init(sourceID: key, name: "Server label", value: direct.displayValue, order: 1)
+            XCTAssertEqual(try renderedScore(server), try renderedScore(direct), key)
+            if key == "popcorn" {
+                server.source = .provider
+                XCTAssertEqual(try renderedScore(server), try renderedScore(direct))
+            }
+            server.providerDisplay?.value = "8/10"
+            XCTAssertNotEqual(try renderedScore(server), try renderedScore(direct), key)
+        }
+    }
+
+    @MainActor
+    func testNamedMarksFollowServiceAliasesAndKeepCustomLabelsAndCohortsDistinct() throws {
+        func image(_ key: String, name: String = "Trakt") throws -> Data {
+            try renderedScore(.init(source: .provider, value: 80, scale: .outOfHundred,
+                                    providerDisplay: .init(sourceID: key, name: name, value: "80/100")))
+        }
+        XCTAssertEqual(try image("trakt"), try image("whatson_trakt", name: "Trakt (WhatsOn)"))
+        XCTAssertEqual(try image("simkl_mal"), try image("myanimelist", name: "MyAnimeList"))
+        XCTAssertNotEqual(try image("club"), try image("trakt"))
+        XCTAssertNotEqual(try image("club"), try image("club", name: "Festival"))
+        let services = ["trakt", "rogerebert", "myanimelist", "mdblist", "score_average", "simkl",
+                        "publicmetadb.overall", "tvmaze", "senscritique", "betaseries", "whatson",
+                        "metacritic", "metacriticuser", "allocine_critics", "allocine_users"]
+        XCTAssertEqual(try Set(services.map { try image($0) }).count, services.count)
+    }
+
+    @MainActor
     func testHeroUsesSourceIdentityForMDBListAndShowsMetascoreOnce() throws {
         var score = ExternalRating(source: .provider, value: 85, scale: .outOfHundred,
                                    providerDisplay: .init(sourceID: "mdblist", name: "MDBList", value: "85/100"))
@@ -763,28 +800,44 @@ final class MacHeroBadgeTests: XCTestCase {
     @MainActor
     func testHeroRatingArtworkInBothPalettes() throws {
         let ratings: [ExternalRating] = [
-            .init(source: .rottenTomatoes, value: 93, scale: .percent),
-            .init(source: .rottenTomatoesAudience, value: 48, scale: .percent),
-            .init(source: .imdb, value: 8.2, scale: .outOfTen),
+            .init(source: .rottenTomatoes, value: 80, scale: .percent),
+            .init(source: .rottenTomatoesAudience, value: 82, scale: .percent),
+            .init(source: .imdb, value: 7.5, scale: .outOfTen),
             .init(source: .tmdb, value: 7.7, scale: .outOfTen,
                   providerDisplay: .init(sourceID: "tmdb", name: "TMDB", value: "7.7", order: 3)),
-            .init(source: .anilist, value: 85, scale: .percent)
+            .init(source: .metacritic, value: 63, scale: .outOfHundred),
+            .init(source: .letterboxd, value: 3.7, scale: .outOfFive),
+            .init(source: .provider, value: 79, scale: .outOfHundred,
+                  providerDisplay: .init(sourceID: "mdblist", name: "MDBList", value: "79/100"))
         ]
         let other: [ExternalRating] = [
             .init(source: .rottenTomatoes, value: 39, scale: .percent),
-            .init(source: .rottenTomatoesAudience, value: 84, scale: .percent),
-            .init(source: .metacritic, value: 73, scale: .outOfHundred),
-            .init(source: .provider, value: 85, scale: .outOfHundred,
-                  providerDisplay: .init(sourceID: "mdblist", name: "MDBList", value: "85/100")),
+            .init(source: .rottenTomatoesAudience, value: 48, scale: .percent),
+            .init(source: .anilist, value: 85, scale: .percent),
             .init(source: .community, value: 8, scale: .outOfTen),
             .init(source: .critic, value: 86, scale: .percent),
             .init(source: .provider, value: 8, scale: .outOfTen,
                   providerDisplay: .init(sourceID: "club", name: "Film Club", value: "A", order: 5))
         ]
+        let named = [
+            ("myanimelist", 88), ("simkl", 76), ("publicmetadb.overall", 85), ("whatson", 79),
+            ("score_average", 83), ("metacriticuser", 81), ("allocine_critics", 82), ("allocine_users", 74),
+            ("betaseries", 77), ("senscritique", 72), ("tvmaze", 76)
+        ].map { key, value in
+            ExternalRating(source: .provider, value: Double(value), scale: .outOfHundred,
+                           providerDisplay: .init(sourceID: key, name: key, value: "\(value)/100"))
+        }
         for palette in [ThemePalette.dark, .light] {
             let fixture = VStack(alignment: .leading) {
-                MacHeroBadges(ratings: ratings, familyGuidanceAge: nil, formats: [])
+                MacHeroBadges(ratings: ratings + [
+                    .init(source: .provider, value: 100, scale: .outOfHundred,
+                          providerDisplay: .init(sourceID: "rogerebert", name: "RogerEbert.com", value: "100/100")),
+                    .init(source: .provider, value: 80, scale: .outOfHundred,
+                          providerDisplay: .init(sourceID: "trakt", name: "Trakt", value: "80/100"))
+                ], familyGuidanceAge: 8, formats: [])
                 MacHeroBadges(ratings: other, familyGuidanceAge: nil, formats: [])
+                MacHeroBadges(ratings: Array(named.prefix(6)), familyGuidanceAge: nil, formats: [])
+                MacHeroBadges(ratings: Array(named.dropFirst(6)), familyGuidanceAge: nil, formats: [])
             }
             .fixedSize()
             .padding()
@@ -805,7 +858,8 @@ final class MacHeroBadgeTests: XCTestCase {
             let variant = palette.isLight ? "OnLight" : ""
             for asset in ["RatingTomatoFresh", "RatingTomatoRotten", "RatingPopcornFresh" + variant,
                           "RatingPopcornRotten" + variant, "IMDbLogo", "TMDBPrimaryShortBlue",
-                          "MDBListLogo", "MetacriticLogo",
+                          "MDBListLogo", "MetacriticLogo", "TraktLogo", "MyAnimeListLogo", "SimklLogo",
+                          "PublicMetaDBLogo", "AlloCineLogo", "BetaSeriesLogo", "SensCritiqueLogo", "TVmazeLogo",
                           palette.isLight ? "AniListLogoOnLight" : "AniListLogoOnDark"] {
                 XCTAssertNotNil(NSImage(named: asset), asset)
             }
