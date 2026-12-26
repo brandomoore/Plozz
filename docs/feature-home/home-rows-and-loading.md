@@ -734,6 +734,9 @@ server addresses, credentials, media IDs/titles or response bodies.
   profile-synced arrangement intent. Effective credentials fence in-flight discovery
   without putting ephemeral revisions or tokens in the durable cache. A real
   refresh or opening the arranger can refresh them; there is no polling timer.
+  If the arranger recovers a server layout after Home has finished loading,
+  Home fetches the newly matched rows when visible, without a preset change
+  or relaunch. An in-flight load handles layout changes itself.
   Native content requests batch by account and library so several Plex rows
   reuse one promoted-hub response. Sharing lasts only for that refresh; it never
   leaves Next Up stale behind a cross-refresh item cache.

@@ -834,6 +834,17 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
         deferNavigationRefreshGeneration &+= 1
     }
 
+    /// The editor can discover a new layout after Home has settled, without
+    /// changing the viewer's intent. An active load already reconciles changes.
+    func refreshServerLayoutIfNeeded(for visibility: HomeLibraryVisibility) async {
+        guard !Task.isCancelled, !isRefreshing, let lastLoadedVisibility,
+              let layout = visibility.rowCustomization?.resolvedDefaults,
+              layout != lastLoadedVisibility.rowCustomization?.resolvedDefaults,
+              lastLoadedVisibility.intent == visibility.intent,
+              currentVisibility() == visibility else { return }
+        await loadIfNeeded(for: visibility)
+    }
+
     /// Loads on first appearance and re-aggregates only when the visibility
     /// snapshot actually changed since the last successful load. tvOS cancels and
     /// restarts a `.task(id:)` every time Home reappears (returning from a pushed
