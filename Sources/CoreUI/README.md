@@ -974,7 +974,10 @@ Density, Dynamic Type, and the minimum height follow the same shared metric.
   local `HeroLogoSizePreview` uses the same sizing math and shared illustrated
   scenery; adjustments do not change logo cache keys or prepare another bitmap.
 - **Rating marks** — Headers, settings previews and detail tiles use
-  `RatingSourceMark`. `ExternalRating.icon` resolves service IDs and aliases,
+  `RatingSourceMark` and `ExternalRating.displayValue`. Five- and ten-point
+  scores keep one decimal (`4.0`, `8.0`), hundred-point scores show a whole
+  number (`80`), and percentages keep the percent sign (`80%`).
+  `ExternalRating.icon` resolves service IDs and aliases,
   never display names. Inline “Avg” and “Users” labels distinguish MDBList
   Average and the Metacritic and AlloCiné user scores without covering the
   logos. Tiles use their existing captions instead. TVmaze uses a transparent

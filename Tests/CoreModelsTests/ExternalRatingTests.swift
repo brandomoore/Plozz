@@ -73,7 +73,7 @@ final class ExternalRatingTests: XCTestCase {
 
     // MARK: Display formatting
 
-    func testDisplayValueOutOfTenTrimsWholeNumbers() {
+    func testDisplayValueOutOfTenKeepsOneDecimal() {
         XCTAssertEqual(ExternalRating(source: .imdb, value: 8.0, scale: .outOfTen).displayValue, "8.0")
         XCTAssertEqual(ExternalRating(source: .imdb, value: 8.8, scale: .outOfTen).displayValue, "8.8")
     }
@@ -83,11 +83,29 @@ final class ExternalRatingTests: XCTestCase {
     }
 
     func testDisplayValueOutOfHundred() {
-        XCTAssertEqual(ExternalRating(source: .metacritic, value: 74, scale: .outOfHundred).displayValue, "74/100")
+        XCTAssertEqual(ExternalRating(source: .metacritic, value: 74, scale: .outOfHundred).displayValue, "74")
     }
 
     func testDisplayValueOutOfFive() {
-        XCTAssertEqual(ExternalRating(source: .letterboxd, value: 4.1, scale: .outOfFive).displayValue, "4.1/5")
+        XCTAssertEqual(ExternalRating(source: .letterboxd, value: 4.1, scale: .outOfFive).displayValue, "4.1")
+        XCTAssertEqual(ExternalRating(source: .letterboxd, value: 4, scale: .outOfFive).displayValue, "4.0")
+    }
+
+    func testCachedAndServerScoresMatchSettingsWithoutReinterpretingProviderText() {
+        let ids: [RatingProviderID] = [.init(.metacritic), .init(.letterboxd), .init(.imdb),
+                                       .init(.rottenTomatoes), .myAnimeList]
+        let preview = RatingAvailability.preview(ids, names: [:])
+        XCTAssertEqual(preview.map(\.displayValue), ["80", "4.0", "8.0", "80%", "80"])
+        for (rating, text) in zip(preview, ["80/100", "4/5", "8 / 10", "80%", "80/100"]) {
+            let server = ExternalRating(source: rating.source, value: 80, scale: .outOfHundred,
+                                        providerDisplay: .init(sourceID: rating.id, name: rating.displayName, value: text))
+            XCTAssertEqual(server.displayValue, rating.displayValue, text)
+        }
+        for text in ["A+", "N/A", "3/4", "7/5", "4.2"] {
+            let rating = ExternalRating(source: .provider, value: 84, scale: .outOfHundred,
+                                        providerDisplay: .init(sourceID: "club", name: "Club", value: text))
+            XCTAssertEqual(rating.displayValue, text)
+        }
     }
 
     // MARK: Iconography & freshness

@@ -88,8 +88,9 @@ public struct RatingAvailability: Sendable {
             case .letterboxd:
                 rating = .init(source: id.source, value: 4, scale: .outOfFive)
             case .provider:
+                rating = .init(source: id.source, value: 80, scale: .outOfHundred)
                 rating.providerDisplay = .init(sourceID: String(id.key.dropFirst("provider:".count)),
-                                               name: names[id] ?? id.source.displayName, value: "80/100")
+                                               name: names[id] ?? id.source.displayName, value: rating.displayValue)
             default: break
             }
             return rating

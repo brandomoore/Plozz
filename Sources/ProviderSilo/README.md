@@ -445,6 +445,8 @@ These contracts were checked against native v2 revision
 
 Native v2 detail ratings use the server-selected `ratings` list, preserving its
 order, source names and preformatted values (including plugin sources).
+The shared formatter shortens numeric scores with explicit `/5`, `/10` or
+`/100` scales without deriving the displayed score from the normalized value.
 Known service IDs use local icons; custom names remain visible.
 An explicit empty list stays empty:
 external rating lookups, cached ratings and duplicate-title merges must not

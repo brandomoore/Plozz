@@ -226,6 +226,14 @@ public enum RatingScale: String, Codable, Sendable, Hashable {
         case .outOfFive: return 5
         }
     }
+
+    fileprivate func displayValue(_ value: Double) -> String {
+        switch self {
+        case .outOfFive, .outOfTen: String(format: "%.1f", value)
+        case .outOfHundred: String(Int(value.rounded()))
+        case .percent: "\(Int(value.rounded()))%"
+        }
+    }
 }
 
 /// Shared source identities for direct ratings and server-supplied rating caches.
@@ -377,28 +385,25 @@ public struct ExternalRating: Codable, Hashable, Sendable, Identifiable {
         return min(max(value / scale.maximum, 0), 1)
     }
 
-    /// A familiar, source-appropriate display string (e.g. `8.8`, `74%`,
-    /// `74/100`, `4.1/5`).
+    /// Compact score for headers, detail tiles, settings previews and accessibility.
     public var displayValue: String {
-        if let providerDisplay { return providerDisplay.value }
-        switch scale {
-        case .outOfTen:
-            // Always one decimal so a whole score reads as "7.0", not "7".
-            return String(format: "%.1f", value)
-        case .percent:
-            return "\(Int(value.rounded()))%"
-        case .outOfHundred:
-            return "\(Int(value.rounded()))/100"
-        case .outOfFive:
-            return "\(Self.trimmed(value))/5"
+        guard let text = providerDisplay?.value else { return scale.displayValue(value) }
+        // Cached and server-formatted scores can use different units than the raw value.
+        guard let (score, maximum) = Self.fraction(text), score >= 0, score <= maximum else { return text }
+        switch maximum {
+        case 5: return RatingScale.outOfFive.displayValue(score)
+        case 10: return RatingScale.outOfTen.displayValue(score)
+        case 100: return RatingScale.outOfHundred.displayValue(score)
+        default: return text
         }
     }
 
-    private static func trimmed(_ value: Double) -> String {
-        if value.rounded() == value {
-            return String(Int(value))
-        }
-        return String(format: "%.1f", value)
+    private static func fraction(_ text: String) -> (score: Double, maximum: Double)? {
+        guard let slash = text.firstIndex(of: "/"),
+              let score = Double(text[..<slash].trimmingCharacters(in: .whitespaces)),
+              let maximum = Double(text[text.index(after: slash)...].trimmingCharacters(in: .whitespaces))
+        else { return nil }
+        return (score, maximum)
     }
 
     /// Rotten Tomatoes-style freshness for this rating: fresh at ≥ 60% (on the
@@ -434,12 +439,7 @@ public extension ExternalRating {
             return ExternalRating(source: source, value: number, scale: .percent)
         }
 
-        if let slashIndex = trimmed.firstIndex(of: "/") {
-            let numberPart = trimmed[trimmed.startIndex..<slashIndex]
-            let denomPart = trimmed[trimmed.index(after: slashIndex)...]
-            guard let number = Double(numberPart.trimmingCharacters(in: .whitespaces)),
-                  let denom = Double(denomPart.trimmingCharacters(in: .whitespaces))
-            else { return nil }
+        if let (number, denom) = fraction(trimmed) {
             let scale: RatingScale = denom >= 100 ? .outOfHundred : .outOfTen
             return ExternalRating(source: source, value: number, scale: scale)
         }
