@@ -69,8 +69,10 @@ extension PlexProvider: MediaLibraryQueryProviding {
             includeStreams: page.sort.field != .lastEpisodeDateAdded || page.filters.filter.needsFileMetadata
         )
         guard let total = response.totalSize, total >= 0 else { throw AppError.invalidResponse }
-        return MediaPage(items: (response.Metadata ?? []).map { dto in
-            var item = map(metadata: dto, libraryID: containerID)
+        let records = response.Metadata ?? []
+        let counts = try await specialCounts(for: records)
+        return MediaPage(items: records.map { dto in
+            var item = map(metadata: dto, libraryID: containerID, specials: counts)
             item.librarySortValues?.hasAtmos = dto.Media?.contains { media in
                 media.audioProfile?.localizedCaseInsensitiveContains("atmos") == true
                     || (media.Part ?? []).contains { part in

@@ -122,6 +122,10 @@ public protocol LiveChannelEngine: VideoEngine {
     var recoverableProgrammeIssue: LibraryChannelError? { get }
     var currentLibraryItem: LibraryChannelItem? { get }
     func configureLiveOutput(_ policy: LiveChannelOutputPolicy)
+    #if os(iOS)
+    /// Keep the live player running while AVKit takes over, including before will-start.
+    func setLivePresentationContinuation(_ enabled: Bool)
+    #endif
     func setWatching(_ isWatching: Bool)
     func loadChannel(_ input: LiveChannelInput) async throws
     func loadChannel(_ input: LiveChannelInput, localRewind: Bool) async throws
@@ -158,6 +162,9 @@ public extension LiveChannelEngine {
         set {}
     }
     func configureLiveOutput(_ policy: LiveChannelOutputPolicy) {}
+    #if os(iOS)
+    func setLivePresentationContinuation(_ enabled: Bool) {}
+    #endif
     func setWatching(_ isWatching: Bool) {}
     func liveScrubThumbnail(secondsIntoWindow seconds: TimeInterval, maxWidth: Int) async -> CGImage? { nil }
     func loadChannel(_ input: LiveChannelInput, localRewind: Bool) async throws {

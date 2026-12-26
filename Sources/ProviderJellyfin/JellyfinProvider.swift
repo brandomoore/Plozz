@@ -78,6 +78,7 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
     let client: JellyfinClient
     let homeDismissals: JellyfinHomeDismissals?
     let libraryRequests = JellyfinDiscoveryRequests<[MediaLibrary]>()
+    private let specials = SeriesSpecialsIndex()
     private static let catalogSearchWidth = 4
     private let catalogSearchLimit = ConcurrencyLimiter(limit: Self.catalogSearchWidth)
     let collectionLibraryCache = MediaBrowserCollectionLibraryCache()
@@ -669,7 +670,7 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
     }
 
     public func latest(limit: Int) async throws -> [MediaItem] {
-        try await client.latestItems(userID: session.userID, limit: limit).map(map(item:))
+        try await mapCards(client.latestItems(userID: session.userID, limit: limit))
     }
 
     /// The person themselves. In Jellyfin a person *is* an item, so their record
@@ -693,11 +694,11 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
     /// person came from and therefore has never seen their id.
     public func items(withPersonNamed name: String, limit: Int) async throws -> [MediaItem] {
         guard !name.isEmpty else { return [] }
-        return try await client.itemsWithPersonNamed(
+        return try await mapCards(client.itemsWithPersonNamed(
             userID: session.userID,
             name: name,
             limit: limit
-        ).map(map(item:))
+        ))
     }
 
     public func person(named name: String) async throws -> MediaPerson? {
@@ -717,11 +718,11 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
     /// GUID — the same one `map(people:)` puts on `MediaPerson` — so no external
     /// identity lookup is involved and the results are always playable.
     public func items(withPerson personID: String, limit: Int) async throws -> [MediaItem] {
-        try await client.itemsWithPerson(
+        try await mapCards(client.itemsWithPerson(
             userID: session.userID,
             personID: personID,
             limit: limit
-        ).map(map(item:))
+        ))
     }
 
     /// Library-scoped Continue Watching. Jellyfin's Resume/NextUp feeds don't
@@ -827,19 +828,17 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
         }
 
         var seen = Set<String>()
-        var result: [MediaItem] = []
-        for (libraryID, dtos) in zip(libraryIDs, perLibrary) {
-            for dto in dtos where seen.insert(dto.Id).inserted {
-                result.append(map(item: dto).taggingLibrary(libraryID))
-            }
-        }
-        return Array(result.prefix(limit))
+        let selected = zip(libraryIDs, perLibrary).flatMap { libraryID, dtos in
+            dtos.filter { seen.insert($0.Id).inserted }.map { (libraryID, $0) }
+        }.prefix(limit)
+        let cards = try await mapCards(selected.map(\.1))
+        return zip(selected, cards).map { $1.taggingLibrary($0.0) }
     }
 
     public func libraryItems(ids: [String]) async throws -> [MediaItem] {
         let items = try await client.libraryItems(userID: session.userID, ids: ids)
         try Task.checkCancellation()
-        return items.map { map(item: $0) }
+        return try await mapCards(items)
     }
 
     public func item(id: String) async throws -> MediaItem {
@@ -847,7 +846,7 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
             try await client.presentationItem(userID: session.userID, id: id)
         }
         if kind == .emby { await probeDescriptors.remember(itemID: id, sources: dto.MediaSources) }
-        var item = map(item: dto)
+        var item = try await mapCards([dto])[0]
         if let revision = filePresentationRevision(dto) {
             item.filePresentationEvidence = .catalog(revision)
             if let facts = await filePresentations.facts(for: revision) {
@@ -1104,8 +1103,7 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
             origin = .childrenRequest
         }
         var returnedEpisodes = 0
-        let children = response.compactMap { dto -> MediaItem? in
-            let child = map(item: dto)
+        let children = try await mapCards(response).compactMap { child -> MediaItem? in
             if child.kind == .episode { returnedEpisodes += 1 }
             return child.isMetadataOnlyEpisode ? nil : child
         }
@@ -1236,7 +1234,7 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
             fields: "PrimaryImageAspectRatio,ProviderIds,Genres,Tags", tag: singleTag
         )
         guard let total = response.TotalRecordCount else { throw AppError.invalidResponse }
-        return MediaPage(items: response.Items.map(map(item:)), startIndex: page.startIndex, totalCount: total)
+        return MediaPage(items: try await mapCards(response.Items), startIndex: page.startIndex, totalCount: total)
     }
 
     public func items(in containerID: String, kind: MediaItemKind, page: PageRequest) async throws -> MediaPage {
@@ -1262,7 +1260,7 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
                 filters: page.filters,
                 useServerCollections: page.usesServerCollections(for: kind)
             )
-            let items = response.Items.map(map(item:))
+            let items = try await mapCards(response.Items)
             PlozzLog.networking.info(
                 "Library browse: container=\(containerID) returned=\(items.count) total=\(response.TotalRecordCount ?? -1)"
             )
@@ -1284,7 +1282,7 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
         )
         let count = response.Items.count
         return MediaPage(
-            items: response.Items.map(map(item:)),
+            items: try await mapCards(response.Items),
             startIndex: page.startIndex,
             totalCount: response.TotalRecordCount
                 ?? (page.startIndex + count + (count == page.limit && count > 0 ? 1 : 0))
@@ -1416,7 +1414,7 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
             start: page.startIndex, limit: page.limit
         )
         return MediaPage(
-            items: response.Items.map(map(item:)),
+            items: try await mapCards(response.Items),
             startIndex: page.startIndex,
             totalCount: response.TotalRecordCount
                 ?? (page.startIndex + response.Items.count
@@ -1627,8 +1625,8 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
                 try Task.checkCancellation()
                 let page = try await client.itemsWithPerson(userID: session.userID, personID: personIDs,
                                                             limit: limit, parentID: parent, includeCredits: true)
-                for dto in page {
-                    let item = map(item: dto).taggingLibrary(parent)
+                for card in try await mapCards(page) {
+                    let item = card.taggingLibrary(parent)
                     // Person records alone don't prove membership in an enabled library.
                     guard item.people.contains(where: { records[$0.id] != nil && term.matchesPerson($0.name) }) else { continue }
                     credits.append(item)
@@ -1671,12 +1669,12 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
     }
 
     private func searchCandidates(_ query: String, parentID: String?, limit: Int) async throws -> [MediaItem] {
-        let broad = try await client.searchItems(
+        let broad = try await mapCards(client.searchItems(
             userID: session.userID,
             searchTerm: query,
             includeItemTypes: ["Movie", "Series", "Episode"],
             limit: limit, parentID: parentID
-        ).map { map(item: $0).taggingLibrary(parentID) }
+        )).map { $0.taggingLibrary(parentID) }
         guard broad.count >= limit else { return broad }
         var candidates = broad
         var seen = Set(broad.map(\.id))
@@ -1690,7 +1688,7 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
             do {
                 let extra = try await client.searchItems(userID: session.userID, searchTerm: query,
                                                         includeItemTypes: [type], limit: limit, parentID: parentID)
-                candidates += extra.filter { seen.insert($0.Id).inserted }.map { map(item: $0).taggingLibrary(parentID) }
+                candidates += try await mapCards(extra.filter { seen.insert($0.Id).inserted }).map { $0.taggingLibrary(parentID) }
             } catch {
                 guard !Task.isCancelled, !(error is CancellationError),
                       (error as? AppError)?.interruptsAccountReads != true,
@@ -2860,6 +2858,30 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
         }
     }
 
+    func mapCards(_ records: [BaseItemDto]) async throws -> [MediaItem] {
+        // Emby already omits specials from the series unplayed count.
+        guard kind == .jellyfin, SeriesSpecialsIndex.shouldLoad,
+              trackerWatchHistory?.enabled != true else { return records.map(map(item:)) }
+        let series = Set(records.compactMap { dto -> String? in
+            guard dto.Type == "Series", (dto.RecursiveItemCount ?? 0) > 1,
+                  (dto.UserData?.UnplayedItemCount ?? 0) > 0 else { return nil }
+            return dto.Id
+        })
+        guard !series.isEmpty else { return records.map(map(item:)) }
+        let counts = try await specials.counts(for: series, page: { start, limit in
+            try await client.specialSeasons(userID: session.userID, start: start, limit: limit)
+        }, read: { ids in
+            try await client.specialSeasonCounts(userID: session.userID, ids: ids)
+        })
+        return records.map { dto in
+            let item = map(item: dto)
+            guard let special = counts[dto.Id],
+                  let all = SeriesEpisodeCounts(total: dto.RecursiveItemCount, remaining: item.unwatchedEpisodeCount),
+                  let regular = all.excluding(special) else { return item }
+            return regular.applying(to: item)
+        }
+    }
+
     func map(item dto: BaseItemDto) -> MediaItem {
         let kind = Self.kind(forItemType: dto.`Type`)
         if self.kind == .emby {
@@ -3650,7 +3672,7 @@ extension JellyfinProvider: WatchlistProviding {
     /// Returns the user's favourited movies & series as the Watchlist row.
     /// Episodes are intentionally excluded so the row stays title-level.
     public func watchlist() async throws -> [MediaItem] {
-        try await client.favorites(userID: session.userID).map(map(item:))
+        try await mapCards(client.favorites(userID: session.userID))
     }
 }
 

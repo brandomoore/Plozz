@@ -27,6 +27,39 @@ final class IPTVContinuityHostedTests: XCTestCase {
         try await exercise(fragmented: false, observationSeconds: 10, localRewind: true, windowSegments: 915)
     }
 
+    #if os(iOS)
+    func testLivePiPHandoffKeepsTheNativePlayerRunningAndRestoresItsPolicy() async throws {
+        try await exercise(fragmented: false, observationSeconds: 10, localRewind: true, windowSegments: 915) { model in
+            let player = try XCTUnwrap(model.engine.nowPlayingPlayer)
+            let item = try XCTUnwrap(player.currentItem)
+            let presentation = try XCTUnwrap(model.engine as? any PictureInPicturePresentingEngine)
+            for automatic in [false, true] {
+                model.automaticPiP.readiness = { automatic ? .ready : .disabled }
+                @MainActor func startPiP() {
+                    presentation.setPictureInPictureActive(true)
+                    model.setExternalContinuation(true)
+                }
+                if !automatic { startPiP() }
+                model.handleScenePhase(.inactive)
+                XCTAssertEqual(player.audiovisualBackgroundPlaybackPolicy, .continuesIfPossible)
+                model.handleScenePhase(.background)
+                if automatic { startPiP() }
+                let position = player.currentTime().seconds
+                let deadline = ContinuousClock.now + .seconds(4)
+                while player.currentTime().seconds <= position + 0.25, ContinuousClock.now < deadline {
+                    try await Task.sleep(for: .milliseconds(25))
+                }
+                XCTAssertGreaterThan(player.currentTime().seconds, position + 0.25)
+                model.handleScenePhase(.active)
+                presentation.setPictureInPictureActive(false)
+                model.setExternalContinuation(false)
+                XCTAssertEqual(player.audiovisualBackgroundPlaybackPolicy, .automatic)
+                XCTAssertTrue(model.engine.nowPlayingPlayer?.currentItem === item)
+            }
+        }
+    }
+    #endif
+
     func testShortNativeHLSWindowRewindsWhilePlayingBeforeOneMinute() async throws {
         try await exercise(fragmented: true, observationSeconds: 12, localRewind: true, windowSegments: 8)
     }
@@ -178,7 +211,8 @@ final class IPTVContinuityHostedTests: XCTestCase {
         fragmented: Bool, fault: RollingIPTVSource.Fault = .none, observationSeconds: Int = 25,
         buffer: LivePlaybackBuffer = .automatic, localRewind: Bool = false, windowSegments: Int? = nil,
         raw: Bool = false, promotesPreview: Bool = false, checksDisplayPromotion: Bool = false,
-        renditionDelay: Duration? = nil
+        renditionDelay: Duration? = nil,
+        whilePlaying: (@MainActor (LiveChannelPlayerModel) async throws -> Void)? = nil
     ) async throws {
         let verifiesLanding = fault == .evictHistory || (raw && localRewind && fault == .none)
         let verifiesShortNativeSeek = windowSegments.map { Double($0 * 2) < 60 } ?? false
@@ -581,6 +615,7 @@ final class IPTVContinuityHostedTests: XCTestCase {
             XCTAssertEqual(engine.liveSnapshot.route, raw ? expectedRawRoute : .localHLS)
             XCTAssertNotNil(engine.liveSnapshot.seekableRange)
         }
+        try await whilePlaying?(model)
         print("IPTV_CONTINUITY fragmented=\(fragmented) fault=\(fault.rawValue)"
             + " first_frame=\(firstFrame.map { started.duration(to: $0) } ?? .zero)"
             + " observed_seconds=\(observationSeconds)"

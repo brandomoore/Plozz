@@ -426,6 +426,7 @@ package actor LibraryQuerySession {
             record.kind == .series && (episodes || (needsEpisodeDates && record.values?.lastEpisodeDateAdded == nil))
         }) {
             struct EpisodeState {
+                var special: Bool
                 var played: Bool
                 var inProgress: Bool
                 var lastPlayed: Date?
@@ -480,6 +481,7 @@ package actor LibraryQuerySession {
                         let old = episodeStates[parent]?[logical]
                         if old != nil { records[index].duplicates = true }
                         episodeStates[parent, default: [:]][logical] = EpisodeState(
+                            special: episode.seasonNumber == 0,
                             played: (old?.played ?? false) || episode.completed,
                             inProgress: (old?.inProgress ?? false) || episode.inProgress,
                             lastPlayed: [old?.lastPlayed, episode.lastPlayed].compactMap { $0 }
@@ -504,14 +506,17 @@ package actor LibraryQuerySession {
                 records[index].values?.playCount =
                     playCounts.isEmpty ? nil : playCounts.reduce(0, +)
                 if records[index].values?.episodeWatchRollup == true {
-                    let played = states.values.filter(\.played).count
-                    records[index].unwatchedEpisodeCount = states.count - played
-                    records[index].completed = played == states.count
+                    let hasRegularEpisodes = states.values.contains { !$0.special }
+                    let episodes = states.values.lazy.filter { !hasRegularEpisodes || !$0.special }
+                    let total = episodes.count
+                    let played = episodes.filter(\.played).count
+                    records[index].unwatchedEpisodeCount = total - played
+                    records[index].completed = played == total
                     records[index].progress =
-                        states.values.reduce(0) { $0 + $1.progress } / Double(states.count)
+                        episodes.reduce(0) { $0 + $1.progress } / Double(total)
                     records[index].inProgress =
                         (!records[index].completed && played > 0)
-                        || states.values.contains(where: \.inProgress)
+                        || episodes.contains(where: \.inProgress)
                     records[index].isPlayed = records[index].completed && !records[index].inProgress
                     records[index].lastPlayed =
                         ([records[index].lastPlayed]

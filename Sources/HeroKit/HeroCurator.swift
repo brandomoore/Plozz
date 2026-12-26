@@ -144,10 +144,12 @@ public struct HeroCurator: Sendable {
 
         // Fetch the async sources up front (concurrently), guarded on being
         // enabled so we never pay for a source the user turned off.
-        async let featuredItems: [MediaItem] = settings.allowsDiscovery && settings.isEnabled(.featured)
-            ? featuredProvider(discoveryLimit) : []
-        async let randomItems: [MediaItem] = settings.isEnabled(.randomFromLibrary)
-            ? randomProvider(randomLibraries, discoveryLimit) : []
+        async let featuredItems: [MediaItem] = HomeRecommendationScope.$isPreparingHero.withValue(true) {
+            settings.allowsDiscovery && settings.isEnabled(.featured) ? await featuredProvider(discoveryLimit) : []
+        }
+        async let randomItems: [MediaItem] = HomeRecommendationScope.$isPreparingHero.withValue(true) {
+            settings.isEnabled(.randomFromLibrary) ? await randomProvider(randomLibraries, discoveryLimit) : []
+        }
         async let collectionResult = Self.loadCollection(
             settings: settings, limit: discoveryLimit, provider: collectionProvider
         )
@@ -234,7 +236,9 @@ public struct HeroCurator: Sendable {
             var hasMembers = false
             for collection in HeroCollectionSelection.normalized(settings.collections) {
                 try Task.checkCancellation()
-                let page = try await provider(collection, min(limit, HeroFreshnessSnapshot.rawDiscoveryLimit))
+                let page = try await HomeRecommendationScope.$isPreparingHero.withValue(true) {
+                    try await provider(collection, min(limit, HeroFreshnessSnapshot.rawDiscoveryLimit))
+                }
                 try Task.checkCancellation()
                 hasMembers = hasMembers || page.totalCount > 0
                 buckets.append(page.items.filter { $0.kind == .movie || $0.kind == .series })
@@ -491,7 +495,9 @@ enum HeroArtworkEligibility {
             for var candidate in groups[index] {
                 guard !Task.isCancelled else { return (index, nil) }
                 var usable = await validate(heroArtworkURLs(for: candidate))
-                if !usable, let resolvedURL = await artworkProvider(candidate) {
+                if !usable, let resolvedURL = await HomeRecommendationScope.$isPreparingHero.withValue(true, operation: {
+                    await artworkProvider(candidate)
+                }) {
                     candidate.heroBackdropURL = resolvedURL
                     usable = await validate(heroArtworkURLs(for: candidate))
                 }

@@ -90,8 +90,9 @@ extension JellyfinProvider: MediaLibraryQueryProviding {
                 + (page.filters.filter.needsFileMetadata ? ",MediaSources,MediaStreams" : "")
         )
         guard let total = response.TotalRecordCount, total >= 0 else { throw AppError.invalidResponse }
-        return MediaPage(items: response.Items.map { dto in
-            var item = map(item: dto)
+        let cards = try await mapCards(response.Items)
+        return MediaPage(items: zip(response.Items, cards).map { dto, card in
+            var item = card
             if page.filters.filter.needsFileMetadata {
                 let streams = (dto.MediaStreams ?? []) + (dto.MediaSources ?? []).flatMap { $0.MediaStreams ?? [] }
                 item.librarySortValues?.hasAtmos = streams.contains { stream in

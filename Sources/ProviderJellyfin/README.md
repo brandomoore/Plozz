@@ -68,6 +68,14 @@ into name sorting. This applies to library, collection, playlist, and Home feeds
 
 ## Invariants
 
+Series badges and completion use regular episodes when present. Jellyfin's
+series totals include specials, so the authenticated provider shares a short-lived
+index of Season 0 IDs across rows and reads current viewer counts for matching
+seasons in batches of up to 50. Discovery uses `/Items` with `UserId` and
+`IndexNumber=0`; the legacy user route can ignore that filter. Emby's native
+counts already exclude specials. Specials-only shows, season cards and unknown
+or inconsistent totals retain the server's state. No episode history is rewritten.
+
 Known season/show watch actions carry their media kind through the shared watch
 capability. Jellyfin and Emby enumerate all episodes in validated, bounded pages,
 request the native container update, and independently read each episode's played

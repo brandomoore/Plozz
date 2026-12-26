@@ -148,7 +148,8 @@ for a covered page, another item's theme, or a settings preview.
 
   During appearance setup, after the viewer and libraries are confirmed,
   Home can sample leading Continue Watching and Recently Added feeds and
-  warm one preview image. This does not start Discovery, a tracker refresh,
+  warm one preview image. Setup previews and hero-only metadata reads skip
+  optional Season 0 badge lookups. This does not start Discovery, a tracker refresh,
   or a watchlist import. Changing the viewer, credentials or library selection
   invalidates the work. The authorized Home model starts loading during
   profile entry and still checks live history before offering a resume target.

@@ -331,7 +331,11 @@ in-progress episodes. Container progress uses watched / (watched + unplayed);
 missing counts stay unknown rather than becoming zero. Leaf progress uses the
 supplied position and duration, including a saved rewatch position. Existing
 Continue Watching and Home responses update position and percentage together.
-No extra requests, per-card detail hydration, or catalog scans are added.
+For a series detail with remaining episodes, one season listing checks whether
+Season 0 is included. Only a complete listing whose watched and remaining
+totals reconcile can change the series badge and completion. Specials-only
+shows keep their counts. Season browsing still fetches that listing just once;
+Home and browse do not add per-card detail requests or catalog scans.
 
 At upstream revision `dd3f7a604ade38bb537d9c6cc63d149ff3f484b5`, native catalog
 and Home cards expose completion through `user_state`, but do not expose the

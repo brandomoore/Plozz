@@ -162,17 +162,62 @@ final class PlayerAudioMenuPresentationTests: XCTestCase {
         let engine = AudioMenuLiveEngine()
         let model = LiveChannelPlayerModel(engine: engine, streamURL: URL(string: "https://fixture.invalid/live.m3u8")!)
         defer { model.stop() }
+        var transitions: [Bool] = []
+        model.onExternalContinuationChanged = { transitions.append($0) }
         await model.start()
         model.automaticPiP.readiness = { .ready }
         model.handleScenePhase(.inactive)
         XCTAssertFalse(model.continuesExternally, "Control Center must not request a window")
         XCTAssertFalse(engine.isPaused)
+        XCTAssertEqual(transitions, [true], "The guide must retain the stream before it backgrounds.")
         model.automaticPiP.readiness = { .unavailable }
         model.handleScenePhase(.background)
         XCTAssertEqual(engine.stopCount, 0)
         model.setExternalContinuation(true)
+        XCTAssertEqual(transitions, [true], "AVKit taking over must not release and reacquire the channel.")
+        XCTAssertFalse(engine.isPaused)
         model.setExternalContinuation(false)
+        XCTAssertEqual(transitions, [true, false])
         XCTAssertEqual(engine.stopCount, 1)
+    }
+
+    func testUnclaimedLivePiPReleasesTheGuideOnReturnOrDecline() async {
+        for returns in [true, false] {
+            let engine = AudioMenuLiveEngine()
+            let model = LiveChannelPlayerModel(engine: engine, streamURL: URL(string: "https://fixture.invalid/live.m3u8")!)
+            defer { model.stop() }
+            var transitions: [Bool] = []
+            model.onExternalContinuationChanged = { transitions.append($0) }
+            await model.start()
+            model.automaticPiP.readiness = { .ready }
+            model.handleScenePhase(.inactive)
+            model.handleScenePhase(.background)
+            model.handleScenePhase(returns ? .active : .background, allowAutomaticStart: false)
+            XCTAssertEqual(transitions, [true, false])
+            XCTAssertEqual(engine.stopCount, returns ? 0 : 1)
+            XCTAssertEqual(engine.isPaused, !returns)
+        }
+    }
+
+    func testLivePiPDoesNotOverridePauseDuringAutomaticHandoff() async {
+        let engine = AudioMenuLiveEngine()
+        engine.liveSnapshot.seekableRange = 0...120
+        let model = LiveChannelPlayerModel(engine: engine, streamURL: URL(string: "https://fixture.invalid/live.m3u8")!)
+        defer { model.stop() }
+        var transitions: [Bool] = []
+        model.onExternalContinuationChanged = { transitions.append($0) }
+        await model.start()
+        model.automaticPiP.readiness = { .ready }
+        model.handleScenePhase(.inactive)
+        model.togglePlayPause()
+        XCTAssertEqual(transitions, [true, false])
+        model.setExternalContinuation(true)
+        model.handleScenePhase(.background)
+        model.handleScenePhase(.active)
+        model.setExternalContinuation(false)
+        XCTAssertTrue(engine.isPaused)
+        XCTAssertFalse(model.intendsPlayback)
+        XCTAssertEqual(engine.stopCount, 0)
     }
 
     func testRadioAndOptedOutLiveVideoDoNotWaitForAutomaticPiP() async {

@@ -85,10 +85,8 @@ extension JellyfinProvider: HomeLatestSnapshotProviding, HomeLibraryRecentInvent
             guard HomeRecommendationScope.current?.isActive != false else { throw CancellationError() }
             guard latest.count <= limit else { throw AppError.invalidResponse }
             if latest.count < limit {
-                return latest.compactMap { item in
-                    guard !isWebSection || Self.isHomeVideo(item) else { return nil }
-                    return map(item: item).taggingLibrary(parent)
-                }
+                return try await mapCards(latest.filter { !isWebSection || Self.isHomeVideo($0) })
+                    .map { $0.taggingLibrary(parent) }
             }
             // A wider native prefix can regroup a lone episode into its series.
             // Keep only the terminal response, never slices from different widths.
@@ -108,7 +106,7 @@ extension JellyfinProvider: HomeLatestSnapshotProviding, HomeLibraryRecentInvent
         let items = try await client.latestItems(
             userID: session.userID, limit: startIndex + limit + 1, parentID: libraryID, videoOnly: true
         )
-        return .prefix(items.map { map(item: $0).taggingLibrary(libraryID) }, startIndex: startIndex, limit: limit)
+        return .prefix(try await mapCards(items).map { $0.taggingLibrary(libraryID) }, startIndex: startIndex, limit: limit)
     }
 
     public func homeRowPage(_ feed: HomeRowFeed, startIndex: Int, limit: Int) async throws -> HomeRowPage {
@@ -122,7 +120,7 @@ extension JellyfinProvider: HomeLatestSnapshotProviding, HomeLibraryRecentInvent
                 let latest = try await client.latestItems(
                     userID: session.userID, limit: startIndex + limit + 1, parentID: library
                 )
-                items += latest.filter { seen.insert($0.Id).inserted }.map { map(item: $0).taggingLibrary(library) }
+                items += try await mapCards(latest.filter { seen.insert($0.Id).inserted }).map { $0.taggingLibrary(library) }
             }
             return .prefix(items, startIndex: startIndex, limit: limit)
         }
@@ -248,13 +246,13 @@ extension JellyfinProvider: HomeLatestSnapshotProviding, HomeLibraryRecentInvent
             } else {
                 throw AppError.invalidResponse
             }
-            for dto in items where Self.isHomeVideo(dto) && dismissals.admits(dto) {
-                var item = map(item: dto).taggingLibrary(parent)
+            for card in try await mapCards(items.filter { Self.isHomeVideo($0) && dismissals.admits($0) }) {
+                var item = card.taggingLibrary(parent)
                 if section.kind.isWatchHistory {
                     item.isServerWatchHistoryMember = true
                     guard ContinueWatchingPolicy.admits(item) else { continue }
                 }
-                guard seen.insert(dto.Id).inserted else { continue }
+                guard seen.insert(item.id).inserted else { continue }
                 result.append(item)
             }
         }

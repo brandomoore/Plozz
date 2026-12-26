@@ -75,10 +75,12 @@ package struct HomeHeroSetup: Equatable {
             started = true
             await warm(reference)
         }
-        _ = await HomeAggregator(globalRows: rows).content(
-            from: sources, continueWatchingLimit: 4, latestLimit: 4, visibility: current,
-            onProgress: prepareFirstPreview
-        )
+        await HomeRecommendationScope.$isPreparingHero.withValue(true) {
+            _ = await HomeAggregator(globalRows: rows).content(
+                from: sources, continueWatchingLimit: 4, latestLimit: 4, visibility: current,
+                onProgress: prepareFirstPreview
+            )
+        }
     }
 }
 #endif

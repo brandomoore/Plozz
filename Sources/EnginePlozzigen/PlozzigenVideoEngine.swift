@@ -2279,6 +2279,12 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
 
     #if os(iOS)
     private var externalDisplayActive = false
+    private var livePresentationContinues = false
+
+    public func setLivePresentationContinuation(_ enabled: Bool) {
+        livePresentationContinues = enabled
+        if let player = engine.currentAVPlayer { applyDisplayPolicy(to: player) }
+    }
 
     public func setExternalDisplayActive(_ active: Bool) {
         externalDisplayActive = active
@@ -2289,7 +2295,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
     private func applyDisplayPolicy(to player: AVPlayer) {
         player.preventsDisplaySleepDuringVideoPlayback = !externalDisplayActive
         player.audiovisualBackgroundPlaybackPolicy =
-            backgroundAudioEnabled || externalDisplayActive ? .continuesIfPossible : .automatic
+            backgroundAudioEnabled || externalDisplayActive || livePresentationContinues ? .continuesIfPossible : .automatic
     }
     #endif
 
