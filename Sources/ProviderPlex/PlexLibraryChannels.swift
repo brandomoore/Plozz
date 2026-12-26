@@ -2,7 +2,7 @@ import CoreModels
 import Foundation
 
 extension PlexProvider: LibraryChannelCatalogProviding, LibraryChannelPlaybackProviding {
-    public var supportsConcurrentLibraryChannelPages: Bool { true }
+    public var libraryChannelPaging: (limit: Int, concurrency: Int) { (250, 6) }
 
     public func libraryChannelItems(
         in libraryID: String, kind: MediaItemKind, page: PageRequest
@@ -13,13 +13,23 @@ extension PlexProvider: LibraryChannelCatalogProviding, LibraryChannelPlaybackPr
         // PMS type=4 selects concrete episodes recursively, not type=2 shows.
         let result = try await client.sectionItems(
             sectionID: libraryID, type: kind == .movie ? 1 : (kind == .series ? 2 : 4),
-            start: page.startIndex, size: page.limit, sort: page.sort, includeStreams: false
+            start: page.startIndex, size: page.limit, sort: page.sort, forLibraryChannels: true
         )
         guard let total = result.totalSize,
               result.offset.map({ $0 == page.startIndex }) ?? true else { throw LibraryChannelError.invalidSnapshot }
         let items = (result.Metadata ?? []).map { dto in
-            var item = map(metadata: dto)
-            item.libraryID = libraryID
+            let itemKind = Self.kind(forItemType: dto.type)
+            let episode = itemKind == .episode
+            var item = MediaItem(
+                id: dto.ratingKey ?? "", title: dto.title ?? "Untitled", kind: itemKind,
+                parentTitle: episode ? dto.grandparentTitle ?? dto.parentTitle : dto.parentTitle,
+                seasonNumber: episode ? dto.parentIndex : nil, episodeNumber: episode ? dto.index : nil,
+                productionYear: dto.year, releaseDate: Self.releaseDate(from: dto.originallyAvailableAt),
+                officialRating: dto.contentRating, genres: dto.Genre?.compactMap(\.tag) ?? [],
+                people: people(from: dto), studios: dto.studio.flatMap { $0.isEmpty ? nil : [$0] } ?? [],
+                seriesID: episode ? dto.grandparentRatingKey : nil,
+                runtime: PlexTime.seconds(fromMilliseconds: dto.duration), libraryID: libraryID
+            )
             if let media = dto.Media?.first, let id = media.id {
                 item.selectedVersionID = String(id)
                 item.versions = [MediaVersion(
@@ -28,6 +38,8 @@ extension PlexProvider: LibraryChannelCatalogProviding, LibraryChannelPlaybackPr
                     sourceMetadata: MediaSourceMetadata(sourceRevision: media.Part?.first?.id.map(String.init))
                 )]
                 if let duration = media.duration { item.runtime = Double(duration) / 1_000 }
+            } else {
+                item.versions = Self.versions(from: dto.Media, edition: dto.editionTitle)
             }
             return item
         }

@@ -2,7 +2,11 @@ import CoreModels
 import Foundation
 
 extension JellyfinProvider: LibraryChannelCatalogProviding, LibraryChannelPlaybackProviding {
-    public var supportsConcurrentLibraryChannelPages: Bool { true }
+    public var libraryChannelPaging: (limit: Int, concurrency: Int) {
+        // Jellyfin materializes credits and file details per row. Large parallel
+        // pages can exceed the request timeout even on a local server.
+        kind == .emby ? (400, 6) : (100, 4)
+    }
 
     public func libraryChannelItems(
         in libraryID: String, kind: MediaItemKind, page: PageRequest
@@ -20,18 +24,34 @@ extension JellyfinProvider: LibraryChannelCatalogProviding, LibraryChannelPlayba
         )
         guard let total = response.TotalRecordCount else { throw LibraryChannelError.invalidSnapshot }
         let items = response.Items.map { dto in
-            var item = map(item: dto)
-            item.libraryID = libraryID
-            if let source = dto.MediaSources?.first, let sourceID = source.Id {
-                item.selectedVersionID = sourceID
-                item.versions = [MediaVersion(
-                    id: sourceID, sizeBytes: Self.fileSizeBytes(for: source),
-                    duration: source.RunTimeTicks.map { Double($0) / 10_000_000 },
-                    sourceMetadata: MediaSourceMetadata(sourceRevision: source.ETag)
-                )]
-                if let ticks = source.RunTimeTicks { item.runtime = Double(ticks) / 10_000_000 }
+            guard let source = dto.MediaSources?.first, let sourceID = source.Id else {
+                var item = map(item: dto)
+                item.libraryID = libraryID
+                return item
             }
-            return item
+            let duration = source.RunTimeTicks.map { Double($0) / 10_000_000 }
+            let itemKind = Self.kind(forItemType: dto.Type)
+            let directors = (dto.People ?? []).compactMap { person -> MediaPerson? in
+                guard person.Type?.lowercased() == "director",
+                      let id = person.Id, let name = person.Name, !name.isEmpty else { return nil }
+                return MediaPerson(id: id, name: name, kind: person.Type)
+            }
+            // Do not build artwork URLs, stream badges and cast photos for every scheduled episode.
+            return MediaItem(
+                id: dto.Id, title: dto.Name ?? "Untitled", kind: itemKind,
+                parentTitle: dto.SeriesName ?? dto.SeasonName,
+                seasonNumber: itemKind == .episode ? dto.ParentIndexNumber : nil,
+                episodeNumber: itemKind == .episode ? dto.IndexNumber : nil,
+                productionYear: dto.ProductionYear,
+                releaseDate: MediaItem.calendarDayReleaseDate(snapping: Self.parseDate(dto.PremiereDate)),
+                officialRating: dto.OfficialRating, genres: dto.Genres ?? [], people: directors,
+                studios: dto.Studios?.compactMap(\.Name).filter { !$0.isEmpty } ?? [],
+                seriesID: dto.SeriesId, runtime: duration ?? map(item: dto).runtime,
+                libraryID: libraryID, versions: [MediaVersion(
+                    id: sourceID, sizeBytes: Self.fileSizeBytes(for: source), duration: duration,
+                    sourceMetadata: MediaSourceMetadata(sourceRevision: source.ETag)
+                )], selectedVersionID: sourceID
+            )
         }
         return MediaPage(items: items, startIndex: page.startIndex, totalCount: total)
     }

@@ -2653,7 +2653,7 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryCatalogCandida
     /// split them. Person ids are namespaced by kind because Plex reuses one
     /// global person id across roles (e.g. an actor who also directed), which
     /// would otherwise collide in `Identifiable` lists.
-    private func people(from dto: PlexMetadata) -> [MediaPerson] {
+    func people(from dto: PlexMetadata) -> [MediaPerson] {
         func mapped(_ entries: [PlexRole]?, kind: String) -> [MediaPerson] {
             (entries ?? []).compactMap { entry in
                 guard let name = entry.tag, !name.isEmpty else { return nil }
@@ -3130,7 +3130,7 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryCatalogCandida
         MediaItem.calendarDayReleaseDate(from: originallyAvailableAt)
     }
 
-    private static func kind(forItemType type: String?) -> MediaItemKind {
+    static func kind(forItemType type: String?) -> MediaItemKind {
         switch type {
         case "movie": return .movie
         case "show": return .series

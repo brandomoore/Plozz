@@ -76,6 +76,90 @@ struct LibraryChannelAutomaticCatalog: Sendable {
         let year: Int?
     }
 
+    static func scan(
+        contexts: [LibraryChannelProviderContext], progress: LibraryChannelPreparationReporter,
+        checkAuthorization: @escaping @Sendable () async throws -> Void
+    ) async throws -> (Self, [LibraryChannelSourceFailure]) {
+        enum Source: Sendable {
+            case success(LibraryChannelAutomaticCatalog)
+            case failure(LibraryChannelSourceFailure)
+        }
+        let servers = contexts.map { $0.provider.session.server }
+        // Serialize aliases of one server as well as separate accounts on one origin.
+        // Unknown origins share a slot rather than getting independent request budgets.
+        let origins = servers.map { try? LiveTVScanOriginPolicy.origin($0.baseURL) }
+        return try await withThrowingTaskGroup(of: (Int, Source).self) { group in
+            var catalog = Self()
+            var failures: [LibraryChannelSourceFailure] = []
+            var remaining = Array(contexts.indices)
+            var active = Set<Int>()
+            var results: [Int: Source] = [:]
+            while !remaining.isEmpty || !active.isEmpty {
+                try await checkAuthorization()
+                while active.count < 2, let slot = remaining.firstIndex(where: { candidate in
+                    !active.contains { index in
+                        origins[index] == origins[candidate] ||
+                            (servers[index].provider == servers[candidate].provider &&
+                             servers[index].identityKey == servers[candidate].identityKey)
+                    }
+                }) {
+                    let index = remaining.remove(at: slot)
+                    let context = contexts[index]
+                    active.insert(index)
+                    group.addTask {
+                        do {
+                            let source = try await fetch(
+                                contexts: [context], reportProgress: { update in
+                                    await progress.receive(update, accountID: context.accountID)
+                                }, checkAuthorization: checkAuthorization
+                            )
+                            return (index, .success(source))
+                        } catch let error as CancellationError {
+                            throw error
+                        } catch {
+                            try await checkAuthorization()
+                            if let error = error as? LibraryChannelError {
+                                guard error == .invalidSnapshot || error == .catalogChanged else { throw error }
+                                PlozzLog.app.error("Automatic Plozz channel source rejected: \(error)")
+                            }
+                            return (index, .failure(LibraryChannelSourceFailure(
+                                accountID: context.accountID, serverName: context.provider.session.server.name, error: error)))
+                        }
+                    }
+                }
+                guard let (index, source) = try await group.next() else { throw LibraryChannelError.catalogChanged }
+                active.remove(index)
+                if case .success(let value) = source {
+                    catalog.skippedItemCount += value.skippedItemCount
+                    catalog.queriedItemCount += value.queriedItemCount
+                    guard catalog.queriedItemCount <= LibraryChannelPortableState.maximumItems else {
+                        throw LibraryChannelError.catalogTooLarge
+                    }
+                    // A fully malformed catalog still counts against the scan budget,
+                    // but is not evidence that the account's saved channels were deleted.
+                    if value.entries.isEmpty && value.invalidMetadataItemCount > 0 {
+                        results[index] = .failure(LibraryChannelSourceFailure(
+                            accountID: contexts[index].accountID, serverName: servers[index].name,
+                            error: LibraryChannelError.invalidSnapshot))
+                        continue
+                    }
+                }
+                results[index] = source
+            }
+            for index in contexts.indices {
+                switch results.removeValue(forKey: index) {
+                case .success(let source):
+                    catalog.entries += source.entries
+                    catalog.libraries += source.libraries
+                    catalog.accessibleLibraries.formUnion(source.accessibleLibraries)
+                case .failure(let failure): failures.append(failure)
+                case nil: throw LibraryChannelError.catalogChanged
+                }
+            }
+            return (catalog, failures)
+        }
+    }
+
     static func fetch(
         contexts: [LibraryChannelProviderContext],
         policy: LibraryChannelAutomaticPlanner.Policy = .init(),
@@ -101,6 +185,7 @@ struct LibraryChannelAutomaticCatalog: Sendable {
             catalog.accessibleLibraries.formUnion(libraries.filter { context.allowedLibraryIDs.contains($0.id) }.map {
                 LibraryChannelLibrary(accountID: context.accountID, libraryID: $0.id)
             })
+            var queries: [LibraryChannelPageReader.Query] = []
             for library in libraries.sorted(by: { $0.id < $1.id })
                 where context.isLibrarySource(library) && !library.isMusic {
                 guard [.movie, .series, .episode, .mixedLibrary, .folder, .unknown, .collection, .video].contains(library.kind) else {
@@ -114,133 +199,110 @@ struct LibraryChannelAutomaticCatalog: Sendable {
                 catalog.libraries.append(LibraryChannelLibraryChoice(
                     reference: reference, name: library.title, serverName: context.provider.session.server.name
                 ))
-                var parents: [String: Parent] = [:]
-                var seen = Set<String>()
                 let kinds: [MediaItemKind] = library.kind == .movie ? [.movie]
                     : (library.kind == .series || library.kind == .episode ? [.series, .episode] : [.series, .movie, .episode])
-                for kind in kinds {
-                    var page = PageRequest(limit: 250)
-                    var total: Int?
-                    var canReadAhead = context.provider.supportsConcurrentLibraryChannelPages
-                    var pending: MediaPage?
-                    repeat {
-                        try Task.checkCancellation()
-                        try await checkAuthorization()
-                        await reportProgress(.init(
-                            stage: .readingLibrary, serverName: context.provider.session.server.name,
-                            libraryName: library.title, kind: kind, scannedItemCount: queriedCount,
-                            completedItems: page.startIndex, totalItems: total))
-                        let response: MediaPage
-                        if let buffered = pending {
-                            response = buffered
-                            pending = nil
-                        } else if canReadAhead, let total, total - page.startIndex > page.limit {
-                            // Discover the total first. Read at most two pages and consume them in offset order.
-                            let next = page.next()
-                            async let following = context.provider.libraryChannelItems(in: library.id, kind: kind, page: next)
-                            response = try await context.provider.libraryChannelItems(in: library.id, kind: kind, page: page)
-                            try await checkAuthorization()
-                            if response.items.count == page.limit { pending = try await following }
-                        } else {
-                            response = try await context.provider.libraryChannelItems(in: library.id, kind: kind, page: page)
-                        }
-                        try await checkAuthorization()
-                        guard response.startIndex == page.startIndex, response.totalCount >= response.startIndex,
-                              response.items.count <= page.limit,
-                              response.items.count <= response.totalCount - response.startIndex,
-                              total.map({ $0 == response.totalCount }) ?? true,
-                              !response.items.isEmpty || page.startIndex == response.totalCount else {
-                            throw LibraryChannelError.catalogChanged
-                        }
-                        total = response.totalCount
-                        if response.items.count < page.limit { canReadAhead = false }
-                        guard response.totalCount - response.startIndex <= LibraryChannelPortableState.maximumItems - queriedCount else {
-                            throw LibraryChannelError.catalogTooLarge
-                        }
-                        guard queriedCount <= LibraryChannelPortableState.maximumItems - response.items.count else {
-                            throw LibraryChannelError.catalogTooLarge
-                        }
-                        queriedCount += response.items.count
-                        catalog.queriedItemCount = queriedCount
-                        var invalidDurations = 0
-                        var invalidMetadata = 0
-                        defer {
-                            catalog.skippedItemCount += invalidDurations + invalidMetadata
-                            catalog.invalidMetadataItemCount += invalidMetadata
-                            if invalidDurations + invalidMetadata > 0 {
-                                PlozzLog.app.info(
-                                    "Automatic Plozz channel page skipped duration=\(invalidDurations) metadata=\(invalidMetadata) kind=\(kind.rawValue) offset=\(response.startIndex)")
-                            }
-                        }
-                        for var media in response.items {
-                            try Task.checkCancellation()
-                            guard media.libraryID == library.id else {
-                                throw LibraryChannelError.invalidSnapshot
-                            }
-                            guard media.kind == kind else {
-                                invalidMetadata += 1
-                                continue
-                            }
-                            if media.productionYear == nil, let date = media.releaseDate {
-                                media.productionYear = calendar.component(.year, from: date)
-                            }
-                            if kind == .series {
-                                guard seen.insert(media.id).inserted else { throw LibraryChannelError.catalogChanged }
-                                parents[media.id] = Parent(
-                                    title: media.title,
-                                    genres: LibraryChannelAutomaticPlanner.labels(media.genres, policy: policy),
-                                    studios: LibraryChannelAutomaticPlanner.labels(media.studios, policy: policy),
-                                    rating: media.officialRating, year: media.productionYear
-                                )
-                                continue
-                            }
-                            if let parentID = media.seriesID, let parent = parents[parentID] {
-                                if media.genres.isEmpty { media.genres = parent.genres }
-                                if media.studios.isEmpty { media.studios = parent.studios }
-                                if media.officialRating?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty != false {
-                                    media.officialRating = parent.rating
-                                }
-                                if media.parentTitle == nil { media.parentTitle = parent.title }
-                                if media.productionYear == nil { media.productionYear = parent.year }
-                                // A series' director is not necessarily the episode's director.
-                            }
-                            guard let runtime = media.runtime, runtime.isFinite, (1...604_800).contains(runtime) else {
-                                invalidDurations += 1
-                                continue
-                            }
-                            let item: LibraryChannelItem
-                            do {
-                                item = try LibraryChannelItem(
-                                    item: media, library: reference, serverID: context.provider.session.server.id,
-                                    userID: context.provider.session.userID
-                                )
-                            } catch LibraryChannelError.invalidSnapshot {
-                                invalidMetadata += 1
-                                continue
-                            }
-                            guard seen.insert(media.id).inserted else { throw LibraryChannelError.catalogChanged }
-                            if kind == .movie { movieCount += 1 }
-                            else { episodeCount += 1 }
-                            guard max(movieCount, episodeCount) <= LibraryChannelSnapshot.maximumItems else {
-                                throw LibraryChannelError.catalogTooLarge
-                            }
-                            catalog.entries.append(Entry(
-                                item: item,
-                                genres: LibraryChannelAutomaticPlanner.labels(media.genres, policy: policy),
-                                studios: LibraryChannelAutomaticPlanner.labels(media.studios, policy: policy),
-                                directors: LibraryChannelAutomaticPlanner.labels(
-                                    media.people.filter { $0.kind?.lowercased() == "director" }.map(\.name), policy: policy
-                                ),
-                                year: media.productionYear
-                            ))
-                        }
-                        page.startIndex += response.items.count
-                        await reportProgress(.init(
-                            stage: .readingLibrary, serverName: context.provider.session.server.name,
-                            libraryName: library.title, kind: kind, scannedItemCount: queriedCount,
-                            completedItems: page.startIndex, totalItems: total))
-                    } while page.startIndex < (total ?? 0)
+                queries += kinds.map { .init(libraryID: library.id, kind: $0, libraryName: library.title) }
+            }
+            var parents: [String: Parent] = [:]
+            var seen = Set<String>()
+            var currentLibrary: String?
+            let reader = LibraryChannelPageReader(provider: context.provider, queries: queries)
+            try await reader.read(checkAuthorization: checkAuthorization, willRead: { query in
+                await reportProgress(.init(
+                    stage: .readingLibrary, serverName: context.provider.session.server.name,
+                    libraryName: query.libraryName, kind: query.kind, scannedItemCount: queriedCount))
+            }) { query, response in
+                let kind = query.kind
+                let reference = LibraryChannelLibrary(accountID: context.accountID, libraryID: query.libraryID)
+                if currentLibrary != query.libraryID {
+                    parents.removeAll()
+                    seen.removeAll()
+                    currentLibrary = query.libraryID
                 }
+                guard response.totalCount - response.startIndex <= LibraryChannelPortableState.maximumItems - queriedCount else {
+                    throw LibraryChannelError.catalogTooLarge
+                }
+                guard queriedCount <= LibraryChannelPortableState.maximumItems - response.items.count else {
+                    throw LibraryChannelError.catalogTooLarge
+                }
+                queriedCount += response.items.count
+                catalog.queriedItemCount = queriedCount
+                var invalidDurations = 0
+                var invalidMetadata = 0
+                defer {
+                    catalog.skippedItemCount += invalidDurations + invalidMetadata
+                    catalog.invalidMetadataItemCount += invalidMetadata
+                    if invalidDurations + invalidMetadata > 0 {
+                        PlozzLog.app.info(
+                            "Automatic Plozz channel page skipped duration=\(invalidDurations) metadata=\(invalidMetadata) kind=\(kind.rawValue) offset=\(response.startIndex)")
+                    }
+                }
+                for var media in response.items {
+                    try Task.checkCancellation()
+                    guard media.libraryID == query.libraryID else {
+                        throw LibraryChannelError.invalidSnapshot
+                    }
+                    guard media.kind == kind else {
+                        invalidMetadata += 1
+                        continue
+                    }
+                    if media.productionYear == nil, let date = media.releaseDate {
+                        media.productionYear = calendar.component(.year, from: date)
+                    }
+                    if kind == .series {
+                        guard seen.insert(media.id).inserted else { throw LibraryChannelError.catalogChanged }
+                        parents[media.id] = Parent(
+                            title: media.title,
+                            genres: LibraryChannelAutomaticPlanner.labels(media.genres, policy: policy),
+                            studios: LibraryChannelAutomaticPlanner.labels(media.studios, policy: policy),
+                            rating: media.officialRating, year: media.productionYear
+                        )
+                        continue
+                    }
+                    if let parentID = media.seriesID, let parent = parents[parentID] {
+                        if media.genres.isEmpty { media.genres = parent.genres }
+                        if media.studios.isEmpty { media.studios = parent.studios }
+                        if media.officialRating?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty != false {
+                            media.officialRating = parent.rating
+                        }
+                        if media.parentTitle == nil { media.parentTitle = parent.title }
+                        if media.productionYear == nil { media.productionYear = parent.year }
+                        // A series' director is not necessarily the episode's director.
+                    }
+                    guard let runtime = media.runtime, runtime.isFinite, (1...604_800).contains(runtime) else {
+                        invalidDurations += 1
+                        continue
+                    }
+                    let item: LibraryChannelItem
+                    do {
+                        item = try LibraryChannelItem(
+                            item: media, library: reference, serverID: context.provider.session.server.id,
+                            userID: context.provider.session.userID
+                        )
+                    } catch LibraryChannelError.invalidSnapshot {
+                        invalidMetadata += 1
+                        continue
+                    }
+                    guard seen.insert(media.id).inserted else { throw LibraryChannelError.catalogChanged }
+                    if kind == .movie { movieCount += 1 }
+                    else { episodeCount += 1 }
+                    guard max(movieCount, episodeCount) <= LibraryChannelSnapshot.maximumItems else {
+                        throw LibraryChannelError.catalogTooLarge
+                    }
+                    catalog.entries.append(Entry(
+                        item: item,
+                        genres: LibraryChannelAutomaticPlanner.labels(media.genres, policy: policy),
+                        studios: LibraryChannelAutomaticPlanner.labels(media.studios, policy: policy),
+                        directors: LibraryChannelAutomaticPlanner.labels(
+                            media.people.filter { $0.kind?.lowercased() == "director" }.map(\.name), policy: policy
+                        ),
+                        year: media.productionYear
+                    ))
+                }
+                await reportProgress(.init(
+                    stage: .readingLibrary, serverName: context.provider.session.server.name,
+                    libraryName: query.libraryName, kind: kind, scannedItemCount: queriedCount,
+                    completedItems: response.startIndex + response.items.count, totalItems: response.totalCount))
             }
         }
         return catalog

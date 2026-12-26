@@ -1818,11 +1818,28 @@ The server-wide Collections shortcut Plozz creates when Jellyfin or Emby omits
 that view is for browsing only. It is not a library source for automatic scans
 or custom channels.
 
-Automatic scans read the first page of each type to establish the total. Plex,
-Jellyfin and Emby can then read two pages at a time. Plozz processes them in
-offset order and falls back to sequential reads if a server shortens a page.
-Plex does not request stream tracks during scheduling; Jellyfin and Emby omit
-artwork. Playback still checks the selected file against current server details.
+Automatic scans can read two independent servers at once. Accounts on one
+origin and known aliases of one server take turns. Each server shares one
+request budget across its libraries and media types:
+
+| Server | Items per page | Concurrent pages |
+| --- | ---: | ---: |
+| Emby | 400 | 6 |
+| Jellyfin | 100 | 4 |
+| Plex | 250 | 6 |
+| Silo | 200 | 1 |
+
+Automatic scans and custom previews can overlap first pages, but wait for
+each query's total before requesting later offsets. Plozz processes pages in
+library, media type and offset order so episodes inherit metadata only from
+their own library's series. If a server shortens a page before the end, Plozz
+cancels speculative reads and resumes sequentially at the actual next item.
+A changed total rejects the scan rather than publishing a partial library.
+
+Plex skips stream tracks, cross-server identifiers and presentation fields
+during scheduling. Jellyfin and Emby omit artwork. Playback still checks the
+selected file against current server details. Refresh reads the catalog again;
+reopening a saved guide does not require another scan.
 
 Native Silo uses concrete file durations and its protocol-3 client-owned progress
 contract, not ordinary playback reporting or the downloads API. Owned transport

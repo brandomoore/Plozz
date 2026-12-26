@@ -12,8 +12,8 @@ private actor ChannelReads: HTTPClient {
     private var requests = 0
     private var bytes = 0
 
-    init(kind: ProviderKind) {
-        budget = kind == .silo ? 12_000 : 600
+    init(kinds: [ProviderKind]) {
+        budget = kinds.reduce(0) { $0 + ($1 == .silo ? 12_000 : $1 == .jellyfin ? 1_000 : 600) }
     }
 
     func send(_ endpoint: Endpoint, baseURL: URL) async throws -> (Data, HTTPURLResponse) {
@@ -41,25 +41,31 @@ extension LiveHomeContentTests {
     @MainActor func testPerformanceEmbyChannels() async throws { try await measureChannels(.emby) }
     @MainActor func testPerformancePlexChannels() async throws { try await measureChannels(.plex) }
     @MainActor func testPerformanceSiloChannels() async throws { try await measureChannels(.silo) }
+    @MainActor func testPerformanceMixedChannels() async throws { try await measureChannels(.emby, .plex) }
 
     @MainActor
-    private func measureChannels(_ kind: ProviderKind) async throws {
+    private func measureChannels(_ kinds: ProviderKind...) async throws {
         try PerformanceProbe.requireEnabled()
-        let reads = ChannelReads(kind: kind)
-        let media = try await provider(kind, http: reads)
-        let source = try XCTUnwrap(media as? any LibraryChannelCatalogProviding)
-        try await source.prepareLibraryChannels()
-        let libraries = try await source.libraries()
-        let context = LibraryChannelProviderContext(
-            accountID: kind == .silo ? "live-silo" : media.session.server.id,
-            authorizationID: "live", provider: source, allowedLibraryIDs: Set(libraries.map(\.id))
-        )
+        let reads = ChannelReads(kinds: kinds)
+        var contexts: [LibraryChannelProviderContext] = []
+        for kind in kinds {
+            let media = try await provider(kind, http: reads)
+            let source = try XCTUnwrap(media as? any LibraryChannelCatalogProviding)
+            try await source.prepareLibraryChannels()
+            let libraries = try await source.libraries()
+            contexts.append(LibraryChannelProviderContext(
+                accountID: kind == .silo ? "live-silo" : media.session.server.id,
+                authorizationID: "live", provider: source, allowedLibraryIDs: Set(libraries.map(\.id))
+            ))
+        }
+        let label = kinds.count == 1 ? kinds[0].rawValue : "mixed"
+        XCTAssertEqual(Set(contexts.map(\.accountID)).count, kinds.count)
         func generate() async throws -> (LibraryChannelService, [String: Int]) {
             let service = LibraryChannelService(
                 profileID: "measurement", store: LibraryChannelDefinitionStore(secureStore: InMemorySecureStore()),
                 snapshotStore: LibraryChannelSnapshotStore(databaseURL: nil)
             )
-            service.setContexts([context])
+            service.setContexts(contexts)
             try await service.load()
             let before = await reads.totals()
             let start = DispatchTime.now().uptimeNanoseconds
@@ -93,12 +99,12 @@ extension LiveHomeContentTests {
                 "scheduleUs": Int((saveStart - scheduleStart) / 1_000), "saveUs": Int((end - saveStart) / 1_000)
             ])
         }
-        let scenario = "channels-live-\(kind.rawValue)"
-        if kind == .silo {
+        let scenario = "channels-live-\(label)"
+        if kinds == [.silo] {
             // Native Silo needs one detail read per file. Do not burst six full scans at the server.
             let (service, generation) = try await generate()
             print("Silo single live generation: \(generation)")
-            try audit(service, kind, eligible: try XCTUnwrap(generation["eligible"]))
+            try audit(service, label, eligible: try XCTUnwrap(generation["eligible"]))
             let expected = service.definitions.map(\.id)
             let beforeReload = await reads.totals()
             try await PerformanceProbe.measure(self, scenario: scenario) {
@@ -126,12 +132,23 @@ extension LiveHomeContentTests {
             try checkGuide(service)
             let afterReload = await reads.totals()
             XCTAssertEqual(afterReload.requests, beforeReload.requests)
-            try audit(service, kind, eligible: try XCTUnwrap(counters["eligible"]))
+            try audit(service, label, eligible: try XCTUnwrap(counters["eligible"]))
+            let beforeRefresh = await reads.totals()
+            let start = ContinuousClock.now
+            let refreshed = try await service.refreshAutomaticChannels()
+            let elapsed = start.duration(to: .now)
+            let afterRefresh = await reads.totals()
+            XCTAssertTrue(refreshed.unavailableSources.isEmpty)
+            XCTAssertEqual(refreshed.eligibleItemCount, counters["eligible"])
+            XCTAssertEqual(service.definitions.map(\.id), expected)
+            XCTAssertEqual(Set(service.libraryChoices.map(\.reference.accountID)), Set(contexts.map(\.accountID)))
+            try checkGuide(service)
+            print("Channel refresh \(label): \(elapsed), requests=\(afterRefresh.requests - beforeRefresh.requests)")
         }
     }
 
     @MainActor
-    private func audit(_ service: LibraryChannelService, _ kind: ProviderKind, eligible: Int) throws {
+    private func audit(_ service: LibraryChannelService, _ label: String, eligible: Int) throws {
         let state = try service.portableState()
         var all = Set<String>()
         var themed = Set<String>()
@@ -176,7 +193,7 @@ extension LiveHomeContentTests {
         }
         XCTAssertEqual(all.count, eligible)
         XCTAssertTrue(themed.isSubset(of: all))
-        print("Channel audit \(kind.rawValue): eligible=\(all.count) themed=\(themed.count) maxOverlap=\(maxOverlap)% categories=\(categories)")
+        print("Channel audit \(label): eligible=\(all.count) themed=\(themed.count) maxOverlap=\(maxOverlap)% categories=\(categories)")
     }
 
     @MainActor

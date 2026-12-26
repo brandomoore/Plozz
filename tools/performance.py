@@ -308,7 +308,7 @@ SCENARIOS = {
             "counters": ["requests", "responseBytes", "scanned", "eligible", "skipped", "channels",
                          "scanUs", "groupUs", "scheduleUs", "saveUs"],
         }
-        for provider in ("jellyfin", "emby", "plex")
+        for provider in ("jellyfin", "emby", "plex", "mixed")
     },
     "channels-live-silo": {
         "suite": "network", "target": "AppRuntimeTests", "explicitOnly": True,

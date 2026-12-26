@@ -3,14 +3,14 @@ import Foundation
 /// Recursive queries are paginated at the server. Series metadata may be queried
 /// to inherit genres/ratings, but only concrete episodes and movies are scheduled.
 public protocol LibraryChannelCatalogProviding: MediaProvider {
-    /// Independent offset windows can overlap without multiplying per-item requests.
-    var supportsConcurrentLibraryChannelPages: Bool { get }
+    /// Maximum rows per page and independent reads shared by all libraries on the server.
+    var libraryChannelPaging: (limit: Int, concurrency: Int) { get }
     func prepareLibraryChannels() async throws
     func libraryChannelItems(in libraryID: String, kind: MediaItemKind, page: PageRequest) async throws -> MediaPage
 }
 
 extension LibraryChannelCatalogProviding {
-    public var supportsConcurrentLibraryChannelPages: Bool { false }
+    public var libraryChannelPaging: (limit: Int, concurrency: Int) { (250, 1) }
     public func prepareLibraryChannels() async throws {}
 }
 

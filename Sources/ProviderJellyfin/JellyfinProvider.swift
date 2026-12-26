@@ -3445,7 +3445,7 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
         )
     }
 
-    private static func kind(forItemType type: String?) -> MediaItemKind {
+    static func kind(forItemType type: String?) -> MediaItemKind {
         switch type {
         case "Movie": return .movie
         case "Series": return .series

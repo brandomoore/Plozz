@@ -816,7 +816,8 @@ public struct PlexClient: Sendable {
         filters: LibraryFilters = .all,
         genreID: String? = nil,
         includeCollections: Bool = false,
-        includeStreams: Bool = true
+        includeStreams: Bool = true,
+        forLibraryChannels: Bool = false
     ) async throws -> PlexMediaContainer {
         var query = containerQuery(start: start, size: size)
         if let type {
@@ -826,6 +827,16 @@ public struct PlexClient: Sendable {
         query.append(URLQueryItem(name: "includeCollections", value: includeCollections ? "1" : "0"))
         query += try Self.libraryFilterQuery(filters, genreID: genreID)
         let path = "/library/sections/\(sectionID)/all"
+        if forLibraryChannels {
+            // Scheduling uses server-local rating keys and the original Media/Part, not cross-server matches.
+            query.removeAll { $0.name == "includeGuids" }
+            query.append(.init(name: "excludeFields", value: "summary,art,thumb,tagline,originalTitle,grandparentArt,grandparentThumb,parentThumb"))
+            query.append(.init(name: "excludeElements", value: "Role,Writer,Country,Rating,Image,Guid,Label,Collection,UltraBlurColors"))
+            return try await decode(
+                PlexMediaContainerResponse.self,
+                Endpoint(path: path, queryItems: query, headers: headers)
+            ).MediaContainer
+        }
         if includeCollections || sort.field == .lastEpisodeDateAdded || !includeStreams {
             // Even optional Stream enrichment can silently omit collection cards
             // and reduce totalSize in HTTP 200 responses while keeping members hidden.

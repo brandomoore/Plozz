@@ -38,20 +38,42 @@ final class PlexLibraryChannelTests: XCTestCase {
     }
 
     func testEpisodeCatalogUsesTypeFourPaginatedSectionQuery() async throws {
+        let episode = """
+        {"ratingKey":"42","type":"episode","title":"Pilot","duration":63000,"grandparentTitle":"Show",
+         "grandparentRatingKey":"show","parentIndex":2,"index":3,"originallyAvailableAt":"2021-04-12",
+         "contentRating":"TV-PG","Genre":[{"tag":"Comedy"}],"Director":[{"tag":"Director"}],"studio":"Studio",
+         "Media":[{"id":1,"duration":60000,"Part":[{"id":2,"size":1234}]}]}
+        """
         let http = LibraryChannelHTTP([
-            "/library/sections/1/all": "{\"MediaContainer\":{\"size\":1,\"totalSize\":1,\"Metadata\":[\(metadata)]}}"
+            "/library/sections/1/all": "{\"MediaContainer\":{\"size\":1,\"totalSize\":1,\"Metadata\":[\(episode)]}}"
         ])
         let result = try await provider(http).libraryChannelItems(
             in: "1", kind: .episode, page: PageRequest(startIndex: 0, limit: 250)
         )
-        XCTAssertEqual(result.items.first?.kind, .episode)
-        XCTAssertEqual(result.items.first?.selectedVersionID, "1")
-        XCTAssertEqual(result.items.first?.versions.first?.sourceMetadata?.sourceRevision, "2")
+        let item = try XCTUnwrap(result.items.first)
+        XCTAssertEqual(item.kind, .episode)
+        XCTAssertEqual(item.selectedVersionID, "1")
+        XCTAssertEqual(item.versions.first?.sourceMetadata?.sourceRevision, "2")
+        XCTAssertEqual(item.versions.first?.sizeBytes, 1234)
+        XCTAssertEqual(item.runtime, 60)
+        XCTAssertEqual(item.seriesID, "show")
+        XCTAssertEqual(item.parentTitle, "Show")
+        XCTAssertEqual(item.seasonNumber, 2)
+        XCTAssertEqual(item.episodeNumber, 3)
+        XCTAssertEqual(item.releaseDate, MediaItem.calendarDayReleaseDate(from: "2021-04-12"))
+        XCTAssertEqual(item.officialRating, "TV-PG")
+        XCTAssertEqual(item.studios, ["Studio"])
+        XCTAssertEqual(item.genres, ["Comedy"])
+        XCTAssertEqual(item.people.filter { $0.kind == "Director" }.map(\.name), ["Director"])
         let requests = await http.requests
         let query = Dictionary(requests[0].queryItems.map { ($0.name, $0.value ?? "") }, uniquingKeysWith: { a, _ in a })
         XCTAssertEqual(query["type"], "4")
         XCTAssertEqual(query["X-Plex-Container-Size"], "250")
         XCTAssertNil(query["includeElements"])
+        XCTAssertNil(query["includeGuids"])
+        let excluded = Set(try XCTUnwrap(query["excludeElements"]).split(separator: ","))
+        XCTAssertTrue(excluded.contains("Role"))
+        XCTAssertTrue(excluded.isDisjoint(with: ["Director", "Genre", "Media", "Part"]))
         XCTAssertEqual(Set(requests.map(\.path)), ["/library/sections/1/all"])
     }
 

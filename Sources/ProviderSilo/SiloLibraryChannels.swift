@@ -3,6 +3,8 @@ import CoreNetworking
 import Foundation
 
 extension SiloProvider: LibraryChannelCatalogProviding, LibraryChannelPlaybackProviding {
+    public var libraryChannelPaging: (limit: Int, concurrency: Int) { (200, 1) }
+
     public func prepareLibraryChannels() async throws {
         let capability: SiloPlaybackCapabilities = try await client.request("/playback/capabilities")
         guard capability.allowed else { throw AppError.unauthorized }
@@ -24,10 +26,10 @@ extension SiloProvider: LibraryChannelCatalogProviding, LibraryChannelPlaybackPr
         let response: SiloCatalogPage = try await client.request("/catalog", query: [
             .init(name: "library_id", value: libraryID), .init(name: "type", value: kind.rawValue),
             .init(name: "seek", value: String(page.startIndex)),
-            .init(name: "limit", value: String(min(page.limit, 200))), .init(name: "sort", value: "title")
+            .init(name: "limit", value: String(min(page.limit, libraryChannelPaging.limit))), .init(name: "sort", value: "title")
         ])
         guard response.total_exact, response.total >= page.startIndex,
-              response.items.count <= min(page.limit, 200),
+              response.items.count <= min(page.limit, libraryChannelPaging.limit),
               response.items.count <= response.total - page.startIndex,
               !response.items.isEmpty || page.startIndex == response.total,
               Set(response.items.map(\.content_id)).count == response.items.count else {

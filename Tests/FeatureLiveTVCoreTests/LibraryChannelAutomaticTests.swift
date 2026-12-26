@@ -96,7 +96,7 @@ final class LibraryChannelAutomaticTests: XCTestCase {
 
     func testReadAheadConsumesOrderedPagesAndResumesAtActualShortPageBoundary() async throws {
         let items = (0..<755).map { movie("m\($0)") }
-        let provider = LibraryCatalogFixture(items: items, supportsConcurrentLibraryChannelPages: true)
+        let provider = LibraryCatalogFixture(items: items, paging: (250, 6))
         await provider.replaceLibraries([MediaLibrary(id: "library", title: "Library", kind: .movie)])
         await provider.transformPages { page in
             var result = page
@@ -110,13 +110,13 @@ final class LibraryChannelAutomaticTests: XCTestCase {
         XCTAssertEqual(catalog.entries.map(\.item.itemID), items.map(\.id))
         XCTAssertEqual(catalog.queriedItemCount, items.count)
         let offsets = await provider.pages.map(\.startIndex)
-        XCTAssertEqual(offsets.filter { $0 != 500 }, [0, 250, 425, 675])
-        XCTAssertLessThanOrEqual(offsets.count, 5)
+        XCTAssertEqual(offsets.filter { $0 != 500 && $0 != 750 }, [0, 250, 425, 675])
+        XCTAssertEqual(Set(offsets).count, offsets.count)
     }
 
     func testReadAheadRejectsChangedTotalOnBufferedPage() async throws {
         let provider = LibraryCatalogFixture(
-            items: (0..<501).map { movie("m\($0)") }, supportsConcurrentLibraryChannelPages: true)
+            items: (0..<501).map { movie("m\($0)") }, paging: (250, 6))
         await provider.transformPages { page in
             var result = page
             if page.startIndex == 500 { result.totalCount += 1 }
@@ -131,6 +131,91 @@ final class LibraryChannelAutomaticTests: XCTestCase {
         } catch {
             XCTAssertEqual(error as? LibraryChannelError, .catalogChanged)
         }
+    }
+
+    func testLibrariesShareOneReadWindowAndInheritOnlyTheirOwnSeries() async throws {
+        let libraries = ["a", "b", "c"].map { MediaLibrary(id: $0, title: $0, kind: .series) }
+        var items: [MediaItem] = []
+        for library in libraries {
+            items.append(MediaItem(id: "show", title: library.title, kind: .series,
+                                   genres: [library.id], libraryID: library.id))
+            for index in 0..<5 {
+                items.append(MediaItem(id: "e\(index)", title: "Episode", kind: .episode,
+                                       seriesID: "show", runtime: 60, libraryID: library.id))
+            }
+        }
+        let provider = LibraryCatalogFixture(items: items, paging: (2, 4))
+        await provider.replaceLibraries(libraries.reversed())
+        let gate = LibraryAutomaticGate()
+        let window = expectation(description: "Both libraries can start before the first series arrives")
+        window.expectedFulfillmentCount = 4
+        await provider.onPage { id, kind, page in
+            if id != "c", page.startIndex == 0 { window.fulfill() }
+            if id == "a", kind == .series { await gate.pause() }
+        }
+        let context = LibraryChannelProviderContext(
+            accountID: "account", authorizationID: "auth", provider: provider, allowedLibraryIDs: Set(libraries.map(\.id)))
+        let task = Task { try await LibraryChannelAutomaticCatalog.fetch(contexts: [context], checkAuthorization: {}) }
+        await fulfillment(of: [window], timeout: 3)
+        let initial = await provider.queries
+        XCTAssertEqual(initial.count, 4)
+        XCTAssertEqual(Set(initial.map(\.libraryID)), ["a", "b"])
+        await gate.resume()
+        let catalog = try await task.value
+        XCTAssertEqual(catalog.entries.map(\.item.itemID), items.filter { $0.kind == .episode }.map(\.id))
+        XCTAssertEqual(catalog.entries.map(\.item.seriesTitle), libraries.flatMap { Array(repeating: $0.title, count: 5) })
+        XCTAssertTrue(catalog.entries.allSatisfy { $0.genres == [$0.item.library.libraryID] })
+        let queries = await provider.queries
+        XCTAssertEqual(queries.count, 12)
+    }
+
+    func testCappedFirstPageResumesSeriallyAcrossEmptyAndNonemptyQueries() async throws {
+        let items = (0..<8).map { movie("m\($0)") }
+        let provider = LibraryCatalogFixture(items: items, paging: (4, 3))
+        await provider.transformPages { page in
+            var result = page
+            result.items = Array(page.items.prefix(2))
+            return result
+        }
+        let context = LibraryChannelProviderContext(
+            accountID: "account", authorizationID: "auth", provider: provider, allowedLibraryIDs: ["library"])
+        let catalog = try await LibraryChannelAutomaticCatalog.fetch(contexts: [context], checkAuthorization: {})
+        XCTAssertEqual(catalog.entries.map(\.item.itemID), items.map(\.id))
+        let pages = await provider.queries.filter { $0.kind == .movie }
+        XCTAssertEqual(pages.map(\.page.startIndex), [0, 2, 4, 6])
+    }
+
+    func testIndependentServersOverlapButAliasesAndAccountsOnOneOriginQueue() async throws {
+        let (service, first, _) = try await service(items: [movie("first")])
+        var alias = first.session
+        alias.server.baseURL = try XCTUnwrap(URL(string: "https://alias.invalid"))
+        let sameServer = LibraryCatalogFixture(items: [movie("alias")], session: alias)
+        var peer = first.session
+        peer.server.id = "peer"
+        peer.server.baseURL = try XCTUnwrap(URL(string: "https://SERVER.invalid:443/subpath"))
+        let sameOrigin = LibraryCatalogFixture(items: [movie("same-origin")], session: peer)
+        peer.server.id = "other"
+        peer.server.baseURL = try XCTUnwrap(URL(string: "https://other.invalid"))
+        let other = LibraryCatalogFixture(items: [movie("other")], session: peer)
+        let gate = LibraryAutomaticGate()
+        let started = expectation(description: "Independent servers admitted")
+        started.expectedFulfillmentCount = 2
+        await first.beforeNextPage { started.fulfill(); await gate.pause() }
+        await other.beforeNextPage { started.fulfill() }
+        let providers = [first, sameServer, sameOrigin, other]
+        service.setContexts(providers.enumerated().map { index, provider in
+            .init(accountID: "account\(index)", authorizationID: "auth", provider: provider, allowedLibraryIDs: ["library"])
+        }.reversed())
+        let task = Task { try await service.refreshAutomaticChannels(at: now) }
+        await fulfillment(of: [started], timeout: 3)
+        let aliasPages = await sameServer.pages
+        let peerPages = await sameOrigin.pages
+        XCTAssertTrue(aliasPages.isEmpty)
+        XCTAssertTrue(peerPages.isEmpty)
+        await gate.resume()
+        let summary = try await task.value
+        XCTAssertEqual(summary.eligibleItemCount, 4)
+        XCTAssertEqual(service.libraryChoices.map(\.reference.accountID), ["account0", "account1", "account2", "account3"])
     }
 
     func testServerCollectionDirectoryDoesNotInvalidateScannedLibraries() async throws {
@@ -1199,8 +1284,10 @@ private actor LibraryAutomaticGate {
     private var waiting: CheckedContinuation<Void, Never>?
     private var observer: CheckedContinuation<Void, Never>?
     private var didEnter = false
+    private var released = false
 
     func pause() async {
+        guard !released else { return }
         await withCheckedContinuation { continuation in
             waiting = continuation
             didEnter = true
@@ -1215,6 +1302,7 @@ private actor LibraryAutomaticGate {
     }
 
     func resume() {
+        released = true
         waiting?.resume()
         waiting = nil
     }
