@@ -303,8 +303,6 @@ package struct RatingSourceMark<Critic: View>: View {
                 switch icon {
                 case .metacriticUser, .alloCineUsers:
                     Text("Users", comment: "Short rating label for the audience score rather than the critics' score.")
-                case .mdbListAverage:
-                    Text("Avg", comment: "Short rating label for the unadjusted average rather than the blended score.")
                 case .custom:
                     Text(verbatim: rating.displayName)
                         .font(.system(size: size * 0.65, weight: .semibold))
@@ -346,7 +344,7 @@ package struct RatingSourceMark<Critic: View>: View {
             ratingArtwork(palette.isLight ? base + "OnLight" : base, aspect: rotten ? 1.331 : 0.754)
         case .metacritic, .metacriticUser:
             ratingArtwork("MetacriticLogo", aspect: 1)
-        case .mdbList, .mdbListAverage:
+        case .mdbList:
             ratingArtwork("MDBListLogo", aspect: 1)
         case .alloCineCritics, .alloCineUsers:
             ratingArtwork("AlloCineLogo", aspect: 1)

@@ -194,7 +194,6 @@ public enum RatingIcon: String, Sendable, Hashable {
     case myAnimeList
     case tvMaze
     case mdbList
-    case mdbListAverage
     case simkl
     case whatsOn
     case alloCineCritics
@@ -238,6 +237,9 @@ public enum RatingScale: String, Codable, Sendable, Hashable {
 
 /// Shared source identities for direct ratings and server-supplied rating caches.
 package struct RatingServiceSource {
+    // Ignore this ID before the generic provider fallback can turn it into a custom rating.
+    package static let retiredAverageID = "score_average"
+
     package let family: String
     package let source: RatingSource
     package let name: String
@@ -270,7 +272,6 @@ package struct RatingServiceSource {
         case "myanimelist": ("MyAnimeList", .myAnimeList)
         case "tvmaze": ("TVmaze", .tvMaze)
         case "mdblist": ("MDBList", .mdbList)
-        case "score_average": ("MDBList Average", .mdbListAverage)
         case "simkl": ("Simkl", .simkl)
         case "whatson": ("WhatsOn", .whatsOn)
         case "allocine_critics": ("AlloCine Critics", .alloCineCritics)

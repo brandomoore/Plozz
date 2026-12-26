@@ -44,6 +44,8 @@ final class MDBListSettingsTests: XCTestCase {
             http.stub(pathSuffix: "/user", json: #"{"username":"viewer"}"#)
             await service.refreshStatus()
             XCTAssertEqual(service.detailRatingProviders[.init(.provider, service: "trakt")], "Trakt")
+            XCTAssertEqual(service.detailRatingProviders[.init(.provider, service: "mdblist")], "MDBList")
+            XCTAssertNil(service.detailRatingProviders[.init(.provider, service: "score_average")])
             XCTAssertNil(service.detailRatingProviders[.init(.provider, service: "additional")])
             service.observedRatingProviders[.init(.provider, service: "additional")] = "Additional"
             let key = service.homeModelKey(scope: scope)

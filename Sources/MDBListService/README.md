@@ -75,9 +75,9 @@ reload. A network outage can reuse an expired page; denied or missing lists cann
 With a connected account and an unambiguous item-level TMDb ID, detail pages
 show a star for rating movies, shows and single episodes in half steps from
 1 to 10. The same control retains direct Watchlist actions for movies and shows.
-Attributed scores, MDBList's blended score and its unadjusted average (when
-different) fill gaps in the header and the Ratings section without replacing
-server scores. They follow the profile's spoiler protection and source order.
+Attributed scores and MDBList's blended score fill gaps in the header and
+the Ratings section without replacing server scores. They follow the profile's
+spoiler protection and source order.
 The header applies the **Ratings & spoilers** limit after merging sources,
 without discarding the other returned scores from the full Ratings section.
 Server-curated ratings stay authoritative. Named services share the same

@@ -184,7 +184,7 @@ struct FeatureShot: View {
     private struct RatingMarksFixture: View {
         private let ratings: [ExternalRating] = [
             ("mdblist", "MDBList", 79), ("rogerebert", "RogerEbert.com", 100), ("trakt", "Trakt", 80),
-            ("score_average", "MDBList Average", 83), ("myanimelist", "MyAnimeList", 88),
+            ("myanimelist", "MyAnimeList", 88),
             ("metacriticuser", "Metacritic User", 81), ("simkl", "Simkl", 75), ("whatson", "WhatsOn", 79),
             ("allocine_critics", "AlloCine Critics", 82), ("allocine_users", "AlloCine Users", 74),
             ("betaseries", "BetaSeries", 77), ("senscritique", "SensCritique", 72), ("tvmaze", "TVmaze", 76),

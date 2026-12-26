@@ -103,8 +103,9 @@ final class DetailPageSettingsTests: XCTestCase {
 
     func testDefaultsPreviewOnlySelectedSourcesAndKeepOtherServicesSelectable() {
         let extra = RatingProviderID(.provider, service: "trakt")
+        let average = RatingProviderID(.provider, service: "score_average")
         let sample = RatingAvailability().includingOnline([
-            extra: "Trakt", .init(.provider, service: "score_average"): "MDBList Average",
+            extra: "Trakt", average: "MDBList Average",
             .init(.provider, service: "custom"): "Server"
         ])
         var settings = DetailPageSettings.default
@@ -118,6 +119,7 @@ final class DetailPageSettingsTests: XCTestCase {
             let expected = anime ? [.init(.anilist), .myAnimeList, .init(.imdb), .init(.tmdb)] : standard
             XCTAssertEqual(ids.contains(.myAnimeList), anime)
             XCTAssertTrue(ids.contains(extra))
+            XCTAssertFalse(ids.contains(average))
             XCTAssertEqual(ids.filter { settings.isEnabled($0, for: category) }, expected)
             let header = settings.headerRatings(from: ratings, kind: category == .shows ? .episode : .movie,
                                                 isAnime: anime, hidesRatings: false)
@@ -129,6 +131,28 @@ final class DetailPageSettingsTests: XCTestCase {
         settings.headerRatingLimit = .unlimited
         XCTAssertEqual(settings.headerRatings(from: ratings, isAnime: false, hidesRatings: false)
             .map(RatingProviderID.init), standard + [extra])
+    }
+
+    func testRetiredAverageCannotReturnFromSavedScoresOrSuppressDefaultFallback() throws {
+        let average = ExternalRating(source: .provider, value: 89, scale: .outOfHundred,
+                                     providerDisplay: .init(sourceID: "score_average", name: "MDBList Average", value: "89"))
+        let score = ExternalRating(source: .provider, value: 86, scale: .outOfHundred,
+                                   providerDisplay: .init(sourceID: "mdblist", name: "MDBList", value: "86"))
+        let item = MediaItem(id: "film", title: "Film", kind: .movie, ratings: [average, score], usesProviderRatings: true)
+        let cached = try JSONDecoder().decode(MediaItem.self, from: JSONEncoder().encode(item))
+        XCTAssertTrue(cached.usesProviderRatings)
+        XCTAssertEqual(cached.ratings, [score])
+
+        var settings = DetailPageSettings.default
+        settings.setEnabled(true, provider: .init(average), for: .movies)
+        settings.setEnabled(false, provider: .init(average), for: .shows)
+        settings.setEnabled(false, provider: .init(.imdb), for: .shows)
+        settings.setProviderOrder([.init(average), .init(score), .init(.imdb)])
+        let restored = try JSONDecoder().decode(DetailPageSettings.self, from: JSONEncoder().encode(settings))
+        XCTAssertFalse(restored.hasEnabledNamedProvider(for: .movies))
+        XCTAssertFalse(restored.isEnabled(.init(.imdb), for: .shows))
+        XCTAssertEqual(restored.headerRatings(from: item.ratings, isAnime: false, hidesRatings: false), [score])
+        XCTAssertEqual(restored.orderedRatings([imdb, average, score]), [score, imdb])
     }
 
     func testLimitUsesAvailableDistinctScoresAndKeepsServerPresentationOrder() {

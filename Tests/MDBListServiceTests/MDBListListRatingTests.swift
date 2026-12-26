@@ -277,12 +277,13 @@ final class MDBListListRatingTests: XCTestCase {
         http.stub(pathSuffix: "/tmdb/movie/9", json: """
         {"ids":{"tmdb":9},"score":86,"score_average":89,"ratings":[
           {"source":"trakt","value":78},{"source":"rogerebert","value":3,"score":null},
+          {"source":" SCORE_AVERAGE ","score":89},
           {"source":"myanimelist","score":82},{"source":"new_service","score":67},
           {"source":" TRaKt ","score":89},{"source":"metacriticuser","value":null}]}
         """)
         let scores = try await client.sourceRatings(for: XCTUnwrap(MDBListTitleIdentity(item)))
-        XCTAssertEqual(scores.map(\.displayName), ["Trakt", "RogerEbert.com", "MyAnimeList", "new_service", "MDBList", "MDBList Average"])
-        XCTAssertEqual(scores.map(\.displayValue), ["78", "75", "82", "67", "86", "89"])
+        XCTAssertEqual(scores.map(\.displayName), ["Trakt", "RogerEbert.com", "MyAnimeList", "new_service", "MDBList"])
+        XCTAssertEqual(scores.map(\.displayValue), ["78", "75", "82", "67", "86"])
         var settings = DetailPageSettings()
         settings.setEnabled(false, provider: .init(scores[0]), for: .movies)
         settings.setProviderOrder([.init(scores[3]), .init(.imdb), .init(scores[2])])
@@ -290,7 +291,16 @@ final class MDBListListRatingTests: XCTestCase {
         let existing = ExternalRating(source: .imdb, value: 8, scale: .outOfTen)
         XCTAssertTrue(visibility.visibleScores(scores).isEmpty)
         let full = visibility.informationScores(scores, existing: [existing])
-        XCTAssertEqual(full?.map(\.id), ["new_service", "imdb", "myanimelist", "mdblist", "rogerebert", "score_average", "trakt"])
+        XCTAssertEqual(full?.map(\.id), ["new_service", "imdb", "myanimelist", "mdblist", "rogerebert", "trakt"])
+    }
+
+    func testAverageAloneIsNotSubstitutedForTheMDBListScore() async throws {
+        let http = RecordingHTTPClient()
+        let client = MDBListClient(http: http, accessToken: "fixture")
+        let item = MediaItem(id: "film", title: "Film", kind: .movie, providerIDs: ["TMDb": "9"])
+        http.stub(pathSuffix: "/tmdb/movie/9", json: #"{"id":9,"score_average":89}"#)
+        let scores = try await client.sourceRatings(for: XCTUnwrap(MDBListTitleIdentity(item)))
+        XCTAssertTrue(scores.isEmpty)
     }
 
     func testMediaInfoUsesNestedTMDbIDAndNormalizesProviderScores() async throws {

@@ -656,6 +656,7 @@ public final class SiloProvider: MediaProvider, CapabilityReporting, MediaSortFi
     private func displayRatings(_ ratings: [SiloRating]) -> [ExternalRating] {
         var seen = Set<String>()
         return ratings.enumerated().compactMap { order, rating in
+            guard rating.source != RatingServiceSource.retiredAverageID else { return nil }
             guard rating.score.isFinite, (0...100).contains(rating.score),
                   !rating.source.isEmpty, !rating.name.isEmpty, !rating.display.isEmpty,
                   seen.insert(rating.source).inserted else {

@@ -132,10 +132,6 @@ public extension MDBListClient {
         )
         var ratings = (response.ratings ?? []).compactMap(\.external)
         if let score = MDBListRating.blend(response.score) { ratings.append(score) }
-        if response.score_average != response.score,
-           let average = MDBListRating(source: "score_average", value: nil, score: response.score_average, votes: nil).external {
-            ratings.append(average)
-        }
         var seen = Set<RatingProviderID>()
         return ratings.filter { seen.insert(RatingProviderID($0)).inserted }
     }
@@ -224,7 +220,7 @@ struct MDBListMediaInfo: Decodable, Sendable {
 struct MDBListRating: Decodable, Sendable {
     static let services = [
         "imdb", "tmdb", "tomatoes", "popcorn", "metacritic", "letterboxd", "trakt",
-        "mdblist", "score_average", "rogerebert", "myanimelist"
+        "mdblist", "rogerebert", "myanimelist"
     ]
 
     static func provider(_ key: String) -> RatingProviderID {
@@ -243,7 +239,7 @@ struct MDBListRating: Decodable, Sendable {
 
     var external: ExternalRating? {
         let key = source.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard !key.isEmpty, key.count <= 64 else { return nil }
+        guard !key.isEmpty, key.count <= 64, key != RatingServiceSource.retiredAverageID else { return nil }
         let service = RatingServiceSource(key)
         let scale = service.scale
         // Media Info and the Jellyfin plugin use different native units.
@@ -254,7 +250,7 @@ struct MDBListRating: Decodable, Sendable {
             let maximum: Double
             switch service.family {
             case "imdb", "letterboxd", "myanimelist", "metacriticuser", "tvmaze", "senscritique", "betaseries": maximum = 10
-            case "tmdb", "tomatoes", "popcorn", "trakt", "metacritic", "anilist", "mdblist", "score_average", "simkl": maximum = 100
+            case "tmdb", "tomatoes", "popcorn", "trakt", "metacritic", "anilist", "mdblist", "simkl": maximum = 100
             case "rogerebert": maximum = 4
             case "allocine_critics", "allocine_users": maximum = 5
             default: return nil

@@ -559,6 +559,7 @@ final class SiloProviderTests: XCTestCase {
        "rating_rt_critic":99,"rating_imdb":7.35,
        "ratings":[
         {"source":"imdb","name":"IMDb","score":73.5,"display":"7.4"},
+        {"source":"score_average","name":"MDBList Average","score":89,"display":"89"},
         {"source":"tmdb","name":"TMDB","score":81,"display":"8.1"},
         {"source":"kinopoisk","name":"Kinopoisk","score":85,"display":"8.5"}]}
       """

@@ -45,6 +45,7 @@ final class JellyfinServerRatingsTests: XCTestCase {
         {"source":"imdb","value":8.7,"score":87,"votes":1234},
         {"source":"tomatoes","value":94,"score":94},
         {"source":"popcorn","value":88,"score":88},
+        {"source":"score_average","score":91},
         {"source":"letterboxd","value":4.1,"score":82},
         {"source":"tmdb","value":87,"score":87},
         {"source":"custom_service","value":9,"score":90}
@@ -131,6 +132,7 @@ final class JellyfinServerRatingsTests: XCTestCase {
         for json in [
             #"{"hasCache":false}"#,
             response(""),
+            response(#"{"source":"score_average","score":89}"#),
             response(#"{"source":"imdb","score":101}"#)
         ] {
             let http = StubHTTPClient()

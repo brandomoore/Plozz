@@ -978,9 +978,9 @@ Density, Dynamic Type, and the minimum height follow the same shared metric.
   scores keep one decimal (`4.0`, `8.0`), hundred-point scores show a whole
   number (`80`), and percentages keep the percent sign (`80%`).
   `ExternalRating.icon` resolves service IDs and aliases,
-  never display names. Inline “Avg” and “Users” labels distinguish MDBList
-  Average and the Metacritic and AlloCiné user scores without covering the
-  logos. Tiles use their existing captions instead. TVmaze uses a transparent
+  never display names. The inline “Users” label distinguishes the Metacritic
+  and AlloCiné user scores from critics' scores without covering the logos.
+  Tiles use their existing captions instead. TVmaze uses a transparent
   mark with a light frame on dark surfaces and a dark frame on light surfaces.
   RogerEbert.com and WhatsOn use local monograms. Unknown services
   keep their names beside a star or in the tile caption. Each score appears once.

@@ -590,8 +590,6 @@ final class MacHeroBadgeTests: XCTestCase {
                   providerDisplay: .init(sourceID: "rogerebert", name: "RogerEbert.com", value: "100/100")),
             .init(source: .provider, value: 80, scale: .outOfHundred,
                   providerDisplay: .init(sourceID: "trakt", name: "Trakt", value: "80/100")),
-            .init(source: .provider, value: 83, scale: .outOfHundred,
-                  providerDisplay: .init(sourceID: "score_average", name: "MDBList Average", value: "83/100")),
             .init(source: .provider, value: 81, scale: .outOfHundred,
                   providerDisplay: .init(sourceID: "metacriticuser", name: "Metacritic User", value: "81/100")),
             .init(source: .provider, value: 76, scale: .outOfHundred,
@@ -613,13 +611,13 @@ final class MacHeroBadgeTests: XCTestCase {
         let empty = try render([])
         XCTAssertGreaterThan(shown.pixelsHigh, empty.pixelsHigh)
         XCTAssertEqual(try render(scores, spoilers: .init(hideRatingsUntilWatched: true)).pixelsHigh, empty.pixelsHigh)
-        var average = try XCTUnwrap(scores.first { $0.icon == .mdbListAverage })
-        let captioned = try render([average])
-        average.providerDisplay?.sourceID = "mdblist"
-        let plain = try render([average])
+        var userScore = try XCTUnwrap(scores.first { $0.icon == .metacriticUser })
+        let captioned = try render([userScore])
+        userScore.providerDisplay?.sourceID = "metacritic"
+        let plain = try render([userScore])
         XCTAssertEqual(plain.size, captioned.size)
         XCTAssertLessThan(try ink(plain).symmetricDifference(ink(captioned)).count, 20,
-                          "The caption already identifies the average; the tile should show the plain logo.")
+                          "The caption already identifies the user score; the tile should show the plain logo.")
         let shot = XCTAttachment(data: try XCTUnwrap(shown.representation(using: .png, properties: [:])),
                                  uniformTypeIdentifier: "public.png")
         shot.name = "Connected ratings"
@@ -780,7 +778,7 @@ final class MacHeroBadgeTests: XCTestCase {
         XCTAssertEqual(try image("simkl_mal"), try image("myanimelist", name: "MyAnimeList"))
         XCTAssertNotEqual(try image("club"), try image("trakt"))
         XCTAssertNotEqual(try image("club"), try image("club", name: "Festival"))
-        let services = ["trakt", "rogerebert", "myanimelist", "mdblist", "score_average", "simkl",
+        let services = ["trakt", "rogerebert", "myanimelist", "mdblist", "simkl",
                         "publicmetadb.overall", "tvmaze", "senscritique", "betaseries", "whatson",
                         "metacritic", "metacriticuser", "allocine_critics", "allocine_users"]
         XCTAssertEqual(try Set(services.map { try image($0) }).count, services.count)
@@ -794,8 +792,7 @@ final class MacHeroBadgeTests: XCTestCase {
             let badges = MacHeroBadges(ratings: [rating], familyGuidanceAge: nil, formats: [])
             return try XCTUnwrap(ImageRenderer(content: badges.fixedSize()).nsImage).size.width
         }
-        for (primary, alternate) in [("mdblist", "score_average"), ("metacritic", "metacriticuser"),
-                                     ("allocine_critics", "allocine_users")] {
+        for (primary, alternate) in [("metacritic", "metacriticuser"), ("allocine_critics", "allocine_users")] {
             XCTAssertGreaterThan(try width(alternate), try width(primary), alternate)
         }
     }
@@ -828,9 +825,8 @@ final class MacHeroBadgeTests: XCTestCase {
         let branded = try renderedScore(score)
         score.providerDisplay?.sourceID = "club"
         XCTAssertNotEqual(try renderedScore(score), branded)
-        score.providerDisplay?.sourceID = "score_average"
-        score.providerDisplay?.name = "MDBList Average"
-        XCTAssertNotEqual(try renderedScore(score), branded)
+        score.providerDisplay?.sourceID = "score"
+        XCTAssertEqual(try renderedScore(score), branded)
 
         var meta = ExternalRating(source: .metacritic, value: 81, scale: .outOfHundred)
         let direct = try renderedScore(meta)
@@ -870,7 +866,7 @@ final class MacHeroBadgeTests: XCTestCase {
         ]
         let named = [
             ("myanimelist", 88), ("simkl", 76), ("publicmetadb.overall", 85), ("whatson", 79),
-            ("score_average", 83), ("metacriticuser", 81), ("allocine_critics", 82), ("allocine_users", 74),
+            ("metacriticuser", 81), ("allocine_critics", 82), ("allocine_users", 74),
             ("betaseries", 77), ("senscritique", 72), ("tvmaze", 76)
         ].map { key, value in
             ExternalRating(source: .provider, value: Double(value), scale: .outOfHundred,

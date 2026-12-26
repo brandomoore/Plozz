@@ -36,6 +36,7 @@ public struct DetailPageSettings: Codable, Equatable, Sendable {
     public var ratingSourceOrder: [RatingSource]
     public var enabledRatingSources: Set<RatingSource>
 
+    private static let retiredAverage = RatingProviderID(.provider, service: RatingServiceSource.retiredAverageID)
     private static let previousRatingOrder: [RatingSource] = [
         .rottenTomatoesAudience, .rottenTomatoes, .imdb, .anilist, .tmdb,
         .metacritic, .letterboxd, .community, .critic, .provider
@@ -102,7 +103,12 @@ public struct DetailPageSettings: Codable, Equatable, Sendable {
                        legacy: !values.contains(.headerRatingLimit))
     }
 
-    fileprivate mutating func restoreChoices(_ stored: [String: [String: Bool]], legacy: Bool) {
+    fileprivate mutating func restoreChoices(_ saved: [String: [String: Bool]], legacy: Bool) {
+        providerOrder.removeAll { $0 == Self.retiredAverage.key }
+        let stored = saved.compactMapValues { choices in
+            guard choices[Self.retiredAverage.key] != nil else { return choices }
+            return choices.count == 1 ? nil : choices.filter { $0.key != Self.retiredAverage.key }
+        }
         // Earlier builds saved the baseline even when only an unrelated setting changed.
         let wasCurated = enabledRatingSources == Self.default.enabledRatingSources.subtracting([.metacritic])
         if legacy && (enabledRatingSources == Set(RatingSource.allCases) || wasCurated) {
@@ -160,7 +166,7 @@ public struct DetailPageSettings: Codable, Equatable, Sendable {
             let key = id == .myAnimeList ? id.key : id.source.rawValue
             return providerOrder.firstIndex(of: id.key) ?? (providerOrder.count + (defaults.firstIndex(of: key) ?? defaults.count))
         }
-        return providers.sorted { (rank($0), $0.key) < (rank($1), $1.key) }
+        return providers.filter { $0 != Self.retiredAverage }.sorted { (rank($0), $0.key) < (rank($1), $1.key) }
     }
 
     public mutating func setProviderOrder(_ providers: [RatingProviderID]) {
