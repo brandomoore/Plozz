@@ -62,6 +62,31 @@ struct SiloItem: Decodable, Sendable {
     let preview: SiloMarker?
 }
 
+/// Scheduling needs file identity and credits, not artwork, playback state or cast biographies.
+struct SiloChannelDetail: Decodable, Sendable {
+    struct Credit: Decodable, Sendable {
+        let name: String?
+        let job: String?
+        let person_id: String?
+    }
+
+    let content_id: String
+    let type: String?
+    let title: String
+    let series_id: String?
+    let series_title: String?
+    let season_number: Int?
+    let episode_number: Int?
+    let year: Int?
+    let air_date: String?
+    let release_date: String?
+    let content_rating: String?
+    let genres: [String]?
+    let studios: [String]?
+    let crew: [Credit]?
+    let versions: [SiloFileVersion]?
+}
+
 struct SiloTrailerDetail: Decodable, Sendable {
     struct Extra: Decodable, Sendable {
         let content_id: String?

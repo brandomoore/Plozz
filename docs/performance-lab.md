@@ -2307,6 +2307,46 @@ per-sample maximum main-actor wake-up gaps were 3.5–5.0 ms; those are simulato
 scheduling observations, not frame measurements. Results do not cover every server
 version, network condition, provider, or larger library.
 
+#### Live automatic channel generation
+
+Explicitly select `channels-live-emby`, `channels-live-jellyfin`,
+`channels-live-plex` or `channels-live-silo` with the
+[read-only Home broker](testing-policy.md#live-watch-state-verification).
+Use only accounts authorized for complete library scans. The first three
+scenarios run one warmup and five measured generations with new local stores,
+reusing the authenticated provider. Counters separate catalog reads, grouping,
+schedule preparation and publication in microseconds. Setup and a final
+six-hour guide and membership audit are outside the timer. Reloading the
+saved lineup must preserve channel IDs without server reads. The audit reports
+aggregate coverage, category counts and maximum pairwise overlap (intersection
+divided by union), never media titles or channel names.
+
+Silo needs per-item file details. To limit server load, it generates **once**,
+logs those counters separately, then measures local snapshot reload and
+six-hour guide projection. Its five samples are **not** generation timings.
+The read budgets are 12,000 requests for Silo and 600 for each other scenario,
+including setup and warmup. Exceeding a budget fails the run, not a partial pass.
+
+On the same iOS simulator, comparing the common scenarios in baseline
+`bd77db7395d6438cb658c0ed9df78bcc` and `4b354da74f024978b17d8b243b6a348a`:
+
+| Provider | Generation before / after | CPU before / after | Response MB before / after | Eligible items before / after | Channels |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Emby | 18.85 / 10.79 s | 3.19 / 2.72 s | 114.2 / 109.0 | 11,129 / 11,129 | 21 |
+| Plex | 73.87 / 9.13 s | 3.10 / 2.27 s | 69.8 / 30.1 | 11,166 / 11,171 | 26 |
+
+These are five-sample medians, not cold-server or hardware guarantees. Reading
+two offset pages at once trades some buffering for less network wait. Median
+process resident memory rose by 8.5 MB on Emby and fell by 5.3 MB on Plex.
+The extra page is a child task, cancelled on early exit. No paired Jellyfin
+measurement was taken. Silo's single generations took 115.3 and 122.3 seconds
+respectively for 10,446 eligible items and 26 channels. Pacing protects against
+rate-limit failures seen with unpaced reads, not a speedup: the final scan
+still required 10,645 requests. Its median local reload and projection took
+222 ms. All three final lineups covered every eligible item, with no duplicate
+names or identical lineups. Maximum pairwise overlap was 52% on Emby, 40% on
+Plex and 54% on Silo.
+
 #### Live server row filters
 
 The opt-in workload uses the [read-only Home broker](testing-policy.md#live-watch-state-verification).

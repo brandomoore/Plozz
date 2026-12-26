@@ -82,6 +82,9 @@ final class JellyfinLibraryChannelTests: XCTestCase {
         XCTAssertEqual(query["IncludeItemTypes"], "Episode")
         XCTAssertEqual(query["StartIndex"], "250")
         XCTAssertTrue(query["Fields"]?.contains("Genres") == true)
+        XCTAssertTrue(query["Fields"]?.contains("People") == true)
+        XCTAssertTrue(query["Fields"]?.contains("MediaSources") == true)
+        XCTAssertEqual(query["EnableImages"], "false")
         XCTAssertEqual(requests.count, 1)
     }
 

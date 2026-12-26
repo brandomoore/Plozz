@@ -37,37 +37,46 @@ extension SiloProvider: LibraryChannelCatalogProviding, LibraryChannelPlaybackPr
             return MediaPage(items: response.items.map { map($0, libraryID: libraryID) },
                              startIndex: page.startIndex, totalCount: response.total)
         }
-        var items: [MediaItem] = []
-        for offset in stride(from: 0, to: response.items.count, by: 4) {
-            try Task.checkCancellation()
-            let batch = Array(response.items[offset..<min(offset + 4, response.items.count)])
-            let hydrated = try await withThrowingTaskGroup(of: (Int, MediaItem).self) { group in
-                for (index, summary) in batch.enumerated() {
-                    group.addTask { [self] in
-                        let detail: SiloItem = try await client.request(
-                            "/catalog/items/\(try SiloAPI.pathComponent(summary.content_id))",
-                            query: [.init(name: "library_id", value: libraryID)])
-                        guard detail.content_id == summary.content_id, detail.type == kind.rawValue else {
-                            throw LibraryChannelError.catalogChanged
-                        }
-                        var item = map(detail, libraryID: libraryID)
-                        let file = detail.versions?.first(where: Self.isChannelFile)
-                        item.selectedVersionID = file?.file_id
-                        item.versions = file.flatMap { selected in item.versions.first { $0.id == selected.file_id } }
-                            .map { [$0] } ?? []
-                        item.runtime = file?.duration
-                        item.mediaInfo = file.map(metadata)
-                        item.resumePosition = nil
-                        return (index, item)
-                    }
+        let items = try await withThrowingTaskGroup(of: (Int, MediaItem).self) { group in
+            var results: [(Int, MediaItem)] = []
+            for (index, summary) in response.items.enumerated() {
+                if index >= SiloClient.channelDetailConcurrency, let finished = try await group.next() {
+                    results.append(finished)
                 }
-                var result: [(Int, MediaItem)] = []
-                for try await item in group { result.append(item) }
-                return result.sorted { $0.0 < $1.0 }.map(\.1)
+                try Task.checkCancellation()
+                group.addTask { [self] in
+                    let item = try await channelItem(id: summary.content_id, kind: kind, libraryID: libraryID)
+                    return (index, item)
+                }
             }
-            items += hydrated
+            for try await finished in group { results.append(finished) }
+            return results.sorted { $0.0 < $1.0 }.map(\.1)
         }
         return MediaPage(items: items, startIndex: page.startIndex, totalCount: response.total)
+    }
+
+    private func channelItem(id: String, kind: MediaItemKind, libraryID: String) async throws -> MediaItem {
+        let detail = try await client.channelDetail(id: id, libraryID: libraryID)
+        guard detail.content_id == id, detail.type == kind.rawValue else { throw LibraryChannelError.catalogChanged }
+        let anchor = SiloCatalogIdentity.parse(id, kind: kind)
+        let file = detail.versions?.first(where: Self.isChannelFile)
+        let directors = (detail.crew ?? []).compactMap { credit -> MediaPerson? in
+            guard credit.job?.lowercased() == "director", let name = credit.name, !name.isEmpty else { return nil }
+            return MediaPerson(id: credit.person_id ?? name, name: name, kind: "Director")
+        }
+        return MediaItem(
+            id: id, title: detail.title, kind: kind, parentTitle: detail.series_title,
+            seasonNumber: detail.season_number ?? anchor?.seasonNumber,
+            episodeNumber: detail.episode_number ?? anchor?.episodeNumber,
+            productionYear: detail.year,
+            releaseDate: MediaItem.calendarDayReleaseDate(from: detail.air_date ?? detail.release_date),
+            officialRating: detail.content_rating, genres: detail.genres ?? [], people: directors,
+            studios: detail.studios ?? [], seriesID: detail.series_id ?? anchor?.seriesID,
+            runtime: file?.duration, sourceAccountID: accountID, libraryID: libraryID,
+            versions: file.map { [MediaVersion(id: $0.file_id, edition: $0.edition_raw,
+                                              sizeBytes: $0.file_size, duration: $0.duration)] } ?? [],
+            selectedVersionID: file?.file_id
+        )
     }
 
     public func libraryChannelPlayback(for item: LibraryChannelItem) async throws -> PlaybackRequest {

@@ -86,6 +86,8 @@ struct LibraryChannelAutomaticCatalog: Sendable {
         var queriedCount = 0
         var movieCount = 0
         var episodeCount = 0
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .gmt
         for context in contexts.sorted(by: { $0.accountID < $1.accountID }) {
             try await checkAuthorization()
             await reportProgress(.init(
@@ -119,6 +121,8 @@ struct LibraryChannelAutomaticCatalog: Sendable {
                 for kind in kinds {
                     var page = PageRequest(limit: 250)
                     var total: Int?
+                    var canReadAhead = context.provider.supportsConcurrentLibraryChannelPages
+                    var pending: MediaPage?
                     repeat {
                         try Task.checkCancellation()
                         try await checkAuthorization()
@@ -126,7 +130,20 @@ struct LibraryChannelAutomaticCatalog: Sendable {
                             stage: .readingLibrary, serverName: context.provider.session.server.name,
                             libraryName: library.title, kind: kind, scannedItemCount: queriedCount,
                             completedItems: page.startIndex, totalItems: total))
-                        let response = try await context.provider.libraryChannelItems(in: library.id, kind: kind, page: page)
+                        let response: MediaPage
+                        if let buffered = pending {
+                            response = buffered
+                            pending = nil
+                        } else if canReadAhead, let total, total - page.startIndex > page.limit {
+                            // Discover the total first. Read at most two pages and consume them in offset order.
+                            let next = page.next()
+                            async let following = context.provider.libraryChannelItems(in: library.id, kind: kind, page: next)
+                            response = try await context.provider.libraryChannelItems(in: library.id, kind: kind, page: page)
+                            try await checkAuthorization()
+                            if response.items.count == page.limit { pending = try await following }
+                        } else {
+                            response = try await context.provider.libraryChannelItems(in: library.id, kind: kind, page: page)
+                        }
                         try await checkAuthorization()
                         guard response.startIndex == page.startIndex, response.totalCount >= response.startIndex,
                               response.items.count <= page.limit,
@@ -136,6 +153,7 @@ struct LibraryChannelAutomaticCatalog: Sendable {
                             throw LibraryChannelError.catalogChanged
                         }
                         total = response.totalCount
+                        if response.items.count < page.limit { canReadAhead = false }
                         guard response.totalCount - response.startIndex <= LibraryChannelPortableState.maximumItems - queriedCount else {
                             throw LibraryChannelError.catalogTooLarge
                         }
@@ -162,6 +180,9 @@ struct LibraryChannelAutomaticCatalog: Sendable {
                             guard media.kind == kind else {
                                 invalidMetadata += 1
                                 continue
+                            }
+                            if media.productionYear == nil, let date = media.releaseDate {
+                                media.productionYear = calendar.component(.year, from: date)
                             }
                             if kind == .series {
                                 guard seen.insert(media.id).inserted else { throw LibraryChannelError.catalogChanged }
@@ -264,8 +285,8 @@ enum LibraryChannelAutomaticPlanner {
         var movies: [LibraryChannelItem] = []
         var episodes: [LibraryChannelItem] = []
         var titleIDs: [String: Int] = [:]
-        var movieIndices = Set<Int>()
-        var episodeIndices = Set<Int>()
+        var movieIndices: [Int] = []
+        var episodeIndices: [Int] = []
         func add(_ key: String, label: String, category: String, index: Int, titleID: Int) {
             guard buckets[key] != nil || buckets.count < policy.maximumMetadataGroups
                     || !["genre", "studio", "director"].contains(category) else { return }
@@ -275,7 +296,13 @@ enum LibraryChannelAutomaticPlanner {
             buckets[key]!.indices.append(index)
             buckets[key]!.titles.insert(titleID)
         }
-        let orderedIndices = catalog.entries.indices.sorted { catalog.entries[$0].item.id < catalog.entries[$1].item.id }
+        let itemIDs = catalog.entries.map(\.item.id)
+        let orderedIndices = itemIDs.indices.sorted { itemIDs[$0] < itemIDs[$1] }
+        let animation = persistedName("Animation")
+        let animationNames = Set(["animation", normalized(animation)])
+        let family = persistedName("Family")
+        let kids = persistedName("Kids")
+        let audienceNames = Set(["family", "kids", normalized(family), normalized(kids)])
         for index in orderedIndices {
             try Task.checkCancellation()
             let entry = catalog.entries[index]
@@ -284,26 +311,36 @@ enum LibraryChannelAutomaticPlanner {
                 : "series:\(entry.item.seriesTitle.map(normalized) ?? "\(entry.item.library.id):\(entry.item.seriesID ?? entry.item.itemID)")"
             if titleIDs[title] == nil { titleIDs[title] = titleIDs.count }
             let titleID = titleIDs[title]!
-            if entry.item.kind == .movie { movies.append(entry.item); movieIndices.insert(index) }
-            else { episodes.append(entry.item); episodeIndices.insert(index) }
+            if entry.item.kind == .movie { movies.append(entry.item); movieIndices.append(index) }
+            else { episodes.append(entry.item); episodeIndices.append(index) }
+            var animated = false
             for (category, values) in [("genre", entry.genres), ("studio", entry.studios), ("director", entry.directors)] {
                 for label in labels(values, policy: policy) {
-                    add("v1/\(category)/\(normalized(label))", label: label, category: category, index: index, titleID: titleID)
+                    let key = normalized(label)
+                    // A genre called "Kids" or "Family" is not an age rating.
+                    guard !audienceNames.contains(key) else { continue }
+                    if category == "genre", animationNames.contains(key) {
+                        // The inclusive Animation group must own this name regardless of genre rank.
+                        animated = true
+                        continue
+                    }
+                    if category == "genre", policy.animationGenres.contains(key) { animated = true }
+                    add("v1/\(category)/\(key)", label: label, category: category, index: index, titleID: titleID)
                 }
             }
             if let year = entry.year, (1880...2100).contains(year) {
                 let decade = year / 10 * 10
-                add("v1/decade/\(decade)", label: persistedName("\(decade)s"), category: "decade", index: index, titleID: titleID)
+                add("v1/decade/\(decade)", label: "\(decade)–\(decade + 9)", category: "decade", index: index, titleID: titleID)
             }
-            if !policy.animationGenres.isDisjoint(with: entry.genres.map(normalized)) {
-                add("v1/animation", label: persistedName("Animation"), category: "animation", index: index, titleID: titleID)
+            if animated {
+                add("v1/animation", label: animation, category: "animation", index: index, titleID: titleID)
             }
             if let rating = entry.item.rating.map(normalized) {
                 if policy.kidsRatings.contains(rating) {
-                    add("v1/kids", label: persistedName("Kids"), category: "kids", index: index, titleID: titleID)
+                    add("v1/kids", label: kids, category: "kids", index: index, titleID: titleID)
                 }
                 if policy.familyRatings.contains(rating) {
-                    add("v1/family", label: persistedName("Family"), category: "family", index: index, titleID: titleID)
+                    add("v1/family", label: family, category: "family", index: index, titleID: titleID)
                 }
             }
         }
@@ -331,10 +368,15 @@ enum LibraryChannelAutomaticPlanner {
             result.append(try group(key: "v1/tv", name: persistedName("TV Shows"),
                                     items: episodes, catchall: true, symbol: "tv"))
         }
-        // Rotate categories instead of letting a large genre list consume the entire lineup.
+        // Resolve collisions before rotating categories: a change in genre rank must not
+        // hand a channel's name to a studio or its lineup to a different automatic key.
+        // Every bucket receives distinct indices in the same item-ID order.
+        var memberships = Set([movieIndices, episodeIndices])
+        var names = Set(result.map { normalized($0.recipe.name) })
+        let animationIndices = buckets["v1/animation"]?.indices
         let categories = ["genre", "decade", "animation", "family", "kids", "studio", "director"]
-        var queues: [[String]] = categories.map { category in
-            buckets.keys.filter { key in
+        var queues: [[String]] = try categories.map { category in
+            let ranked = buckets.keys.filter { key in
                 let bucket = buckets[key]!
                 return bucket.category == category && bucket.indices.count >= policy.minimumThemeItems
                     && bucket.titles.count >= (category == "director" ? policy.minimumDirectorTitles : policy.minimumThemeTitles)
@@ -345,10 +387,18 @@ enum LibraryChannelAutomaticPlanner {
                 if lhs.indices.count != rhs.indices.count { return lhs.indices.count > rhs.indices.count }
                 return $0 < $1
             }
+            return try ranked.filter { key in
+                try Task.checkCancellation()
+                let bucket = buckets[key]!
+                let name = normalized(bucket.label)
+                guard key == "v1/animation" || bucket.indices != animationIndices,
+                      !names.contains(name), memberships.insert(bucket.indices).inserted else { return false }
+                names.insert(name)
+                return true
+            }
         }
         var selected = 0
         var membershipBudget = min(catalog.entries.count * 3, 100_000 - catalog.entries.count)
-        var memberships = Set([movieIndices, episodeIndices])
         while queues.contains(where: { !$0.isEmpty }), selected < policy.maximumThemedChannels {
             for index in queues.indices where !queues[index].isEmpty && selected < policy.maximumThemedChannels {
                 try Task.checkCancellation()
@@ -357,7 +407,6 @@ enum LibraryChannelAutomaticPlanner {
                 guard bucket.indices.count <= membershipBudget else { continue }
                 let items = bucket.indices.map { catalog.entries[$0].item }
                 guard Set(items.map(\.library)).count <= 64 else { continue }
-                guard memberships.insert(Set(bucket.indices)).inserted else { continue }
                 result.append(try group(key: key, name: bucket.label, items: items, catchall: false, symbol: "tv"))
                 membershipBudget -= items.count
                 selected += 1

@@ -137564,6 +137564,7 @@
       }
     },
     "%llds" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "variations" : {

@@ -2,6 +2,8 @@ import CoreModels
 import Foundation
 
 extension PlexProvider: LibraryChannelCatalogProviding, LibraryChannelPlaybackProviding {
+    public var supportsConcurrentLibraryChannelPages: Bool { true }
+
     public func libraryChannelItems(
         in libraryID: String, kind: MediaItemKind, page: PageRequest
     ) async throws -> MediaPage {
@@ -11,7 +13,7 @@ extension PlexProvider: LibraryChannelCatalogProviding, LibraryChannelPlaybackPr
         // PMS type=4 selects concrete episodes recursively, not type=2 shows.
         let result = try await client.sectionItems(
             sectionID: libraryID, type: kind == .movie ? 1 : (kind == .series ? 2 : 4),
-            start: page.startIndex, size: page.limit, sort: page.sort
+            start: page.startIndex, size: page.limit, sort: page.sort, includeStreams: false
         )
         guard let total = result.totalSize,
               result.offset.map({ $0 == page.startIndex }) ?? true else { throw LibraryChannelError.invalidSnapshot }

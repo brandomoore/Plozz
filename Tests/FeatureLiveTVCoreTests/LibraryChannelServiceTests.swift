@@ -745,6 +745,7 @@ actor LibrarySnapshotInterleavingStore: LibraryChannelSnapshotStaging {
 actor LibraryCatalogFixture: LibraryChannelCatalogProviding {
     nonisolated let kind: ProviderKind
     nonisolated let session: UserSession
+    nonisolated let supportsConcurrentLibraryChannelPages: Bool
     var items: [MediaItem]
     private(set) var pages: [PageRequest] = []
     private(set) var queries: [(libraryID: String, kind: MediaItemKind, page: PageRequest)] = []
@@ -752,9 +753,11 @@ actor LibraryCatalogFixture: LibraryChannelCatalogProviding {
     var accessibleLibraries = [MediaLibrary(id: "library", title: "Library", kind: .unknown)]
     private var pageHook: (@Sendable () async throws -> Void)?
     private var pageTransform: (@Sendable (MediaPage) -> MediaPage)?
-    init(items: [MediaItem], session: UserSession? = nil, kind: ProviderKind = .jellyfin) {
+    init(items: [MediaItem], session: UserSession? = nil, kind: ProviderKind = .jellyfin,
+         supportsConcurrentLibraryChannelPages: Bool = false) {
         self.items = items
         self.kind = kind
+        self.supportsConcurrentLibraryChannelPages = supportsConcurrentLibraryChannelPages
         self.session = session ?? UserSession(
             server: MediaServer(id: "server", name: "Server", baseURL: URL(string: "https://server.invalid")!, provider: .jellyfin),
             userID: "user", userName: "User", deviceID: "device", accessToken: "fixture"

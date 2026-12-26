@@ -299,6 +299,24 @@ SCENARIOS = {
                      "retainedRows", "requestedChannels", "coldBatchNanoseconds", "warmBatchNanoseconds",
                      "indexedChannels"],
     },
+    **{
+        f"channels-live-{provider}": {
+            "suite": "network", "target": "AppRuntimeTests", "explicitOnly": True,
+            "test": f"LiveHomeContentTests/testPerformance{provider.title()}Channels",
+            "file": "Tests/AppRuntimeTests/LiveLibraryChannelTests.swift",
+            "description": "Authorized full library scan, automatic lineup, schedules and fresh SQLite snapshot publication.",
+            "counters": ["requests", "responseBytes", "scanned", "eligible", "skipped", "channels",
+                         "scanUs", "groupUs", "scheduleUs", "saveUs"],
+        }
+        for provider in ("jellyfin", "emby", "plex")
+    },
+    "channels-live-silo": {
+        "suite": "network", "target": "AppRuntimeTests", "explicitOnly": True,
+        "test": "LiveHomeContentTests/testPerformanceSiloChannels",
+        "file": "Tests/AppRuntimeTests/LiveLibraryChannelTests.swift",
+        "description": "One authorized Silo generation logged separately, then measured reload and six-hour guide projection.",
+        "counters": ["channels"],
+    },
     "live-tv-schedule-sync": {
         "suite": "core", "target": "FeatureLiveTVCoreTests",
         "test": "LibraryChannelSyncSizeTests/testPerformanceLibrarySyncPayload",

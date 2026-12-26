@@ -94,6 +94,45 @@ final class LibraryChannelAutomaticTests: XCTestCase {
         XCTAssertTrue(PerformanceDiagnostics.shared.snapshot()?.active.isEmpty == true)
     }
 
+    func testReadAheadConsumesOrderedPagesAndResumesAtActualShortPageBoundary() async throws {
+        let items = (0..<755).map { movie("m\($0)") }
+        let provider = LibraryCatalogFixture(items: items, supportsConcurrentLibraryChannelPages: true)
+        await provider.replaceLibraries([MediaLibrary(id: "library", title: "Library", kind: .movie)])
+        await provider.transformPages { page in
+            var result = page
+            if page.startIndex == 250 { result.items = Array(page.items.prefix(175)) }
+            return result
+        }
+        let catalog = try await LibraryChannelAutomaticCatalog.fetch(contexts: [
+            LibraryChannelProviderContext(
+                accountID: "account", authorizationID: "auth", provider: provider, allowedLibraryIDs: ["library"])
+        ], checkAuthorization: {})
+        XCTAssertEqual(catalog.entries.map(\.item.itemID), items.map(\.id))
+        XCTAssertEqual(catalog.queriedItemCount, items.count)
+        let offsets = await provider.pages.map(\.startIndex)
+        XCTAssertEqual(offsets.filter { $0 != 500 }, [0, 250, 425, 675])
+        XCTAssertLessThanOrEqual(offsets.count, 5)
+    }
+
+    func testReadAheadRejectsChangedTotalOnBufferedPage() async throws {
+        let provider = LibraryCatalogFixture(
+            items: (0..<501).map { movie("m\($0)") }, supportsConcurrentLibraryChannelPages: true)
+        await provider.transformPages { page in
+            var result = page
+            if page.startIndex == 500 { result.totalCount += 1 }
+            return result
+        }
+        do {
+            _ = try await LibraryChannelAutomaticCatalog.fetch(contexts: [
+                LibraryChannelProviderContext(
+                    accountID: "account", authorizationID: "auth", provider: provider, allowedLibraryIDs: ["library"])
+            ], checkAuthorization: {})
+            XCTFail("A speculative page must pass the same total checks as a serial page")
+        } catch {
+            XCTAssertEqual(error as? LibraryChannelError, .catalogChanged)
+        }
+    }
+
     func testServerCollectionDirectoryDoesNotInvalidateScannedLibraries() async throws {
         let (service, provider, _) = try await service(items: [movie("film")])
         let directory = MediaLibrary(
@@ -224,8 +263,8 @@ final class LibraryChannelAutomaticTests: XCTestCase {
             let item = try LibraryChannelItem(item: media, library: reference, serverID: "server", userID: "user")
             entries.append(.init(
                 item: item,
-                genres: index < 12 ? ["Comedy"] : (index < 24 ? ["Animation"] : []),
-                studios: (24..<36).contains(index) ? ["Actual Studio"] : [],
+                genres: index < 12 ? ["Comedy"] : (index < 24 ? ["Animation"] : ["Kids", "Family"]),
+                studios: (24..<36).contains(index) ? ["Actual Studio"] : (index >= 70 ? ["COMEDY"] : []),
                 directors: (36..<44).contains(index) ? ["Actual Director"] : [],
                 year: (44..<56).contains(index) ? 1994 : nil
             ))
@@ -235,17 +274,90 @@ final class LibraryChannelAutomaticTests: XCTestCase {
         )
         let keys = Set(groups.map(\.key))
         XCTAssertTrue(keys.contains("v1/genre/comedy"))
-        XCTAssertTrue(keys.contains("v1/decade/1990"))
+        XCTAssertFalse(keys.contains("v1/studio/comedy"))
+        XCTAssertEqual(groups.first { $0.key == "v1/decade/1990" }?.recipe.name, "1990–1999")
+        XCTAssertFalse(keys.contains("v1/genre/kids"))
+        XCTAssertFalse(keys.contains("v1/genre/family"))
         XCTAssertTrue(keys.contains("v1/studio/actual studio"))
         XCTAssertTrue(keys.contains("v1/director/actual director"))
         XCTAssertTrue(keys.contains("v1/kids"))
         XCTAssertTrue(keys.contains("v1/family"))
-        let animation = try XCTUnwrap(groups.first { $0.key == "v1/animation" || $0.key == "v1/genre/animation" })
+        let animation = try XCTUnwrap(groups.first { $0.key == "v1/animation" })
         XCTAssertTrue(animation.items.contains { $0.rating == "R" })
         XCTAssertTrue(try XCTUnwrap(groups.first { $0.key == "v1/kids" }).items.allSatisfy { $0.rating == "G" })
         XCTAssertTrue(try XCTUnwrap(groups.first { $0.key == "v1/family" }).items.allSatisfy { ["G", "PG"].contains($0.rating) })
         XCTAssertFalse(keys.contains(where: { $0.contains("spielberg") }))
         XCTAssertLessThanOrEqual(groups.count, 26)
+    }
+
+    func testAnimationKeepsItsKeyAndAllMatchingGenresWhenGenreRanksChange() async throws {
+        var items = (0..<12).map { movie("m\($0)") }
+        for index in 0..<4 { items[index].genres = ["Animation"] }
+        items[4].genres = ["Anime"]
+        items[5].genres = ["Animated"]
+        let (service, provider, _) = try await service(items: items)
+        for leadingGenre in [false, true] {
+            if leadingGenre {
+                for index in 6..<12 { items[index].genres = ["Comedy"] }
+                await provider.replaceItems(items)
+            }
+            _ = try await service.refreshAutomaticChannels(at: now)
+            XCTAssertFalse(service.definitions.contains { $0.automaticKey == "v1/genre/animation" })
+            XCTAssertEqual(Set(try currentItems("v1/animation", service: service).map(\.itemID)),
+                           Set(items.prefix(6).map(\.id)))
+        }
+    }
+
+    func testGenreRankCannotTransferAnAliasLineupOrNameToAnotherChannel() async throws {
+        var items = (0..<20).map { movie("m\($0)") }
+        for index in 0..<6 { items[index].genres = ["Anime"] }
+        for index in 6..<11 { items[index].genres = ["History"] }
+        for index in 11..<17 { items[index].genres = ["Drama"] }
+        for index in 11..<16 { items[index].studios = ["HISTORY"] }
+        let (service, provider, _) = try await service(items: items)
+        _ = try await service.refreshAutomaticChannels(at: now)
+        let initial = service.definitions
+        for index in 17..<20 { items[index].genres = ["History"] }
+        await provider.replaceItems(items)
+        _ = try await service.refreshAutomaticChannels(at: now.addingTimeInterval(10))
+        for definitions in [initial, service.definitions] {
+            XCTAssertEqual(Set(definitions.compactMap(\.automaticKey)),
+                           ["v1/movies", "v1/animation", "v1/genre/history", "v1/genre/drama"])
+        }
+        let animation = try XCTUnwrap(initial.first { $0.automaticKey == "v1/animation" })
+        XCTAssertEqual(service.definitions.first { $0.id == animation.id }, animation)
+    }
+
+    func testDecadeUsesEpisodeAirYearBeforeSeriesYearWithoutChangingChannelIdentity() async throws {
+        var series = movie("show", runtime: nil)
+        series.kind = .series
+        series.productionYear = 1999
+        var episode = movie("episode")
+        episode.kind = .episode
+        episode.seriesID = series.id
+        episode.releaseDate = MediaItem.calendarDayReleaseDate(from: "2020-01-01")
+        var movies = (0..<4).map { movie("m\($0)") }
+        for index in movies.indices { movies[index].productionYear = index == 0 ? 2019 : 2029 }
+        let items = [series, episode] + movies
+        let store = LibraryDefinitionMemory()
+        let (service, _, cache) = try await service(items: items, store: store)
+        _ = try await service.refreshAutomaticChannels(at: now)
+        let key = "v1/decade/2020"
+        let channel = try XCTUnwrap(service.definitions.first { $0.automaticKey == key })
+        XCTAssertEqual(Set(try currentItems(key, service: service).map(\.itemID)), ["episode", "m1", "m2", "m3"])
+
+        let revision = try XCTUnwrap(channel.revisions.last)
+        var legacy = channel
+        var recipe = revision.recipe
+        recipe.name = "2,020s"
+        legacy.revisions = [.init(snapshotID: revision.snapshotID, recipe: recipe, epochSeconds: revision.epochSeconds)]
+        try store.save([legacy])
+        let (reloaded, _, _) = try await self.service(items: items, store: store, cache: cache)
+        XCTAssertEqual(reloaded.channels.first?.name, "2,020s")
+        _ = try await reloaded.refreshAutomaticChannels(at: now.addingTimeInterval(10))
+        try await reloaded.load()
+        XCTAssertEqual(reloaded.channels.first { $0.id == legacy.catalogID }?.name, "2020–2029")
+        XCTAssertEqual(reloaded.definitions.first { $0.id == legacy.id }?.revisions.last?.snapshotID, revision.snapshotID)
     }
 
     func testSeriesGenresStudiosRatingsAndYearAreInheritedButNotDirectorCredits() async throws {

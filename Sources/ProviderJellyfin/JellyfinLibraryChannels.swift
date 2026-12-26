@@ -2,6 +2,8 @@ import CoreModels
 import Foundation
 
 extension JellyfinProvider: LibraryChannelCatalogProviding, LibraryChannelPlaybackProviding {
+    public var supportsConcurrentLibraryChannelPages: Bool { true }
+
     public func libraryChannelItems(
         in libraryID: String, kind: MediaItemKind, page: PageRequest
     ) async throws -> MediaPage {
@@ -12,7 +14,9 @@ extension JellyfinProvider: LibraryChannelCatalogProviding, LibraryChannelPlayba
             userID: session.userID, parentID: libraryID,
             includeItemTypes: [kind == .movie ? "Movie" : (kind == .series ? "Series" : "Episode")],
             recursive: true, startIndex: page.startIndex, limit: page.limit, sort: page.sort,
-            fields: "Genres,OfficialRating,RunTimeTicks,MediaSources,SeriesId,ParentId,Studios,People"
+            fields: kind == .series ? "Genres,OfficialRating,Studios"
+                : "Genres,OfficialRating,RunTimeTicks,MediaSources,SeriesId,ParentId,Studios,People",
+            includeImages: false
         )
         guard let total = response.TotalRecordCount else { throw LibraryChannelError.invalidSnapshot }
         let items = response.Items.map { dto in

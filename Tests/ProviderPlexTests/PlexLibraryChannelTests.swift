@@ -45,10 +45,13 @@ final class PlexLibraryChannelTests: XCTestCase {
             in: "1", kind: .episode, page: PageRequest(startIndex: 0, limit: 250)
         )
         XCTAssertEqual(result.items.first?.kind, .episode)
+        XCTAssertEqual(result.items.first?.selectedVersionID, "1")
+        XCTAssertEqual(result.items.first?.versions.first?.sourceMetadata?.sourceRevision, "2")
         let requests = await http.requests
         let query = Dictionary(requests[0].queryItems.map { ($0.name, $0.value ?? "") }, uniquingKeysWith: { a, _ in a })
         XCTAssertEqual(query["type"], "4")
         XCTAssertEqual(query["X-Plex-Container-Size"], "250")
+        XCTAssertNil(query["includeElements"])
         XCTAssertEqual(Set(requests.map(\.path)), ["/library/sections/1/all"])
     }
 

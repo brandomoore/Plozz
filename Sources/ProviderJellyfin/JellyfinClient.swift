@@ -1070,6 +1070,7 @@ public struct JellyfinClient: Sendable {
         limit: Int,
         sort: CoreModels.SortDescriptor,
         fields: String = "PrimaryImageAspectRatio,ProviderIds,Genres",
+        includeImages: Bool = true,
         filters: LibraryFilters = .all,
         tag: String? = nil,
         useServerCollections: Bool = false
@@ -1090,7 +1091,8 @@ public struct JellyfinClient: Sendable {
             // ProviderIds is included so the aggregated cross-server library
             // browse can collapse a title that lives on multiple servers.
             URLQueryItem(name: "Fields", value: "\(fields),\(Self.homeRowSortFields)"),
-            URLQueryItem(name: "ImageTypeLimit", value: "1"),
+            includeImages ? URLQueryItem(name: "ImageTypeLimit", value: "1")
+                : URLQueryItem(name: "EnableImages", value: "false"),
             URLQueryItem(name: "EnableTotalRecordCount", value: "true")
         ]
         if let parentID { queryItems.append(URLQueryItem(name: "ParentId", value: parentID)) }
