@@ -129,6 +129,7 @@ public struct HeroCurator: Sendable {
         randomLibraries: [HeroRandomLibrary] = [],
         watchMutations: [MediaItemMutation] = [],
         freshness: HeroFreshnessSnapshot = .disabled,
+        preparesCandidatePool: Bool = true,
         sourceEligibility: HeroSourceEligibility = .unrestricted,
         featuredProvider: FeaturedContentProviding = HeroFeaturedProvider.none,
         randomProvider: RandomLibraryContentProviding = HeroRandomProvider.none,
@@ -188,7 +189,7 @@ public struct HeroCurator: Sendable {
             perSource,
             limitPerSource: limit,
             limitsPerSource: settings.sources.map {
-                freshness.ranksDiscovery($0, settings: settings)
+                preparesCandidatePool && freshness.ranksDiscovery($0, settings: settings)
                     ? HeroFreshnessSnapshot.candidateLimit(for: limit) : limit
             },
             groupAlternatesForSources: Set(settings.sources.indices.filter { settings.sources[$0] == .collection }),
@@ -523,7 +524,10 @@ enum HeroArtworkEligibility {
         // that fills the hero bounds the over-check to at most one window.
         var index = 0
         while index < groups.count, eligible.count < limitPerSource, !Task.isCancelled {
-            let end = min(index + maxConcurrentValidations, groups.count)
+            // A single opening slide must not wait for the other previews in a
+            // look-ahead window. Resume bounded look-ahead if the first art fails.
+            let window = limitPerSource == 1 && index == 0 ? 1 : maxConcurrentValidations
+            let end = min(index + window, groups.count)
             let chunk = await withTaskGroup(
                 of: (Int, MediaItem?).self,
                 returning: [(Int, MediaItem?)].self

@@ -31,6 +31,26 @@ final class HeroLoadKeyTests: XCTestCase {
         )
     }
 
+    func testLiveOpeningWaitsForPreferredSourceButNotForUnrelatedFeeds() {
+        let rows = HomeContent(latest: [item()], watchlist: [item()])
+        var settings = HeroSettings.default
+        let pending = curation(settings, revision: 0, content: rows, loadingRows: [.continueWatching, .libraries])
+        let emptyHistory = curation(settings, revision: 0, content: rows, loadingRows: [.libraries])
+        XCTAssertNil(pending.openingSource)
+        XCTAssertTrue(emptyHistory.isAwaitingSources)
+        XCTAssertEqual(emptyHistory.openingSource, .recentlyAdded)
+        XCTAssertNotEqual(pending, emptyHistory)
+        XCTAssertTrue(curation(settings, revision: 0, content: rows).canRetainOpening(from: emptyHistory))
+        let resumed = HomeContent(continueWatching: [item("resume")], latest: rows.latest)
+        XCTAssertFalse(curation(settings, revision: 0, content: resumed).canRetainOpening(from: emptyHistory))
+        settings.sources = [.randomFromLibrary, .recentlyAdded]
+        XCTAssertNil(curation(settings, revision: 0, content: rows).openingSource)
+        settings.sources = [.watchlist, .recentlyAdded]
+        XCTAssertEqual(curation(settings, revision: 0, content: rows).openingSource, .watchlist)
+        settings.isEnabled = false
+        XCTAssertNil(curation(settings, revision: 0, content: rows).openingSource)
+    }
+
     func testPendingEmptySourcesCannotCompleteHeroAndReadyEmptySourcesRestartCuration() {
         let dependencies: [(HeroSourceKind, HomeRowKind)] = [
             (.continueWatching, .continueWatching), (.recentlyAdded, .recentlyAdded),
@@ -154,9 +174,11 @@ final class HeroLoadKeyTests: XCTestCase {
         for source: HeroSourceKind in [.continueWatching, .recentlyAdded, .watchlist] {
             var settings = HeroSettings.default
             settings.sources = [source]
+            let opening = curation(settings, revision: 0, content: before)
+            let updated = curation(settings, revision: 0, content: after)
+            XCTAssertFalse(updated.canRetainOpening(from: opening))
             XCTAssertNotEqual(
-                curation(settings, revision: 0, content: before),
-                curation(settings, revision: 0, content: after),
+                opening, updated,
                 "\(source) must reload when the primary account changes within the same Home scope."
             )
         }

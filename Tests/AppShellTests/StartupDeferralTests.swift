@@ -13,15 +13,17 @@ final class StartupDeferralTests: XCTestCase {
         let kind: ProviderKind = .jellyfin
         let session: UserSession
 
+        let resume: [MediaItem]
         let latestItems: @Sendable () async -> [MediaItem]
 
-        init(session: UserSession, latestItems: @escaping @Sendable () async -> [MediaItem]) {
+        init(session: UserSession, resume: [MediaItem], latestItems: @escaping @Sendable () async -> [MediaItem]) {
             self.session = session
+            self.resume = resume
             self.latestItems = latestItems
         }
 
         func libraries() async throws -> [MediaLibrary] { [] }
-        func continueWatching(limit: Int) async throws -> [MediaItem] { [] }
+        func continueWatching(limit: Int) async throws -> [MediaItem] { resume }
         func latest(limit: Int) async throws -> [MediaItem] { await latestItems() }
         func item(id: String) async throws -> MediaItem { throw AppError.notFound }
         func children(of itemID: String) async throws -> [MediaItem] { [] }
@@ -42,6 +44,7 @@ final class StartupDeferralTests: XCTestCase {
     }
 
     private func makeSeededStore(
+        resume: [MediaItem] = [],
         latestItems: @escaping @Sendable () async -> [MediaItem] = { [] }
     ) throws -> (AccountStore, ProviderRegistry) {
         let store = AccountStore(secureStore: InMemorySecureStore())
@@ -60,8 +63,98 @@ final class StartupDeferralTests: XCTestCase {
         )
         try store.add(account, token: "token-1")
         let registry = ProviderRegistry()
-        registry.register(.jellyfin) { context in StubHomeProvider(session: context.session, latestItems: latestItems) }
+        registry.register(.jellyfin) { context in
+            StubHomeProvider(session: context.session, resume: resume, latestItems: latestItems)
+        }
         return (store, registry)
+    }
+
+    func testSetupWarmsResumeBeforeRecentlyAddedFinishes() async throws {
+        let url = try XCTUnwrap(URL(string: "https://fixture.invalid/resume.jpg"))
+        let resume = MediaItem(id: "resume", title: "Resume", kind: .movie, backdropURL: url)
+        let (release, continuation) = AsyncStream<Void>.makeStream()
+        let (store, registry) = try makeSeededStore(resume: [resume]) {
+            for await _ in release { break }
+            return []
+        }
+        let defaults = makeDefaults()
+        let app = AppState(
+            accountStore: store, registry: registry,
+            profilesModel: ProfilesModel(store: ProfileStore(defaults: defaults))
+        )
+        app.bootstrap()
+        let layout = HomeLibraryVisibilityModel(store: HomeLibraryVisibilityStore(defaults: defaults))
+        let setup = try XCTUnwrap(HomeHeroSetup(
+            scope: app.currentHomeScopeKey, selection: app.profilesModel.selectionGeneration,
+            accounts: app.accountsProviders, visibility: layout, settings: .default
+        ))
+        let warmed = expectation(description: "Resume preview ready while recent movies are pending")
+        let task = Task {
+            await setup.prepare(
+                accounts: app.accountsProviders, layout: layout, artwork: .default, style: .landscape,
+                isCurrent: { true }, warm: { reference in
+                    XCTAssertEqual(reference, .remote(url))
+                    warmed.fulfill()
+                }
+            )
+        }
+        await fulfillment(of: [warmed], timeout: 5)
+        continuation.finish()
+        await task.value
+    }
+
+    func testSetupWarmsOnlyFirstPreviewAndRejectsLateResultsAfterSelectionChanges() async throws {
+        let first = try XCTUnwrap(URL(string: "https://fixture.invalid/first.jpg"))
+        let (store, registry) = try makeSeededStore {
+            [MediaItem(id: "first", title: "First", kind: .movie, backdropURL: first),
+             MediaItem(id: "second", title: "Second", kind: .movie, backdropURL: first)]
+        }
+        let defaults = makeDefaults()
+        let app = AppState(
+            accountStore: store, registry: registry,
+            profilesModel: ProfilesModel(store: ProfileStore(defaults: defaults))
+        )
+        app.bootstrap()
+        let layout = HomeLibraryVisibilityModel(store: HomeLibraryVisibilityStore(defaults: defaults))
+        let preparation = try XCTUnwrap(HomeHeroSetup(
+            scope: app.currentHomeScopeKey, selection: app.profilesModel.selectionGeneration,
+            accounts: app.accountsProviders, visibility: layout, settings: .default
+        ))
+        var warmed: [ArtworkReference] = []
+        await preparation.prepare(
+            accounts: app.accountsProviders, layout: layout, artwork: .default, style: .landscape,
+            isCurrent: { true }, warm: { warmed.append($0) }
+        )
+        XCTAssertEqual(warmed, [.remote(first)])
+
+        let started = expectation(description: "Second setup reads its feed")
+        let (release, continuation) = AsyncStream<Void>.makeStream()
+        defer { continuation.finish() }
+        let (otherStore, otherRegistry) = try makeSeededStore {
+            started.fulfill()
+            for await _ in release { break }
+            return [MediaItem(id: "late", title: "Late", kind: .movie, backdropURL: first)]
+        }
+        let other = AppState(
+            accountStore: otherStore, registry: otherRegistry,
+            profilesModel: ProfilesModel(store: ProfileStore(defaults: makeDefaults()))
+        )
+        other.bootstrap()
+        let late = try XCTUnwrap(HomeHeroSetup(
+            scope: other.currentHomeScopeKey, selection: other.profilesModel.selectionGeneration,
+            accounts: other.accountsProviders, visibility: layout, settings: .default
+        ))
+        let task = Task {
+            await late.prepare(
+                accounts: other.accountsProviders, layout: layout, artwork: .default, style: .landscape,
+                isCurrent: { other.isActiveProfileAuthorized }, warm: { warmed.append($0) }
+            )
+        }
+        await fulfillment(of: [started], timeout: 5)
+        other.profileFlow.requestProfileSelection()
+        continuation.finish()
+        await task.value
+        XCTAssertEqual(warmed.count, 1)
     }
 
     func testHomePreloadRespectsAuthorizationAndReleasesStartupGateWhenLiveLoadSettles() async throws {

@@ -1549,7 +1549,7 @@ private final class ProductionHomeState {
             settings.sources = [.continueWatching]
         }
         if ProcessInfo.processInfo.arguments.contains("--held-random-hero") {
-            settings.sources = [.continueWatching, .randomFromLibrary]
+            settings.sources = [.continueWatching, .recentlyAdded, .randomFromLibrary]
         }
         if ProcessInfo.processInfo.arguments.contains("--pending-featured-hero") {
             settings.sources = [.featured]
