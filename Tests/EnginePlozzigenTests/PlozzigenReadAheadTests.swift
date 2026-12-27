@@ -161,6 +161,30 @@ final class PlozzigenReadAheadTests: XCTestCase {
         }
     }
 
+    func testFileAverageStandsInOnlyForAMissingVideoBitrate() {
+        let gigabyte: Int64 = 1_000_000_000
+        let cases: [(bitrate: Int?, bytes: Int64?, runtime: TimeInterval?, shortens: Bool)] = [
+            (nil, 5 * gigabyte, 1_000, true),
+            (nil, 5 * gigabyte - 1, 1_000, false),
+            (15_999_999, 50 * gigabyte, 1_000, false),
+            (nil, .max, 1, true),
+            (nil, 50 * gigabyte, nil, false),
+            (nil, 50 * gigabyte, 0, false),
+            (nil, 50 * gigabyte, .nan, false),
+            (nil, nil, 1_000, false),
+        ]
+        for (index, test) in cases.enumerated() {
+            var movie = item
+            movie.runtime = test.runtime
+            let request = PlaybackRequest(item: movie, streamURL: remoteURL, sourceMetadata: .init(
+                container: "mkv", fileSizeBytes: test.bytes, video: .init(codec: "hevc", bitrate: test.bitrate)
+            ))
+            var options = PlozzigenVideoEngine.onDemandLoadOptions()
+            options.applyRemoteMatroskaStartup(for: request, url: remoteURL)
+            XCTAssertEqual(options.vodSegmentDuration, test.shortens ? 1 : nil, "case \(index)")
+        }
+    }
+
     func testLiveSequentialAndPreviewLoadsKeepOrdinaryRangeAndSegmentSizes() {
         var movie = PlaybackRequest(item: item, streamURL: remoteURL, sourceMetadata: .init(
             container: "mkv", video: .init(codec: "h264", bitrate: 35_000_000)

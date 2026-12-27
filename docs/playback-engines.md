@@ -1328,6 +1328,10 @@ Starting from zero and later range reads keep their normal sizes.
 
 With **Video buffer** set to **Automatic** and a declared video bitrate of at
 least 16 Mbps, the native remux targets one-second segments instead of four.
+When the server leaves out the video bitrate, a file averaging at least 40 Mbps
+(its size over its runtime) qualifies instead. In matched Mac trials that cut
+about 0.45 seconds from a 90 Mbps file's start, while a 28 Mbps file started
+slightly later, hence the higher bar.
 Keyframe spacing limits the actual cuts. Aether scales the automatic window
 to retain roughly 40 seconds, so diagnostics report the same target even when
 the segment count grows. Shorter cuts cost more temporary files and local
