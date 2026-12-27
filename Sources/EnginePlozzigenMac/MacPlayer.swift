@@ -290,15 +290,19 @@ package final class MacPlayer {
         if case .audio = request { return true }
         return false
     }
-    private var initialVideoSize: CGSize {
-        guard case .video(let video) = request, !video.usesUnidentifiedDiscTimeline else { return .zero }
-        if let stream = video.sourceMetadata?.video,
+    package static func videoSize(for version: MediaVersion?, metadata: MediaSourceMetadata? = nil) -> CGSize? {
+        if let stream = metadata?.video ?? version?.sourceMetadata?.video,
            let width = stream.width, let height = stream.height, width > 0, height > 0 {
             return CGSize(width: width, height: height)
         }
-        let selected = streamMenu?.versions.first { $0.id == streamMenu?.selectedID } ?? video.item.selectedVersion
-        guard let width = selected?.width, let height = selected?.height, width > 0, height > 0 else { return .zero }
+        guard let width = version?.width, let height = version?.height, width > 0, height > 0 else { return nil }
         return CGSize(width: width, height: height)
+    }
+
+    package var initialVideoSize: CGSize? {
+        guard case .video(let video) = request, !video.usesUnidentifiedDiscTimeline else { return nil }
+        let selected = streamMenu?.versions.first { $0.id == streamMenu?.selectedID } ?? video.item.selectedVersion
+        return Self.videoSize(for: selected, metadata: video.sourceMetadata)
     }
 
     package var videoPresentationSizes: AnyPublisher<CGSize, Never> {
@@ -307,11 +311,7 @@ package final class MacPlayer {
             return item.publisher(for: \.presentationSize).eraseToAnyPublisher()
         }.switchToLatest()
         return engine.$softwareDisplaySize.combineLatest(native)
-            .scan(initialVideoSize) { previous, sizes in
-                // Use the selected source only until the renderer knows the display geometry.
-                let size = sizes.0 ?? sizes.1
-                return size.width > 0 && size.height > 0 ? size : previous
-            }
+            .map { software, native in software ?? native }
             .removeDuplicates()
             .receive(on: DispatchQueue.main)
             .eraseToAnyPublisher()

@@ -769,11 +769,20 @@ final class MacPlayerChromeTests: XCTestCase {
         try await waitFor("Missing browsing toolbar", until: browsingControlsVisible)
         window.setContentSize(.init(width: 960, height: 660))
         let browserFrame = window.frame
-        session.play(item, version: MediaVersion(id: "hd", height: 720, container: "mp4"))
-        try await waitFor("The window did not use the advertised dimensions before receiving video") {
-            window.aspectRatio.height > 0 && abs(window.frame.width / window.frame.height - 4.0 / 3) < 0.005
+        let version = MediaVersion(id: "hd", width: 960, height: 720, container: "mp4")
+        session.play(item, version: version)
+        XCTAssertNil(session.player)
+        XCTAssertEqual(window.frame.width / window.frame.height, 4.0 / 3, accuracy: 0.005)
+        session.cancelPreparation()
+        try await waitFor("Cancelling preparation did not restore the browser") {
+            window.aspectRatio == .zero && window.frame.size == browserFrame.size
         }
+        // No local width: the playback response must size the window before presenting the player.
+        session.play(item, version: MediaVersion(id: "hd", height: 720, container: "mp4"))
+        try await waitFor("Missing buffering player") { session.player != nil }
+        XCTAssertEqual(window.frame.width / window.frame.height, 4.0 / 3, accuracy: 0.005)
         XCTAssertFalse(try XCTUnwrap(session.player).engine.hasFirstFrameReadyForDisplay)
+        try await captureCompositedPlayer(window, name: "InitialVideoSize")
         videoGate.continuation.finish()
         try await waitFor("Episode did not start") {
             session.player?.engine.hasFirstFrameReadyForDisplay == true && session.player?.state == .playing

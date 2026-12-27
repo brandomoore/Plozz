@@ -985,7 +985,15 @@ public final class MacSession {
     var allowsLyricsFallback: Bool {
         defaults.object(forKey: MusicLyricsPreference.storageKey) as? Bool ?? MusicLyricsPreference.defaultEnabled
     }
-    @ObservationIgnored weak var playbackWindow: NSWindow?
+    @ObservationIgnored fileprivate weak var windowObserver: MacPlaybackWindow.WindowObserver?
+    var playbackWindow: NSWindow? { windowObserver?.window }
+    fileprivate private(set) var loadingVideoSize: CGSize? {
+        didSet {
+            guard loadingVideoSize != oldValue, windowVideo == nil else { return }
+            windowObserver?.follow(nil, locked: viewer?.locksVideoWindow ?? true, loading: loadingVideoSize)
+        }
+    }
+    fileprivate var usesVideoWindow: Bool { windowVideo != nil || loadingVideoSize != nil }
     var preparingMusic: Bool { musicCursor.preparing != nil }
     var musicFinished: Bool { musicCursor.finished }
     private(set) var musicOrder = MusicQueueOrder() {
@@ -1824,6 +1832,7 @@ public final class MacSession {
         }
 
         self.preparing = nil
+        loadingVideoSize = nil
         musicCursor.preparing = nil
         busy = false
         if player == nil {
@@ -1914,6 +1923,16 @@ public final class MacSession {
         suspendMusic()
         let opened = item.taggingSource(owner.account.id)
         var versionItem = opened
+        if current == nil, viewer.locksVideoWindow, externalPlayer.settings.player == .builtIn,
+           owner.authorized, isCurrent(), opened.effectiveDiscPlayback(default: viewer.playback.settings.discPlayback) != .openMenu {
+            let selected = version ?? opened.selectedVersion ?? (opened.versions.count == 1 ? opened.versions.first : nil)
+            if selected?.isExternalSource != true,
+               selected?.sourceAccountID == nil || selected?.sourceAccountID == owner.account.id {
+                let singleFile = opened.versions.count <= 1 && (selected == nil || selected?.id == opened.versions.first?.id)
+                loadingVideoSize = MacPlayer.videoSize(for: selected)
+                    ?? (singleFile ? MacPlayer.videoSize(for: nil, metadata: opened.mediaInfo) : nil)
+            }
+        }
         prepare(title: item.title, accountID: item.sourceAccountID, selectedItem: item,
                 replacing: current, replacingStream: continuation != nil, isCurrent: isCurrent,
                 configureVideo: { player, owner, request in
@@ -2537,6 +2556,9 @@ public final class MacSession {
             }
             player.setSystemMedia(track: player.isMusic ? playingTrack : nil)
         }
+        if !player.isMusic, livePlayback?.coordinator.isEnabled != true, !player.failed {
+            windowObserver?.follow(player, locked: viewer?.locksVideoWindow ?? true, loading: nil)
+        }
         self.player = player
         refreshMusicCommands()
     }
@@ -2559,6 +2581,7 @@ public final class MacSession {
             defer {
                 if !Task.isCancelled {
                     self.mediaLinks.finishPreparation()
+                    loadingVideoSize = nil
                     busy = false
                     preparing = nil
                     musicCursor.preparing = nil
@@ -2964,11 +2987,12 @@ public struct MacRootView: View {
         .backgroundPreferenceValue(SidebarWindowControls.self) { sidebar in
             MacPlaybackWindow(session: session, sidebarControls: sidebar,
                               video: session.windowVideo, locked: session.viewer?.locksVideoWindow ?? true,
+                              loading: session.loadingVideoSize,
                               hideBrowserToolbar: session.player?.isMusic == false || musicDock.presented != nil)
         }
         .windowToolbarFullScreenVisibility(.onHover)
         // A portrait or ultrawide video may not fit on screen at the browser's minimum size.
-        .frame(minWidth: session.windowVideo == nil ? 760 : 340, minHeight: session.windowVideo == nil ? 480 : 300)
+        .frame(minWidth: session.usesVideoWindow ? 340 : 760, minHeight: session.usesVideoWindow ? 300 : 480)
     }
 }
 
@@ -2982,6 +3006,7 @@ private struct MacPlaybackWindow: NSViewRepresentable {
     let sidebarControls: Bool
     let video: MacPlayer?
     let locked: Bool
+    let loading: CGSize?
     let hideBrowserToolbar: Bool
 
     func makeNSView(context: Context) -> WindowObserver {
@@ -2994,13 +3019,14 @@ private struct MacPlaybackWindow: NSViewRepresentable {
         view.reduceMotion = context.environment.accessibilityReduceMotion
         view.sidebarControls = sidebarControls
         view.hideBrowserToolbar = hideBrowserToolbar
-        view.follow(video, locked: locked)
+        view.follow(video, locked: locked, loading: video == nil ? loading : nil)
     }
 
     final class WindowObserver: NSView {
         var reduceMotion = false
         private weak var hiddenToolbar: NSToolbar?
         private var videoID: ObjectIdentifier?
+        private var loadingSize: CGSize?
         private var sizes: AnyCancellable?
         private var browserFrame: CGRect?
         private var locked = false
@@ -3008,18 +3034,26 @@ private struct MacPlaybackWindow: NSViewRepresentable {
         private var enteringFullScreen = false
         private var transition: (link: CADisplayLink, start: CGRect, end: CGRect, time: CFTimeInterval)?
 
-        func follow(_ player: MacPlayer?, locked: Bool) {
+        func follow(_ player: MacPlayer?, locked: Bool, loading: CGSize?) {
             let id = player.map(ObjectIdentifier.init)
-            guard id != videoID || self.locked != locked else { return }
+            guard id != videoID || self.locked != locked || loadingSize != loading else { return }
+            let opening = videoID == nil && loadingSize == nil
+            let initial = player?.initialVideoSize ?? loading ?? loadingSize
+            loadingSize = loading
             if videoID != nil && self.locked { cancelResize() }
             self.locked = locked
             videoID = id
             ratio = nil
             sizes = nil
-            guard let player, locked else {
+            guard (player != nil || loading != nil), locked else {
                 Task { @MainActor [weak self] in self?.updateAspect() }
                 return
             }
+            if let initial {
+                ratio = initial.width / initial.height
+                updateAspect(immediate: opening)
+            }
+            guard let player else { return }
             sizes = player.videoPresentationSizes.sink { [weak self] size in
                 guard let self, videoID == id, size.width > 0, size.height > 0 else { return }
                 let aspect = size.width / size.height
@@ -3041,12 +3075,12 @@ private struct MacPlaybackWindow: NSViewRepresentable {
             updateAspect()
         }
 
-        private func updateAspect() {
+        private func updateAspect(immediate: Bool = false) {
             guard let window, !enteringFullScreen, !window.styleMask.contains(.fullScreen) else { return }
-            guard videoID != nil, locked else {
+            guard videoID != nil || loadingSize != nil, locked else {
                 guard let browserFrame else { return }
                 window.resizeIncrements = .init(width: 1, height: 1)
-                if videoID == nil {
+                if videoID == nil && loadingSize == nil {
                     self.browserFrame = nil
                     resize(window, to: window.constrainFrameRect(browserFrame, to: window.screen))
                 }
@@ -3069,14 +3103,14 @@ private struct MacPlaybackWindow: NSViewRepresentable {
                                 y: min(max(available.minY, frame.midY - height / 2), available.maxY - height),
                                 width: width, height: height)
             window.aspectRatio = CGSize(width: ratio, height: 1)
-            resize(window, to: target)
+            resize(window, to: target, immediate: immediate)
         }
 
-        private func resize(_ window: NSWindow, to target: CGRect) {
+        private func resize(_ window: NSWindow, to target: CGRect, immediate: Bool = false) {
             cancelResize()
             let start = window.frame
             guard start != target else { return }
-            guard !reduceMotion, window.isVisible, !window.inLiveResize, !window.isMiniaturized else {
+            guard !immediate, !reduceMotion, window.isVisible, !window.inLiveResize, !window.isMiniaturized else {
                 window.setFrame(target, display: true)
                 return
             }
@@ -3134,7 +3168,7 @@ private struct MacPlaybackWindow: NSViewRepresentable {
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
-            session?.playbackWindow = window
+            session?.windowObserver = self
             guard let window else { return }
             for name in [NSWindow.willMoveNotification, NSWindow.willStartLiveResizeNotification] {
                 NotificationCenter.default.addObserver(self, selector: #selector(cancelResize), name: name, object: window)
