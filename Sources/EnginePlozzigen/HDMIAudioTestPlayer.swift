@@ -21,6 +21,7 @@ extension LoadOptions {
         audioBitstreamDTSHDHighBitRate = selection.usesEightChannelDTSHD
         audioBitstreamMediaClock = selection.usesEightChannelDTSHD || selection.formats.contains(.trueHD)
         audioBitstreamDecodesDTSX = selection.formats.contains(.dtsHD)
+        audioBitstreamIgnoresDialnorm = selection.ignoresDialnorm
     }
 }
 

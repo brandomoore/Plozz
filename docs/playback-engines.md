@@ -889,13 +889,16 @@ headers when updating the vendored sources, and update sources, public headers,
 binary checksums, and bundled notices together.
 
 Plozz pins the playback-corrected
-[AetherEngine fork](https://github.com/brandomoore/AetherEngine/tree/4c8ee85b338aa178487cea53055b8d61677eeb44)
-at commit `4c8ee85b338aa178487cea53055b8d61677eeb44`, integrating upstream
+[AetherEngine fork](https://github.com/brandomoore/AetherEngine/tree/5aec8673fd809dde0e9ea040691ef4403fc96a1c)
+at commit `5aec8673fd809dde0e9ea040691ef4403fc96a1c`, integrating upstream
 **7.84.0** (`da31ca6ab0286ae2363c6a53b728f7379e81bd76`) and the HDMI
 passthrough changes through `8d0c3245ad55eb5d09149d535dd8d7c0db0b496e`,
 plus the [TrueHD timing and audio-session fixes](https://github.com/superuser404notfound/AetherEngine/pull/1371)
 and selected upstream changes through `ab7e2e47` for transport fallback,
-clock recovery, remote resume and software-host Dolby Vision. Supported HEVC
+clock recovery, remote resume and software-host Dolby Vision. Further backports
+through `dbaeae55` preserve paused seek positions and handle overlapping HDMI
+pauses. They also add optional dialogue normalization override and bridge short
+E-AC-3 syncframes on the native path before AVPlayer rejects them. Supported HEVC
 and AV1 sources can retain Dolby Vision metadata when bitstream output selects
 the software host. Profile 5 requires full-range metadata and hardware decode.
 Playback diagnostics show `AetherEngine v7.84.0`, read from the linked engine
@@ -1624,6 +1627,12 @@ and turn on Dolby Atmos. Start playback at low volume: incompatible
 equipment can produce loud static or silence even if tvOS accepts the output.
 App volume adjustments cannot safely scale the encoded signal.
 
+**Ignore dialogue normalization** (off by default) sets the dialogue level to
+−31 dB in outgoing AC-3 and E-AC-3 frames only. It does not change the source,
+decoded playback, speaker tests, TrueHD or DTS. Lower the receiver volume first:
+tracks can be much louder, and some receivers may no longer recognize spatial
+audio metadata on E-AC-3 tracks. Receiver behavior is unverified.
+
 The on-demand player snapshots this device choice at load. Live TV, shared
 or muted players, previews and separate audio sources do not opt in. The engine
 requires an HDMI-only route, normal speed, no audio shaping and a compatible
@@ -1635,7 +1644,7 @@ bridging is needed. Volume Boost and song identification do not process HDMI
 bursts. A receiver may take several seconds to lock after opening, seeking or
 resuming. A successful load does not establish what the receiver decoded.
 
-This is not a native compressed HDMI handoff. The [engine](https://github.com/brandomoore/AetherEngine/blob/4c8ee85b338aa178487cea53055b8d61677eeb44/Sources/AetherEngine/Audio/RemoteIOBurstOutput.swift)
+This is not a native compressed HDMI handoff. The [engine](https://github.com/brandomoore/AetherEngine/blob/5aec8673fd809dde0e9ea040691ef4403fc96a1c/Sources/AetherEngine/Audio/RemoteIOBurstOutput.swift)
 sends IEC 61937 bursts as linear PCM through Remote IO. The sample-buffer
 renderer keeps time without playing the bursts. Stereo transport checks the
 HDMI clock and can use a short silent clip to restore it before sending audio.

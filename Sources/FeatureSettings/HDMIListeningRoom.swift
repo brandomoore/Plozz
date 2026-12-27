@@ -134,6 +134,7 @@ struct HDMIListeningRoom: View {
     @State private var lastControl = Control.choice(.encoded(.ac3))
     @State private var pending: HDMIAudioSample?
     @State private var choosingDTSHDTest = false
+    @State private var confirmingDialnorm = false
     @State private var showsSetup = false
     @FocusState private var focused: Control?
 
@@ -206,6 +207,7 @@ struct HDMIListeningRoom: View {
                                 speakerTest(.lpcm)
                                 speakerTest(.height)
                             }
+                            dialnormControl
                             actions
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -275,6 +277,29 @@ struct HDMIListeningRoom: View {
             } else if case .encoded(let format) = sample {
                 Text("If your equipment can’t decode \(format.displayName), you may hear loud static or no sound. Start at low volume.")
             }
+        }
+    }
+
+    private var dialnormControl: some View {
+        SettingsControlGroup {
+            SettingsDescribedControl {
+                SettingsSwitchButton(isOn: selection.ignoresDialnorm) {
+                    if selection.ignoresDialnorm { selection.setIgnoresDialnorm(false) }
+                    else { confirmingDialnorm = true }
+                } label: {
+                    Text("Ignore dialogue normalization")
+                }
+                .disabled(!selection.supportsDialnorm)
+                .accessibilityIdentifier("hdmi-ignore-dialnorm")
+            } description: {
+                Text("Keep receivers from turning down AC-3 and E-AC-3.")
+            }
+        }
+        .alert("Ignore dialogue normalization?", isPresented: $confirmingDialnorm) {
+            Button("Cancel", role: .cancel) {}
+            Button("Enable") { selection.setIgnoresDialnorm(true) }
+        } message: {
+            Text("Lower the volume first. Playback can be much louder, and some receivers may lose spatial audio on E-AC-3 tracks.")
         }
     }
 
