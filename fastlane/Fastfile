@@ -12,7 +12,7 @@
 #   PLOZZ_RELEASE_ID=release/NNN fastlane beta
 #                       # tvOS and iOS/iPadOS TestFlight
 #   PLOZZ_RELEASE_ID=release/NNN fastlane beta platform:macos
-#                       # native Mac TestFlight only
+#                       # native Mac TestFlight and GitHub DMGs
 #   fastlane build      # archive an .ipa locally, no upload
 #   PLOZZ_RELEASE_ID=release/NNN fastlane release
 #                       # validate catalog entry + build + upload to App Store
@@ -22,6 +22,8 @@
 # -allowProvisioningUpdates + the API key.
 
 require "json"
+require "digest"
+require "tempfile"
 require "shellwords"
 require "securerandom"
 require File.expand_path("../tools/lib/apple_build_lease", __dir__)
@@ -548,7 +550,20 @@ def report_release_tagging_failures
   @release_tagging_failures = []
 end
 
-def tag_github_release(build_number, notes, testflight, release_version)
+def mac_release_assets
+  { "arm64" => "AppleSilicon", "x86_64" => "Intel" }.flat_map do |arch, platform|
+    Tempfile.create("mac-direct-") do |output|
+      sh("cd .. && GITHUB_OUTPUT=#{output.path.shellescape} tools/build-mac-direct.sh #{arch} --distribution")
+      dmg = File.read(output.path).strip.delete_prefix("dmg=")
+      unless File.basename(dmg) == "Plozz-#{platform}.dmg" && File.file?(dmg) && File.file?("#{dmg}.sha256")
+        UI.user_error!("Missing verified #{platform} release assets. Recover GitHub publication only; do not repeat TestFlight.")
+      end
+      [dmg, "#{dmg}.sha256"]
+    end
+  end
+end
+
+def tag_github_release(build_number, notes, testflight, release_version, mac: false)
   return UI.important("No build number available; skipping release tag.") if build_number.nil? || build_number.to_s.strip.empty?
 
   # APPEND the override rather than `||=`-ing it. The host injects
@@ -588,6 +603,7 @@ def tag_github_release(build_number, notes, testflight, release_version)
     end
     sh("cd .. && git push origin refs/tags/#{tag}")
   rescue => e
+    UI.user_error!("TestFlight uploaded. Recover tag #{tag} and both Mac downloads without repeating TestFlight: #{e.message}") if mac
     return note_release_tagging_failure(
       "Tagging #{tag} failed: #{e.message}",
       "cd #{Dir.pwd}/.. && git #{ident} tag -a #{tag} -m 'TestFlight build #{build_number}' && git push origin #{tag}"
@@ -606,29 +622,35 @@ def tag_github_release(build_number, notes, testflight, release_version)
     end
   end
 
-  changelog =
-    if prev_tag
-      (sh("cd .. && git log --no-merges --pretty='- %s' #{prev_tag}..#{tag}").strip)
-    else
-      "- Initial tagged release."
-    end
-  changelog = "- (no changes recorded)" if changelog.empty?
-
+  assets = mac ? mac_release_assets : []
   version = "#{release_version} (#{build_number})"
   date = Time.now.strftime("%Y-%m-%d")
   body = +"Plozz #{version} — #{date}\nApple version #{marketing_version}, build #{build_number}\n"
+  if mac
+    prefix = "https://github.com/brandomoore/Plozz/releases/download/#{tag}"
+    body << "\n[Apple silicon DMG](#{prefix}/Plozz-AppleSilicon.dmg) · [Intel DMG](#{prefix}/Plozz-Intel.dmg)\n"
+  end
   body << "\n#{testflight ? 'What to Test' : 'Upload notes'}:\n#{notes.strip}\n" unless notes.strip.empty?
-  body << "\nChanges:\n#{changelog}\n"
+  body << "\n[Compare changes](https://github.com/brandomoore/Plozz/compare/#{prev_tag}...#{tag})\n" if prev_tag
 
-  require "tempfile"
   file = Tempfile.new(["release-#{build_number}", ".md"])
   file.write(body)
   file.close
   flag = "--prerelease"
   begin
-    sh("cd .. && gh release create #{tag} --verify-tag --title #{version.shellescape} --notes-file #{file.path.shellescape} #{flag}")
+    sh("cd .. && gh release create #{tag} --verify-tag --title #{version.shellescape} --notes-file #{file.path.shellescape} #{flag} #{assets.shelljoin}")
+    if mac
+      uploaded = JSON.parse(sh("cd .. && gh release view #{tag} --json assets")).fetch("assets")
+      assets.each do |path|
+        digest = "sha256:#{Digest::SHA256.file(path).hexdigest}"
+        unless uploaded.any? { |asset| asset["name"] == File.basename(path) && asset["digest"] == digest }
+          UI.user_error!("GitHub digest mismatch for #{File.basename(path)}")
+        end
+      end
+    end
     UI.success("Created GitHub pre-release #{tag} (#{version})")
   rescue => e
+    UI.user_error!("TestFlight uploaded. Inspect GitHub release #{tag} before recovering DMGs: #{e.message}") if mac
     note_release_tagging_failure(
       "GitHub release for #{tag} failed: #{e.message} (the tag IS pushed)",
       "cd #{Dir.pwd}/.. && gh release create #{tag} --verify-tag --title #{version.shellescape} #{flag}"
@@ -764,13 +786,13 @@ lane :beta do |options|
     UI.user_error!(e.message)
   end
 
-  # Tag the shipped commit and open a GitHub PRE-release (TestFlight beta) with the
-  # changelog + tester notes.
+  # Tag before building Direct so both downloads use the exact Apple source.
   tag_github_release(
     ENV["PLOZZ_BUILD_NUMBER"],
     github_release_notes(entry, targets),
     true,
-    entry.fetch("version")
+    entry.fetch("version"),
+    mac: has_mac
   )
   report_release_tagging_failures
   end

@@ -70,11 +70,10 @@ elif [[ $# == 1 && "$1" == --distribution ]]; then
     fi
     [[ -z "$(git status --porcelain)" ]] || { echo 'Distribution requires a clean checkout' >&2; exit 1; }
     export PLOZZ_RELEASE_CHANNEL=production
-    notes="$(python3 tools/release-notes.py --catalog App/Resources/Direct/ReleaseNotes.json render --release-id "$PLOZZ_RELEASE_ID" --platform macOS)"
-    [[ -n "$notes" ]] || { echo 'The selected release has no Mac notes' >&2; exit 1; }
     identity="Developer ID Application"
     key="$("$sparkle/bin/generate_keys" --account "$account" -p)"
-    [[ "$key" == "${PLOZZ_SPARKLE_PUBLIC_KEY:?Set the pinned direct release public key}" ]] || {
+    # Pin the public key shipped in 80.2, including its trailing newline.
+    [[ "$(printf '%s\n' "$key" | shasum -a 256 | awk '{print $1}')" == 329493f41ddaefe29e231fb77550616a905a14b260a0f4f6a2884483b839fe22 ]] || {
         echo 'Sparkle signing identity changed' >&2; exit 1;
     }
 else
@@ -109,6 +108,10 @@ path = Path(sys.argv[1])
 path.parent.mkdir(exist_ok=True, parents=True)
 path.write_text(json.dumps(tool["validate_catalog"](catalog), ensure_ascii=False) + "\n")
 PY
+if [[ "$distribute" == true ]]; then
+    notes="$(python3 tools/release-notes.py --catalog "$derived/ReleaseNotes.json" render --release-id "$PLOZZ_RELEASE_ID" --platform macOS)"
+    [[ -n "$notes" ]] || { echo 'The selected release has no Mac notes' >&2; exit 1; }
+fi
 export PLOZZ_SPARKLE_PATH="${sparkle#"$PWD/"}"
 restore_project() {
     unset PLOZZ_RELEASE_ID PLOZZ_RELEASE_CHANNEL PLOZZ_BUILD_NUMBER PLOZZ_MARKETING_VERSION

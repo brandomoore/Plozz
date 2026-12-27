@@ -442,6 +442,7 @@ class FastlanePipelineTests(unittest.TestCase):
         self.assertTrue(upload["pkg"].endswith("/build/Plozz-macOS.pkg"))
         self.assertEqual(upload["changelog"], "Plozz 2026.9.29 (39)\n\nNew\n• Desktop")
         self.assertEqual(result["tag_arguments"][1], upload["changelog"])
+        self.assertTrue(result["tag_arguments"][4]["mac"])
         self.assertEqual(upload["groups"], ["Plozz External"])
         self.assertTrue(upload["submit_beta_review"])
         self.assertTrue(upload["distribute_external"])
@@ -551,25 +552,65 @@ puts JSON.generate(selected: selected, error: error)
 def harness.sh(command)
   (@commands ||= []) << command
   return "release/050\nrelease/051\nrelease/051.1\nrelease/051.10\n" if command.include?("git tag --list")
+  if command.include?("gh release create")
+    args = Shellwords.split(command)
+    @body = File.read(args[args.index("--notes-file") + 1])
+  end
   ""
 end
 def harness.marketing_version; "2026.9.25"; end
 harness.tag_github_release(ENV.fetch("BUILD"), "Approved notes", true, "2026.10.7")
-puts JSON.generate(commands: harness.instance_variable_get(:@commands))
+puts JSON.generate(commands: harness.instance_variable_get(:@commands), body: harness.instance_variable_get(:@body))
 """
         for build, previous in (("51.1", "release/051"), ("51.2", "release/051.1"),
                                 ("52", "release/051.10")):
             with self.subTest(build=build):
-                commands = self.ruby(source, BUILD=build)["commands"]
+                result = self.ruby(source, BUILD=build)
+                commands = result["commands"]
                 tag = "release/" + build.zfill(3) if "." not in build else "release/0" + build
                 if build == "51.1":  # Already exists in the mocked tag list.
                     self.assertTrue(any(f"refs/tags/{tag}^{{commit}}" in c for c in commands))
                     self.assertFalse(any(f"tag -a {tag} " in c for c in commands))
                 else:
                     self.assertTrue(any(f"tag -a {tag} " in c for c in commands))
-                self.assertTrue(any(f"{previous}..{tag}" in command for command in commands))
+                self.assertIn(f"{previous}...{tag}", result["body"])
+                self.assertFalse(any("git log" in c or "build-mac-direct" in c for c in commands))
                 self.assertTrue(any(f"git push origin refs/tags/{tag}" in command for command in commands))
                 self.assertFalse(any(" -f " in command for command in commands))
+
+    def test_mac_release_publishes_both_images_and_checksums_together(self) -> None:
+        source = FASTFILE_HARNESS.split("module AppleBuildLease")[0] + r"""
+def harness.marketing_version; "2026.9.25"; end
+def harness.sh(command)
+  args = Shellwords.split(command)
+  if command.include?("build-mac-direct.sh")
+    platform = args.include?("arm64") ? "AppleSilicon" : "Intel"
+    path = File.join(ENV.fetch("SCRATCH"), "Plozz-#{platform}.dmg")
+    File.write(path, platform)
+    File.write("#{path}.sha256", "hash")
+    File.write(args.fetch(3).delete_prefix("GITHUB_OUTPUT="), "dmg=#{path}\n")
+  elsif command.include?("gh release create")
+    @body = File.read(args[args.index("--notes-file") + 1])
+    @files = args.select { |a| a.include?(".dmg") }
+  elsif command.include?("gh release view")
+    return JSON.generate(assets: @files.map { |p|
+      {name: File.basename(p), digest: "sha256:#{Digest::SHA256.file(p).hexdigest}"}
+    })
+  end
+  ""
+end
+harness.tag_github_release("45", "Approved notes", true, "2026.9.29", mac: true)
+puts JSON.generate(body: harness.instance_variable_get(:@body),
+                   files: harness.instance_variable_get(:@files).map { |p| File.basename(p) })
+"""
+        result = self.ruby(source)
+        self.assertIn("Approved notes", result["body"])
+        self.assertEqual(len(result["files"]), 4)
+        for platform in ("AppleSilicon", "Intel"):
+            name = f"Plozz-{platform}.dmg"
+            self.assertIn(f"/download/release/045/{name}", result["body"])
+            self.assertIn(name, result["files"])
+            self.assertIn(name + ".sha256", result["files"])
 
     def test_empty_platform_fallback_retains_public_version(self) -> None:
         source = FASTFILE_HARNESS.split("module AppleBuildLease")[0] + r"""
