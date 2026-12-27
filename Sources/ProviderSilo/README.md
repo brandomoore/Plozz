@@ -331,7 +331,11 @@ in-progress episodes. Container progress uses watched / (watched + unplayed);
 missing counts stay unknown rather than becoming zero. Leaf progress uses the
 supplied position and duration, including a saved rewatch position. Existing
 Continue Watching and Home responses update position and percentage together.
-No extra requests, per-card detail hydration, or catalog scans are added.
+For a series detail with remaining episodes, one season listing checks whether
+Season 0 is included. Only a complete listing whose watched and remaining
+totals reconcile can change the series badge and completion. Specials-only
+shows keep their counts. Season browsing still fetches that listing just once;
+Home and browse do not add per-card detail requests or catalog scans.
 
 At upstream revision `dd3f7a604ade38bb537d9c6cc63d149ff3f484b5`, native catalog
 and Home cards expose completion through `user_state`, but do not expose the
@@ -346,9 +350,15 @@ consume the same rollup without additional client requests.
 
 Native Silo movie and episode libraries can supply automatic and custom Plozz
 channels. Discovery checks native playback availability first. Catalog pages use
-bounded `seek` windows and exact totals; up to four detail reads at a time obtain
-the concrete file ID, size and duration in seconds. Catalog metadata runtimes
-are not file durations. Multipart and combined-episode files are excluded rather
+sequential `seek` windows and exact totals. Within a page, up to four detail
+reads run at once. Each completion frees a slot for another read; results
+retain catalog order. Each client admits up to four detail reads in a burst
+and replenishes one slot every 10.5 ms, independently of interactive use
+and background identity enrichment. Servers can set lower limits, so the
+normal HTTP 429 cooldown still applies. Details supply the concrete
+file ID, size and duration in seconds, as well as air dates and explicit Director
+credits from `crew`. Catalog metadata runtimes are not file durations.
+Multipart and combined-episode files are excluded rather
 than scheduling an incomplete or duplicated episode. Account, selected Silo
 profile and library membership remain authoritative. Detail reads carry
 `library_id`; Silo applies its profile access and presentation-library membership

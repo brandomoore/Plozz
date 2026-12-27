@@ -889,8 +889,8 @@ headers when updating the vendored sources, and update sources, public headers,
 binary checksums, and bundled notices together.
 
 Plozz pins the playback-corrected
-[AetherEngine fork](https://github.com/brandomoore/AetherEngine/tree/9573780a1f778f9bf2de12c8b85cd6301db38235)
-at commit `9573780a1f778f9bf2de12c8b85cd6301db38235`, integrating upstream
+[AetherEngine fork](https://github.com/brandomoore/AetherEngine/tree/4c8ee85b338aa178487cea53055b8d61677eeb44)
+at commit `4c8ee85b338aa178487cea53055b8d61677eeb44`, integrating upstream
 **7.84.0** (`da31ca6ab0286ae2363c6a53b728f7379e81bd76`) and the HDMI
 passthrough changes through `8d0c3245ad55eb5d09149d535dd8d7c0db0b496e`,
 plus the [TrueHD timing and audio-session fixes](https://github.com/superuser404notfound/AetherEngine/pull/1371)
@@ -960,7 +960,13 @@ It adds upstream AAC/PCE handling, PCM decoder coverage, subtitle-seek correctio
 and bounded packet-cache waits. Our authored intervals, custom-title MEL
 inspection and cancellation, and native selection-reader fixes remain intact.
 On iOS and tvOS Plozz keeps Now Playing ownership; the engine-owned publishers
-stay off. The [native Mac client](../Sources/AppShellMac/README.md) uses
+stay off. On Macs running the iPad app, MediaPlayer can lack `MPNowPlayingSession`.
+Both the iOS app and its embedded engine resolve that class at runtime.
+Without it, Plozz uses the shared Now Playing and remote command centers.
+Verify with `xcrun dyld_info -imports` on the device app executable and
+`Frameworks/AetherEngine.framework/AetherEngine`: neither may require
+`_OBJC_CLASS_$_MPNowPlayingSession`.
+The [native Mac client](../Sources/AppShellMac/README.md) uses
 the engine's shared macOS publisher for its custom playback surfaces.
 Only the `DolbyVisionFelCurves` optional component is compiled. The fork explicitly
 defines it for Xcode, which does not forward the transitive SwiftPM trait define;
@@ -1337,7 +1343,7 @@ Live streams, server renditions, downloads, and custom network-file readers
 keep their existing delivery. A connection slower than the video may still
 need to buffer during playback.
 
-## Remote AV1 Matroska startup
+## Bounded remote file startup
 
 For HTTP(S) original-file AV1 in MKV/Matroska/WebM with provider-known video
 dimensions, Plozz bounds Aether's initial stream-information analysis to 2 MiB
@@ -1345,11 +1351,20 @@ and two seconds of media analysis. The upstream default is 50 MiB / 60 seconds;
 font-rich files can spend that budget chasing unresolvable attachment metadata
 and hit Plozz's 30-second startup watchdog before presenting video.
 
+The same budget applies to direct Jellyfin HEVC transport-stream movies and
+episodes with known dimensions, a finite positive file runtime and embedded
+TrueHD. A packetless AC-3 companion can otherwise consume the entire scan.
+It may be ignored for completeness only when it shares a PID with resolved
+TrueHD, is neither selected nor default, and every declared audio track is
+accounted for by index and codec. Only the completeness check compensates for
+the extra slot in subsequent provider subtitle indices; decoder IDs and explicit
+original stream indices do not change.
+
 This is an analysis budget, not a total download cap or wall-clock deadline.
 Container headers, read-ahead, seeking, and subtitle readers can transfer more.
 Before accepting the bounded result, the adapter checks the declared video codec
-and dimensions, audio parameters and selected track, all declared embedded
-audio/subtitle indexes, and ASS headers. An incomplete result is logged and gets
+and dimensions, audio parameters and selected track, embedded audio and subtitle
+coverage, and ASS headers. An incomplete result is logged and gets
 one ordinary full-probe retry, fenced against cancellation and replacement.
 External sidecars are not expected in the demuxed inventory. Local files, live
 streams, server renditions, other codecs, and sources without sufficient metadata
@@ -1620,7 +1635,7 @@ bridging is needed. Volume Boost and song identification do not process HDMI
 bursts. A receiver may take several seconds to lock after opening, seeking or
 resuming. A successful load does not establish what the receiver decoded.
 
-This is not a native compressed HDMI handoff. The [engine](https://github.com/brandomoore/AetherEngine/blob/9573780a1f778f9bf2de12c8b85cd6301db38235/Sources/AetherEngine/Audio/RemoteIOBurstOutput.swift)
+This is not a native compressed HDMI handoff. The [engine](https://github.com/brandomoore/AetherEngine/blob/4c8ee85b338aa178487cea53055b8d61677eeb44/Sources/AetherEngine/Audio/RemoteIOBurstOutput.swift)
 sends IEC 61937 bursts as linear PCM through Remote IO. The sample-buffer
 renderer keeps time without playing the bursts. Stereo transport checks the
 HDMI clock and can use a short silent clip to restore it before sending audio.

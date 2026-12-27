@@ -169,7 +169,9 @@ package struct HeroLibraryResolver: Sendable {
                 group.addTask {
                     do {
                         try Task.checkCancellation()
-                        let item = try await provider.item(id: key.itemID)
+                        let item = try await HomeRecommendationScope.$isPreparingHero.withValue(true) {
+                            try await provider.item(id: key.itemID)
+                        }
                         try Task.checkCancellation()
                         return LookupResult(key: key, item: item, failed: false)
                     } catch {

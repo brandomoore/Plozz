@@ -186,7 +186,7 @@ class EvidenceTests(unittest.TestCase):
             )
 
     def test_live_home_and_seerr_are_never_selected_by_a_suite(self):
-        for name in ("home-jellyfin-live", "seerr-title-details-live"):
+        for name in ("home-jellyfin-live", "seerr-title-details-live", "channels-live-mixed"):
             self.assertEqual(performance.select(None, [name]), [name])
             for suite in ("core", "network", "all"):
                 self.assertNotIn(name, performance.select(suite, None))

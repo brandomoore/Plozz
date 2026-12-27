@@ -3,6 +3,9 @@ import Foundation
 import CoreModels
 import MediaPlayer
 import AVFoundation
+#if os(iOS)
+import iOSHostCompatibility
+#endif
 #if canImport(UIKit)
 import UIKit
 #endif
@@ -241,13 +244,24 @@ protocol NowPlayingBackend: AnyObject {
 }
 
 @MainActor
-private final class MediaPlayerNowPlayingBackend: NowPlayingBackend {
+final class MediaPlayerNowPlayingBackend: NowPlayingBackend {
     private var infoCenter = MPNowPlayingInfoCenter.default()
     private var commands = MPRemoteCommandCenter.shared()
-    private var session: MPNowPlayingSession?
+    private(set) var session: MPNowPlayingSession?
     private weak var player: AVPlayer?
     private var handler: (@Sendable (NowPlayingCommand) -> Void)?
     private var targets: [(MPRemoteCommand, Any)] = []
+    private let makeSession: @MainActor (AVPlayer) -> MPNowPlayingSession?
+
+    init(makeSession: @escaping @MainActor (AVPlayer) -> MPNowPlayingSession? = { player in
+        #if os(iOS)
+        PlozzMakeNowPlayingSession(player)
+        #else
+        MPNowPlayingSession(players: [player])
+        #endif
+    }) {
+        self.makeSession = makeSession
+    }
 
     func bind(player: AVPlayer?) {
         guard self.player !== player else { return }
@@ -255,10 +269,9 @@ private final class MediaPlayerNowPlayingBackend: NowPlayingBackend {
         removeHandlers()
         clear()
         self.player = player
-        if let player {
+        if let player, let session = makeSession(player) {
             // Bare player layers do not have AVKit's automatic session. Bind
             // transport explicitly; software decode keeps the app-level center.
-            let session = MPNowPlayingSession(players: [player])
             session.automaticallyPublishesNowPlayingInfo = false
             self.session = session
             infoCenter = session.nowPlayingInfoCenter

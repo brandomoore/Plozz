@@ -65,6 +65,24 @@ private struct DismissSettingsForExternalNavigation: ViewModifier {
 
 @MainActor
 extension AppState {
+    var homeHeroSetup: HomeHeroSetup? {
+        let generation = profilesModel.selectionGeneration
+        switch state {
+        case .onboarding(.selectSeerr, _), .onboarding(.selectTheme, _), .onboarding(.selectNavigation, _):
+            break
+        case .ready:
+            guard profileFlow.ownsSetup(for: profilesModel.activeProfileID, visit: profileFlow.setupVisit),
+                  [.seerr, .theme, .navigation, .lockOffer].contains(profileFlow.setupStep) else { return nil }
+        default: return nil
+        }
+        guard permitsSourceSetup(generation: generation), !profilesModel.activeProfile.needsSetup,
+              profileFlow.pendingIdentityAccountID == nil, plexHomeUsers.pendingPlexUserSelection == nil else { return nil }
+        return HomeHeroSetup(
+            scope: currentHomeScopeKey, selection: generation, accounts: accountsProviders,
+            visibility: profileSettings.homeLibraryVisibilityModel, settings: profileSettings.heroSettingsModel.effectiveSettings
+        )
+    }
+
     /// The Home view model's scope: shared by `RootView` and Home's startup preload.
     var currentHomeScopeKey: String {
         HomeRuntimeScope.homeScopeKey(
@@ -1187,7 +1205,16 @@ public struct RootView: View {
     private var appContent: some View {
         let _ = plozzPrintChanges { Self._printChanges() }
         let requests = presentationRequests
+        let setup = appState.homeHeroSetup
         return AnyView(themedContent)
+        .task(id: setup, priority: .utility) {
+            guard let setup else { return }
+            await setup.prepare(
+                accounts: appState.accountsProviders, layout: appState.profileSettings.homeLibraryVisibilityModel,
+                artwork: appState.profileSettings.cardStyleModel.artwork, style: .landscape,
+                isCurrent: { appState.homeHeroSetup == setup }
+            )
+        }
         // Resumes setup that was abandoned part-way — quit mid-flow, or synced
         // from a device where it was never finished. The gate is persisted, so a
         // profile left behind it would otherwise never import a watchlist at all.
@@ -1236,12 +1263,6 @@ public struct RootView: View {
             }
             appState.topShelfPublication.start()
             ScreenshotSeed.applyIfRequested(to: appState)
-            if !showsMarkerPreview {
-                HomeTabRuntime.preloadHomeIfAuthorized(
-                    appState: appState,
-                    homeViewModelBox: homeViewModelBox
-                )
-            }
             appState.drainWatchOutbox()
             reconcileCrashReporting()
         }
@@ -1255,9 +1276,12 @@ public struct RootView: View {
                 homeViewModelBox.discard { $0.invalidate() }
             }
         }
-        .onChange(of: appState.currentHomeModelKey) { previous, _ in
-            if homeViewModelBox.existingValue(forKey: previous) != nil {
+        .onChange(of: appState.isActiveProfileAuthorized ? appState.currentHomeModelKey : nil, initial: true) { previous, current in
+            if let previous, previous != current, homeViewModelBox.existingValue(forKey: previous) != nil {
                 homeViewModelBox.discard { $0.invalidate() }
+            }
+            if current != nil, !showsMarkerPreview, !settingsCoverPresented {
+                HomeTabRuntime.preloadHomeIfAuthorized(appState: appState, homeViewModelBox: homeViewModelBox)
             }
         }
         .onChange(of: appState.profilesModel.activeProfileID) { _, _ in

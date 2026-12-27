@@ -1,5 +1,5 @@
 #if os(iOS)
-import NavigationUpdateLink
+import iOSHostCompatibility
 import SwiftUI
 import UIKit
 

@@ -544,6 +544,23 @@ public struct PlexClient: Sendable {
         }
     }
 
+    func specialSeasons(start: Int, limit: Int) async throws -> ([SeriesSpecialsIndex.Season], Int) {
+        let endpoint = Endpoint(
+            path: "/library/all",
+            queryItems: containerQuery(start: start, size: limit) + [
+                .init(name: "type", value: "3"), .init(name: "season.index", value: "0")
+            ], headers: headers, allowsRequestCoalescing: true
+        )
+        let page = try await decode(PlexMediaContainerResponse.self, endpoint).MediaContainer
+        guard let total = page.totalSize, page.offset == nil || page.offset == start else { throw AppError.invalidResponse }
+        return (try (page.Metadata ?? []).map { season in
+            guard season.type == "season", season.index == 0,
+                  let id = season.ratingKey, PlexMetadata.isLibraryKey(id),
+                  let parent = season.parentRatingKey, PlexMetadata.isLibraryKey(parent) else { throw AppError.invalidResponse }
+            return .init(id: id, seriesID: parent)
+        }, total)
+    }
+
     /// Fetches exact metadata records in bounded batches chosen by the caller.
     /// Plex accepts comma-separated rating keys on the metadata route.
     func metadata(ratingKeys: [String]) async throws -> [PlexMetadata] {
@@ -816,7 +833,8 @@ public struct PlexClient: Sendable {
         filters: LibraryFilters = .all,
         genreID: String? = nil,
         includeCollections: Bool = false,
-        includeStreams: Bool = true
+        includeStreams: Bool = true,
+        forLibraryChannels: Bool = false
     ) async throws -> PlexMediaContainer {
         var query = containerQuery(start: start, size: size)
         if let type {
@@ -826,6 +844,16 @@ public struct PlexClient: Sendable {
         query.append(URLQueryItem(name: "includeCollections", value: includeCollections ? "1" : "0"))
         query += try Self.libraryFilterQuery(filters, genreID: genreID)
         let path = "/library/sections/\(sectionID)/all"
+        if forLibraryChannels {
+            // Scheduling uses server-local rating keys and the original Media/Part, not cross-server matches.
+            query.removeAll { $0.name == "includeGuids" }
+            query.append(.init(name: "excludeFields", value: "summary,art,thumb,tagline,originalTitle,grandparentArt,grandparentThumb,parentThumb"))
+            query.append(.init(name: "excludeElements", value: "Role,Writer,Country,Rating,Image,Guid,Label,Collection,UltraBlurColors"))
+            return try await decode(
+                PlexMediaContainerResponse.self,
+                Endpoint(path: path, queryItems: query, headers: headers)
+            ).MediaContainer
+        }
         if includeCollections || sort.field == .lastEpisodeDateAdded || !includeStreams {
             // Even optional Stream enrichment can silently omit collection cards
             // and reduce totalSize in HTTP 200 responses while keeping members hidden.

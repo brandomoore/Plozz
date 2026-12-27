@@ -21,6 +21,8 @@ actor SiloClient {
     private var browseRetryAfter: TimeInterval?
     private let backgroundReadInterval: Duration
     private var lastBackgroundRead: ContinuousClock.Instant?
+    static let channelDetailConcurrency = 4
+    private var nextChannelDetail = ContinuousClock.now
     private var requestsSent = 0
     private var backgroundRequestsSent = 0
     private var detailRequestsSent = 0
@@ -381,6 +383,21 @@ actor SiloClient {
         default: throw AppError.invalidResponse
         }
         return result
+    }
+
+    func channelDetail(id: String, libraryID: String) async throws -> SiloChannelDetail {
+        // A full LAN scan can exceed 100 reads/s. Allow one worker window of burst credit
+        // so scheduler jitter doesn't add a delay to every file in a large library.
+        let interval = Duration.microseconds(10_500)
+        while nextChannelDetail > .now {
+            try await Task.sleep(until: nextChannelDetail, clock: .continuous)
+        }
+        try Task.checkCancellation()
+        let earliest = ContinuousClock.now - interval * (Self.channelDetailConcurrency - 1)
+        nextChannelDetail = max(earliest, nextChannelDetail) + interval
+        return try await request(
+            "/catalog/items/\(try SiloAPI.pathComponent(id))", query: [.init(name: "library_id", value: libraryID)]
+        )
     }
 
     private func admitBackgroundRead(method: HTTPMethod) async throws {

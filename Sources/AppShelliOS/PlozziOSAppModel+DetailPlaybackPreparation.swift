@@ -9,6 +9,7 @@ extension PlozziOSAppModel {
     var detailPlaybackPreparation: DetailPlaybackPreparationEnvironment {
         DetailPlaybackPreparationEnvironment(
             allowsMultipleVersions: settings.playback.settings.versionSelectionMode == .automatic,
+            inventoryProfileID: { [weak self] in self?.profiles.activeProfileID },
             scope: { [weak self] accountID in
                 guard let self, self.isActiveProfileAuthorized,
                       let account = self.accountsProviders.resolvedActiveAccounts.first(where: {

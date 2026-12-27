@@ -1655,6 +1655,59 @@ final class HomeRowsFocusHost: UIHostingController<AnyView> {
 @MainActor
 final class HomeRowArrangementHostedTests: XCTestCase {
     #if os(tvOS)
+    func testMountedHomeLoadsServerRowsRecoveredByTheEditor() async throws {
+        let suite = "HomeLayoutRecovery.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let visibility = HomeLibraryVisibilityModel(store: HomeLibraryVisibilityStore(defaults: defaults))
+        visibility.useRowDefaults(.combined)
+        let provider = HomeSettingsLibraryProvider(
+            name: "Home server", homeError: .serverUnreachable,
+            homeLayout: .init(sections: [
+                .init(id: "latest", kind: .recentlyAdded, title: "New movies", libraryID: "movies"),
+                .init(id: "libraries", kind: .libraries)
+            ], source: .webPreferences),
+            latest: .success([MediaItem(id: "movie", title: "Moon Harbor", kind: .movie,
+                                        allowsTitleBasedMetadataMatching: false)])
+        )
+        let accounts = [ResolvedAccount(account: Account(from: provider.session), provider: provider)]
+        let model = HomeViewModel(
+            accounts: accounts, layoutStore: InMemoryHomeLayoutStore(), contentStore: InMemoryHomeContentStore(),
+            currentVisibility: { visibility.visibility },
+            prepareHomeVisibility: { await visibility.prepareServerDefaults(accounts: accounts, homeLoad: $0) }
+        )
+        defer { model.invalidate() }
+        await model.load()
+        try await withWindow {
+            HomeView(
+                viewModel: model, visibility: visibility,
+                heroBackground: HeroBackgroundSettingsModel(store: InMemoryHeroBackgroundSettingsStore()),
+                heroTrailerController: HeroTrailerController(), heroIsFrontmost: true,
+                heroRuntime: HomeHeroRuntimeState(), onSelectItem: { _ in }, onPlayItem: { _ in },
+                onSelectLibrary: { _ in }, onBrowse: { _ in }
+            )
+            .environment(\.scenePhase, .active)
+        } inspect: { window in
+            visibility.useRowDefaults(.matchServer)
+            let settled = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                !visibility.serverMatchFailures.isEmpty && !model.isRefreshing
+            }, object: nil)
+            await self.fulfillment(of: [settled], timeout: 5)
+            XCTAssertTrue(try XCTUnwrap(model.state.value).serverRows.isEmpty)
+            await provider.setHomeError(nil)
+            let editor = HomeSectionCatalogModel()
+            await editor.load(libraries: model.state.value?.libraries ?? [], accounts: accounts, visibility: visibility)
+            let id = HomeRowID.server(accountID: accounts[0].account.id, section: "latest")
+            XCTAssertTrue(editor.catalog.sections(in: visibility.visibility).enabled.contains(id))
+            let populated = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                !model.isRefreshing && model.state.value?.serverRows.first { $0.definition.id == id }?.items.first?.id == "movie"
+            }, object: nil)
+            await self.fulfillment(of: [populated], timeout: 5)
+            let text = try await self.capture(window, name: "Recovered server rows").map(\.0).joined(separator: " ")
+            XCTAssertTrue(text.localizedCaseInsensitiveContains("New movies"), text)
+        }
+    }
+
     func testHomeFiltersWeeklyEpisodesAndPremieresInClassicAndShowcase() async throws {
         let fixture = UpcomingCaptureState()
         await fixture.load()
@@ -6352,6 +6405,12 @@ private actor HomeSettingsLibraryProvider: MediaProvider, CapabilityReporting {
     }
 
     func setHomeError(_ error: AppError?) { homeError = error }
+    func serverHomeItems(
+        section: ServerHomeSection, limit: Int, excludingLibraryIDs: Set<String>
+    ) async throws -> [MediaItem] {
+        guard section.kind == .recentlyAdded else { throw AppError.notFound }
+        return try await latest(limit: limit)
+    }
     func resumeLibraries() {
         holdsLibraries = false
         libraryContinuation?.resume()

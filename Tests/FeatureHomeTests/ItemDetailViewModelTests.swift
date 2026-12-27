@@ -919,6 +919,7 @@ final class ItemDetailViewModelTests: XCTestCase {
         release.open()
         await loading.value
         XCTAssertEqual(model.state.value?.item.overview, native.overview)
+        XCTAssertFalse(model.isTrailerLookupPending)
 
         let forbidden = ItemDetailViewModel(
             provider: provider, itemID: native.id, initialItem: native,
@@ -4292,6 +4293,7 @@ final class ItemDetailViewModelTests: XCTestCase {
         )
         await vm.load()
         XCTAssertTrue(provider.trailerCallCount.isEmpty)
+        XCTAssertFalse(vm.isTrailerLookupPending)
         XCTAssertTrue(vm.trailers.isEmpty)
         XCTAssertEqual(vm.extrasState.value?.map(\.item.id), ["interview"])
         XCTAssertFalse(vm.canPlayTrailer(trailer))
@@ -4323,6 +4325,7 @@ final class ItemDetailViewModelTests: XCTestCase {
             )
             await vm.load()
             XCTAssertTrue(vm.trailers.isEmpty)
+            XCTAssertFalse(vm.isTrailerLookupPending)
             XCTAssertFalse(vm.canPlayTrailer(youtube))
             XCTAssertEqual(provider.trailerCallCount["m1"], 1)
             XCTAssertEqual(cache.outcome(for: "m1"), cached ? .working("cachedID") : nil)
@@ -4391,6 +4394,36 @@ final class ItemDetailViewModelTests: XCTestCase {
         XCTAssertEqual(vm.trailers.first?.youTubeTrailerVideoID, "youtubeID")
         XCTAssertTrue(settings.settings.themeMusicEnabled)
         XCTAssertFalse(settings.settings.homeTrailerPlaybackEnabled)
+    }
+
+    func testIdentifiedDiscoveryTrailerDoesNotWaitForArtworkAndAvailability() async {
+        let seed = MediaItem(
+            id: "external", title: "Movie", kind: .movie,
+            providerIDs: ["Tmdb": "42"], locallyValidatedPlayableSource: false
+        )
+        let metadata = AsyncGate()
+        let calls = LockedCounter()
+        let vm = ItemDetailViewModel(
+            provider: nil, itemID: seed.id, initialItem: seed, isDiscoveryItem: true,
+            externalMetadataResolver: { _, region in
+                await metadata.wait()
+                return .init(enrichment: .init(), availability: .init(regionCode: region))
+            },
+            onlineTrailerResolver: { item in
+                XCTAssertEqual(item.providerID(.tmdb), "42")
+                _ = calls.increment()
+                return [.youTubeTrailer(videoID: "n9xhJrPXop4", title: item.title)]
+            },
+            trailerCache: TrailerResolutionCache()
+        )
+        await vm.refreshTrailerPolicy()
+        XCTAssertEqual(calls.value, 0)
+        let load = Task { await vm.loadIfNeeded() }
+        await waitUntil { vm.trailers.first?.youTubeTrailerVideoID == "n9xhJrPXop4" }
+        XCTAssertFalse(vm.artworkSourceIsReady)
+        metadata.open()
+        await load.value
+        XCTAssertEqual(calls.value, 1)
     }
 
     func testDiscoveryUsesSeerrTrailerDespiteUnchangedStatusAndCachedMetadataMiss() async {
@@ -4482,14 +4515,17 @@ final class ItemDetailViewModelTests: XCTestCase {
         settings.settings.trailerSources = .serverOnly
         let refresh = Task { await vm.refreshTrailerPolicy() }
         await fulfillment(of: [started], timeout: 2)
+        XCTAssertTrue(vm.isTrailerLookupPending)
         refresh.cancel()
         release.open()
         await refresh.value
         XCTAssertTrue(vm.trailers.isEmpty)
+        XCTAssertFalse(vm.isTrailerLookupPending)
         provider.trailersHandler = nil
         provider.trailersByItem = [item.id: [MediaItem(id: "local", title: "Trailer", kind: .video)]]
         await vm.refreshTrailerPolicy()
         XCTAssertEqual(vm.trailers.first?.id, "local")
+        XCTAssertFalse(vm.isTrailerLookupPending)
         XCTAssertEqual(provider.trailerCallCount[item.id], 2)
     }
 
@@ -4681,6 +4717,40 @@ final class ItemDetailViewModelTests: XCTestCase {
         XCTAssertEqual(vm.extrasState.value?.first?.item.playedPercentage, 0.25)
     }
 
+    func testSeriesTrailerLookupStartsOnOpenAndCancelsWhileSeasonsAndResumeArePending() async {
+        let show = series("show")
+        let provider = FakeMediaProvider(allItems: [show], kind: .plex)
+        let listing = AsyncGate()
+        provider.childrenGate = [show.id: { _ in await listing.wait() }]
+        provider.continueWatchingGate = { await listing.wait() }
+        let started = expectation(description: "Trailer lookup overlaps seasons and resume")
+        let release = AsyncGate()
+        let cache = TrailerResolutionCache()
+        let vm = ItemDetailViewModel(
+            provider: provider, itemID: show.id, initialItem: show,
+            onlineTrailerResolver: { item in
+                started.fulfill()
+                await release.wait()
+                return [.youTubeTrailer(videoID: "n9xhJrPXop4", title: item.title)]
+            },
+            trailerCache: cache
+        )
+
+        await vm.refreshTrailerPolicy()
+        XCTAssertTrue(provider.trailerCallCount.isEmpty)
+        let load = Task { await vm.loadIfNeeded() }
+        await fulfillment(of: [started], timeout: 1)
+        XCTAssertEqual(vm.state.value?.childrenLoaded, false)
+        XCTAssertTrue(vm.isResolvingServerResume)
+        load.cancel()
+        release.open()
+        listing.open()
+        await load.value
+        XCTAssertTrue(vm.trailers.isEmpty)
+        XCTAssertNil(cache.outcome(for: show.id))
+        XCTAssertEqual(provider.trailerCallCount[show.id], 1)
+    }
+
     func testFallsBackToOnlineTrailerWhenNoLocal() async {
         let provider = FakeMediaProvider(allItems: [MediaItem(id: "m1", title: "Dune", kind: .movie)])
         // No local trailers configured → online fallback is used.
@@ -4798,17 +4868,30 @@ final class ItemDetailViewModelTests: XCTestCase {
     }
 
     func testLoadLeavesTrailersEmptyWhenNoLocalOrOnline() async {
-        let provider = FakeMediaProvider(allItems: [MediaItem(id: "m1", title: "Dune", kind: .movie)])
+        let item = MediaItem(id: "m1", title: "Dune", kind: .movie)
+        let provider = FakeMediaProvider(allItems: [item])
+        let started = expectation(description: "Online fallback started")
+        let release = AsyncGate()
         let vm = ItemDetailViewModel(
-            provider: provider,
-            itemID: "m1",
-            onlineTrailerResolver: { _ in [] },
+            provider: provider, itemID: item.id, initialItem: item,
+            onlineTrailerResolver: { _ in
+                started.fulfill()
+                await release.wait()
+                return []
+            },
             playableVideoIDResolver: { _ in nil },
             trailerCache: TrailerResolutionCache()
         )
 
-        await vm.load()
+        XCTAssertTrue(vm.isTrailerLookupPending)
+        let load = Task { await vm.load() }
+        await fulfillment(of: [started], timeout: 2)
+        XCTAssertTrue(vm.isTrailerLookupPending)
+        XCTAssertTrue(vm.trailers.isEmpty)
+        release.open()
+        await load.value
 
+        XCTAssertFalse(vm.isTrailerLookupPending)
         XCTAssertTrue(vm.trailers.isEmpty)
     }
 
@@ -4879,6 +4962,7 @@ final class ItemDetailViewModelTests: XCTestCase {
         await vm.load()
 
         XCTAssertTrue(vm.trailers.isEmpty)
+        XCTAssertFalse(vm.isTrailerLookupPending)
         XCTAssertFalse(verifyCalled.value, "A cached 'none' should not re-verify")
     }
 
@@ -5498,6 +5582,26 @@ final class ItemDetailViewModelTests: XCTestCase {
         XCTAssertEqual(vm.extrasState.value?.map(\.item.id), ["b-extra"])
     }
 
+    func testFailedSourceSwitchDoesNotLeaveTrailerLookupPending() async {
+        let primary = FakeMediaProvider(allItems: [series("showA")])
+        let alternate = FakeMediaProvider(allItems: [])
+        let vm = ItemDetailViewModel(
+            provider: primary, itemID: "showA", sourceAccountID: "jelly",
+            onlineTrailerResolver: { _ in [] }, trailerCache: TrailerResolutionCache(),
+            initialSources: [
+                MediaSourceRef(accountID: "jelly", itemID: "showA"),
+                MediaSourceRef(accountID: "plex", itemID: "missing")
+            ],
+            alternateProviderResolver: { $0 == "plex" ? alternate : primary }
+        )
+        await vm.load()
+        let previousFetches = alternate.itemCallCount(for: "missing")
+        await vm.switchToSource(accountID: "plex")
+        XCTAssertGreaterThan(alternate.itemCallCount(for: "missing"), previousFetches)
+        XCTAssertEqual(vm.state.value?.item.id, "showA")
+        XCTAssertFalse(vm.isTrailerLookupPending)
+    }
+
     func testInitialLoadCannotOverwriteAnExplicitSourceSwitch() async {
         let primary = FakeMediaProvider(allItems: [series("showA")])
         primary.childrenByParent = ["showA": [season("a-s1", "Season A")]]
@@ -5785,6 +5889,7 @@ final class ItemDetailViewModelTests: XCTestCase {
         await vm.load()
 
         XCTAssertEqual(vm.state.value?.item.id, "m1")
+        XCTAssertFalse(vm.isTrailerLookupPending)
         if case .failed = vm.state {
             XCTFail("Seeded hero must not be replaced by a full-screen error")
         }

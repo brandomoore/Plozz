@@ -277,7 +277,7 @@ let package = Package(
         // 7.78.0 keeps Plozz's bounded native subtitle reads and gates MetalFX at tvOS 27.2.
         localASSEngine.map { .package(path: $0, traits: ["DolbyVisionFelCurves", "BitstreamMediaClock"]) } ?? .package(
             url: "https://github.com/brandomoore/AetherEngine",
-            revision: "9573780a1f778f9bf2de12c8b85cd6301db38235",
+            revision: "4c8ee85b338aa178487cea53055b8d61677eeb44",
             traits: ["DolbyVisionFelCurves", "BitstreamMediaClock"]
         ),
         // NOTE: FFmpegBuild (FFmpeg n9.1 media libraries) and LibDovi (Dolby Vision
@@ -391,11 +391,11 @@ let package = Package(
             name: "CoreUI",
             dependencies: [
                 "CoreModels", "MetadataKit", "SharedRendering",
-                .target(name: "NavigationUpdateLink", condition: .when(platforms: [.iOS]))
+                .target(name: "iOSHostCompatibility", condition: .when(platforms: [.iOS]))
             ],
             resources: [.process("Resources")]
         ),
-        .target(name: "NavigationUpdateLink"),
+        .target(name: "iOSHostCompatibility"),
 
         // MARK: Scalable external metadata/artwork (content-type-routed providers)
         //

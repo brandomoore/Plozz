@@ -575,6 +575,11 @@ inactivity (including Control Center); VOD checkpoints without capturing a
 tvOS clock-reset snapshot. `AutomaticPictureInPictureHandoff` allows up to
 three seconds after background entry for AVKit's will-start callback. The
 system preference is not readable, so a declined start may produce no callback.
+For Live TV, the player's scene deactivation reserves the guide's authorized
+stream before the guide backgrounds. Both this pending handoff and manual PiP
+use `.continuesIfPossible` on the retained AVPlayer and any replacement.
+The inline picture stays in place until AVKit takes over. Neither path issues
+Play over a viewer's pause.
 Without a handoff, or if the presentation fails or ends in the background,
 normal suspension resumes: live streams stop and VOD pauses unless another
 route or background audio keeps it playing. Returning cancels the wait.

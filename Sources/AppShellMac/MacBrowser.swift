@@ -4103,6 +4103,14 @@ struct MacDetail: View {
                 else if resolved == nil { ProgressView().frame(maxWidth: .infinity) }
             }.padding(.bottom, 28)
         }
+        .detailInventoryPreparation {
+            guard let subject, !session.switchingProfile, !session.offlineMode, !session.busy,
+                  session.player == nil, !loadingVersions, inventory == nil,
+                  session.library?.source(subject.sourceAccountID) === library,
+                  let play = MacHeroPlayback.knownTarget(for: subject, session: session)
+            else { return nil }
+            return DetailInventoryTarget(play, provider: provider, profileID: session.profileID)
+        }
         .mdbListDetailRatings(for: subject, spoilers: session.spoilers, settings: library.viewer.detailPage.settings) {
             guard let subject, let root = session.library, !session.switchingProfile, !session.offlineMode,
                   session.authorizesLinks(to: root), root.source(subject.sourceAccountID) === library,

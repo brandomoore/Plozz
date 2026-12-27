@@ -10,6 +10,7 @@ public final class AutomaticPictureInPictureHandoff {
 
     public var readiness: @MainActor () -> Readiness = { .disabled }
     private var candidate: UUID?
+    var isPending: Bool { candidate != nil }
     private var timeout: Task<Void, Never>?
 
     public init() {}

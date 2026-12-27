@@ -129,6 +129,7 @@ public struct HeroCurator: Sendable {
         randomLibraries: [HeroRandomLibrary] = [],
         watchMutations: [MediaItemMutation] = [],
         freshness: HeroFreshnessSnapshot = .disabled,
+        preparesCandidatePool: Bool = true,
         sourceEligibility: HeroSourceEligibility = .unrestricted,
         featuredProvider: FeaturedContentProviding = HeroFeaturedProvider.none,
         randomProvider: RandomLibraryContentProviding = HeroRandomProvider.none,
@@ -143,10 +144,12 @@ public struct HeroCurator: Sendable {
 
         // Fetch the async sources up front (concurrently), guarded on being
         // enabled so we never pay for a source the user turned off.
-        async let featuredItems: [MediaItem] = settings.allowsDiscovery && settings.isEnabled(.featured)
-            ? featuredProvider(discoveryLimit) : []
-        async let randomItems: [MediaItem] = settings.isEnabled(.randomFromLibrary)
-            ? randomProvider(randomLibraries, discoveryLimit) : []
+        async let featuredItems: [MediaItem] = HomeRecommendationScope.$isPreparingHero.withValue(true) {
+            settings.allowsDiscovery && settings.isEnabled(.featured) ? await featuredProvider(discoveryLimit) : []
+        }
+        async let randomItems: [MediaItem] = HomeRecommendationScope.$isPreparingHero.withValue(true) {
+            settings.isEnabled(.randomFromLibrary) ? await randomProvider(randomLibraries, discoveryLimit) : []
+        }
         async let collectionResult = Self.loadCollection(
             settings: settings, limit: discoveryLimit, provider: collectionProvider
         )
@@ -188,7 +191,7 @@ public struct HeroCurator: Sendable {
             perSource,
             limitPerSource: limit,
             limitsPerSource: settings.sources.map {
-                freshness.ranksDiscovery($0, settings: settings)
+                preparesCandidatePool && freshness.ranksDiscovery($0, settings: settings)
                     ? HeroFreshnessSnapshot.candidateLimit(for: limit) : limit
             },
             groupAlternatesForSources: Set(settings.sources.indices.filter { settings.sources[$0] == .collection }),
@@ -233,7 +236,9 @@ public struct HeroCurator: Sendable {
             var hasMembers = false
             for collection in HeroCollectionSelection.normalized(settings.collections) {
                 try Task.checkCancellation()
-                let page = try await provider(collection, min(limit, HeroFreshnessSnapshot.rawDiscoveryLimit))
+                let page = try await HomeRecommendationScope.$isPreparingHero.withValue(true) {
+                    try await provider(collection, min(limit, HeroFreshnessSnapshot.rawDiscoveryLimit))
+                }
                 try Task.checkCancellation()
                 hasMembers = hasMembers || page.totalCount > 0
                 buckets.append(page.items.filter { $0.kind == .movie || $0.kind == .series })
@@ -490,7 +495,9 @@ enum HeroArtworkEligibility {
             for var candidate in groups[index] {
                 guard !Task.isCancelled else { return (index, nil) }
                 var usable = await validate(heroArtworkURLs(for: candidate))
-                if !usable, let resolvedURL = await artworkProvider(candidate) {
+                if !usable, let resolvedURL = await HomeRecommendationScope.$isPreparingHero.withValue(true, operation: {
+                    await artworkProvider(candidate)
+                }) {
                     candidate.heroBackdropURL = resolvedURL
                     usable = await validate(heroArtworkURLs(for: candidate))
                 }
@@ -523,7 +530,10 @@ enum HeroArtworkEligibility {
         // that fills the hero bounds the over-check to at most one window.
         var index = 0
         while index < groups.count, eligible.count < limitPerSource, !Task.isCancelled {
-            let end = min(index + maxConcurrentValidations, groups.count)
+            // A single opening slide must not wait for the other previews in a
+            // look-ahead window. Resume bounded look-ahead if the first art fails.
+            let window = limitPerSource == 1 && index == 0 ? 1 : maxConcurrentValidations
+            let end = min(index + window, groups.count)
             let chunk = await withTaskGroup(
                 of: (Int, MediaItem?).self,
                 returning: [(Int, MediaItem?)].self

@@ -174,6 +174,10 @@ final class JellyfinLetterIndexTests: XCTestCase {
                             filters: .init(filter: .unwatched, genre: "Drama", year: 2025))
             )
             XCTAssertTrue(entries.isEmpty)
+            if kind == .jellyfin {
+                XCTAssertTrue(stub.sentPaths.isEmpty, "Server offsets include shows with only specials left.")
+                continue
+            }
             XCTAssertEqual(stub.sentPaths.count, 1)
             let query = try XCTUnwrap(stub.sentQueryItems.first)
             for item in [

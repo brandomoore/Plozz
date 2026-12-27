@@ -225,8 +225,9 @@ switches pages immediately and holds the artwork in place during a pull
 instead of zooming it.
 
 On Jellyfin and Emby, **Check Versions** requests the file inventory when
-the detail page has no alternate versions. Browsing alone does not start
-playback preparation. For Jellyfin, Emby, Plex and Silo, Play and episode
+the detail page has no alternate versions. Jellyfin can start that lookup for
+the current movie or known episode while its detail page is open. Scrolling
+Home does not start it. For Jellyfin, Emby, Plex and Silo, Play and episode
 advance use the same `PlaybackSelectionKit` inventory and version chooser as
 mobile and TV. Set **Version selection** in Settings > Playback or choose on
 first play. Explicit file picks override automatic selection. Remembered choices
@@ -688,6 +689,9 @@ On macOS 26 and later, Home and detail artwork extends behind the
 translucent sidebar as each image loads. Reducing transparency turns off
 the reflection.
 Other pages keep interactive rows clear of the window controls.
+The titlebar accessory handles Search first and forwards empty space to the
+sidebar controls. If AppKit visits the accessory again during that lookup,
+it passes the hit through instead of restarting the lookup.
 Home shares the iPad-on-Mac top alignment, responsive height and mirrored
 slide motion, leaving the first row visible. Reduce Motion switches titles
 without sliding. The artwork and shading dissolve together into the page.

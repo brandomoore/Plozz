@@ -1013,7 +1013,17 @@ public struct LiveChannelPlayerView: View {
                         if currentModel()?.continuesExternally != true { stopPlayback() }
                     }
                 }
+                #if os(iOS)
+                .background {
+                    // Reserve the stream on will-deactivate, before the guide can
+                    // see a coalesced background phase and retire its preparation.
+                    PlayerSceneLifecycleReader { phase in currentModel()?.handleScenePhase(phase) }
+                        .frame(width: 0, height: 0)
+                        .accessibilityHidden(true)
+                }
+                #else
                 .onChange(of: scenePhase) { _, phase in currentModel()?.handleScenePhase(phase) }
+                #endif
                 .onChange(of: networkBlock) { _, block in currentModel()?.setNetworkBlock(block) }
                 .onChange(of: isAuthorized) { _, authorized in
                     if !authorized { stopPlayback() }
@@ -2207,6 +2217,7 @@ final class LiveChannelPlayerModel {
     var continuesExternally: Bool { presentation.systemPresentationActive }
     var externalDisplayActive: Bool { presentation.externalDisplayActive }
     private var hasExternalPresentation = false
+    private var retainsExternalPlayback = false
     private var isVisible = true
     private var sceneIsActive = true
     let automaticPiP = AutomaticPictureInPictureHandoff()
@@ -2631,10 +2642,18 @@ final class LiveChannelPlayerModel {
         guard !stopped, permitsExternalPresentation || !continuing else { return }
         presentationRequestedContinuation = continuing
         refreshExternalContinuation()
-        if continuesExternally, isSuspended, !userPaused {
-            isSuspended = false
-            engine.play()
-        }
+    }
+
+    // The guide and AVPlayer must hold the same stream through AVKit's
+    // decision. A candidate alone must not move the inline picture or subtitles.
+    private func updateExternalPlaybackLease() {
+        let retain = hasExternalPresentation || automaticPiP.isPending
+        guard retain != retainsExternalPlayback else { return }
+        retainsExternalPlayback = retain
+        #if os(iOS)
+        engine.setLivePresentationContinuation(retain)
+        #endif
+        onExternalContinuationChanged?(retain)
     }
 
     private func refreshExternalContinuation() {
@@ -2649,17 +2668,22 @@ final class LiveChannelPlayerModel {
         // needs that view, but grants the same continuation to the guide.
         let system = permitted && (presentationRequestedContinuation || actual)
         let next = system || (permitted && externalDisplayActive)
+        if !permitted || next { automaticPiP.cancel() }
         if system != continuesExternally {
-            automaticPiP.cancel()
             presentation.systemPresentationActive = system
         }
-        guard next != hasExternalPresentation else { return }
-        automaticPiP.cancel()
+        let changed = next != hasExternalPresentation
         hasExternalPresentation = next
-        onExternalContinuationChanged?(next)
-        if !next, !isVisible {
+        updateExternalPlaybackLease()
+        guard changed, !stopped else { return }
+        if next {
+            if isSuspended, !needsForegroundLoad {
+                isSuspended = false
+                if intendsPlayback { engine.play() }
+            }
+        } else if !isVisible {
             stop()
-        } else if !next, !sceneIsActive {
+        } else if !sceneIsActive {
             handleScenePhase(.background, allowAutomaticStart: false)
         }
     }
@@ -2845,7 +2869,7 @@ final class LiveChannelPlayerModel {
             lastSessionState = nil
         }
         sessionReporting = reporting
-        if changed, reporting != nil, hasExternalPresentation {
+        if changed, reporting != nil, retainsExternalPlayback {
             onExternalContinuationChanged?(true)
         }
     }
@@ -2871,6 +2895,7 @@ final class LiveChannelPlayerModel {
             guard canPause else { return }
             userPaused = true
             automaticPiP.cancel()
+            updateExternalPlaybackLease()
             timeShifted = true
             diagnostics.event(.pause, attempt: attemptCount)
             if !isLoading { cancelRecovery() }
@@ -2926,6 +2951,7 @@ final class LiveChannelPlayerModel {
         if allowAutomaticStart, scenePhase == .inactive || scenePhase == .background,
            permitsExternalPresentation, networkBlock == nil, !isSuspended,
            intendsPlayback, hasPresentedFrame, automaticPiP.prepare(for: outputID) {
+            updateExternalPlaybackLease()
             idleSleepGuard.allowSleep()
             if scenePhase == .background {
                 automaticPiP.waitForStart { [weak self] in
@@ -2936,6 +2962,7 @@ final class LiveChannelPlayerModel {
             return
         }
         automaticPiP.cancel()
+        updateExternalPlaybackLease()
         #endif
         switch scenePhase {
         case .active:
@@ -2989,10 +3016,8 @@ final class LiveChannelPlayerModel {
             engine.setExternalDisplayActive(false)
         }
         #endif
-        if hasExternalPresentation {
-            hasExternalPresentation = false
-            onExternalContinuationChanged?(false)
-        }
+        hasExternalPresentation = false
+        updateExternalPlaybackLease()
         onExternalContinuationChanged = nil
         setSessionReporting(nil)
         attemptGeneration += 1

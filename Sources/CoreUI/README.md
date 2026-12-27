@@ -899,9 +899,10 @@ Density, Dynamic Type, and the minimum height follow the same shared metric.
   titles, and filmography carry the originating source into their destination.
   Card menus share that origin for Go to Show, Go to Episode, and Go to Movie,
   including direct-play posters and inline episode artwork. Menu navigation
-  waits for dismissal before opening the destination. Source-less menus,
-  deep links, folders, playback actions, and the Home hero retain their existing
-  behavior. iOS owns the gesture, cancellation, return animation, and Reduce
+  waits for dismissal before opening the destination. The Home hero shares one
+  `MediaArtworkZoomSource` between its full-width backdrop and separate button.
+  Source-less menus, deep links, folders, and playback actions retain their
+  existing behavior. iOS owns the gesture, cancellation, return animation, and Reduce
   Motion treatment; no drag recognizer or per-frame layout state is installed.
 - **Retained tvOS cinematic transition infrastructure** — the custom zoom implementation and
   its focused fixtures remain available for future work, but no production shell

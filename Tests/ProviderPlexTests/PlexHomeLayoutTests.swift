@@ -676,6 +676,37 @@ final class PlexHomeLayoutTests: XCTestCase {
         XCTAssertEqual(stub.sentPaths, ["/library/sections"])
     }
 
+    func testPromotedSeriesRowsShareSpecialsBatchAndKeepUnknownCounts() async throws {
+        let stub = StubHTTPClient()
+        stub.stub(pathSuffix: "/hubs/promoted", json: """
+        {"MediaContainer":{"Hub":[
+          {"hubIdentifier":"tv.recentlyadded.2","title":"Recent","type":"show","Metadata":[
+            {"ratingKey":"1","type":"show","leafCount":11,"viewedLeafCount":10}]},
+          {"hubIdentifier":"tv.custom","title":"Recommended","type":"show","Metadata":[
+            {"ratingKey":"2","type":"show","leafCount":12,"viewedLeafCount":10}]}]}}
+        """)
+        stub.stub(pathSuffix: "/library/all", json: """
+        {"MediaContainer":{"totalSize":2,"Metadata":[
+          {"ratingKey":"11","parentRatingKey":"1","type":"season","index":0},
+          {"ratingKey":"12","parentRatingKey":"2","type":"season","index":0}]}}
+        """)
+        stub.stub(pathSuffix: "/library/metadata/11,12", json: """
+        {"MediaContainer":{"Metadata":[
+          {"ratingKey":"11","parentRatingKey":"1","type":"season","index":0,"leafCount":1,"viewedLeafCount":0},
+          {"ratingKey":"12","parentRatingKey":"2","type":"season","index":0,"leafCount":2}]}}
+        """)
+        let sections: [ServerHomeSection] = [
+            .init(id: "plex:2:tv.recentlyadded.2", kind: .recentlyAdded, libraryID: "2"),
+            .init(id: "plex:2:tv.custom", kind: .recommendations, libraryID: "2")
+        ]
+        let rows = await PlexProvider(session: session(), http: stub)
+            .serverHomeItems(sections: sections, limit: 8, excludingLibraryIDs: [])
+        let cards = try sections.map { try XCTUnwrap(rows[$0.id]?.get().first) }
+        XCTAssertEqual(cards.map(\.unwatchedEpisodeCount), [0, 2])
+        XCTAssertEqual(cards.map(\.isPlayed), [true, false])
+        XCTAssertEqual(stub.sentPaths, ["/hubs/promoted", "/library/all", "/library/metadata/11,12"])
+    }
+
     func testBatchSharesOnePromotedPayloadAndSubsequentBatchFetchesFreshItems() async throws {
         let stub = StubHTTPClient()
         let refreshed = promoted

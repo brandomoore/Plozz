@@ -344,6 +344,9 @@ is evaluated as HDR10 under the adapter's base-layer policy; other Dolby Vision
 base layers require explicit compatibility metadata. No extra points promise
 FEL reconstruction, height-channel conversion or lossless passthrough.
 This is a metadata estimate, not a playback/performance or display-format test.
+An inventory can flag a provisional overall bitrate for display only when
+better track evidence exists at the same resolution. Plozzigen's automatic
+score still uses the file's own video bitrate when present.
 Remembered/explicit choices, source locality/provider precedence, provider
 version order and playback negotiation are independent of this recommendation.
 

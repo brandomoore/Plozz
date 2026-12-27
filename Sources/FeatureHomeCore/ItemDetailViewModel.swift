@@ -159,18 +159,23 @@ public final class ItemDetailViewModel {
     // Keep Seerr links scoped to this detail, independent of cached metadata misses.
     private var discoveryTrailer: MediaItem?
 
-    /// Playable trailers for this item, loaded alongside detail. Empty until
-    /// resolved (and when the backend has none). Each is tagged with this
-    /// detail's owning account so it routes back to the right provider.
-    private var resolvedTrailers: [MediaItem] = []
+    // A seeded hero can render before the provider lookup starts.
+    private var resolvedTrailers: LoadState<[MediaItem]> = .loading
+    public var isTrailerLookupPending: Bool {
+        guard resolvedTrailers.isLoading, state.value?.item.kind != .collection else { return false }
+        return isDiscoveryItem ? trailerPolicy.allowsYouTube : trailerPolicy.allowsServerTrailers
+    }
+
+    /// Playable trailers tagged with their owning account for playback.
     public private(set) var trailers: [MediaItem] {
         get {
-            if resolvedTrailers.isEmpty, isDiscoveryItem, trailerPolicy.allowsYouTube, let discoveryTrailer {
+            let items = resolvedTrailers.value ?? []
+            if items.isEmpty, isDiscoveryItem, trailerPolicy.allowsYouTube, let discoveryTrailer {
                 return [discoveryTrailer]
             }
-            return resolvedTrailers.filter { trailerPolicy.allows($0) }
+            return items.filter { trailerPolicy.allows($0) }
         }
-        set { resolvedTrailers = newValue }
+        set { resolvedTrailers = newValue.isEmpty ? .empty : .loaded(newValue) }
     }
 
     @ObservationIgnored private let trailerSettings: HeroBackgroundSettingsModel?
@@ -200,7 +205,7 @@ public final class ItemDetailViewModel {
         trailerLoadGeneration &+= 1
         preparedTrailerPolicy = trailerPolicy
         trailerLoadNeedsRetry = false
-        trailers = []
+        resolvedTrailers = .loading
         return trailerLoadGeneration
     }
 
@@ -212,9 +217,13 @@ public final class ItemDetailViewModel {
             && isStillLoaded(item, sourceGeneration: sourceGeneration)
     }
 
-    private func finishTrailerLoad(_ generation: UInt64) {
-        if trailerLoadGeneration == generation, Task.isCancelled {
+    private func finishTrailerLoad(_ generation: UInt64, sourceGeneration: UInt64) {
+        guard trailerLoadGeneration == generation, self.sourceGeneration == sourceGeneration else { return }
+        if Task.isCancelled {
             trailerLoadNeedsRetry = true
+            if resolvedTrailers.isLoading { resolvedTrailers = .idle }
+        } else if preparedTrailerPolicy == trailerPolicy, resolvedTrailers.isLoading {
+            resolvedTrailers = .empty
         }
     }
 
@@ -664,8 +673,7 @@ public final class ItemDetailViewModel {
 
     /// Dwell before any speculative discovery fan-out (cross-server discovery,
     /// alternate-source fetch) fires. A page tapped through in under this window
-    /// pays zero speculative cost. Zero under tests. Trailer metadata has its
-    /// own dwell on the awaited path.
+    /// pays zero speculative cost. Zero under tests.
     private static var enrichmentDwellNanos: UInt64 { isRunningUnderTests ? 0 : 800_000_000 }
     /// Settle time before a bounded one-frame stream probe. This task is separate
     /// from cross-server discovery so an explicit source switch restarts it for
@@ -674,17 +682,13 @@ public final class ItemDetailViewModel {
         isRunningUnderTests ? 0 : 2_300_000_000
     }
 
-    /// Avoid speculative trailer metadata requests while navigating quickly.
-    private static var trailerMetadataDwellNanos: UInt64 { isRunningUnderTests ? 0 : 1_700_000_000 }
-
     /// In-flight SPECULATIVE discovery (cross-server picker + alternate-source
     /// watch-state), owned as a cancellable task that `load()` does NOT await.
     /// Decoupling it from `load()` means a navigate-away (which cancels via
     /// ``suspendEnrichment()``) stops the multi-server search fan-out from running
     /// to completion on the next page's back — the cooperative-pool starvation
     /// that left a freshly-opened detail's `provider.item` unscheduled for 15–20s
-    /// after tapping through several titles. Trailers + ratings, by contrast, are
-    /// awaited on the `load()` path (see ``runTrailersAndRatings(for:)``).
+    /// after tapping through several titles. Trailer lookup belongs to `load()`.
     private nonisolated(unsafe) var enrichmentTask: Task<Void, Never>?
     @ObservationIgnored private var detailMetadataTask: Task<Void, Never>?
     @ObservationIgnored private var episodePrefetchTask: Task<Void, Never>?
@@ -1117,6 +1121,7 @@ public final class ItemDetailViewModel {
                     if let detail = state.value,
                        detail.item.id == itemID, detail.item.sourceAccountID == account,
                        detail.childrenLoaded || [.movie, .episode, .video].contains(detail.item.kind) {
+                        if resolvedTrailers.isLoading { resolvedTrailers = .failed(failure) }
                         artworkSourceIsReady = true
                         reconcileSeriesSelection()
                         return
@@ -1247,46 +1252,42 @@ public final class ItemDetailViewModel {
             default: needsChildren = false
             }
 
-            // Publish the full-detail hero IMMEDIATELY so first paint isn't gated
-            // on the children round-trip. This also replaces any lighter seeded
-            // list item with the richer fetched one in place (same identity ⇒ no
-            // flicker). For container kinds the children rail starts empty and
-            // fills in below; for leaf kinds the empty list is final.
+            // Publish the resolved hero before any child requests. Keep a seeded
+            // season list until the live one arrives; leaves have no children.
             if needsChildren {
-                // Containers (series/season/folder/collection): publish the
-                // full-detail hero IMMEDIATELY (carrying whatever children we have
-                // already — usually none on a cold open) so the hero backdrop,
-                // title logo and overview are NOT gated on the children round-trip.
-                // A remote server with a large episode list (e.g. a long anime
-                // series on someone else's Jellyfin) could otherwise leave the hero
-                // blank for many seconds while `children(of:)` runs. SeriesDetailView
-                // re-latches its selected season + episodes + Play target via
-                // `.task(id: seasons.map(\.id))` the moment the children arrive —
-                // exactly as it already does for a seeded open — so an empty-children
-                // first paint is safe and never strands the season picker.
-                let seededChildren = state.value?.children ?? []
                 publish(Detail(
                     item: taggedItem,
-                    children: seededChildren,
+                    children: state.value?.children ?? [],
                     childrenLoaded: state.value?.childrenLoaded ?? false,
                     childrenLoadFailed: state.value?.childrenLoadFailed ?? false,
                     upcomingSchedule: state.value?.upcomingSchedule,
                     serverResumeEpisode: serverResumeEpisode
                 ))
-                hasPaintedFreshDetail = true
-                seedSources(from: taggedItem)
-                startStreamProbeEnrichment(
-                    for: item,
-                    provider: loadProvider,
-                    sourceGeneration: loadSourceGeneration
-                )
-                // Speculative discovery (cross-server picker + alternate-source
-                // watch-state) runs as a CANCELLABLE unit that `load()` does NOT
-                // await — so navigating away cancels it instead of letting the
-                // multi-server search fan-out starve the next page's `provider.item`.
-                startSpeculativeEnrichment(for: item)
-                loadRelatedTitles(for: taggedItem)
-                startedRelated = true
+            } else {
+                publish(Detail(
+                    item: taggedItem,
+                    children: [],
+                    childrenLoaded: true,
+                    upcomingSchedule: state.value?.upcomingSchedule
+                ))
+            }
+            hasPaintedFreshDetail = true
+            seedSources(from: taggedItem)
+            // The selected source is authoritative now. Keep lookup a child of
+            // this open so Back cancels it even while seasons or resume are pending.
+            async let trailer: Void = loadTrailers(
+                for: item, provider: loadProvider, sourceGeneration: loadSourceGeneration
+            )
+            startStreamProbeEnrichment(
+                for: item, provider: loadProvider, sourceGeneration: loadSourceGeneration
+            )
+            if !needsChildren { persistSnapshot() }
+            startSpeculativeEnrichment(for: item)
+            loadRelatedTitles(for: taggedItem)
+            startedRelated = true
+
+            let fetchedChildren: [MediaItem]
+            if needsChildren {
                 // Publish seasons and resume independently. Explicit episode/season
                 // entries can browse immediately; SeriesEpisodeEntry owns the
                 // resume gate for entries without an explicit selection.
@@ -1296,7 +1297,7 @@ public final class ItemDetailViewModel {
                 )
                 let listing = await fetchChildren(loadProvider, of: item.id)
                 guard !Task.isCancelled, isCurrent() else { return }
-                let fetchedChildren = listing?.items ?? []
+                fetchedChildren = listing?.items ?? []
                 listEvidence.children = listing?.evidence ?? .unknown
                 publish(Detail(
                     item: tagged(state.value?.item ?? taggedItem),
@@ -1330,52 +1331,18 @@ public final class ItemDetailViewModel {
                 persistSnapshot()
                 let resumeLoaded = await resumeTask
                 guard !Task.isCancelled, isCurrent() else { return }
-                // Trailers and ordinary enrichment remain on the existing load
-                // path. Optional server ratings run independently of completion.
-                await runTrailersAndRatings(
-                    for: item,
-                    children: fetchedChildren,
-                    provider: loadProvider,
-                    sourceGeneration: loadSourceGeneration
-                )
                 // A failed season list or resume lookup is published as empty; a
                 // later reveal retries it rather than keeping that page.
                 finishedLoad = listing != nil && resumeLoaded
             } else {
-                // Leaf kinds (movie/episode/video): the hero IS the content, so
-                // publish it immediately, then load trailers/ratings off the
-                // critical path of first paint.
-                publish(Detail(
-                    item: taggedItem,
-                    children: [],
-                    childrenLoaded: true,
-                    upcomingSchedule: state.value?.upcomingSchedule
-                ))
-                hasPaintedFreshDetail = true
-                seedSources(from: taggedItem)
-                startStreamProbeEnrichment(
-                    for: item,
-                    provider: loadProvider,
-                    sourceGeneration: loadSourceGeneration
-                )
-                persistSnapshot()
-                // See container branch: speculative discovery is cancellable and
-                // NOT awaited (a navigate-away drops it). Trailers retain their
-                // existing load path; optional server ratings never hold it open.
-                startSpeculativeEnrichment(for: item)
-                // A film has related titles too. This sat only in the container
-                // branch above, so the row simply never loaded on a movie page —
-                // it looked like a matching failure and was a missing call.
-                loadRelatedTitles(for: taggedItem)
-                startedRelated = true
-                await runTrailersAndRatings(
-                    for: item,
-                    children: [],
-                    provider: loadProvider,
-                    sourceGeneration: loadSourceGeneration
-                )
+                fetchedChildren = []
                 finishedLoad = true
             }
+            await finishDetailEnrichment(
+                for: item, children: fetchedChildren,
+                provider: loadProvider, sourceGeneration: loadSourceGeneration
+            )
+            await trailer
         } catch is CancellationError {
             // Back-button during load: leave whatever state we already published
             // (seeded hero, full hero, or .loading) — never flash a failure for a
@@ -1386,6 +1353,7 @@ public final class ItemDetailViewModel {
             let failure = error as? AppError ?? .unknown("")
             guard failure != .cancelled else { return }
             PlozzLog.app.error("Library detail request failed")
+            if resolvedTrailers.isLoading { resolvedTrailers = .failed(failure) }
             guard var detail = state.value else {
                 state = .failed(failure)
                 return
@@ -1465,6 +1433,7 @@ public final class ItemDetailViewModel {
         activeItemID = selected.itemID
         activeSourceAccountID = selected.accountID
         initialSources = selection.sources
+        resolvedTrailers = .loading
         var owned = seed.selectingSource(selected)
         owned.sources = selection.sources
         owned.rejectedSourceIDs = rejectedSourceIDs
@@ -1498,13 +1467,18 @@ public final class ItemDetailViewModel {
         return await withTaskCancellationHandler {
             if await resolveDiscoveryLibrarySource() { return true }
             guard !Task.isCancelled, sourceGeneration == generation else { return false }
-            // Seerr seeds already have an exact identity. Don't wait for unrelated
-            // artwork and availability providers to reveal their trailer.
+            // A stamped TMDb ID is enough for the videos endpoint. Otherwise
+            // use the enriched identity after the second library check.
             async let status: Void = seed.requestTMDbID != nil ? refreshDiscoveryStatus() : ()
+            async let trailer: Void = seed.providerID(.tmdb) != nil
+                ? loadDiscoveryTrailer(for: seed, sourceGeneration: generation) : ()
             let adopted = await applyDiscoveryMetadata(
                 await metadata.value, seed: seed, generation: generation
             )
-            if !adopted { await status }
+            if !adopted {
+                await trailer
+                await status
+            }
             return adopted
         } onCancel: {
             metadata.cancel()
@@ -1549,10 +1523,8 @@ public final class ItemDetailViewModel {
         }
         loadRelatedTitles(for: enriched)
         async let ratings = ratingsProvider.ratings(for: enrichedSeed)
-        async let trailer: Void = loadDiscoveryTrailer(
-            for: enriched,
-            sourceGeneration: generation
-        )
+        async let trailer: Void = seed.providerID(.tmdb) == nil
+            ? loadDiscoveryTrailer(for: enriched, sourceGeneration: generation) : ()
         let externalRatings = await ratings
         if !externalRatings.isEmpty,
            !Task.isCancelled,
@@ -1628,7 +1600,7 @@ public final class ItemDetailViewModel {
         guard !Task.isCancelled, isStillLoaded(item, sourceGeneration: sourceGeneration) else { return }
         let policy = trailerPolicy
         let generation = beginTrailerLoad()
-        defer { finishTrailerLoad(generation) }
+        defer { finishTrailerLoad(generation, sourceGeneration: sourceGeneration) }
         func isCurrent() -> Bool {
             isCurrentTrailerLoad(generation, policy: policy, item: item, sourceGeneration: sourceGeneration)
         }
@@ -1640,19 +1612,13 @@ public final class ItemDetailViewModel {
             }
             return
         }
-        if Self.trailerMetadataDwellNanos > 0 {
-            try? await Task.sleep(
-                nanoseconds: Self.trailerMetadataDwellNanos
-            )
-        }
-        guard isCurrent(), discoveryTrailer == nil else { return }
         let candidates = orderedUnique(
             await onlineTrailerResolver(item)
                 .compactMap(\.youTubeTrailerVideoID)
         )
-        guard isCurrent() else { return }
+        guard isCurrent(), discoveryTrailer == nil else { return }
         let workingID = await playableVideoIDResolver(candidates)
-        guard isCurrent() else { return }
+        guard isCurrent(), discoveryTrailer == nil else { return }
         if let workingID {
             surfaceTrailer(videoID: workingID, for: item)
             trailerCache.record(.working(workingID), for: item.id)
@@ -1818,10 +1784,7 @@ public final class ItemDetailViewModel {
     /// completion and starve the next page's `provider.item` for the cooperative
     /// thread pool.
     ///
-    /// Trailers and external ratings are NOT started here: those resolve on the
-    /// awaited `load()` path (see ``runTrailersAndRatings(for:)``) so that opening
-    /// a detail deterministically populates its Trailer button and rating badges,
-    /// while this speculative discovery stays decoupled and droppable.
+    /// Trailer links and external ratings resolve separately on the awaited `load()` path.
     private func startSpeculativeEnrichment(for item: MediaItem) {
         enrichmentItem = item
         enrichmentComplete = false
@@ -1830,16 +1793,7 @@ public final class ItemDetailViewModel {
         alternateSourceEnrichmentTask?.cancel()
         let taggedItem = tagged(item)
         enrichmentTask = Task(priority: .utility) { [weak self] in
-            // Umbrella dwell gate: opening a page and immediately leaving (the
-            // navigation-churn pattern) must fire ZERO speculative enrichment —
-            // no cross-server search fan-out, no alternate-source fetch, no
-            // JavaScriptCore trailer extraction. All of that is work for a page the
-            // user is actually looking at, not one they're tapping through. A short
-            // cancellable wait here means a sub-second open→back does nothing at
-            // all; the first-paint detail (driven by load(), not this task) has
-            // already shown. Cancelled by suspendEnrichment on navigate-away.
-            // Skipped entirely (not merely zero-length) under tests so enrichment
-            // is deterministic with no spurious suspension point.
+            // A quick open and Back should not fan out searches to other servers.
             if Self.enrichmentDwellNanos > 0 {
                 try? await Task.sleep(nanoseconds: Self.enrichmentDwellNanos)
                 guard !Task.isCancelled else { return }
@@ -1973,25 +1927,14 @@ public final class ItemDetailViewModel {
         }
     }
 
-    /// Resolves trailers and ordinary enrichment concurrently on the awaited `load()`
-    /// path. Server-provided ratings instead use an independently owned task,
-    /// so a missing or slow response cannot hold loading open. Cancellable via the awaiting
-    /// task: a navigate-away cancels `load()`, which cancels this mid-flight (the
-    /// guards below bail) instead of letting trailer metadata / a ratings fetch
-    /// run to completion on the next page's back. The heavy trailer extraction is
-    /// additionally gated behind a cancellable dwell (see ``loadTrailers(for:)``)
-    /// so rapid tap-through never pays it.
-    private func runTrailersAndRatings(
+    /// Extras need the season list. Optional server ratings run independently
+    /// so a slow response cannot hold loading open.
+    private func finishDetailEnrichment(
         for item: MediaItem,
         children: [MediaItem],
         provider: any MediaProvider,
         sourceGeneration: UInt64
     ) async {
-        async let trailersDone: Void = loadTrailers(
-            for: item,
-            provider: provider,
-            sourceGeneration: sourceGeneration
-        )
         async let ratingsDone: Void = enrichRatings(
             for: item,
             provider: provider,
@@ -2022,7 +1965,6 @@ public final class ItemDetailViewModel {
         } onCancel: {
             metadata?.cancel()
         }
-        _ = await trailersDone
         _ = await ratingsDone
         _ = await extrasDone
     }
@@ -2270,7 +2212,7 @@ public final class ItemDetailViewModel {
         guard !Task.isCancelled, isStillLoaded(item, sourceGeneration: sourceGeneration) else { return }
         let policy = trailerPolicy
         let generation = beginTrailerLoad()
-        defer { finishTrailerLoad(generation) }
+        defer { finishTrailerLoad(generation, sourceGeneration: sourceGeneration) }
         func isCurrent() -> Bool {
             isCurrentTrailerLoad(generation, policy: policy, item: item, sourceGeneration: sourceGeneration)
         }
@@ -2325,11 +2267,6 @@ public final class ItemDetailViewModel {
         if let optimistic = serverIDs.first {
             guard isStillLoaded(item, sourceGeneration: sourceGeneration) else { return }
             surfaceTrailer(videoID: optimistic, for: item)
-        }
-
-        if serverIDs.isEmpty, Self.trailerMetadataDwellNanos > 0 {
-            try? await Task.sleep(nanoseconds: Self.trailerMetadataDwellNanos)
-            guard isCurrent() else { return }
         }
 
         // Validate link syntax only. Do not scrape, probe, or extract YouTube media.
@@ -2508,7 +2445,9 @@ public final class ItemDetailViewModel {
                 return updated
             })
         }
-        resolvedTrailers = resolvedTrailers.map { mutation.applied(to: $0) }
+        if case let .loaded(items) = resolvedTrailers {
+            resolvedTrailers = .loaded(items.map { mutation.applied(to: $0) })
+        }
         if case let .loaded(extras) = resolvedExtrasState {
             extrasState = .loaded(extras.map { extra in
                 var copy = extra
@@ -2884,7 +2823,7 @@ public final class ItemDetailViewModel {
         nativeDetailItem = nil
         artworkSourceIsReady = false
         interruptedLanguageSeasonIDs = []
-        trailers = []
+        resolvedTrailers = .loading
         extrasState = .idle
         seasonLoadingResumeSourceGeneration = sourceGeneration
 
@@ -2897,7 +2836,13 @@ public final class ItemDetailViewModel {
 
         // Reload the new server's detail + children in place over the existing
         // hero (no spinner). reload() now reads activeProvider/activeItemID.
+        let generation = sourceGeneration
+        let previousLookup = trailerLoadGeneration
         await reload()
+        // A failed source fetch can leave the old hero visible without ever starting a lookup.
+        if sourceGeneration == generation, trailerLoadGeneration == previousLookup {
+            resolvedTrailers = .idle
+        }
     }
 
     /// Fetches a container's children (seasons/episodes) but never waits forever:

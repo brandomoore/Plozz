@@ -143,13 +143,16 @@ struct PresentationHostApp: App {
     @UIApplicationDelegateAdaptor(PresentationOrientationDelegate.self) private var orientationDelegate
     private let interactionModel: PlozziOSAppModel?
     private let continueWatchingFixture: ContinueWatchingDetailsFixture?
+    private let homeHeroFixture: HomeHeroInteractionFixture?
 
     init() {
         signalProbeReadiness()
-        // Recreating the fixture in WindowGroup starts another account and
-        // watchlist bootstrap, which invalidates the mounted Upcoming feed.
+        // Rebuilding either fixture in WindowGroup restarts account and watchlist
+        // bootstrap on every invalidation.
         continueWatchingFixture = ProcessInfo.processInfo.arguments.contains("--continue-watching-details-fixture")
             ? ContinueWatchingDetailsFixture() : nil
+        homeHeroFixture = ProcessInfo.processInfo.arguments.contains("--home-hero-fixture")
+            ? HomeHeroInteractionFixture() : nil
         if ProcessInfo.processInfo.arguments.contains("--rotation-player-fixture")
             || ProcessInfo.processInfo.arguments.contains("--live-presentation-row")
             || ProcessInfo.processInfo.arguments.contains("--playback-settings-fixture") {
@@ -514,9 +517,8 @@ struct PresentationHostApp: App {
                 ThemeMusicMuteFixture()
             } else if ProcessInfo.processInfo.arguments.contains("--dense-home-scroll") {
                 DenseHomeScrollFixture()
-            } else if ProcessInfo.processInfo.arguments.contains("--home-hero-fixture") {
-                HomeHeroInteractionFixture()
-                    .fixtureNavigationBarAxis()
+            } else if let homeHeroFixture {
+                homeHeroFixture.fixtureNavigationBarAxis()
             } else if ProcessInfo.processInfo.arguments.contains("--player-layout-fixture") {
                 PlayerLayoutFixture()
             } else if ProcessInfo.processInfo.arguments.contains("--device-setup-fixture") {
