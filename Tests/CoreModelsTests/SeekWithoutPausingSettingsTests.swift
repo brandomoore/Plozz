@@ -42,6 +42,7 @@ final class SeekWithoutPausingSettingsTests: XCTestCase {
         let loaded = store.load()
         XCTAssertEqual(loaded.skipIntros, .on)
         XCTAssertFalse(loaded.syncWatchAcrossServers, "Existing fields still decode")
+        XCTAssertTrue(loaded.preventAccidentalTouches)
         XCTAssertTrue(loaded.seekWithoutPausing,
                       "Missing field must default to ON so upgrades keep current scrubbing")
     }
@@ -53,9 +54,14 @@ final class SeekWithoutPausingSettingsTests: XCTestCase {
         let guest = PlaybackSettingsStore(defaults: defaults, namespace: guestNS)
 
         var off = PlaybackSettings.default
+        off.preventAccidentalTouches = false
+        guest.save(off)
+        XCTAssertFalse(guest.load().preventAccidentalTouches)
+        XCTAssertTrue(guest.load().seekWithoutPausing)
+        XCTAssertTrue(primary.load().preventAccidentalTouches)
+
         off.seekWithoutPausing = false
         guest.save(off)
-
         XCTAssertFalse(guest.load().seekWithoutPausing, "Guest profile is OFF")
         XCTAssertTrue(primary.load().seekWithoutPausing, "Primary profile is unaffected (still default ON)")
     }

@@ -70,6 +70,7 @@ struct LiveChannelOverlay: View {
     /// How far back the stream's own window reaches, when it can be seeked through.
     let seekWindowSeconds: TimeInterval?
     var seekWithoutPausing = true
+    var preventAccidentalTouches = true
     /// Step through the window by a signed number of seconds (remote left/right).
     let onSeekBy: (TimeInterval) -> Void
     /// Land a set distance behind live (a drag along the touch timeline).
@@ -1022,7 +1023,8 @@ struct LiveChannelOverlay: View {
                 scrub.change(
                     translationX: Double(translation.x), translationY: Double(translation.y),
                     speed: speed, windowSeconds: window, isArchive: input.isArchive,
-                    canScrub: seekWithoutPausing || phase == .paused,
+                    seekWithoutPausing: seekWithoutPausing, isPaused: phase == .paused,
+                    preventAccidentalTouches: preventAccidentalTouches,
                     sampleTime: CACurrentMediaTime()
                 )
                 // Undecided or vertical leaves any pending position where it is.

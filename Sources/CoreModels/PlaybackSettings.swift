@@ -155,6 +155,8 @@ public struct PlaybackSettings: Codable, Equatable, Sendable {
     /// paused; it stays paused on landing until you explicitly resume. This makes
     /// accidental seeks impossible while playing.
     public var seekWithoutPausing: Bool
+    /// Require a clearer Siri Remote swipe to start scrubbing during playback.
+    public var preventAccidentalTouches: Bool
     /// A light tap on the Apple TV remote controls transport visibility.
     public var showsControlsOnTap: Bool
     /// A fixed-time jump on Apple TV leaves an already-hidden transport hidden.
@@ -256,6 +258,7 @@ public struct PlaybackSettings: Codable, Equatable, Sendable {
         syncWatchAcrossServers: Bool = true,
         trackerOnlyWatchHistory: Bool = false,
         seekWithoutPausing: Bool = true,
+        preventAccidentalTouches: Bool = true,
         showsControlsOnTap: Bool = true,
         jumpWithoutShowingControls: Bool = true,
         autoPlayNextEpisode: Bool = true,
@@ -309,6 +312,7 @@ public struct PlaybackSettings: Codable, Equatable, Sendable {
         self.syncWatchAcrossServers = syncWatchAcrossServers
         self.trackerOnlyWatchHistory = trackerOnlyWatchHistory
         self.seekWithoutPausing = seekWithoutPausing
+        self.preventAccidentalTouches = preventAccidentalTouches
         self.showsControlsOnTap = showsControlsOnTap
         self.jumpWithoutShowingControls = jumpWithoutShowingControls
         self.autoPlayNextEpisode = autoPlayNextEpisode
@@ -503,6 +507,7 @@ public extension PlaybackSettings {
         case syncWatchAcrossServers
         case trackerOnlyWatchHistory
         case seekWithoutPausing
+        case preventAccidentalTouches
         case showsControlsOnTap
         case jumpWithoutShowingControls
         case autoPlayNextEpisode
@@ -636,6 +641,8 @@ public extension PlaybackSettings {
         self.seekWithoutPausing =
             (try? container.decodeIfPresent(Bool.self, forKey: .seekWithoutPausing))
             .flatMap { $0 } ?? defaults.seekWithoutPausing
+        self.preventAccidentalTouches = try container.decodeIfPresent(Bool.self, forKey: .preventAccidentalTouches)
+            ?? defaults.preventAccidentalTouches
         self.showsControlsOnTap = try container.decodeIfPresent(Bool.self, forKey: .showsControlsOnTap)
             ?? defaults.showsControlsOnTap
         self.jumpWithoutShowingControls = try container.decodeIfPresent(Bool.self, forKey: .jumpWithoutShowingControls)
@@ -755,6 +762,7 @@ public extension PlaybackSettings {
         try container.encode(syncWatchAcrossServers, forKey: .syncWatchAcrossServers)
         try container.encode(trackerOnlyWatchHistory, forKey: .trackerOnlyWatchHistory)
         try container.encode(seekWithoutPausing, forKey: .seekWithoutPausing)
+        try container.encode(preventAccidentalTouches, forKey: .preventAccidentalTouches)
         try container.encode(showsControlsOnTap, forKey: .showsControlsOnTap)
         try container.encode(jumpWithoutShowingControls, forKey: .jumpWithoutShowingControls)
         try container.encode(autoPlayNextEpisode, forKey: .autoPlayNextEpisode)

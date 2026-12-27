@@ -32,17 +32,19 @@ struct LiveChannelTimelineScrub {
     /// One pan sample. Right moves toward live (less behind).
     mutating func change(
         translationX: Double, translationY: Double, speed: Double, windowSeconds: TimeInterval,
-        isArchive: Bool = false, canScrub: Bool = true, sampleTime: TimeInterval? = nil
+        isArchive: Bool = false, seekWithoutPausing: Bool = true, isPaused: Bool = false,
+        preventAccidentalTouches: Bool = true, sampleTime: TimeInterval? = nil
     ) {
         lastSpeed = speed
         let elapsed = sampleTime.flatMap { time in lastSampleTime.map { max(0, time - $0) } } ?? 1.0 / 60
         lastSampleTime = sampleTime
         let outcome = gesture.changed(
             translationX: translationX, translationY: translationY, velocityX: speed,
-            isScrubbing: continuingFlick || behindLive != nil, seekWithoutPausing: canScrub, isPaused: false,
+            isScrubbing: continuingFlick || behindLive != nil, seekWithoutPausing: seekWithoutPausing,
+            isPaused: isPaused, preventAccidentalTouches: preventAccidentalTouches,
             elapsed: elapsed
         )
-        if case .flashAndSuppress = outcome { handledHorizontalPan = true }
+        if outcome == .flashAndSuppress || outcome == .pendingHorizontal { handledHorizontalPan = true }
         guard case let .advance(dx, smoothedSpeed, _, _) = outcome else { return }
         handledHorizontalPan = true
         if behindLive == nil { gestureTuning = Self.tuning(windowSeconds: windowSeconds, isArchive: isArchive) }

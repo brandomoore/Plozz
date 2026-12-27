@@ -1291,6 +1291,7 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
             isScrubbing: model.isScrubbing,
             seekWithoutPausing: model.skipGesture.seekWithoutPausing,
             isPaused: model.isPaused,
+            preventAccidentalTouches: model.skipGesture.preventAccidentalTouches,
             elapsed: elapsed)
         if ScrubDiagnostics.enabled, wasUndecided, scrubGesture.axis != .undecided {
             ScrubDiagnostics.note(
@@ -1298,7 +1299,7 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
                     + "paused=\(model.isPaused) scrubbing=\(model.isScrubbing)")
         }
         switch outcome {
-        case .ignore:
+        case .ignore, .pendingHorizontal:
             break
         case .enterControlBar:
             traceVerticalSwipe("down", phase: gesture.state, translation: translation)

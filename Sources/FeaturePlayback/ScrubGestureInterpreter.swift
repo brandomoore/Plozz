@@ -23,6 +23,8 @@ struct ScrubGestureInterpreter {
         /// short of `verticalNavigationDistance`), or a suppressed vertical drag —
         /// do nothing this sample.
         case ignore
+        /// Consume a possible directional move on Live TV without locking the axis.
+        case pendingHorizontal
         /// A deliberate downward swipe — reveal the Info card.
         case enterControlBar
         /// A deliberate upward swipe — use the same destination as an Up press.
@@ -98,6 +100,7 @@ struct ScrubGestureInterpreter {
         isScrubbing: Bool,
         seekWithoutPausing: Bool,
         isPaused: Bool,
+        preventAccidentalTouches: Bool = true,
         elapsed: TimeInterval = 1.0 / 60.0
     ) -> PanOutcome {
         precondition(elapsed.isFinite && elapsed >= 0)
@@ -110,6 +113,12 @@ struct ScrubGestureInterpreter {
             // Wait for a clear directional signal before committing to an axis.
             guard max(absX, absY) >= axisDeadZone else { return .ignore }
             if absX >= absY {
+                // Gate only entry. Keep the original dead-zone origin so a deliberate
+                // swipe (even one delivered entirely on lift) retains its travel.
+                if preventAccidentalTouches, !isScrubbing, !isPaused, seekWithoutPausing,
+                   absX < verticalNavigationDistance {
+                    return .pendingHorizontal
+                }
                 axis = .horizontal
                 if isScrubbing {
                     // Continuing a multi-swipe traversal — a previous flick left

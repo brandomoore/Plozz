@@ -1004,6 +1004,7 @@ public final class PlayerViewModel {
         self.controls.skipGesture.backwardInterval = playbackSettings.skipBackwardInterval
         self.controls.skipGesture.forwardInterval = playbackSettings.skipForwardInterval
         self.controls.skipGesture.seekWithoutPausing = playbackSettings.seekWithoutPausing
+        self.controls.skipGesture.preventAccidentalTouches = playbackSettings.preventAccidentalTouches
         self.controls.skipGesture.showsControlsOnTap = playbackSettings.showsControlsOnTap
         self.controls.skipGesture.jumpWithoutShowingControls = playbackSettings.jumpWithoutShowingControls
         self.controls.upNextCard.leadSeconds = TimeInterval(playbackSettings.upNextLeadSeconds)

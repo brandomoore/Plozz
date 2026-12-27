@@ -271,6 +271,10 @@ input: the selected delay or 4 seconds, whichever is longer.
 Multiview is independent.
 Apple TV's **Player** group also contains **Show and hide controls by tapping the remote**,
 independent of Seeking. It applies to the on-demand player.
+Under **Seeking**, **Prevent accidental touches** defaults on per Apple TV profile.
+It filters short horizontal swipes during playback without changing paused scrubbing
+or button skips. Turning off **Seek without pausing** disables the control but
+preserves its saved value.
 
 Playback starts with **Autoplay & Up Next**, **Intros, credits & more**, and
 **Resuming playback** on Apple TV, iPhone and iPad, followed by **Streaming quality** on mobile only.

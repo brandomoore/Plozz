@@ -136,6 +136,19 @@ final class LiveChannelTimelineScrubTests: XCTestCase {
         XCTAssertFalse(view.gestureRecognizerShouldBegin(pan))
     }
     #endif
+    func testShortBrushConsumesMoveCommandWithoutSeekingUnlessPaused() {
+        var scrub = LiveChannelTimelineScrub()
+        scrub.begin(behindLive: 0)
+        scrub.change(translationX: -40, translationY: 2, speed: 2_000, windowSeconds: 3_600)
+        XCTAssertTrue(scrub.handledHorizontalPan)
+        XCTAssertFalse(scrub.bridgesOnLift)
+        XCTAssertNil(scrub.end())
+
+        scrub.begin(behindLive: 0)
+        scrub.change(translationX: -40, translationY: 2, speed: 100, windowSeconds: 3_600, isPaused: true)
+        XCTAssertNotNil(scrub.end())
+    }
+
     func testHorizontalSwipePreviewsAndCommitsOnLift() throws {
         var scrub = LiveChannelTimelineScrub()
         scrub.begin(behindLive: 0)
@@ -173,13 +186,13 @@ final class LiveChannelTimelineScrubTests: XCTestCase {
     func testRemotePanKeepsItsSensitivityButHonorsTheLatestSeekLimit() throws {
         var scrub = LiveChannelTimelineScrub()
         scrub.begin(behindLive: 60)
-        scrub.change(translationX: -30, translationY: 0, speed: 100, windowSeconds: 3_600)
+        scrub.change(translationX: -60, translationY: 0, speed: 100, windowSeconds: 3_600)
         let locked = try XCTUnwrap(scrub.behindLive)
-        scrub.change(translationX: -130, translationY: 0, speed: 100, windowSeconds: 3_600)
+        scrub.change(translationX: -160, translationY: 0, speed: 100, windowSeconds: 3_600)
         let first = try XCTUnwrap(scrub.behindLive)
-        scrub.change(translationX: -230, translationY: 0, speed: 100, windowSeconds: 7_200)
+        scrub.change(translationX: -260, translationY: 0, speed: 100, windowSeconds: 7_200)
         XCTAssertEqual(try XCTUnwrap(scrub.behindLive) - first, first - locked, accuracy: 0.0001)
-        scrub.change(translationX: -231, translationY: 0, speed: 100, windowSeconds: 65)
+        scrub.change(translationX: -261, translationY: 0, speed: 100, windowSeconds: 65)
         XCTAssertEqual(scrub.end(), 65)
     }
 }

@@ -16,6 +16,46 @@ final class ScrubGestureInterpreterTests: XCTestCase {
 
     // MARK: Axis lock + dead-zone
 
+    func testFastBrushCannotStartOrCommitASeek() {
+        var g = makeInterpreter()
+        for x in [-53.0, 53.0] {
+            g.begin()
+            XCTAssertEqual(g.changed(translationX: x, translationY: 2, velocityX: 3_000,
+                                     isScrubbing: false, seekWithoutPausing: true, isPaused: false),
+                           .pendingHorizontal)
+            XCTAssertEqual(g.axis, .undecided)
+            XCTAssertEqual(g.ended(gestureEnded: true, velocityX: 3_000, isScrubbing: false), .none)
+        }
+    }
+
+    func testClearSwipeStartsOnCrossingAndKeepsTravelInBothDirections() {
+        for sign in [-1.0, 1.0] {
+            var g = makeInterpreter()
+            g.begin()
+            _ = g.changed(translationX: sign * 30, translationY: 0, velocityX: 100,
+                          isScrubbing: false, seekWithoutPausing: true, isPaused: false)
+            XCTAssertEqual(g.changed(translationX: sign * 54, translationY: 0, velocityX: 100,
+                                     isScrubbing: false, seekWithoutPausing: true, isPaused: false),
+                           .advance(deltaPoints: sign * 36, smoothedSpeed: 25,
+                                    beginScrub: true, continueTraversal: false))
+            XCTAssertEqual(g.ended(gestureEnded: true, velocityX: 0, isScrubbing: true), .commit)
+        }
+    }
+
+    func testShortSwipeStillWorksWhenOptedOutAndWhenContinuingAFlick() {
+        var g = makeInterpreter()
+        g.begin()
+        XCTAssertEqual(g.changed(translationX: 25, translationY: 0, velocityX: 0,
+                                 isScrubbing: false, seekWithoutPausing: true, isPaused: false,
+                                 preventAccidentalTouches: false),
+                       .advance(deltaPoints: 7, smoothedSpeed: 0, beginScrub: true, continueTraversal: false))
+        XCTAssertEqual(g.ended(gestureEnded: true, velocityX: 1_500, isScrubbing: true), .bridgeCommit)
+        g.begin()
+        XCTAssertEqual(g.changed(translationX: -25, translationY: 0, velocityX: 0,
+                                 isScrubbing: true, seekWithoutPausing: true, isPaused: false),
+                       .advance(deltaPoints: -7, smoothedSpeed: 0, beginScrub: false, continueTraversal: true))
+    }
+
     func testBelowDeadZoneIsIgnoredAndLeavesAxisUndecided() {
         var g = makeInterpreter()
         g.begin()
