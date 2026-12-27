@@ -1253,9 +1253,7 @@ package struct MacPlayerView: View {
                 .allowsHitTesting(false)
             if player.preparingDiscResume { Color.black.allowsHitTesting(false) }
             if !tiled {
-                Color.clear.contentShape(.rect)
-                    .onTapGesture(count: 2, perform: player.toggleFullscreen)
-                    .onTapGesture(perform: player.toggle)
+                VideoWindowSurface(player: player)
                 MacVideoChrome(player: player, visible: player.showsVideoControls, close: close, multiview: multiview)
             } else {
                 MacCaptions(engine: player.engine, style: player.captionStyle, delay: player.subtitleDelay, controlsInset: 0)
@@ -1285,6 +1283,62 @@ package struct MacPlayerView: View {
         .onReceive(player.engine.$videoRoute.removeDuplicates().receive(on: DispatchQueue.main)) { [weak player] _ in
             player?.updateSongs()
         }
+    }
+}
+
+private struct VideoWindowSurface: NSViewRepresentable {
+    let player: MacPlayer
+
+    func makeNSView(context: Context) -> Surface { Surface() }
+    func updateNSView(_ view: Surface, context: Context) {
+        if view.player !== player {
+            view.cancelPress()
+            view.player = player
+        }
+    }
+
+    final class Surface: NSView {
+        weak var player: MacPlayer?
+        private var press: CGPoint?
+
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+        override func viewWillMove(toWindow newWindow: NSWindow?) {
+            cancelPress()
+            super.viewWillMove(toWindow: newWindow)
+        }
+
+        func cancelPress() {
+            press = nil
+            NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(toggle), object: nil)
+        }
+
+        override func mouseDown(with event: NSEvent) {
+            if event.clickCount == 2 { cancelPress() }
+            press = event.locationInWindow
+        }
+
+        override func mouseDragged(with event: NSEvent) {
+            guard let press else { return }
+            let point = event.locationInWindow
+            // Ignore small trackpad movements, then let AppKit own the rest of the drag.
+            guard hypot(point.x - press.x, point.y - press.y) >= 4 else { return }
+            self.press = nil
+            guard let window, window.isMovable, !window.styleMask.contains(.fullScreen) else { return }
+            window.performDrag(with: event)
+        }
+
+        override func mouseUp(with event: NSEvent) {
+            guard press != nil else { return }
+            press = nil
+            if event.clickCount == 2 {
+                player?.toggleFullscreen()
+            } else if event.clickCount == 1 {
+                perform(#selector(toggle), with: nil, afterDelay: NSEvent.doubleClickInterval)
+            }
+        }
+
+        @objc private func toggle() { player?.toggle() }
     }
 }
 

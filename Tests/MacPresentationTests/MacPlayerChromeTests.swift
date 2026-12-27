@@ -1207,6 +1207,56 @@ final class MacPlayerChromeTests: XCTestCase {
         XCTAssertEqual(bitmap.width, bitmap.height)
     }
 
+    private final class DragWindow: NSWindow {
+        var drags = 0
+        var fullscreenToggles = 0
+        override func performDrag(with event: NSEvent) { drags += 1 }
+        override func toggleFullScreen(_ sender: Any?) { fullscreenToggles += 1 }
+    }
+
+    func testVideoDragMovesWindowWithoutTogglingPlayback() async throws {
+        let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "glow-hd", withExtension: "mp4"))
+        let player = try MacPlayer(url: url, title: "Orbit")
+        player.volume = 0
+        let window = DragWindow(contentRect: .init(x: 0, y: 0, width: 760, height: 480),
+                                styleMask: [.titled, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.alphaValue = 0
+        let host = NSHostingView(rootView: MacPlayerView(player: player, close: {}).ignoresSafeArea())
+        window.contentView = host
+        window.orderBack(nil)
+        defer { player.stop(); window.close() }
+        try await waitFor("Video did not start") { player.state == .playing && player.engine.currentTime > 0 }
+        let center = CGPoint(x: 380, y: 240)
+        func drag(_ distance: CGFloat, count: Int = 1) throws {
+            for type in [NSEvent.EventType.leftMouseDown, .leftMouseDragged, .leftMouseUp] {
+                let point = CGPoint(x: center.x + (type == .leftMouseDown ? 0 : distance), y: center.y)
+                let event = try XCTUnwrap(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
+                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                    context: nil, eventNumber: 1, clickCount: count, pressure: type == .leftMouseUp ? 0 : 1))
+                window.sendEvent(event)
+            }
+        }
+        try drag(50)
+        XCTAssertEqual(window.drags, 1)
+        let afterClickInterval = player.engine.currentTime + NSEvent.doubleClickInterval
+        try await waitFor("Dragging interrupted playback") { player.engine.currentTime > afterClickInterval }
+        XCTAssertEqual(player.state, .playing)
+        try drag(1)
+        try await waitFor("A slight pointer movement swallowed the click") { player.state == .paused }
+        try drag(0)
+        try drag(0, count: 2)
+        XCTAssertEqual(window.fullscreenToggles, 1)
+        try drag(50)
+        XCTAssertEqual(window.drags, 2)
+        window.isMovable = false
+        try drag(50)
+        XCTAssertEqual(window.drags, 2)
+        window.isMovable = true
+        try drag(0)
+        try await waitFor("Click did not resume playback") { player.state == .playing }
+    }
+
     func testVolumeDragsAcrossTheWholeHeaderControlWithoutMovingTheWindow() async throws {
         let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "glow-hd", withExtension: "mp4"))
         var settings = PlaybackSettings.default

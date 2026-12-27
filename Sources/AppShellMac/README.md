@@ -815,6 +815,8 @@ The 120-point volume slider stays at the top, collapsing to a speaker button whe
 Dragging anywhere in the volume control, including the speaker and padding,
 adjusts the volume without moving the window.
 The entire sound capsule, including Picture in Picture, is excluded from title-bar dragging.
+Drag the video or its black bars to move the window. Click to play or pause,
+or double-click to toggle full screen. Controls and open drawers keep their own gestures.
 Windowed playback fits the video and keeps its proportions when resized.
 Turn off **View > Lock Window to Video Aspect Ratio** to resize freely.
 The choice is saved per profile. Closing playback restores the browsing window.
