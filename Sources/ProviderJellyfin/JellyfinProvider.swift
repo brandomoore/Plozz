@@ -2846,8 +2846,11 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
     private static func isUnavailablePlaceholder(_ source: MediaSourceInfo, itemID: String) -> Bool {
         // Compatible servers can encode a negative lookup as a nominal MKV source
         // with invented tracks instead of returning PlaybackInfo.ErrorCode.
-        source.IsRemote == true && source.Id == itemID
-            && source.Name?.hasPrefix("No streams · ") == true
+        guard source.Id == itemID, let name = source.Name else { return false }
+        if source.IsRemote == true, name.hasPrefix("No streams · ") { return true }
+        // Others offer a short "No streams found" clip at an address no library file has.
+        return name == "No streams found"
+            && (source.Path == "/videos/no-streams" || source.Path?.hasPrefix("/remux/") == true)
     }
 
     func authenticatedPlaybackLocator(
