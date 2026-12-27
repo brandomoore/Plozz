@@ -1018,14 +1018,14 @@ struct LiveChannelOverlay: View {
                 let remaining = input.isArchive ? max(0, tracks.archiveDuration - tracks.archiveDisplayTime) : behindLiveSeconds
                 scrub.begin(behindLive: scrubBehind ?? remaining, continuingFlick: scrubBehind != nil)
             },
-            changed: { translation, speed in
+            changed: { translation, speed, contactDuration in
                 guard scrubPanActive, let window = seekWindowSeconds else { return }
                 scrub.change(
                     translationX: Double(translation.x), translationY: Double(translation.y),
                     speed: speed, windowSeconds: window, isArchive: input.isArchive,
                     seekWithoutPausing: seekWithoutPausing, isPaused: phase == .paused,
                     preventAccidentalTouches: preventAccidentalTouches,
-                    sampleTime: CACurrentMediaTime()
+                    contactDuration: contactDuration
                 )
                 // Undecided or vertical leaves any pending position where it is.
                 if let behind = scrub.behindLive {

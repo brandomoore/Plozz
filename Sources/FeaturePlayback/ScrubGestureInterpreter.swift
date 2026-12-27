@@ -59,6 +59,7 @@ struct ScrubGestureInterpreter {
     let verticalNavigationDistance: Double
     private let opensInfoOnSwipeDown: Bool
     private static let protectedDownDistance = 90.0
+    private static let minimumSeekContact: TimeInterval = 0.050
     /// EMA weight at the 60 Hz reference cadence. Actual samples are weighted by
     /// elapsed time, so matching 24 Hz video does not slow the acceleration ramp.
     let speedSmoothing: Double
@@ -67,6 +68,8 @@ struct ScrubGestureInterpreter {
     let flickCommitThreshold: Double
 
     private(set) var axis: Axis = .undecided
+    private var contactDuration: TimeInterval = 0
+    private var earlyCrossingX: Double?
     /// The pan `translation.x` from the previous scrub sample. Each sample scrubs
     /// by the increment since this value, seeded at the dead-zone boundary so
     /// delayed delivery cannot discard most or all of a short swipe.
@@ -92,6 +95,8 @@ struct ScrubGestureInterpreter {
     /// `smoothedSpeed` intact so a multi-swipe traversal keeps its momentum.
     mutating func begin() {
         axis = .undecided
+        contactDuration = 0
+        earlyCrossingX = nil
         lastTranslationX = 0
     }
 
@@ -112,6 +117,7 @@ struct ScrubGestureInterpreter {
         var continueTraversal = false
 
         if axis == .undecided {
+            contactDuration += elapsed
             let absX = abs(translationX)
             let absY = abs(translationY)
             // Wait for a clear directional signal before committing to an axis.
@@ -119,9 +125,18 @@ struct ScrubGestureInterpreter {
             if absX >= absY {
                 // Gate only entry. Keep the original dead-zone origin so a deliberate
                 // swipe (even one delivered entirely on lift) retains its travel.
-                if preventAccidentalTouches, !isScrubbing, !isPaused, seekWithoutPausing,
-                   absX < verticalNavigationDistance {
-                    return .pendingHorizontal
+                if preventAccidentalTouches, !isScrubbing, !isPaused, seekWithoutPausing {
+                    guard absX >= verticalNavigationDistance else { return .pendingHorizontal }
+                    // A brush can clear the entire distance in one sample. A resting
+                    // finger or a stationary lift must not confirm that early jump.
+                    if contactDuration < Self.minimumSeekContact {
+                        earlyCrossingX = translationX
+                        return .pendingHorizontal
+                    }
+                    if let earlyCrossingX, earlyCrossingX.sign == translationX.sign,
+                       absX - abs(earlyCrossingX) < axisDeadZone {
+                        return .pendingHorizontal
+                    }
                 }
                 axis = .horizontal
                 if isScrubbing {

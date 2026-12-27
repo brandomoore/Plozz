@@ -33,12 +33,41 @@ final class ScrubGestureInterpreterTests: XCTestCase {
             var g = makeInterpreter()
             g.begin()
             _ = g.changed(translationX: sign * 30, translationY: 0, velocityX: 100,
-                          isScrubbing: false, seekWithoutPausing: true, isPaused: false)
+                          isScrubbing: false, seekWithoutPausing: true, isPaused: false, elapsed: 0.040)
             XCTAssertEqual(g.changed(translationX: sign * 54, translationY: 0, velocityX: 100,
                                      isScrubbing: false, seekWithoutPausing: true, isPaused: false),
                            .advance(deltaPoints: sign * 36, smoothedSpeed: 25,
                                     beginScrub: true, continueTraversal: false))
             XCTAssertEqual(g.ended(gestureEnded: true, velocityX: 0, isScrubbing: true), .commit)
+        }
+    }
+
+    func testFastBrushCannotSeekOnLiftOrAfterResting() {
+        var g = makeInterpreter()
+        for (x, duration) in [(-333.0, 0.030), (-177, 0.015), (-60, 0.045)] {
+            g.begin()
+            XCTAssertEqual(g.changed(translationX: x, translationY: 0, velocityX: -2_200,
+                                     isScrubbing: false, seekWithoutPausing: true, isPaused: false,
+                                     elapsed: duration), .pendingHorizontal)
+            XCTAssertEqual(g.changed(translationX: x - 4, translationY: 0, velocityX: 0,
+                                     isScrubbing: false, seekWithoutPausing: true, isPaused: false,
+                                     elapsed: 0.210), .pendingHorizontal)
+            XCTAssertEqual(g.ended(gestureEnded: true, velocityX: 0, isScrubbing: false), .none)
+        }
+    }
+
+    func testEarlySwipeConfirmsAtFiftyMillisecondsAndKeepsAccumulatedTravel() {
+        for sign in [-1.0, 1.0] {
+            var g = makeInterpreter()
+            g.begin()
+            XCTAssertEqual(g.changed(translationX: sign * 80, translationY: 0, velocityX: 0,
+                                     isScrubbing: false, seekWithoutPausing: true, isPaused: false,
+                                     elapsed: 0.049), .pendingHorizontal)
+            XCTAssertEqual(g.changed(translationX: sign * 98, translationY: 0, velocityX: 0,
+                                     isScrubbing: false, seekWithoutPausing: true, isPaused: false,
+                                     elapsed: 0.001),
+                           .advance(deltaPoints: sign * 80, smoothedSpeed: 0,
+                                    beginScrub: true, continueTraversal: false))
         }
     }
 
@@ -232,7 +261,7 @@ final class ScrubGestureInterpreterTests: XCTestCase {
                                      isScrubbing: false, seekWithoutPausing: true, isPaused: false), .ignore)
             XCTAssertEqual(g.axis, .undecided)
             XCTAssertEqual(g.changed(translationX: direction * 130, translationY: 105, velocityX: 0,
-                                     isScrubbing: false, seekWithoutPausing: true, isPaused: false),
+                                     isScrubbing: false, seekWithoutPausing: true, isPaused: false, elapsed: 0.045),
                            .advance(deltaPoints: direction * 112, smoothedSpeed: 0,
                                     beginScrub: true, continueTraversal: false))
             g.begin()

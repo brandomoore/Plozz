@@ -14,7 +14,7 @@ struct LiveChannelTimelineScrub {
     // Native focus owns vertical moves here. Lock them out of scrubbing at the normal distance.
     private var gesture = ScrubGestureInterpreter(opensInfoOnSwipeDown: false)
     private var lastSpeed: Double = 0
-    private var lastSampleTime: TimeInterval?
+    private var lastSampleTime: TimeInterval = 0
     private var continuingFlick = false
     private var gestureTuning = Self.tuning(windowSeconds: 0)
 
@@ -25,7 +25,7 @@ struct LiveChannelTimelineScrub {
         self.continuingFlick = continuingFlick
         handledHorizontalPan = false
         gesture.begin()
-        lastSampleTime = nil
+        lastSampleTime = 0
         lastSpeed = 0
         behindLive = nil
     }
@@ -34,11 +34,11 @@ struct LiveChannelTimelineScrub {
     mutating func change(
         translationX: Double, translationY: Double, speed: Double, windowSeconds: TimeInterval,
         isArchive: Bool = false, seekWithoutPausing: Bool = true, isPaused: Bool = false,
-        preventAccidentalTouches: Bool = true, sampleTime: TimeInterval? = nil
+        preventAccidentalTouches: Bool = true, contactDuration: TimeInterval
     ) {
         lastSpeed = speed
-        let elapsed = sampleTime.flatMap { time in lastSampleTime.map { max(0, time - $0) } } ?? 1.0 / 60
-        lastSampleTime = sampleTime
+        let elapsed = max(0, contactDuration - lastSampleTime)
+        lastSampleTime = contactDuration
         let outcome = gesture.changed(
             translationX: translationX, translationY: translationY, velocityX: speed,
             isScrubbing: continuingFlick || behindLive != nil, seekWithoutPausing: seekWithoutPausing,
@@ -90,7 +90,7 @@ import UIKit
 struct LiveChannelTimelineScrubPan: UIViewRepresentable {
     let isEnabled: Bool
     let began: () -> Void
-    let changed: (_ translation: CGPoint, _ speed: Double) -> Void
+    let changed: (_ translation: CGPoint, _ speed: Double, _ contactDuration: TimeInterval) -> Void
     let ended: (_ committed: Bool) -> Void
 
     func makeUIView(context: Context) -> ObserverView {
@@ -116,7 +116,7 @@ struct LiveChannelTimelineScrubPan: UIViewRepresentable {
             didSet { if !isEnabled, oldValue { recognizer?.isEnabled = false; recognizer?.isEnabled = true } }
         }
         var began: (() -> Void)?
-        var changed: ((CGPoint, Double) -> Void)?
+        var changed: ((CGPoint, Double, TimeInterval) -> Void)?
         var ended: ((Bool) -> Void)?
         private var recognizer: UIPanGestureRecognizer?
 
@@ -124,7 +124,7 @@ struct LiveChannelTimelineScrubPan: UIViewRepresentable {
             super.didMoveToWindow()
             detach()
             guard let window else { return }
-            let pan = UIPanGestureRecognizer(target: self, action: #selector(pan(_:)))
+            let pan = PlayerSurfacePanGestureRecognizer(target: self, action: #selector(pan(_:)))
             pan.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.indirect.rawValue)]
             pan.cancelsTouchesInView = false
             pan.delegate = self
@@ -137,21 +137,22 @@ struct LiveChannelTimelineScrubPan: UIViewRepresentable {
             recognizer = nil
         }
 
-        @objc private func pan(_ gesture: UIPanGestureRecognizer) {
+        @objc private func pan(_ gesture: PlayerSurfacePanGestureRecognizer) {
             guard isEnabled else { return }
             switch gesture.state {
-            case .began:
-                began?()
-                changed?(gesture.translation(in: gesture.view), Double(abs(gesture.velocity(in: gesture.view).x)))
-            case .changed:
-                changed?(gesture.translation(in: gesture.view), Double(abs(gesture.velocity(in: gesture.view).x)))
-            case .ended:
-                changed?(gesture.translation(in: gesture.view), Double(abs(gesture.velocity(in: gesture.view).x)))
-                ended?(true)
+            case .began, .changed, .ended:
+                guard let start = gesture.contactStartTimestamp, let time = gesture.sampleTimestamp else { return }
+                if gesture.state == .began { began?() }
+                changed?(gesture.translation(in: gesture.view), Double(abs(gesture.velocity(in: gesture.view).x)), time - start)
+                if gesture.state == .ended { ended?(true) }
             case .cancelled, .failed:
                 ended?(false)
             default:
                 break
+            }
+
+            func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+                isEnabled
             }
         }
 

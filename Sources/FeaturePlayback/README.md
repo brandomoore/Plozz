@@ -3040,7 +3040,10 @@ overlapping deliveries from all three routes as one press.
 actions as the corresponding directional presses: Up reaches the track controls
 (or a pending Skip/Up Next affordance), and Down opens Info. With **Prevent accidental
 touches** on (the default), a new scrub during playback requires 54 points of
-horizontal-dominant travel, then immediately counts all movement beyond 18 points.
+horizontal-dominant travel and 50 ms from first contact. If the swipe crosses
+early, it must travel another 18 points beyond the last early sample in that
+direction. Waiting alone never starts a seek. The first preview includes all
+movement beyond the original 18-point dead zone.
 Paused scrubs, follow-up flicks and unprotected swipes start at 18 points.
 This applies to on-demand and live timelines. Opening Info on the on-demand
 surface with protection on requires 90 points down and at least 1.5 times as
