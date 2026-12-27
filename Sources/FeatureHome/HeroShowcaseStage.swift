@@ -26,7 +26,7 @@ final class HeroShowcaseScrollMotion {
     enum Surface: Hashable { case featured, featuredBackdrop, showcase, showcaseBackdrop, rows }
 
     static let backdropTravelFraction: CGFloat = 0.375
-    static let spring = FocusHeroLayout.rowSpring
+    static let spring = FocusHeroLayout.stageSpring
     static let duration = spring.settlingDuration
 
     static func animation(keyPath: String) -> CASpringAnimation {
@@ -529,8 +529,9 @@ struct HeroShowcaseStage: UIViewControllerRepresentable {
                                               direction: view.effectiveUserInterfaceLayoutDirection)
                     }
                 }
-                host.view.bounds = CGRect(origin: .zero, size: frame.size)
-                host.view.center = CGPoint(x: frame.midX, y: frame.midY)
+                if host.view.bounds.size != frame.size { host.view.bounds.size = frame.size }
+                let center = CGPoint(x: frame.midX, y: frame.midY)
+                if host.view.center != center { host.view.center = center }
             }
         }
 
@@ -647,6 +648,9 @@ struct HeroShowcaseStage: UIViewControllerRepresentable {
 
         func contains(_ target: (any UIFocusItem)?, in host: UIViewController) -> Bool {
             guard let target else { return false }
+            if let control = target as? UIView, let root = host.viewIfLoaded {
+                return control.isDescendant(of: root)
+            }
             var controller = NativeFocusRegion.owningController(of: target)
             while let current = controller {
                 if current === host { return true }

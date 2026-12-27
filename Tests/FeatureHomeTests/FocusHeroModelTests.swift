@@ -194,6 +194,118 @@ final class FocusHeroModelTests: XCTestCase {
         XCTAssertNil(model.details)
     }
 
+    func testPassingLibraryAndLiveRowsPinsImmediatelyButOnlyShowsSettledTitle() async throws {
+        let model = FocusHeroModel()
+        let library = AggregatedLibrary(
+            accountID: "account", accountName: "Account", serverName: "Server", providerKind: .plex,
+            library: MediaLibrary(id: "movies", title: "Movies", kind: .movie).taggingSource("account")
+        )
+        let channel = HomeLiveTVChannel(route: .init(
+            profileID: "profile", channelID: "channel", sourceID: "source",
+            sourceAuthorizationID: "approval", serverAuthorizationID: "server"
+        ), name: "Channel", sourceName: "Source", number: 1)
+        let movies = row("movies", ["movie"])
+        var libraries = row("libraries", [])
+        libraries.hasFocusableControls = true
+        libraries.libraries = [library]
+        var live = row("live", [])
+        live.liveChannels = [channel]
+        let rows = [movies, libraries, live]
+        model.seed(from: rows)
+        model.activate(libraries, in: rows)
+        model.show(.library(library), in: libraries, waitForFocus: true)
+        XCTAssertEqual(model.activeRowID, libraries.id)
+        XCTAssertEqual(model.subjectRowID, movies.id)
+        model.activate(live, in: rows)
+        model.show(.liveChannel(channel), in: live, waitForFocus: true)
+        XCTAssertEqual(model.activeRowID, live.id)
+        XCTAssertEqual(model.subject, .item(item("movie")))
+
+        let settled = expectation(description: "The last row supplies the next title")
+        withObservationTracking {
+            _ = model.subject
+        } onChange: { settled.fulfill() }
+        await fulfillment(of: [settled], timeout: 2)
+        XCTAssertEqual(model.details, .liveChannel(channel))
+        XCTAssertEqual(model.subjectIndex(in: rows), 2)
+
+        model.activate(libraries, in: rows)
+        model.show(.library(library), in: libraries, waitForFocus: true)
+        model.activate(movies, in: rows)
+        try await Task.sleep(for: .milliseconds(400))
+        XCTAssertEqual(model.details, .liveChannel(channel), "Leaving a row must cancel its pending title even before the new card reports.")
+    }
+
+    func testSettledCardUsesFreshWatchStateAndCannotRepinADepartedShelf() {
+        let model = FocusHeroModel()
+        let movies = row("movies", ["lead", "next"])
+        let shows = row("shows", ["series"])
+        model.seed(from: [movies, shows])
+        model.activate(movies, in: [movies, shows])
+        var updated = movies
+        updated.items[1].isPlayed = true
+        model.seed(from: [updated, shows])
+        model.showSettledItem(movies.items[1], in: movies.id)
+        XCTAssertEqual(model.details, .item(updated.items[1]))
+
+        model.seed(from: [row("movies", ["lead"]), shows])
+        model.showSettledItem(movies.items[1], in: movies.id)
+        XCTAssertEqual(model.details, .item(movies.items[0]))
+
+        model.activate(shows, in: [movies, shows])
+        model.showSettledItem(movies.items[1], in: movies.id)
+        XCTAssertEqual(model.activeRowID, shows.id)
+        XCTAssertEqual(model.details, .item(movies.items[0]))
+    }
+
+    func testRefreshRevalidatesPendingLibraryBeforeDisplayingIt() async throws {
+        let model = FocusHeroModel()
+        let movies = row("movies", ["movie"])
+        var libraries = row("libraries", [])
+        libraries.hasFocusableControls = true
+        var library = AggregatedLibrary(
+            accountID: "first", accountName: "First", serverName: "Server", providerKind: .plex,
+            library: MediaLibrary(id: "shared", title: "Movies", kind: .movie)
+        )
+        libraries.libraries = [library]
+        model.seed(from: [movies, libraries])
+        model.activate(libraries, in: [movies, libraries])
+        model.show(.library(library), in: libraries, waitForFocus: true)
+        library.serverName = "Updated"
+        libraries.libraries = [library]
+        model.seed(from: [movies, libraries])
+        XCTAssertEqual(model.details, .item(item("movie")))
+        let settled = expectation(description: "Refreshed library arrives")
+        withObservationTracking {
+            _ = model.details
+        } onChange: { settled.fulfill() }
+        await fulfillment(of: [settled], timeout: 2)
+        XCTAssertEqual(model.details, .library(library))
+
+        model.show(.library(library), in: libraries, waitForFocus: true)
+        library.accountID = "second"
+        libraries.libraries = [library]
+        model.seed(from: [movies, libraries])
+        XCTAssertNil(model.details)
+        try await Task.sleep(for: .milliseconds(400))
+        XCTAssertNil(model.details, "A matching server library ID on another account cannot restore the former title.")
+    }
+
+    func testUnrelatedRowHeadingDoesNotObservePinChanges() {
+        let model = FocusHeroModel()
+        let rows = [row("first", ["one"]), row("second", ["two"]), row("third", ["three"])]
+        model.seed(from: rows)
+        XCTAssertEqual(model.headingOffset(for: "first"), -FocusHeroLayout.activeTitleLift)
+        withObservationTracking {
+            XCTAssertEqual(model.headingOffset(for: "third"), 0)
+        } onChange: { XCTFail("An unrelated row should not lay out for this move") }
+        model.activate(rows[1], in: rows)
+        XCTAssertEqual(model.headingOffset(for: "first"), 0)
+        XCTAssertEqual(model.headingOffset(for: "second"), -FocusHeroLayout.activeTitleLift)
+        model.seed(from: [rows[0], rows[2]])
+        XCTAssertEqual(model.headingOffset(for: "first"), -FocusHeroLayout.activeTitleLift)
+    }
+
     func testAFocusedRowKeepsThePinWhenARowArrivesAboveIt() {
         let model = FocusHeroModel()
         let watchlist = row("watchlist", ["terror", "dune"])
@@ -220,14 +332,20 @@ final class FocusHeroModelTests: XCTestCase {
         model.record(height: 540, for: watchlist.id)
 
         let rows = [continueWatching, watchlist]
-        XCTAssertEqual(model.top(ofRowAt: 1, in: rows, rowSpacing: 28), 434)
+        let position = FocusHeroNativeScrollPosition.PositionView()
+        position.rowMotion = model.motion
+        model.motion.position = position
+        position.rowIDs = rows.map(\.id)
+        model.motion.heightStops = model.heightStops(in: rows)
+        position.pin(nil)
+        XCTAssertEqual(model.motion.heightStops.last?.offset, 540 + FocusHeroLayout.rowSpacing)
         XCTAssertEqual(model.activeHeight(in: rows), 406)
-        XCTAssertEqual(model.tuckOffsets(in: rows), ["continue": 0, "watchlist": 0])
+        XCTAssertEqual(model.motion.rowOffsets, ["continue": 0, "watchlist": 0])
         model.activate(watchlist, in: rows)
-        XCTAssertEqual(model.activeHeight(in: rows), 540)
-        XCTAssertEqual(model.tuckOffsets(in: rows), ["continue": -110, "watchlist": 0])
+        XCTAssertEqual(model.motion.height, 540)
+        XCTAssertEqual(model.motion.rowOffsets, ["continue": -110, "watchlist": 0])
         model.activate(continueWatching, in: rows)
-        XCTAssertEqual(model.tuckOffsets(in: rows), ["continue": 0, "watchlist": 0])
+        XCTAssertEqual(model.motion.rowOffsets, ["continue": 0, "watchlist": 0])
     }
 
     func testSubPointMeasurementNoiseIsIgnored() {
@@ -321,8 +439,8 @@ final class FocusHeroModelTests: XCTestCase {
         XCTAssertEqual(model.activeHeight(in: rows) - origin, 0)
         for index in rows.indices {
             model.activate(rows[index], in: rows)
-            let rowTop = model.top(ofRowAt: index, in: rows, rowSpacing: spacing)
-            let destination = rowTop + model.activeHeight(in: rows) - origin
+            let rowTop: CGFloat = index == 0 ? 0 : 340 + spacing
+            let destination = model.heightStops(in: rows)[index].offset
             XCTAssertEqual(bottom - origin + rowTop - destination, bottom - model.activeHeight(in: rows))
         }
         XCTAssertEqual(model.scrollOrigin(in: Array(rows.reversed())), 540)

@@ -217,8 +217,7 @@ extension HomeHeroView {
                 for reference in orderedReferences[batchStart..<batchEnd] {
                     group.addTask(priority: .utility) {
                         guard !Task.isCancelled else { return }
-                        await ArtworkSession.warmLimiter.run {
-                            guard !Task.isCancelled else { return }
+                        await ArtworkSession.warmTitle {
                             await HeroLogoPreloader.warm(references: [reference])
                         }
                     }

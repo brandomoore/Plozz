@@ -11,6 +11,14 @@ import XCTest
 @MainActor
 final class HomeLayoutInvalidationPerformanceTests: XCTestCase {
     func testStagedShowcaseDoesNotRebuildUnchangedRowsWhilePreparingNeighbors() async throws {
+        try await checkStagedShowcase(tier: .standard)
+    }
+
+    func testLegacyShowcasePreparesDistantShelvesWhileIdleWithoutRebuildingVisibleRows() async throws {
+        try await checkStagedShowcase(tier: .legacy)
+    }
+
+    private func checkStagedShowcase(tier: HardwarePerformanceTier) async throws {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
             .first { $0.activationState == .foregroundActive })
         let previous = scene.windows.first(where: \.isKeyWindow)
@@ -29,7 +37,8 @@ final class HomeLayoutInvalidationPerformanceTests: XCTestCase {
                 builds[row.id, default: 0] += 1
                 return Text(verbatim: row.id).frame(height: 180)
             }, onBackToTop: {}, stagesRowViews: true, allowsIdlePreparation: true
-        ).environment(\.focusHeroLayoutMeasurement, measurement))
+        ).environment(\.focusHeroLayoutMeasurement, measurement)
+            .environment(\.plozzHardwareTier, tier))
         window.rootViewController = host
         window.makeKeyAndVisible()
         defer { window.isHidden = true; window.rootViewController = nil; previous?.makeKeyAndVisible() }
@@ -47,6 +56,7 @@ final class HomeLayoutInvalidationPerformanceTests: XCTestCase {
         let beforeMove = builds["row-7", default: 0]
         let lastHostUpdates = updates["row-7", default: 0]
         XCTAssertEqual(model.motion.rowOffsets["row-0"], 0)
+        let prepared = model.preparedShelves
         model.activate(rows[1], in: rows)
         try await Fixture.waitUntil {
             window.layoutIfNeeded()
@@ -54,6 +64,7 @@ final class HomeLayoutInvalidationPerformanceTests: XCTestCase {
         }
         XCTAssertEqual(builds["row-7"], beforeMove, "Changing the active row should not rebuild a distant shelf.")
         XCTAssertEqual(updates["row-7"], lastHostUpdates)
+        XCTAssertEqual(model.preparedShelves, prepared, "A move onto an idle-prepared shelf must not restart preparation.")
     }
 
     func testShowcaseFocusDiscoveryFollowsAdjacentRowsAfterReorder() async throws {
@@ -73,6 +84,17 @@ final class HomeLayoutInvalidationPerformanceTests: XCTestCase {
             scannedRows.removeAll()
             NotificationCenter.default.post(name: UIFocusSystem.didUpdateNotification, object: fixture.focusSystem)
             XCTAssertEqual(scannedRows, expected, "Unrelated rows must not query UIKit's focus hierarchy.")
+            let sibling = try fixture.poster(named: "Layout \(row)-2")
+            scannedRows.removeAll()
+            fixture.host.target = sibling
+            fixture.focusSystem.requestFocusUpdate(to: fixture.host)
+            fixture.focusSystem.updateFocusIfNeeded()
+            XCTAssertTrue(fixture.focusSystem.focusedItem === sibling)
+            XCTAssertTrue(scannedRows.isEmpty, "Moving within a row must not rediscover adjacent gutters.")
+            fixture.host.target = card
+            fixture.focusSystem.requestFocusUpdate(to: fixture.host)
+            fixture.focusSystem.updateFocusIfNeeded()
+            XCTAssertTrue(fixture.focusSystem.focusedItem === card)
         }
         fixture.state.rows.swapAt(1, 4)
         try await Fixture.waitUntil {

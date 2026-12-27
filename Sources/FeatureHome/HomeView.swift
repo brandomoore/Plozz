@@ -1676,7 +1676,8 @@ public struct HomeView: View {
                             for: $0, showsSeriesArtwork: row.kind == .continueWatching && seriesArtwork,
                             presentationPolicy: artworkPolicy.forArea(row.kind == .continueWatching ? .continueWatching : .homeRows)
                         ) }
-                        : nil
+                        : nil,
+                    libraries: row.libraries
                 ),
                 .home(row, presentation)
             )
@@ -2723,7 +2724,7 @@ struct LibraryCardView: View {
     }
 
     var body: some View {
-        card.onChange(of: isFocused) { _, focused in
+        card.onPlozzCardFocusChange($isFocused) { focused in
             onFocusChange?(focused)
         }
     }

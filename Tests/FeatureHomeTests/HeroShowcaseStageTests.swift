@@ -519,7 +519,7 @@ final class HeroShowcaseStageTests: XCTestCase {
             XCTAssertEqual(animation.toValue as? CGFloat, 0)
             XCTAssertEqual(animation.beginTime, 0)
             XCTAssertEqual(animation.duration, HeroShowcaseScrollMotion.duration)
-            try assertRowSpring(animation)
+            try assertStageSpring(animation)
             XCTAssertTrue(animation.isAdditive)
             XCTAssertEqual(bar.transform.ty, expanded ? 0 : -124)
             XCTAssertEqual(navigation.stageTransition?.progress, expanded ? 0 : 1)
@@ -732,7 +732,7 @@ final class HeroShowcaseStageTests: XCTestCase {
                 let animation = try XCTUnwrap(host.view.layer.animation(forKey: key))
                 XCTAssertEqual(animation.beginTime, 0, "Cold UI work must not consume the animation before submission.")
                 XCTAssertEqual(animation.duration, HeroShowcaseScrollMotion.duration)
-                try assertRowSpring(animation)
+                try assertStageSpring(animation)
             }
         }
     }
@@ -778,7 +778,7 @@ final class HeroShowcaseStageTests: XCTestCase {
                 XCTAssertEqual(animation.toValue as? CGFloat, 0)
                 XCTAssertTrue(animation.isAdditive)
                 XCTAssertEqual(animation.duration, HeroShowcaseScrollMotion.duration)
-                try assertRowSpring(animation)
+                try assertStageSpring(animation)
                 for oldKey in oldKeys { XCTAssertNotNil(view.layer.animation(forKey: oldKey)) }
             }
             oldKeys.append(key)
@@ -787,12 +787,12 @@ final class HeroShowcaseStageTests: XCTestCase {
         for view in [featured, backdrop, showcase, showcaseBackdrop, rows] { XCTAssertNil(view.layer.animationKeys()) }
     }
 
-    private func assertRowSpring(_ animation: CAAnimation, file: StaticString = #filePath, line: UInt = #line) throws {
+    private func assertStageSpring(_ animation: CAAnimation, file: StaticString = #filePath, line: UInt = #line) throws {
         let spring = try XCTUnwrap(animation as? CASpringAnimation, file: file, line: line)
-        XCTAssertEqual(spring.mass, FocusHeroLayout.rowSpring.mass, file: file, line: line)
-        XCTAssertEqual(spring.stiffness, FocusHeroLayout.rowSpring.stiffness, file: file, line: line)
-        XCTAssertEqual(spring.damping, FocusHeroLayout.rowSpring.damping, file: file, line: line)
-        XCTAssertEqual(spring.duration, FocusHeroLayout.rowSpring.settlingDuration, file: file, line: line)
+        XCTAssertEqual(spring.mass, FocusHeroLayout.stageSpring.mass, file: file, line: line)
+        XCTAssertEqual(spring.stiffness, FocusHeroLayout.stageSpring.stiffness, file: file, line: line)
+        XCTAssertEqual(spring.damping, FocusHeroLayout.stageSpring.damping, file: file, line: line)
+        XCTAssertEqual(spring.duration, FocusHeroLayout.stageSpring.settlingDuration, file: file, line: line)
         XCTAssertNil(spring.timingFunction, file: file, line: line)
     }
 

@@ -28,6 +28,10 @@ public struct WatchlistRemovalOverlay: View {
     }
 }
 
+extension EnvironmentValues {
+    @Entry var mediaPosterFocus: ((Bool) -> Void)?
+}
+
 /// A focusable poster/landscape card for a `MediaItem`, with artwork, a watched
 /// progress bar, and title/subtitle. The standard building block of Home rows
 /// and library grids.
@@ -97,6 +101,7 @@ public struct PosterCardView: View {
     @PlozzCardFocus private var isFocused: Bool
     #if os(tvOS)
     @State private var detailTransitionSource = DetailTransitionSourceReference()
+    @Environment(\.plozzCardCaptionIsShowcase) private var isShowcase
     #endif
     /// Source-role hint used by Continue Watching's duplicate-title protection.
     @State private var artworkAlreadyCarriesTitle = false
@@ -449,6 +454,11 @@ public struct PosterCardView: View {
                 placeholder: { Color.clear }
             )
             .resolvedBitmap { image, identity in
+                let missing = unavailable(image, identity)
+                let indicators = nativePlaybackIndicators
+                let hasBottomChrome = indicators.hasBottomChrome(showsProgressBars: showsProgressBars)
+                let needsOverlay = !isShowcase || missing || usesLogoArtwork || showsResumeChip
+                    || isPendingRemoval || statusCueText != nil || hasBottomChrome
                 NativeTVPoster(
                     image: image,
                     artworkIdentity: identity,
@@ -458,19 +468,20 @@ public struct PosterCardView: View {
                     fallbackWidth: size.width,
                     title: nativePosterTitle,
                     subtitle: cardAccessibilityValue,
-                    overlay: nativePosterOverlay(hasArtwork: image != nil, unavailable: unavailable(image, identity)),
-                    indicators: hidesPlaybackStatus ? nil : .media(nativePlaybackIndicators.statusOnly),
+                    overlay: nativePosterOverlay(hasArtwork: image != nil, unavailable: missing),
+                    needsLiveOverlay: needsOverlay,
+                    indicators: hidesPlaybackStatus ? nil : .media(indicators.statusOnly),
                     artworkBackground: NativePosterArtworkBackground(
                         dimming: usesLogoArtwork && !suppressesSeriesLogo ? nativeArtworkDimming : 0,
                         scrim: showsResumeChip ? resumeChipOverlay.artworkScrim
-                            : nativePlaybackIndicators.withoutStatus.artworkScrim
+                            : hasBottomChrome ? MediaArtworkChromeScrim(top: false, bottom: true) : nil
                     ),
-                    overlayContentToken: nativeOverlayContentToken(unavailable: unavailable(image, identity)),
+                    overlayContentToken: needsOverlay ? nativeOverlayContentToken(unavailable: missing) : nil,
                     focus: $isFocused,
                     source: detailTransitionSource,
                     action: selectCard
                 )
-                .focused($isFocused.focusState)
+                .modifier(PosterFocusBinding(focus: $isFocused))
                 .frame(maxWidth: .infinity)
             }
             if showsCaption {
@@ -551,11 +562,30 @@ public struct PosterCardView: View {
         ))
     }
 
-    private func nativePosterOverlay(hasArtwork: Bool, unavailable: Bool) -> some View {
-        PosterFocusReader(focus: $isFocused) { focused in
-            nativePosterIndicators(hasArtwork: hasArtwork, unavailable: unavailable)
-                .plozzChromeFocused(focused)
+    private struct PosterFocusBinding: ViewModifier {
+        let focus: PlozzCardFocus.Binding
+        @Environment(\.mediaPosterFocus) private var report
+
+        func body(content: Content) -> some View {
+            if report == nil {
+                content.focused(focus.focusState)
+            } else {
+                content
+            }
         }
+    }
+
+    private struct NativeChromeFocus: ViewModifier {
+        let focus: PlozzCardFocus.Binding
+
+        func body(content: Content) -> some View {
+            content.plozzChromeFocused(focus.isFocused)
+        }
+    }
+
+    private func nativePosterOverlay(hasArtwork: Bool, unavailable: Bool) -> some View {
+        nativePosterIndicators(hasArtwork: hasArtwork, unavailable: unavailable)
+            .modifier(NativeChromeFocus(focus: $isFocused))
     }
 
     private func nativePosterIndicators(hasArtwork: Bool, unavailable: Bool) -> some View {
@@ -664,13 +694,6 @@ public struct PosterCardView: View {
             accessibilityLabel: cardAccessibilityTitle, accessibilityValue: cardAccessibilityValue, action: selectCard
         )
         .plozzCardFocusTransition(isFocused: isFocused)
-    }
-
-    private struct PosterFocusReader<Content: View>: View {
-        let focus: PlozzCardFocus.Binding
-        @ViewBuilder let content: (Bool) -> Content
-
-        var body: some View { content(focus.isFocused) }
     }
 
     private struct PosterFocusBehavior: ViewModifier {

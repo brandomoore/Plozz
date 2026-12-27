@@ -160,15 +160,25 @@ poster shelves (including the first four) load displayed art normally. Only a
 native horizontal move within the shelf starts directional poster prefetch;
 attaching the host or re-entering it vertically does not.
 
-On legacy Apple TVs, Showcase mounts distant shelves as navigation approaches
-instead of preparing them in the background. Continue Watching starts with up
+On legacy Apple TVs, Showcase waits for 800 ms without navigation before
+attaching distant shelves speculatively. Nearby focus targets never wait for
+that idle period or for artwork. Continue Watching starts with up
 to 16 cards and moves a window of at most 32 cards in eight-card steps. This
 keeps adjacent focus targets mounted during reversals without loading the full
-history. VoiceOver keeps the native lazy row. Remote focus and selection are immediate;
-the hero waits for 280 ms of settled focus instead of 80 ms. For left-to-right
-Showcase crossfades without video, a serial worker combines the still, scrim
+history. VoiceOver keeps the native lazy row. Remote focus and selection are
+immediate. On legacy hardware the hero waits for 280 ms of settled focus
+across media, Upcoming, library and live-channel cards. Rapid vertical moves
+can hold the title until 550 ms after the last row change. Detail
+artwork warmup waits too. The displayed title, rather than each passing row,
+drives schedule, metadata and artwork lookahead. Refreshes revalidate pending
+titles against the owning row before display. The native poster reports its
+identity to the row before deferring the visual focus update, so Play/Pause
+acts on the new card even while the previous title is still visible.
+
+For left-to-right Showcase crossfades without video, a serial worker combines the still, scrim
 and fade mask once per image. Superseded work cannot replace the latest image.
-Other hardware retains the standard focus timing and live mask.
+The details column moves as a cached layer at display scale on these TVs.
+Other hardware retains the standard focus timing, live column and live mask.
 
 On these TVs, cached Upcoming results can display immediately. Home waits
 for the startup gate and 800 ms of quiet before fetching Upcoming. Remote
@@ -191,8 +201,11 @@ Guides are disabled while focus is inside their row or outside Showcase rows,
 preserving horizontal scrolling, sidebar entry, hero handoff, and detail return.
 Focus ownership includes SwiftUI virtual items and nested native controls,
 not only UIView-backed controls.
-Only the focused row's nearest eligible neighbors query native focus containers
-for gutter targets. Non-focusable loading rows are skipped; the first row's
+The viewport resolves shelf ownership once per focus update. Moving between
+cards on the same shelf reuses the neighboring guides. On a shelf change, only
+its nearest eligible neighbors query native focus containers for gutter targets. Discovery
+stops at focusable buttons, not the image, badge and overlay views inside them.
+Non-focusable loading rows are skipped; the first row's
 reserved loading target, partially loaded rows, and non-media controls remain
 eligible. Neighbor identities come from the current ordered rows, so
 reordering does not leave a cached geometric neighbor. Layout and focus changes
@@ -292,13 +305,13 @@ the foreground speed (about 120 points at the standard peek distance): the
 featured image rises out while the first Showcase image rises into place from
 below, reversing together on return. Their nested foregrounds compensate for
 that parent movement so their total travel still matches the rows. The
-transition uses the same zero-bounce spring as ordinary Showcase rows
-(0.4-second perceptual duration, running through its settling duration).
+hero handoff uses a zero-bounce spring with a 0.4-second perceptual duration,
+running through its settling duration.
 Foregrounds, artwork, navigation, and crossfade share those spring parameters
 and the transaction's commit time. Additive movement retains running springs
-through rapid reversals instead of restarting from rest. Ordinary Showcase row
-transitions are unchanged and keep their artwork pinned. The return chevron lives outside the
-moving hosts and stays stationary.
+through rapid reversals instead of restarting from rest. Ordinary Showcase rows
+and their headings use a shorter 0.28-second spring and keep the backdrop pinned.
+The return chevron lives outside the moving hosts and stays stationary.
 The incoming image includes top overscan equal to its travel, keeping its upper
 edge offscreen throughout the transition. This adds a modest aspect-fill crop
 only to the hybrid's Showcase backdrop; standalone layouts and Reduce Motion
@@ -369,7 +382,17 @@ and watch state remain intact. Detail pages retain episode-specific spoiler rule
 This description policy is shared by Showcase, the TV carousel, and mobile Home.
 
 `FocusHeroHomeView` keeps focus-driven movement and hero updates outside the
-row-building view. Posters use the profile's full normal poster dimensions.
+row-building view. Each shelf keeps a hosting controller with overscan handled
+by the viewport. Its native focus guides and measured row stops are reused when
+pinning a different row. Only the entering and leaving headings observe the lift.
+Posters use the profile's full normal poster dimensions. Showcase posters with
+no live chrome skip the overlay host; adding progress or a badge does not
+replace the focus target. On legacy TVs, the first move starts immediately.
+If another press arrives during the spring, focus moves immediately and the
+next display update targets the latest row. Only the arriving poster's visual
+lift waits for the previous spring to finish, not the destination's spring.
+Back cancels pending movement. A completed animation can remain registered
+on the layer, so elapsed layer time determines whether a step is still moving.
 Preview headings have a 16pt inter-row spacer above them and more room below
 before their cards. Only the active heading lifts, preserving its focus
 clearance. That movement is a title-only drawing offset, not a rail
@@ -432,8 +455,9 @@ accessibility presence, including sidebar and detail returns.
 The schedule badge sits 16pt above the fitted, already-trimmed artwork inside
 the logo slot. Showcase reuses the cached off-main crop and existing dwell-gated
 schedule requests; it does not scan pixels or eagerly fetch schedules while browsing.
-The outgoing row tucks upward by up to 110pt behind the 24pt mask fade so no
-bottom strip remains above the next row. This offset has its own native spring:
+On both hardware tiers the outgoing row tucks upward by up to 110pt behind
+the 24pt mask fade so no bottom strip remains above the next row. This offset
+has its own native spring:
 deriving it from the scroll view's logical geometry makes the returning row
 release all 110pt immediately, ahead of the moving presentation viewport.
 Earlier rows retain native Up eligibility;

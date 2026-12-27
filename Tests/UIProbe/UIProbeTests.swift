@@ -51,6 +51,13 @@ final class UIProbeTests: XCTestCase {
         case "rails":
             app.launchArguments = ["--focus-navigation-fixture"]
             ready = "Navigation fixture ready"
+        case "showcase":
+            app.launchArguments = [
+                "--production-home-fixture", "--native-sidebar-home", "--short-showcase-rows",
+                "--hero-showcase-home", "--distinct-home-artwork", "--focus-style=system",
+                "-PlozzHardwareTier", "legacy"
+            ]
+            ready = "home-hero-action-row"
         case "appearance", "cards":
             app.launchArguments = ["--probe-\(fixture)-fixture"]
             ready = fixture == "cards" ? "card-labels-recommended" : "Black"

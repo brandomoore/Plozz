@@ -13,6 +13,8 @@ final class FocusTrailRecorder {
     private let label = UILabel()
     private var trail: [String] = []
     private var observer: NSObjectProtocol?
+    private let movieTrail = ProcessInfo.processInfo.arguments.contains("--showcase-focus-trail")
+    private let startTime = CACurrentMediaTime()
 
     func start() {
         guard Self.isEnabled, window == nil,
@@ -44,6 +46,21 @@ final class FocusTrailRecorder {
     }
 
     private func record(_ item: (any UIFocusItem)?) {
+        if movieTrail {
+            guard let title = (item as? NSObject)?.accessibilityLabel else { return }
+            let id: String
+            if title.hasPrefix("Fixture movie "), let number = Int(title.dropFirst("Fixture movie ".count)) {
+                id = String(number)
+            } else if title.hasPrefix("Fixture library ") {
+                id = "L"
+            } else {
+                return
+            }
+            let time = Int((CACurrentMediaTime() - startTime) * 1000)
+            trail.append("\(id):\(time)")
+            label.text = "\(trail.count)#" + trail.suffix(24).joined(separator: "|")
+            return
+        }
         trail.append(item.map { NSCoder.string(for: Self.frame(of: $0)) } ?? "none")
         // The count lets a test address entries after a known point.
         label.text = "\(trail.count)#" + trail.suffix(16).joined(separator: "|")

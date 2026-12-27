@@ -22,6 +22,7 @@ final class HomeVerticalMotionHostedTests: XCTestCase {
             XCTAssertNil(travel.takeDirection(in: .leftToRight), "Re-entry at another column isn't browsing.")
         }
         travel.record(.right, from: first, to: second, in: shelf)
+        travel.record([], from: second, to: first, in: shelf)
         XCTAssertEqual(travel.takeDirection(in: .leftToRight), 1)
         XCTAssertNil(travel.takeDirection(in: .leftToRight))
         travel.record(.left, from: second, to: first, in: shelf)
@@ -222,7 +223,7 @@ final class HomeVerticalMotionHostedTests: XCTestCase {
         XCTAssertTrue(state.nativeRowsExpanded, "Disappearance must finish the pending origin change.")
     }
 
-    func testHeroBoundaryMatchesRowSpringThroughRapidReversals() async throws {
+    func testHeroBoundaryMatchesStageSpringThroughRapidReversals() async throws {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
             .first { $0.activationState == .foregroundActive })
         let previous = scene.windows.first(where: \.isKeyWindow)
@@ -254,7 +255,7 @@ final class HomeVerticalMotionHostedTests: XCTestCase {
             CATransaction.setDisableActions(true)
             stage.present(expanded: expanded, focus: false)
             reference.transform = CGAffineTransform(translationX: 0, y: expanded ? distance : 0)
-            let spring = FocusHeroLayout.rowSpring
+            let spring = FocusHeroLayout.stageSpring
             let animation = CASpringAnimation(keyPath: "transform.translation.y")
             animation.mass = spring.mass
             animation.stiffness = spring.stiffness
@@ -278,7 +279,7 @@ final class HomeVerticalMotionHostedTests: XCTestCase {
         attachment.name = "Hero boundary versus Showcase spring"
         attachment.lifetime = .keepAlways
         add(attachment)
-        XCTAssertLessThanOrEqual(maximumError, 1, "Hero and row navigation must share their motion cadence.")
+        XCTAssertLessThanOrEqual(maximumError, 1, "Rows must follow the full hero handoff through reversals.")
         try await Task.sleep(for: .seconds(1))
         XCTAssertEqual(try XCTUnwrap(stage.rows.view.layer.presentation()).affineTransform().ty, distance, accuracy: 0.5)
     }
@@ -934,8 +935,26 @@ final class HomeVerticalMotionHostedTests: XCTestCase {
             - height - FocusHeroLayout.activeTitleLift - 6 - FocusHeroLayout.fadeBand
         XCTAssertEqual(try XCTUnwrap(mask.layer.presentation()).affineTransform().ty, expectedMask, accuracy: 8,
                        "The mask must start with the viewport, not race ahead during the blocked commit.")
+        try await Task.sleep(for: .milliseconds(65))
+        func reverseDuringBusyUpdate() {
+            CATransaction.begin()
+            motion.height = 340
+            position.move(to: 0, rowID: "first")
+            Thread.sleep(forTimeInterval: 0.06)
+            CATransaction.commit()
+        }
+        reverseDuringBusyUpdate()
+        for _ in 0..<5 {
+            try await Task.sleep(for: .milliseconds(20))
+            let y = try XCTUnwrap(scroll.layer.presentation()).bounds.minY
+            let height = try XCTUnwrap(FocusHeroHeightStop.height(at: y, in: motion.heightStops))
+            let expected = FocusHeroLayout.rowsBottom(rowSpacing: FocusHeroLayout.rowSpacing)
+                - height - FocusHeroLayout.activeTitleLift - 6 - FocusHeroLayout.fadeBand
+            XCTAssertEqual(try XCTUnwrap(mask.layer.presentation()).affineTransform().ty, expected, accuracy: 8,
+                           "The old spring keeps moving while the reversing update waits to commit.")
+        }
         try await Task.sleep(for: .milliseconds(700))
-        XCTAssertEqual(try XCTUnwrap(scroll.layer.presentation()).bounds.minY, 480, accuracy: 0.5)
+        XCTAssertEqual(try XCTUnwrap(scroll.layer.presentation()).bounds.minY, 0, accuracy: 0.5)
     }
 
     func testLateHeightMeasurementRefreshesAnUnchangedInFlightDestination() async throws {
@@ -1101,16 +1120,37 @@ final class HomeVerticalMotionHostedTests: XCTestCase {
         let mask = try XCTUnwrap(model.motion.mask)
         let shortRow = try XCTUnwrap(references.shared)
         let tallMaskY = mask.transform.ty
+        let tallStride = heights[1] + FocusHeroLayout.rowSpacing
+        var beforeY = try XCTUnwrap(scroll.layer.presentation()).bounds.minY
+        // Retarget in mid-flight. Waiting a fixed time can let a quicker
+        // spring enter the short row before we sample any tall-row frames.
         for index in [3, 2, 1] {
+            beforeY = try XCTUnwrap(scroll.layer.presentation()).bounds.minY
             model.activate(rows[index], in: rows)
-            try await Task.sleep(for: .milliseconds(110))
+            let midpoint = (beforeY + scroll.contentOffset.y) / 2
+            let timeout = ContinuousClock.now + .seconds(1)
+            while try XCTUnwrap(scroll.layer.presentation()).bounds.minY > midpoint, ContinuousClock.now < timeout {
+                try await Task.sleep(for: .milliseconds(5))
+            }
         }
-        let beforeY = try XCTUnwrap(scroll.layer.presentation()).bounds.minY
-        try await Task.sleep(for: .milliseconds(30))
         let arrivingY = try XCTUnwrap(scroll.layer.presentation()).bounds.minY
         XCTAssertLessThan(arrivingY, beforeY - 30, "Arrive with real upward momentum, not from rest.")
         XCTAssertEqual(try XCTUnwrap(mask.layer.presentation()).affineTransform().ty, tallMaskY, accuracy: 1)
         let tuckedY = visibleY(shortRow, in: window) + arrivingY
+        // A busy focus pass can shift the transaction's start by a display
+        // frame. Compare two presented layers, not a wall clock from the press.
+        let reference = UIView(frame: CGRect(x: 0, y: 0, width: 1, height: 1))
+        window.addSubview(reference)
+        let spring = FocusHeroLayout.rowSpring
+        let untuckReference = CASpringAnimation(keyPath: "transform.translation.y")
+        untuckReference.mass = spring.mass
+        untuckReference.stiffness = spring.stiffness
+        untuckReference.damping = spring.damping
+        untuckReference.duration = spring.settlingDuration
+        untuckReference.fromValue = 0
+        untuckReference.toValue = FocusHeroLayout.rowTuck
+        reference.transform = CGAffineTransform(translationX: 0, y: FocusHeroLayout.rowTuck)
+        reference.layer.add(untuckReference, forKey: "reference")
         model.activate(rows[0], in: rows)
         let changedAt = CACurrentMediaTime()
         var samples: [String] = []
@@ -1123,18 +1163,16 @@ final class HomeVerticalMotionHostedTests: XCTestCase {
             let elapsed = CACurrentMediaTime() - changedAt
             let maskY = try XCTUnwrap(mask.layer.presentation()).affineTransform().ty
             let offset = try XCTUnwrap(scroll.layer.presentation()).bounds.minY
-            let progress = min(1, max(0, offset / (heights[1] + FocusHeroLayout.rowSpacing)))
+            let progress = min(1, max(0, offset / tallStride))
             let expected = tallMaskY + (heights[1] - heights[0])
                 * (1 - progress * progress * (3 - 2 * progress))
             maximumHeightDifference = max(maximumHeightDifference, abs(maskY - expected))
-            if offset > heights[1] + FocusHeroLayout.rowSpacing + 1 {
+            if offset > tallStride + 1 {
                 tallRowSamples += 1
                 prematureHeightTravel = max(prematureHeightTravel, abs(maskY - tallMaskY))
             }
             let untuck = visibleY(shortRow, in: window) + offset - tuckedY
-            let expectedUntuck = FocusHeroLayout.rowSpring.value(
-                target: FocusHeroLayout.rowTuck, initialVelocity: 0, time: elapsed
-            )
+            let expectedUntuck = try XCTUnwrap(reference.layer.presentation()).affineTransform().ty
             maximumTuckDifference = max(maximumTuckDifference, abs(untuck - expectedUntuck))
             samples.append("elapsed=\(elapsed) scroll=\(offset) mask=\(maskY) expected=\(expected) untuck=\(untuck) expectedUntuck=\(expectedUntuck)")
         }
@@ -1334,6 +1372,7 @@ final class HomeVerticalMotionHostedTests: XCTestCase {
         try await Task.sleep(for: .milliseconds(300))
         let scroll = try XCTUnwrap(firstScrollView(in: window))
         var intermediateSamples = 0
+        var trailingDistances: [CGFloat] = []
         var minimumPaintedPixels = 350
         var previousSpring: (key: String, beganAt: CFTimeInterval)?
         for index in Array(1...8) + Array((0...7).reversed()) {
@@ -1352,12 +1391,15 @@ final class HomeVerticalMotionHostedTests: XCTestCase {
             let newest = try XCTUnwrap(springs.max { $0.1.beginTime < $1.1.beginTime })
             previousSpring = (newest.0, newest.1.beginTime)
             let presentedY = try XCTUnwrap(scroll.layer.presentation()).bounds.minY
+            trailingDistances.append(abs(scroll.contentOffset.y - presentedY))
             if abs(scroll.contentOffset.y - presentedY) > 20 {
                 intermediateSamples += 1
                 minimumPaintedPixels = min(minimumPaintedPixels, try paintedRowPixels(in: window))
             }
         }
         XCTAssertGreaterThan(intermediateSamples, 8, "Exercise the slide, not only settled destinations.")
+        XCTAssertLessThan(trailingDistances.sorted()[trailingDistances.count / 2], 300,
+                          "At held-remote cadence the painted viewport must not fall a full row behind focus.")
         XCTAssertGreaterThan(minimumPaintedPixels, 150,
                              "Rows visible in the presentation viewport must not be recycled for the logical destination.")
         try await Task.sleep(for: .milliseconds(500))
@@ -1434,10 +1476,30 @@ final class HomeVerticalMotionHostedTests: XCTestCase {
         XCTAssertEqual(scroll.contentOffset.y, 0)
         XCTAssertEqual(try XCTUnwrap(scroll.layer.presentation()).bounds.minY, 0, accuracy: 0.5)
         XCTAssertEqual(navigation.offset, 0)
-        position.move(to: 480, rowID: "second")
-        try await Task.sleep(for: .milliseconds(100))
+        let motion = FocusHeroRowMotion()
+        defer { withExtendedLifetime(motion) {} }
+        motion.heightStops = [0, 480, 960, 1440].map { .init(offset: CGFloat($0), height: 340) }
+        position.rowMotion = motion
+        position.rowIDs = ["first", "second", "third", "fourth"]
+        position.pacesRowMotion = true
+        position.tracksNavigationFrames = false
+        position.pinFromFocus("second")
+        XCTAssertEqual(scroll.contentOffset.y, 480, "A settled spring must not delay the next move.")
+        XCTAssertFalse(position.isRetargeting, "The destination's own spring must not hold back its poster lift.")
+        position.pinFromFocus("third")
+        position.pinFromFocus("fourth")
+        XCTAssertEqual(position.pinnedID, "fourth")
+        XCTAssertTrue(position.isRetargeting, "Defer lift while the new destination is pending.")
+        XCTAssertEqual(scroll.contentOffset.y, 480, "An overlapping move must not interrupt the focus pass.")
+        let limit = ContinuousClock.now + .seconds(1)
+        while scroll.contentOffset.y != 1440, ContinuousClock.now < limit {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(scroll.contentOffset.y, 1440, "Only the last in-flight destination should commit.")
+        position.pinFromFocus("third")
         XCTAssertTrue(navigation.scrollToTop())
         XCTAssertTrue(returnedToTop)
+        XCTAssertFalse(position.isRetargeting, "Back must release the lift gate along with the queued move.")
         XCTAssertEqual(scroll.contentOffset.y, 0)
         try await Task.sleep(for: .seconds(1))
         XCTAssertEqual(navigation.offset, 0, "The old compositor must not resume after Back.")
@@ -1445,6 +1507,14 @@ final class HomeVerticalMotionHostedTests: XCTestCase {
     }
 
     func testNativeShowcaseColumnMatchesPaintedOffsetAfterRelayoutAndReversal() async throws {
+        try await checkPaintedColumnMotion(tier: .standard)
+    }
+
+    func testLegacyShowcaseColumnMatchesPaintedOffsetAfterRelayoutAndReversal() async throws {
+        try await checkPaintedColumnMotion(tier: .legacy)
+    }
+
+    private func checkPaintedColumnMotion(tier: HardwarePerformanceTier) async throws {
         let deadline = ContinuousClock.now + .seconds(5)
         while !UIApplication.shared.connectedScenes.contains(where: { $0.activationState == .foregroundActive }),
               ContinuousClock.now < deadline {
@@ -1461,6 +1531,7 @@ final class HomeVerticalMotionHostedTests: XCTestCase {
             HStack(alignment: .top, spacing: 40) {
                 OriginalMotionFixture(state: original, references: references)
                 IsolatedShowcaseMotionFixture(model: model, references: references)
+                    .environment(\.plozzHardwareTier, tier)
                     .frame(width: 200, height: 120)
             }
             .padding(.top, 400)

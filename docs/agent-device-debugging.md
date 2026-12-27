@@ -54,7 +54,7 @@ Supply `--fixture NAME` before the platform to switch scenarios:
 
 | Platform | Fixtures (default first) | Input and focus |
 | --- | --- | --- |
-| `tv` | `navigation`, `rails`, `detail`, `appearance`, `cards`, `playback` | `left`, `right`, `up`, `down`, `select`, `menu`, `focus`, `focus NAME`, `wait NAME` |
+| `tv` | `navigation`, `rails`, `showcase`, `detail`, `appearance`, `cards`, `playback` | `left`, `right`, `up`, `down`, `select`, `menu`, `focus`, `focus NAME`, `wait NAME` |
 | `iphone`, `ipad`, `duo` | `settings`, `navigation`, `detail`, `appearance`, `cards`, `playback` | `tap NAME`, `toggle NAME`, `read NAME`, `wait NAME`, `tile NAME`, `jpeg` |
 | `mac` | `controls` (test switch and shared connection status), `view.NAME` | `press NAME`, `toggle NAME`, `read NAME`, `wait NAME`, `tile NAME`, `jpeg`, `tree`, `shot` |
 

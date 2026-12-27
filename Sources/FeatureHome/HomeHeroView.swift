@@ -1189,7 +1189,9 @@ struct HomeHeroView: View {
                 neighbours: foregroundNeighbours(for: item),
                 logoFallbacks: foregroundLogoFallbacks(for: item),
                 logoReferences: foregroundLogoReferences(for: item),
-                backgroundSample: displayedArtwork?.sample(for: item.id),
+                // The hidden carousel shares this state with Showcase. Observing
+                // it here rebuilds the carousel for every settled row poster.
+                backgroundSample: showcaseSuspended ? nil : displayedArtwork?.sample(for: item.id),
                 metadataVisible: metadataVisible,
                 logoSize: settings.logoSize,
                 textSize: settings.textSize,

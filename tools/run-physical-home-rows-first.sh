@@ -31,7 +31,7 @@ if [[ ! "$REPEATS" =~ ^[1-3]$ ]]; then
 fi
 if [[ $# -ne 1 || ( "$MODE" != "--build-runner" && "$MODE" != "--build-grid-fixture" && "$MODE" != "--check-grid" && "$MODE" != "--measure-grid" && "$MODE" != "--wake" && "$MODE" != "--run" && "$MODE" != "--run-hero-off" && "$MODE" != "--run-vertical-only" && "$MODE" != "--run-horizontal-only" && "$MODE" != "--sweep-down" && "$MODE" != "--sweep-up" && "$MODE" != "--measure-right" && "$MODE" != "--measure-left" && "$MODE" != "--measure-down" && "$MODE" != "--measure-up" && "$MODE" != "--measure-hero-down" && "$MODE" != "--measure-hero-up" && "$MODE" != "--run-vertical-roundtrip" && "$MODE" != "--observe-home" && "$MODE" != "--measure-vertical-burst" && "$MODE" != "--run-showcase-mixed" && "$MODE" != "--measure-multirow-up" && "$MODE" != "--run-pinned-navigation" ) ]]; then
   echo "Usage: bash tools/run-physical-home-rows-first.sh --build-runner"
-  echo "Isolated FocusHost: --build-grid-fixture, verify and install it, then --check-grid or --measure-grid with PLOZZ_GRID_ARM=control|swiftui|native|hold500|hold500k."
+  echo "Isolated FocusHost: --build-grid-fixture, verify and install it, then --check-grid or --measure-grid with PLOZZ_GRID_ARM=control|swiftui|native|hold500|hold500k|showcase."
   echo "For an approved wake only: PLOZZ_APPROVED_WAKE_DEVICE=$DEVICE bash tools/run-physical-home-rows-first.sh --wake"
   echo "Then: PLOZZ_HOME_ROWS_FIRST=$DEVICE PLOZZ_HOME_RELEASE_APP_INSTALLED=1 bash tools/run-physical-home-rows-first.sh --run-hero-off"
   echo "--run is also a hero-off alias."
@@ -196,11 +196,17 @@ if [[ "$MODE" == "--measure-grid" || "$MODE" == "--check-grid" ]]; then
     exit 2
   fi
   SELECTOR=PlozzHomeRemoteTests/LibraryHeldScrollTests
-  if [[ "$MODE" == "--measure-grid" ]]; then
+  if [[ -n "${PLOZZ_SHOWCASE_ROUTE:-}" && "$MODE" == "--check-grid" ]]; then
+    export TEST_RUNNER_PLOZZ_SHOWCASE_ROUTE="$PLOZZ_SHOWCASE_ROUTE"
+    export TEST_RUNNER_PLOZZ_SHOWCASE_RUN="${PLOZZ_SHOWCASE_RUN:?}"
+    export TEST_RUNNER_PLOZZ_SHOWCASE_NOT_BEFORE="${PLOZZ_SHOWCASE_NOT_BEFORE:-}"
+    GRID_TESTS=("-only-testing:PlozzHomeRemoteTests/LiveJellyfinHomeRemoteTests/testPhysicalShowcaseRoute")
+  elif [[ "$MODE" == "--measure-grid" ]]; then
     case "${PLOZZ_GRID_ARM:-}" in
       control|swiftui|native) GRID_TESTS=("-only-testing:$SELECTOR/testSeeAllGridHitches") ;;
       hold500|hold500k) GRID_TESTS=("-only-testing:$SELECTOR/testPagedLibraryHeldDownHitches") ;;
-      *) echo "Specify PLOZZ_GRID_ARM=control|swiftui|native|hold500|hold500k." >&2; exit 2 ;;
+      showcase) GRID_TESTS=("-only-testing:PlozzHomeRemoteTests/ShowcaseNavigationTests/testHeldVerticalNavigationAcrossStagedShelvesWithPendingArtwork") ;;
+      *) echo "Specify PLOZZ_GRID_ARM=control|swiftui|native|hold500|hold500k|showcase." >&2; exit 2 ;;
     esac
     export TEST_RUNNER_PLOZZ_GRID_ARM="$PLOZZ_GRID_ARM"
     if [[ "$PLOZZ_GRID_ARM" == control ]]; then EXPECT_HITCHES=1; fi
@@ -227,7 +233,7 @@ if [[ "$MODE" == "--measure-grid" || "$MODE" == "--check-grid" ]]; then
     echo "Not every requested grid test ran and passed." >&2
     exit 1
   fi
-  if [[ "$MODE" == "--measure-grid" ]]; then export_hitch_metrics "$OUT/Grid.xcresult"; fi
+  if [[ "$MODE" == "--measure-grid" || "${PLOZZ_SHOWCASE_ROUTE:-probe}" != probe* ]]; then export_hitch_metrics "$OUT/Grid.xcresult"; fi
   exit 0
 fi
 
