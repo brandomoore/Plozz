@@ -63,7 +63,10 @@ extension JellyfinProvider: MediaLibraryQueryProviding {
         return LibraryQueryCapabilities(
             filters: LibraryFilter.allCases, nativeFilters: nativeFilters, nativeSortFields: fields,
             supportsGenres: true, supportsYears: true, nativeFacets: true
-        ).projected(using: trackerWatchHistory)
+        ).projected(
+            using: trackerWatchHistory,
+            regularEpisodeCounts: self.kind == .jellyfin && (kind == .series || kind == .mixedLibrary)
+        )
     }
 
     public func libraryQueryFacets(in containerID: String, kind: MediaItemKind) async throws -> LibraryQueryFacets {
@@ -110,7 +113,7 @@ extension JellyfinProvider: MediaLibraryQueryProviding {
     }
 
     public func libraryQueryLetterIndex(in containerID: String, kind: MediaItemKind, page: PageRequest) async throws -> [LibraryLetterIndexEntry] {
-        if trackerWatchHistory?.enabled == true, page.usesWatchHistory { return [] }
+        if needsWatchProjection(in: containerID, kind: kind, page: page) { return [] }
         if page.usesServerCollections(for: kind) {
             // Released servers can apply name predicates before collapsing into differently named box sets.
             return LibraryLetterIndex.deferredEntries(direction: page.sort.direction)

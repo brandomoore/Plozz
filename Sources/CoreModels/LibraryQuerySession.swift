@@ -258,13 +258,17 @@ package actor LibraryQuerySession {
         _ source: any MediaLibraryQueryProviding, page: PageRequest,
         progress: @escaping @Sendable (Int, Int) async -> Void
     ) async throws {
+        // Corrected series totals answer Unwatched without scanning every episode.
+        // In Progress still needs individual resume positions, including rewatches.
+        let needsCompletion = page.filters.filter == .unwatched
+            && !source.libraryQueryCapabilities(in: containerID, kind: kind).usesRegularEpisodeCounts
         let key = Key(
             files: page.filters.filter.needsFileMetadata,
             sort: page.sort.field == .lastEpisodeDateAdded
                 ? .lastEpisodeDateAdded : source.libraryQueryInventorySortKey(page.sort.field),
             episodes: (kind == .series || kind == .mixedLibrary || kind == .unknown)
                 && (page.filters.filter.needsFileMetadata
-                    || [.inProgress, .unwatched].contains(page.filters.filter)
+                    || page.filters.filter == .inProgress || needsCompletion
                     || [.plays, .lastPlayed, .progress].contains(page.sort.field))
         )
         let generation = revision

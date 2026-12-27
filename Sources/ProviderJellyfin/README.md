@@ -75,6 +75,9 @@ seasons in batches of up to 50. Discovery uses `/Items` with `UserId` and
 `IndexNumber=0`; the legacy user route can ignore that filter. Emby's native
 counts already exclude specials. Specials-only shows, season cards and unknown
 or inconsistent totals retain the server's state. No episode history is rewritten.
+Jellyfin series and mixed libraries filter Unwatched and In Progress locally
+before pagination. Unwatched can use corrected series totals; In Progress
+also checks episode resume positions.
 
 Known season/show watch actions carry their media kind through the shared watch
 capability. Jellyfin and Emby enumerate all episodes in validated, bounded pages,

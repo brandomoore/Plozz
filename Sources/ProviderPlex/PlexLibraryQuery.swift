@@ -33,7 +33,7 @@ extension PlexProvider: MediaLibraryQueryProviding {
             nativeSortFields: nativeSortFields,
             supportsGenres: true, supportsYears: true, nativeFacets: true,
             isPersonalVideoLibrary: client.isPersonalVideoSection(containerID) == true
-        ).projected(using: trackerWatchHistory)
+        ).projected(using: trackerWatchHistory, regularEpisodeCounts: kind == .series || kind == .mixedLibrary)
     }
 
     public func libraryQueryFacets(in containerID: String, kind: MediaItemKind) async throws -> LibraryQueryFacets {
@@ -95,7 +95,7 @@ extension PlexProvider: MediaLibraryQueryProviding {
     }
 
     public func libraryQueryLetterIndex(in containerID: String, kind: MediaItemKind, page: PageRequest) async throws -> [LibraryLetterIndexEntry] {
-        if trackerWatchHistory?.enabled == true, page.usesWatchHistory { return [] }
+        if needsWatchProjection(in: containerID, kind: kind, page: page) { return [] }
         guard page.sort.field == .name else { return [] }
         if page.usesServerCollections(for: kind) {
             // The movie facet is not an authoritative offset into a mixed collection grid.

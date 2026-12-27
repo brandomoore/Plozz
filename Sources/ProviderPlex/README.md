@@ -393,6 +393,10 @@ come from batched season metadata, never one request per poster. Only valid
 regular-episode totals replace the series count, progress and watched state.
 Season cards and specials-only shows use their own totals. Discover IDs are
 not local library keys and never participate in these lookups.
+Series and mixed libraries filter Unwatched and In Progress locally before
+pagination. Unwatched uses corrected series totals, while In Progress also
+checks episode resume positions.
+
 Both platforms browse members in the existing vertical library grid, fetching
 bounded pages on demand rather than loading a whole collection before first paint.
 Failures remain separate from empty results and expose retry.
