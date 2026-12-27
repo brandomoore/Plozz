@@ -628,7 +628,12 @@ def tag_github_release(build_number, notes, testflight, release_version, mac: fa
   body = +"Plozz #{version} — #{date}\nApple version #{marketing_version}, build #{build_number}\n"
   if mac
     prefix = "https://github.com/brandomoore/Plozz/releases/download/#{tag}"
-    body << "\n[Apple silicon DMG](#{prefix}/Plozz-AppleSilicon.dmg) · [Intel DMG](#{prefix}/Plozz-Intel.dmg)\n"
+    images = "https://raw.githubusercontent.com/brandomoore/Plozz/refs/tags/#{tag}/docs/assets/readme"
+    body << "\n<p align=\"center\">\n"
+    { "AppleSilicon" => "Apple silicon", "Intel" => "Intel Mac" }.each do |platform, label|
+      body << %Q(  <a href="#{prefix}/Plozz-#{platform}.dmg"><img src="#{images}/mac-#{platform}.png" alt="Download Plozz for #{label} (DMG)" width="216" /></a>\n)
+    end
+    body << "</p>\n"
   end
   body << "\n#{testflight ? 'What to Test' : 'Upload notes'}:\n#{notes.strip}\n" unless notes.strip.empty?
   body << "\n[Compare changes](https://github.com/brandomoore/Plozz/compare/#{prev_tag}...#{tag})\n" if prev_tag

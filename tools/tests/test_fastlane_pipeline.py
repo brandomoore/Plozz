@@ -608,7 +608,9 @@ puts JSON.generate(body: harness.instance_variable_get(:@body),
         self.assertEqual(len(result["files"]), 4)
         for platform in ("AppleSilicon", "Intel"):
             name = f"Plozz-{platform}.dmg"
-            self.assertIn(f"/download/release/045/{name}", result["body"])
+            self.assertIn(f'/download/release/045/{name}"><img src="https://raw.githubusercontent.com/'
+                          f'brandomoore/Plozz/refs/tags/release/045/docs/assets/readme/mac-{platform}.png"',
+                          result["body"])
             self.assertIn(name, result["files"])
             self.assertIn(name + ".sha256", result["files"])
 
