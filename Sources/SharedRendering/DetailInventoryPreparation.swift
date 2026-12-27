@@ -15,7 +15,11 @@ package struct DetailInventoryTarget: Sendable {
     package let id: ID
     let provider: any PlaybackInventoryPreparing
 
-    package init?(_ item: MediaItem, provider: any MediaProvider, profileID: String) {
+    /// - Parameter isRouted: The item is exactly what Play opens, with its server
+    ///   already chosen, so other servers' copies don't make it ambiguous.
+    package init?(
+        _ item: MediaItem, provider: any MediaProvider, profileID: String, isRouted: Bool = false
+    ) {
         guard provider.kind == .jellyfin, let provider = provider as? any PlaybackInventoryPreparing,
               item.kind == .movie || item.kind == .episode, !item.id.isEmpty,
               item.locallyValidatedPlayableSource, !item.isUpcomingUnaired, !item.isNotInLibraryDiscovery,
@@ -24,7 +28,7 @@ package struct DetailInventoryTarget: Sendable {
               item.selectedSourceAccountID == nil || item.selectedSourceAccountID == provider.accountID else { return nil }
         let source = MediaSourceRef(accountID: provider.accountID, itemID: item.id)
         guard !item.rejectedSourceIDs.contains(source.id),
-              item.explicitSourceSelection || item.sources.allSatisfy({
+              isRouted || item.explicitSourceSelection || item.sources.allSatisfy({
                   $0.id == source.id || item.rejectedSourceIDs.contains($0.id)
               }) else { return nil }
         id = ID(itemID: item.id, kind: item.kind, accountID: provider.accountID,
@@ -36,6 +40,7 @@ package struct DetailInventoryTarget: Sendable {
 
 private struct DetailInventoryPreparation: ViewModifier {
     @Environment(\.scenePhase) private var phase
+    let delay: Duration
     let current: @MainActor () -> DetailInventoryTarget?
 
     func body(content: Content) -> some View {
@@ -43,7 +48,7 @@ private struct DetailInventoryPreparation: ViewModifier {
         content.task(id: target, priority: .utility) {
             guard let target else { return }
             do {
-                try await Task.sleep(for: .milliseconds(750))
+                try await Task.sleep(for: delay)
                 guard let live = current(), live.id == target, !OfflineMode.shared.isEnabled else { return }
                 try await live.provider.preparePlaybackInventory(id: target.itemID, kind: target.kind)
             } catch is CancellationError {
@@ -57,10 +62,16 @@ private struct DetailInventoryPreparation: ViewModifier {
     }
 }
 
+package enum HeroInventoryPreparation {
+    /// Long enough that paging through slides prepares only the one settled on.
+    package static let delay = Duration.milliseconds(500)
+}
+
 package extension View {
     func detailInventoryPreparation(
+        after delay: Duration = .milliseconds(250),
         _ current: @escaping @MainActor () -> DetailInventoryTarget?
     ) -> some View {
-        modifier(DetailInventoryPreparation(current: current))
+        modifier(DetailInventoryPreparation(delay: delay, current: current))
     }
 }

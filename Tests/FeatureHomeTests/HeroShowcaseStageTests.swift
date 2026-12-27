@@ -7,6 +7,7 @@ import SwiftUI
 import UIKit
 import XCTest
 @testable import FeatureHome
+import FeatureHomeCore
 
 @MainActor
 final class HeroShowcaseStageTests: XCTestCase {
@@ -131,6 +132,37 @@ final class HeroShowcaseStageTests: XCTestCase {
 
     func testHeroBecomingPageableWhileSuspendedResumesAutoAdvanceOnReturn() async throws {
         try await assertSuspendedHeroResumes(addSecondItemAfterMount: true)
+    }
+
+    func testHeroPreparesItsFirstSlideButNotOnesItAdvancesToAlone() async throws {
+        let provider = StageInventoryProvider()
+        let model = StageDwellModel()
+        model.suspended = false
+        model.advanceSeconds = 2
+        model.accountID = provider.accountID
+        let preparation = DetailPlaybackPreparationEnvironment(
+            inventoryProfileID: { "profile" }, scope: { _ in nil }, provider: { _ in provider },
+            reserve: { _, _ in throw CancellationError() }
+        )
+        let host = UIHostingController(rootView: StageDwellFixture(model: model)
+            .environment(\.detailPlaybackPreparation, preparation)
+            .environment(\.detailPlaybackPreparationAllowed, true)
+            .environment(\.scenePhase, .active))
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 1920, height: 1080))
+        window.rootViewController = host
+        window.isHidden = false
+        defer { window.isHidden = true; window.rootViewController = nil }
+        host.view.layoutIfNeeded()
+
+        let deadline = ContinuousClock.now + .seconds(6)
+        while model.itemID != "second", ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        XCTAssertEqual(model.itemID, "second")
+        try await Task.sleep(for: .milliseconds(1400))
+        XCTAssertEqual(model.itemID, "second")
+        let prepared = await provider.log.ids
+        XCTAssertEqual(prepared, ["first"])
     }
 
     private func assertSuspendedHeroResumes(addSecondItemAfterMount: Bool) async throws {
@@ -1224,6 +1256,22 @@ private final class StageDwellModel {
     var suspended = true
     var hasSecondItem = true
     var itemID: String?
+    var advanceSeconds = 1
+    var accountID: String?
+}
+
+private actor StageInventoryLog {
+    private(set) var ids: [String] = []
+    func record(_ id: String) { ids.append(id) }
+}
+
+private final class StageInventoryProvider: FakeMediaProvider, PlaybackInventoryPreparing, @unchecked Sendable {
+    let accountID = "account"
+    let credentialRevision = CredentialRevision()
+    let log = StageInventoryLog()
+
+    init() { super.init(allItems: []) }
+    func preparePlaybackInventory(id: String, kind: MediaItemKind) async throws { await log.record(id) }
 }
 
 private struct StageDwellFixture: View {
@@ -1235,11 +1283,12 @@ private struct StageDwellFixture: View {
     var body: some View {
         var settings = HeroSettings.default
         settings.autoAdvance = true
-        settings.autoAdvanceSeconds = 1
+        settings.autoAdvanceSeconds = model.advanceSeconds
         var background = HeroBackgroundSettings.default
         background.homeTrailerEnabled = false
-        let items = [MediaItem(id: "first", title: "First", kind: .movie)]
+        var items = [MediaItem(id: "first", title: "First", kind: .movie)]
             + (model.hasSecondItem ? [MediaItem(id: "second", title: "Second", kind: .movie)] : [])
+        for index in items.indices { items[index].sourceAccountID = model.accountID }
         return HomeHeroView(
             items: items,
             settings: settings, backgroundSettings: background,

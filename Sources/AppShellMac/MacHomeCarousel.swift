@@ -273,6 +273,7 @@ struct MacHomeCarousel: View {
     @State private var landed: (selection: Selection, picture: MacHeroPicture)?
     @State private var verified: (request: MacHeroLibraryRequest, copy: MediaItem)?
     @State private var foregroundVisible = true
+    @State private var untouchedSlide = HeroUntouchedSlide()
     @FocusState private var focused: Bool
 
     private struct Selection: Equatable {
@@ -346,6 +347,9 @@ struct MacHomeCarousel: View {
                 guard !Task.isCancelled, session.library === library, library.active else { return }
                 await library.feeds.recordExposure(exposed)
             }
+            .detailInventoryPreparation(after: HeroInventoryPreparation.delay) {
+                preparedPlay(verified?.request == lookup ? verified?.copy ?? item : item)
+            }
             .onChange(of: item.stablePresentationID, initial: true) { _, id in
                 if selectedID != id { cancelSlide(); commit(id) }
             }
@@ -390,8 +394,10 @@ struct MacHomeCarousel: View {
                     }) { inside in
                         guard running else { return }
                         let now = Date()
-                        if inside { pointer.recordMovement(at: now, gauge: gauge(running: true, at: now)) }
-                        else { resume(pointer.resume(at: now)) }
+                        if inside {
+                            if !pointer.isPaused { untouchedSlide.viewerActed() }
+                            pointer.recordMovement(at: now, gauge: gauge(running: true, at: now))
+                        } else { resume(pointer.resume(at: now)) }
                     }
                 }
             }
@@ -406,6 +412,15 @@ struct MacHomeCarousel: View {
             }
             .task(id: dwell) { await advance(after: dwell) }
         }
+    }
+
+    private func preparedPlay(_ item: MediaItem) -> DetailInventoryTarget? {
+        guard visible, active, !obscured, !editingHome, selections.isEmpty,
+              focused || untouchedSlide.allowsPreparation(of: selectedID ?? ""),
+              !session.switchingProfile, !session.offlineMode, !session.busy, session.player == nil,
+              let play = MacHeroPlayback.knownTarget(for: item, session: session),
+              let provider = session.library?.source(play.sourceAccountID)?.provider else { return nil }
+        return DetailInventoryTarget(play, provider: provider, profileID: session.profileID)
     }
 
     private var dwellDuration: TimeInterval {
@@ -455,7 +470,7 @@ struct MacHomeCarousel: View {
         }
         if reduceMotion {
             cancelSlide()
-            commit(id)
+            commit(id, automatically: automatic)
         } else {
             let artwork = MacEpisodeArtwork(hero: item, session: session)
             selections.append(Selection(target: id, forward: forward, artwork: artwork,
@@ -482,7 +497,7 @@ struct MacHomeCarousel: View {
         guard selections.first == request, slide == nil, isValid(request) else { return }
         guard let picture else {
             selections.removeFirst()
-            commit(request.target)
+            commit(request.target, automatically: request.automatic)
             return
         }
         slide = MacHeroSlide(id: request.id, picture: picture, forward: request.forward)
@@ -494,6 +509,7 @@ struct MacHomeCarousel: View {
         landed = (request, completed.picture)
         slide = nil
         selectedID = request.target
+        untouchedSlide.arrive(at: request.target, automatically: request.automatic)
         withAnimation(HomeHeroMotion.reveal, completionCriteria: .removed) {
             foregroundVisible = true
         } completion: {
@@ -509,9 +525,10 @@ struct MacHomeCarousel: View {
         foregroundVisible = true
     }
 
-    private func commit(_ id: String) {
+    private func commit(_ id: String, automatically: Bool = false) {
         landed = nil
         selectedID = id
+        untouchedSlide.arrive(at: id, automatically: automatically)
         restartSlideDwell()
     }
 

@@ -65,6 +65,19 @@ private struct DetailPlaybackPreparationModifier: ViewModifier {
     }
 }
 
+private struct HeroPlaybackPreparationModifier: ViewModifier {
+    let item: MediaItem?
+    @Environment(\.detailPlaybackPreparation) private var preparation
+    @Environment(\.detailPlaybackPreparationAllowed) private var allowed
+
+    func body(content: Content) -> some View {
+        content.detailInventoryPreparation(after: HeroInventoryPreparation.delay) {
+            guard allowed, let item else { return nil }
+            return preparation.heroInventoryTarget(for: item)
+        }
+    }
+}
+
 private struct DetailPlaybackPreparationEnvironmentModifier: ViewModifier {
     let preparation: DetailPlaybackPreparationEnvironment
     let accountIDs: [String]
@@ -97,6 +110,12 @@ public extension View {
         modifier(DetailPlaybackPreparationEnvironmentModifier(
             preparation: preparation, accountIDs: accountIDs
         ))
+    }
+
+    /// Asks the server for the versions behind a settled hero slide's Play button.
+    /// Pass nil while Play isn't available or the slide shouldn't cost a lookup.
+    func heroPlaybackPreparation(for item: MediaItem?) -> some View {
+        modifier(HeroPlaybackPreparationModifier(item: item))
     }
 
     func detailPlaybackPreparation(

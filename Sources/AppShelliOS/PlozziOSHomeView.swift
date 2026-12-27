@@ -2039,6 +2039,7 @@ struct PlozziOSHomeHeroCarousel: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(HeroTrailerController.self) private var trailerController
     @State var selectedItemID: String? = nil
+    @State private var untouchedSlide = HeroUntouchedSlide()
     /// Identity of the title currently on screen, used to stay on it when a
     /// curation/enrichment pass hands back the same title under a different copy id
     /// (the "hero changes images a few times while loading" report). Deliberately a
@@ -2317,6 +2318,7 @@ struct PlozziOSHomeHeroCarousel: View {
             let now = Date()
             switch phase {
             case .active:
+                if !pointerActivity.isPaused { untouchedSlide.viewerActed() }
                 pointerActivity.recordMovement(at: now, gauge: pagingIndicator.gauge(at: now))
             case .ended:
                 resumePointerActivity(pointerActivity.resume(at: now))
@@ -2414,7 +2416,7 @@ struct PlozziOSHomeHeroCarousel: View {
                 let elapsed = Date().timeIntervalSince(dwellStart)
                     - dwellTrailerSeconds
                 if elapsed >= Double(autoAdvanceSeconds) {
-                    page(forward: true)
+                    page(forward: true, automatically: true)
                     countdownItemID = selectedItemID
                     dwellTrailerSeconds = 0
                 }
@@ -2450,6 +2452,7 @@ struct PlozziOSHomeHeroCarousel: View {
             async let play: Void = resolvePlayTarget(for: currentItem)
             _ = await (root, play)
         }
+        .heroPlaybackPreparation(for: preparedPlayItem)
         // Simplify-toward-upstream (testing step R1): upstream bffac44 keys the
         // neighbour warm on the fronted slide only and has no drag-start warm
         // task. Re-introduce the fork's set-keyed re-warm and drag warm
@@ -2515,6 +2518,12 @@ struct PlozziOSHomeHeroCarousel: View {
 
     private var isActive: Bool { isFrontmost && scenePhase == .active }
 
+    private var preparedPlayItem: MediaItem? {
+        guard isActive, pullModel.isVisible, swipeTarget == nil, let currentItem,
+              untouchedSlide.allowsPreparation(of: currentItem.id) else { return nil }
+        return playTarget(for: currentItem)
+    }
+
     private var pagingIndicator: PlozziOSHeroPagingIndicator {
         PlozziOSHeroPagingIndicator(
             itemIDs: items.map(\.id),
@@ -2534,7 +2543,7 @@ struct PlozziOSHomeHeroCarousel: View {
         guard let resumption else { return }
         dwellStart += resumption.pausedDuration
         if resumption.advanceAfterTrailer, autoAdvance, isActive {
-            page(forward: true)
+            page(forward: true, automatically: true)
         }
     }
 
@@ -2800,13 +2809,13 @@ struct PlozziOSHomeHeroCarousel: View {
         }
         trailerController.setEndHandler(ownerID: endHandlerOwnerID) {
             guard !pointerActivity.deferAdvanceIfPaused() else { return }
-            page(forward: true)
+            page(forward: true, automatically: true)
         }
     }
 
-    private func page(forward: Bool) {
+    private func page(forward: Bool, automatically: Bool = false) {
         guard swipeTarget == nil, let target = adjacentItem(forward: forward) else { return }
-        beginTransition(forward: forward, target: target)
+        beginTransition(forward: forward, target: target, automatically: automatically)
     }
 
     private func adjacentItem(forward: Bool) -> MediaItem? {
@@ -2822,6 +2831,7 @@ struct PlozziOSHomeHeroCarousel: View {
 
     private func finishDrag(translation: CGSize, velocity: CGSize) {
         guard !transitionInProgress, let swipeTarget else { return }
+        untouchedSlide.viewerActed()
         let projectedWidth = translation.width + (velocity.width * 0.15)
         let shouldCommit = abs(translation.width) >= stageWidth * 0.18
             || abs(projectedWidth) >= stageWidth * 0.28
@@ -2847,7 +2857,8 @@ struct PlozziOSHomeHeroCarousel: View {
     private func beginTransition(
         forward: Bool,
         releaseVelocity: CGFloat? = nil,
-        target: MediaItem
+        target: MediaItem,
+        automatically: Bool = false
     ) {
         guard isActive, !transitionInProgress else { return }
         swipeTarget = SwipeTarget(id: target.id, forward: forward)
@@ -2887,6 +2898,7 @@ struct PlozziOSHomeHeroCarousel: View {
             transaction.disablesAnimations = true
             withTransaction(transaction) {
                 selectedItemID = target.id
+                untouchedSlide.arrive(at: target.id, automatically: automatically)
                 dragOffset = 0
                 swipeTarget = nil
                 foregroundVisible = false
