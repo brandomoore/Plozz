@@ -2245,6 +2245,7 @@ struct PlozziOSHomeHeroArtworkLink: View {
 
     let item: MediaItem
     let provider: any MediaProvider
+    let zoomSource: MediaArtworkZoomSource
 
     var body: some View {
         Button {
@@ -2284,6 +2285,7 @@ struct PlozziOSHomeHeroArtworkLink: View {
                 seerService: appModel.seerService,
                 openingArtwork: seedArtwork
             )
+            .mediaArtworkZoomDestination(zoomSource)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("More Info")

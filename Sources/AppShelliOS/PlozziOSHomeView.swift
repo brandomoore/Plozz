@@ -2007,6 +2007,7 @@ struct PlozziOSHomeView: View {
 }
 
 struct PlozziOSHomeHeroCarousel: View {
+    @Namespace private var artworkZoom
     @Environment(\.plozziOSUsesVerticalToolbar) private var usesVerticalToolbar
     @Environment(\.plozzArtworkPolicy) private var artworkPolicy
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -2102,10 +2103,12 @@ struct PlozziOSHomeHeroCarousel: View {
             let slide = HomeHeroMotion.offsets(width: proxy.size.width, progress: progress, forward: swipeTarget?.forward == true)
             ZStack {
                 if let currentItem {
+                    let zoomSource = MediaArtworkZoomSource(id: currentItem.stablePresentationID, namespace: artworkZoom)
                     PlozziOSPullResponsiveHomeBackdrop(
                         model: pullModel,
                         style: style,
                         heroHeight: heroHeight,
+                        zoomSource: zoomSource,
                         extendsArtwork: extendsArtwork,
                         scrimHeightScale: appModel.settings.hero.settings.textSize.scrimHeightScale(
                             logoSize: appModel.settings.hero.settings.logoSize,
@@ -2168,7 +2171,7 @@ struct PlozziOSHomeHeroCarousel: View {
                     )
 
                     if let provider = provider(for: currentItem) {
-                        PlozziOSHomeHeroArtworkLink(item: currentItem, provider: provider)
+                        PlozziOSHomeHeroArtworkLink(item: currentItem, provider: provider, zoomSource: zoomSource)
                             .disabled(!isFrontmost || swipeTarget != nil)
                     }
 
@@ -3009,6 +3012,7 @@ private struct PlozziOSPullResponsiveHomeBackdrop<Backdrop: View>: View {
     let model: PlozziOSHomeHeroPullModel
     let style: HeroArtworkStyle
     let heroHeight: CGFloat
+    let zoomSource: MediaArtworkZoomSource
     var extendsArtwork: Bool = false
     var scrimHeightScale: CGFloat = 1
     @ViewBuilder let backdrop: (CGFloat) -> Backdrop
@@ -3077,6 +3081,8 @@ private struct PlozziOSPullResponsiveHomeBackdrop<Backdrop: View>: View {
             )
         }
         .offset(y: -pullDistance)
+        // Match the full artwork under the side toolbar, not the narrower scroll column.
+        .mediaArtworkZoomSource(zoomSource, cornerRadius: 0)
     }
 }
 

@@ -220,10 +220,10 @@ On Apple TV, the Play menu builds disc and external-player actions in a separate
 view. Keep the selected item out of the inline menu's stored layout: duplicating
 it through the nested hero can exhaust the main stack before the page appears.
 
-During an iPhone swipe back, detail follows the finger while the Home hero and
-rows slide back into place together. With horizontal navigation bars, the system
-Back button fades in place; Home’s profile and audio controls still scroll away
-with its content. Only the
+During an interactive return, detail follows the finger. A hero or poster
+zoom returns to the tapped artwork at Home's current scroll position.
+With horizontal navigation bars, the system Back button fades in place;
+Home’s profile and audio controls still scroll away with its content. Only the
 page that owns the trailer displays video. Home does not restart its carousel
 or claim playback until the return finishes. Cancelling leaves the detail
 trailer playing and restores Back.
@@ -253,9 +253,9 @@ page until the bar edge and horizontal insets return. Never reuse the page
 across windows, profiles, or authorization changes. Check the entire slide:
 settled Home frames alone cannot detect a temporary change in card width.
 
-The native push is the mobile detail entrance. The title or ready logo, synopsis,
-badges, actions, and rows appear as soon as each is available, without an extra
-fade, slide, or stagger. The plain Play button fits its icon and
+The native zoom or push is the mobile detail entrance. The title or ready logo,
+synopsis, badges, actions, and rows appear as soon as each is available, without
+an extra fade, slide, or stagger. The plain Play button fits its icon and
 label; a progress bar or episode number takes space only when displayed.
 Cached metadata does not wait for live artwork-source resolution.
 Artwork handed off from Home or ready on the first frame displays immediately.

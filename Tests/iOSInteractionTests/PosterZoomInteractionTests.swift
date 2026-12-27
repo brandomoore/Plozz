@@ -88,6 +88,33 @@ final class PosterZoomInteractionTests: XCTestCase {
         XCTAssertEqual(card.frame.minY, before.minY, accuracy: 2)
     }
 
+    func testHomeHeroZoomReturnsToTheScrolledSlide() {
+        app.launchArguments = ["--home-hero-fixture", "--hero-native-chrome", "--hero-paging-artwork"]
+        app.launch()
+        let hero = app.buttons["home-hero-artwork-detail"]
+        XCTAssertTrue(hero.wait(for: \.isHittable, toEqual: true, timeout: 10))
+        let start = hero.coordinate(withNormalizedOffset: .init(dx: 0.8, dy: 0.4))
+        let end = hero.coordinate(withNormalizedOffset: .init(dx: 0.2, dy: 0.4))
+        start.press(forDuration: 0.05, thenDragTo: end)
+        let paged = expectation(for: NSPredicate(format: "value == %@", "Second Movie"), evaluatedWith: hero)
+        wait(for: [paged], timeout: 5)
+
+        let row = app.staticTexts["hero-following-row"]
+        let initialY = row.frame.minY
+        let scroll = hero.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.5))
+        scroll.press(forDuration: 0.05, thenDragTo: scroll.withOffset(.init(dx: 0, dy: -100)),
+                     withVelocity: .slow, thenHoldForDuration: 0.3)
+        let scrolledY = row.frame.minY
+        XCTAssertLessThan(scrolledY, initialY - 40)
+        hero.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.5)).tap()
+        XCTAssertTrue(app.staticTexts["Details for paging-movie from emby"].waitForExistence(timeout: 10))
+
+        swipeBack(to: 0.9)
+        XCTAssertTrue(hero.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        XCTAssertEqual(hero.value as? String, "Second Movie")
+        XCTAssertEqual(row.frame.minY, scrolledY, accuracy: 2)
+    }
+
     func testFeaturedAndFilmographyArtworkUseNativeZoomAndReturn() {
         for surface in ["featured", "filmography"] {
             launch(extra: ["--\(surface)"])

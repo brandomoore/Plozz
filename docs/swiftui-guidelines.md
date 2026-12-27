@@ -124,9 +124,10 @@ between Home and detail:
   must not fade when the slide changes or while the page is pulled. An
   opacity animation tied to `backdropResolved` on every slide causes dimming and
   black flashes during pull.
-- **Ready detail artwork stays immediate.** The native push is the mobile
-  entrance; text, controls and rows do not run a second entrance. Only missing
-  artwork gets an arrival fade. See [detail and playback](feature-home/detail-and-playback.md)
+- **Ready detail artwork stays immediate.** Native navigation, including the
+  zoom from a poster or Home hero, is the mobile entrance. Text, controls and
+  rows do not run a second entrance. Only missing artwork gets an arrival fade.
+  See [detail and playback](feature-home/detail-and-playback.md)
   for backdrop, reflection and Reduce Motion behavior.
 - **Reserve async action slots.** A trailer button (or any action resolved after
   first paint) must reserve its final size from the start, or Play shifts when

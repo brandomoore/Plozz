@@ -5,6 +5,11 @@ import SwiftUI
 public struct MediaArtworkZoomSource: Hashable {
     let id: String
     let namespace: Namespace.ID
+
+    public init(id: String, namespace: Namespace.ID) {
+        self.id = id
+        self.namespace = namespace
+    }
 }
 
 public struct MediaArtworkZoomRoute<Value: Hashable>: Hashable {
@@ -131,6 +136,12 @@ public extension View {
 
     func mediaArtworkZoomSource(cornerRadius: CGFloat) -> some View {
         modifier(MediaArtworkZoomAnchor(cornerRadius: cornerRadius))
+    }
+
+    /// For artwork and a navigation button that are siblings rather than a single label.
+    func mediaArtworkZoomSource(_ source: MediaArtworkZoomSource, cornerRadius: CGFloat) -> some View {
+        mediaArtworkZoomSource(cornerRadius: cornerRadius)
+            .environment(\.mediaArtworkZoomSource, source)
     }
 
     func mediaItemArtworkNavigator(

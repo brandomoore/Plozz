@@ -61,7 +61,7 @@ final class HomeHeroInteractionTests: XCTestCase {
         XCTAssertEqual(artwork.value as? String, "Hero Movie")
         artwork.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap()
         assertDetail("Details for movie from jellyfin")
-        app.navigationBars.buttons.firstMatch.tap()
+        app.buttons["BackButton"].tap()
         XCTAssertTrue(artwork.wait(for: \.isHittable, toEqual: true, timeout: 5))
 
         let start = artwork.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.3))
@@ -70,7 +70,7 @@ final class HomeHeroInteractionTests: XCTestCase {
         let paged = expectation(for: NSPredicate(format: "value == %@", "Hero Episode"), evaluatedWith: artwork)
         wait(for: [paged], timeout: 5)
         XCTAssertTrue(artwork.wait(for: \.isEnabled, toEqual: true, timeout: 5))
-        XCTAssertFalse(app.navigationBars.buttons.firstMatch.exists,
+        XCTAssertFalse(app.buttons["BackButton"].exists,
                        "A carousel swipe must not activate the artwork link.")
         artwork.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap()
         assertDetail("Details for series from emby")
@@ -328,7 +328,7 @@ final class HomeHeroInteractionTests: XCTestCase {
             XCTAssertLessThan(play.frame.width, 130, "Plain movie Play should fit its icon and label.")
             XCTAssertGreaterThanOrEqual(play.frame.height, 44)
             capture("detail-hero-glass")
-            let back = app.navigationBars.buttons.firstMatch
+            let back = app.buttons["BackButton"]
             let backFrame = back.frame
             app.scrollViews.firstMatch.swipeUp()
             XCTAssertTrue(back.isHittable)
@@ -402,7 +402,7 @@ final class HomeHeroInteractionTests: XCTestCase {
     private func assertDetail(_ text: String) {
         let detail = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
         XCTAssertTrue(detail.waitForExistence(timeout: 15), app.debugDescription)
-        XCTAssertTrue(app.navigationBars.buttons.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["BackButton"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["home-hero-artwork-detail"].wait(
             for: \.isHittable, toEqual: false, timeout: 5
         ))

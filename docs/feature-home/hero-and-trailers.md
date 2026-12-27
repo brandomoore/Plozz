@@ -170,8 +170,9 @@ for a covered page, another item's theme, or a settings preview.
   The next title’s metadata fades in together over 0.24 seconds;
   its certification and review scores fade in place, without sliding sideways.
   VoiceOver exposes the artwork as More Info with the current title.
-  On iPhone, the navigation stack moves the whole Home page as detail opens
-  and closes. On iPad, Home stays stationary beneath a pushed detail page.
+  Like poster cards, the hero uses the native interactive zoom to open and
+  return. Its source is the displayed artwork and reflection, including the
+  area behind a side toolbar, not the narrower transparent tap target.
   Opening an episode/season's parent show keeps the known hero artwork and title
   visible while the provider resolves the series, on both iPhone and iPad.
   This read-only preview does not start trailers or expose playback actions;
