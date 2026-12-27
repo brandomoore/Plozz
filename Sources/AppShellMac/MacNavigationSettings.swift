@@ -280,11 +280,11 @@ private struct MacNavigationEditor: View {
             }
             .disabled(enabled && plan.sections.enabled.count == 1)
             .accessibilityIdentifier("navigation-visible-\(key)")
-            Button("Rename", systemImage: "pencil") {
+            MacSettingsIconButton(title: "Rename", systemImage: "pencil") {
                 name = plan.navigation.libraryLayout.customName(for: key, homeVisibility: library.home.visibility) ?? ""
                 renaming = item
             }
-            .labelStyle(.iconOnly).help("Rename").accessibilityHint(item.title)
+            .accessibilityHint(item.title)
         }
     }
 }

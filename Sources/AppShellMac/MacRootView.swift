@@ -3600,6 +3600,26 @@ struct MacSettingsSwitchStyle: ToggleStyle {
     }
 }
 
+struct MacSettingsIconButton: View {
+    let title: LocalizedStringResource
+    let systemImage: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            // Size the label inside the native bezel, independent of the symbol's bounds.
+            Label { Text(title) } icon: { Image(systemName: systemImage) }
+                .labelStyle(.iconOnly)
+                .frame(width: 16, height: 16)
+        }
+        .buttonStyle(.bordered)
+        .buttonBorderShape(.roundedRectangle)
+        .controlSize(.regular)
+        .font(.body)
+        .help(Text(title))
+    }
+}
+
 struct MacSettingsRowLabel<Icon: View, Title: View>: View {
     @ViewBuilder let icon: Icon
     @ViewBuilder let title: Title

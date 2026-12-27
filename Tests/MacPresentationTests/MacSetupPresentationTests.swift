@@ -396,22 +396,39 @@ final class MacSetupPresentationTests: XCTestCase {
         }
     }
 
+    private func renderedButtonBezel(_ button: some View) throws -> CGSize {
+        let host = NSHostingView(rootView: button.frame(width: 100, height: 100).background(Color.black)
+            .environment(\.themePalette, .dark).environment(\.colorScheme, .dark))
+        let window = offscreenWindow(size: .init(width: 100, height: 100))
+        window.contentView = host
+        window.orderBack(nil)
+        defer { window.close() }
+        let image = try renderedShelf(host)
+        let scale = CGFloat(image.pixelsWide) / host.bounds.width
+        func painted(_ x: Int, _ y: Int) throws -> Bool {
+            let pixel = try XCTUnwrap(image.colorAt(x: x, y: y)?.usingColorSpace(.sRGB))
+            return pixel.brightnessComponent > 0.04
+        }
+        let width = try (0..<image.pixelsWide).filter { try painted($0, image.pixelsHigh / 2) }.count
+        let height = try (0..<image.pixelsHigh).filter { try painted(image.pixelsWide / 2, $0) }.count
+        return CGSize(width: CGFloat(width) / scale, height: CGFloat(height) / scale)
+    }
+
     func testProfileNavigationCirclesMatchHeroHeight() throws {
         for back in [true, false] {
-            let host = NSHostingView(rootView: MacSheetNavigationButton(back: back) {}
-                .frame(width: 100, height: 100).background(Color.black)
-                .environment(\.themePalette, .dark).environment(\.colorScheme, .dark))
-            let window = offscreenWindow(size: .init(width: 100, height: 100))
-            window.contentView = host
-            window.orderBack(nil)
-            defer { window.close() }
-            let image = try renderedShelf(host)
-            let scale = CGFloat(image.pixelsWide) / host.bounds.width
-            let bezel = try (0..<image.pixelsWide).filter { x in
-                let pixel = try XCTUnwrap(image.colorAt(x: x, y: image.pixelsHigh / 2)?.usingColorSpace(.sRGB))
-                return pixel.brightnessComponent > 0.04
-            }
-            XCTAssertEqual(CGFloat(bezel.count) / scale, MacPageLayout.headerHeight, accuracy: 1)
+            let bezel = try renderedButtonBezel(MacSheetNavigationButton(back: back) {})
+            XCTAssertEqual(bezel.width, MacPageLayout.headerHeight, accuracy: 1)
+        }
+    }
+
+    func testSettingsIconsKeepTheSameSizeAndMatchRegularButtonHeight() throws {
+        let regular = try renderedButtonBezel(Button("Edit") {}.buttonStyle(.bordered))
+        let pin = try renderedButtonBezel(MacSettingsIconButton(title: "Pin", systemImage: "pin") {})
+        XCTAssertGreaterThan(pin.width, 0)
+        XCTAssertEqual(pin.height, regular.height, accuracy: 1)
+        for symbol in ["pin.fill", "pencil", "minus", "xmark"] {
+            let size = try renderedButtonBezel(MacSettingsIconButton(title: "Edit", systemImage: symbol) {})
+            XCTAssertEqual(size, pin, symbol)
         }
     }
 

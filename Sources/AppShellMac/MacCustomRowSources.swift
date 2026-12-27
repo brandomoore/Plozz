@@ -243,8 +243,7 @@ struct MacCustomRowSources: View {
                                     }
                                 }
                                 Spacer()
-                                Button("Remove", systemImage: "xmark") { select(source, false) }
-                                    .buttonStyle(.borderless).labelStyle(.iconOnly).help("Remove")
+                                MacSettingsIconButton(title: "Remove", systemImage: "xmark") { select(source, false) }
                                     .accessibilityLabel(Text("Remove \(source.macSourceTitle)"))
                                     .accessibilityIdentifier("home-content-remove-\(source.home?.rawValue ?? "server")")
                             }

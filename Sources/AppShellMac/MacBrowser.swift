@@ -1592,18 +1592,13 @@ struct MacHome: View {
                     .toggleStyle(MacSettingsSwitchStyle())
                     if enabled && home.visibility.shufflesRowsDaily {
                         let pinned = home.visibility.isRowPinned(id)
-                        Button {
+                        MacSettingsIconButton(title: pinned ? "Unpin" : "Pin", systemImage: pinned ? "pin.fill" : "pin") {
                             home.setRowPinned(id, pinned: !pinned)
-                        } label: {
-                            Label {
-                                if pinned { Text("Unpin") } else { Text("Pin") }
-                            } icon: { Image(systemName: pinned ? "pin.fill" : "pin") }
                         }
-                        .labelStyle(.iconOnly).help(pinned ? Text("Unpin") : Text("Pin"))
                         .accessibilityHint(choice.macTitle)
                     }
-                    Button("Edit", systemImage: "pencil") { editing = choice }
-                        .labelStyle(.iconOnly).help("Edit").accessibilityHint(choice.macTitle)
+                    MacSettingsIconButton(title: "Edit", systemImage: "pencil") { editing = choice }
+                        .accessibilityHint(choice.macTitle)
                 }
                 if let library, let issue = issues.first(where: { $0.id == id })
                     ?? library.shelves.customIssue(for: choice, in: library) {

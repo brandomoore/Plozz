@@ -306,10 +306,9 @@ private struct MacSelectedRowSources: View {
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    Button("Remove", systemImage: "minus") { sources.removeAll { $0.id == id } }
-                        .help("Remove").accessibilityHint(source.macSourceTitle)
+                    MacSettingsIconButton(title: "Remove", systemImage: "minus") { sources.removeAll { $0.id == id } }
+                        .accessibilityHint(source.macSourceTitle)
                 }
-                .labelStyle(.iconOnly)
             }
         }
     }
