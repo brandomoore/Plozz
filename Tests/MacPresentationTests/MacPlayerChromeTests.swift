@@ -764,6 +764,8 @@ final class MacPlayerChromeTests: XCTestCase {
             window.standardWindowButton(.closeButton)?.isHidden == true
         }
         try await waitFor("Missing browsing toolbar", until: browsingControlsVisible)
+        window.setContentSize(.init(width: 960, height: 660))
+        let browserFrame = window.frame
         session.play(item, version: MediaVersion(id: "hd", height: 720, container: "mp4"))
         try await waitFor("Episode did not start") {
             session.player?.engine.hasFirstFrameReadyForDisplay == true && session.player?.state == .playing
@@ -772,6 +774,22 @@ final class MacPlayerChromeTests: XCTestCase {
         XCTAssertEqual(player.engine.volume, 0)
         XCTAssertTrue(player.window === window)
         try await waitFor("Movie did not advance in the actual scene") { player.engine.currentTime > 0.5 }
+        try await waitFor("The window did not fit the 16:9 video") {
+            window.aspectRatio.height > 0 && abs(window.frame.width / window.frame.height - 16.0 / 9) < 0.005
+        }
+        XCTAssertEqual(window.aspectRatio.width / window.aspectRatio.height, 16.0 / 9, accuracy: 0.005)
+        player.reveal()
+        try await waitFor("Missing controls in the locked window") { self.timeline(in: host) != nil }
+        try await captureCompositedPlayer(window, name: "LockedWindow")
+        let menu = try XCTUnwrap(NSApp.mainMenu?.item(withTitle: "View")?.submenu)
+        try await choose("Lock Window to Video Aspect Ratio") {
+            menu.popUp(positioning: nil, at: .zero, in: host)
+        }
+        try await waitFor("The View preference did not release the video window") { window.aspectRatio == .zero }
+        XCTAssertFalse(MacViewer(profileID: viewer.profileID, defaults: defaults).locksVideoWindow)
+        XCTAssertTrue(MacViewer(profileID: "another", defaults: defaults).locksVideoWindow)
+        window.setFrame(browserFrame, display: true)
+        XCTAssertEqual(window.frame.size, browserFrame.size)
         func checkWindowControls(_ name: String) async throws {
             XCTAssertFalse(browsingControlsVisible())
             let frame = try XCTUnwrap(host.superview)
@@ -894,8 +912,13 @@ final class MacPlayerChromeTests: XCTestCase {
             session.player?.engine.audioTracks.count == 2 && (session.player?.engine.currentTime ?? 0) > 0.5
         }
         try await checkWindowControls("Scene-BothTracks")
+        viewer.locksVideoWindow = true
+        try await waitFor("Re-locking did not follow the current episode") { window.aspectRatio.height > 0 }
         session.closePlayer()
         try await waitFor("Browser toolbar did not return", until: browsingControlsVisible)
+        try await waitFor("The browser kept the video geometry") {
+            window.aspectRatio == .zero && window.frame.size == browserFrame.size
+        }
     }
 
     func testPlaylistKeepsDuplicateSlotsAndAdvancesIndependentlyOfTabVisibility() async throws {
@@ -1213,6 +1236,21 @@ final class MacPlayerChromeTests: XCTestCase {
         XCTAssertFalse(volume.mouseDownCanMoveWindow)
         let track = volume.convert(volume.bounds, to: nil)
         XCTAssertGreaterThan(track.maxY, window.contentLayoutRect.maxY)
+        func region(in view: NSView) -> SoundWindowGuard.Region? {
+            if let match = view as? SoundWindowGuard.Region { return match }
+            return view.subviews.lazy.compactMap { region(in: $0) }.first
+        }
+        let sound = try XCTUnwrap(region(in: host))
+        let capsule = sound.convert(sound.bounds, to: nil)
+        XCTAssertEqual(capsule.maxY, frame.height - 11, accuracy: 1)
+        XCTAssertTrue(capsule.contains(CGPoint(x: capsule.minX + 18, y: frame.height - 14)))
+        XCTAssertTrue(capsule.contains(CGPoint(x: track.midX, y: frame.height - 14)))
+        let entry = try XCTUnwrap(NSEvent.enterExitEvent(with: .mouseEntered,
+            location: .init(x: track.midX, y: frame.height - 14), modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+            context: nil, eventNumber: 1, trackingNumber: 0, userData: nil))
+        sound.mouseEntered(with: entry)
+        XCTAssertFalse(window.isMovable)
         let gap = CGPoint(x: track.minX - 80, y: track.maxY - 2)
         XCTAssertTrue(try XCTUnwrap(target(gap)).mouseDownCanMoveWindow)
         let center = CGPoint(x: track.midX, y: track.midY)
@@ -1230,7 +1268,7 @@ final class MacPlayerChromeTests: XCTestCase {
                 CGPoint(x: track.maxX + 8, y: track.midY)
             ] {
                 let raising = start.x < track.midX
-                let end = CGPoint(x: track.midX + (raising ? 35 : -35), y: track.midY)
+                let end = CGPoint(x: track.midX + (raising ? 35 : -35), y: start.y)
                 try dragSlider(volume, from: start, to: end)
                 XCTAssertEqual(player.volume, raising ? 0.85 : 0.15, accuracy: 0.05, "Drag from \(start)")
                 XCTAssertEqual(player.engine.volume, Float(player.volume))
@@ -1239,8 +1277,11 @@ final class MacPlayerChromeTests: XCTestCase {
             }
         }
         try checkDrags()
+        sound.mouseExited(with: entry)
+        XCTAssertTrue(window.isMovable)
         player.toggle()
         try await waitFor("The video did not pause") { player.state == .paused }
+        sound.mouseEntered(with: entry)
         try checkDrags()
         let beforeAccessibility = player.volume
         XCTAssertTrue(volume.accessibilityPerformDecrement())
@@ -1254,7 +1295,7 @@ final class MacPlayerChromeTests: XCTestCase {
         player.scrubbing = true
         try await waitFor("The hidden volume control intercepted a title-bar drag") {
             host.layoutSubtreeIfNeeded()
-            return target(center) !== volume
+            return target(center) !== volume && window.isMovable
         }
         player.scrubbing = false
         window.setContentSize(.init(width: 340, height: 300))

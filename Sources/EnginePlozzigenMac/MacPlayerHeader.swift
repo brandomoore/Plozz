@@ -69,6 +69,7 @@ private struct PlayerHeaderLayout: Layout {
 
 struct MacPlayerHeader: View {
     let player: MacPlayer
+    let interactive: Bool
     let close: () -> Void
     let hover: (Bool) -> Void
     @State private var fullScreen = false
@@ -100,6 +101,9 @@ struct MacPlayerHeader: View {
                 ViewThatFits(in: .horizontal) {
                     PlayerSound(player: player, compact: false)
                     PlayerSound(player: player, compact: true)
+                }
+                .background {
+                    if interactive && !fullScreen { SoundWindowGuard() }
                 }
                 .onHover(perform: hover)
 
@@ -226,6 +230,42 @@ package struct MacPlayerVolumeButton: View {
             MacPlayerVolume(width: 120, player: player).padding()
         }
         .onDisappear { if player.panel == .volume { player.dismissPanel() } }
+    }
+}
+
+// The Window Server can start a title-bar drag before the slider receives
+// mouseDown. Exclude the whole capsule, including the gaps around PiP.
+struct SoundWindowGuard: NSViewRepresentable {
+    func makeNSView(context: Context) -> Region { Region() }
+    func updateNSView(_ view: Region, context: Context) {}
+    static func dismantleNSView(_ view: Region, coordinator: ()) { view.releaseWindow() }
+
+    final class Region: NSView {
+        private weak var guardedWindow: NSWindow?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            releaseWindow()
+            if window != nil, trackingAreas.isEmpty {
+                addTrackingArea(NSTrackingArea(rect: .zero, options: [.activeAlways, .inVisibleRect, .mouseEnteredAndExited],
+                                               owner: self, userInfo: nil))
+            }
+        }
+
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        override func mouseEntered(with event: NSEvent) {
+            guard let window, window.isMovable else { return }
+            guardedWindow = window
+            window.isMovable = false
+        }
+
+        override func mouseExited(with event: NSEvent) { releaseWindow() }
+
+        func releaseWindow() {
+            guardedWindow?.isMovable = true
+            guardedWindow = nil
+        }
     }
 }
 

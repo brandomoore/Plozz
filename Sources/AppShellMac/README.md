@@ -814,6 +814,10 @@ subtitles, audio and playback options share a centered bar up to 624 points wide
 The 120-point volume slider stays at the top, collapsing to a speaker button when space is tight.
 Dragging anywhere in the volume control, including the speaker and padding,
 adjusts the volume without moving the window.
+The entire sound capsule, including Picture in Picture, is excluded from title-bar dragging.
+Windowed playback fits the video and keeps its proportions when resized.
+Turn off **View > Lock Window to Video Aspect Ratio** to resize freely.
+The choice is saved per profile. Closing playback restores the browsing window.
 The top-left **×** closes playback, not the window. Windowed video keeps the
 standard window controls beside it. Full screen uses the system's top-edge reveal.
 Click the title for Info and the available Chapters, Cast, Episodes, Playlist

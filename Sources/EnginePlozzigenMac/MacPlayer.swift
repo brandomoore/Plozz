@@ -290,6 +290,17 @@ package final class MacPlayer {
         if case .audio = request { return true }
         return false
     }
+    package var videoPresentationSizes: AnyPublisher<CGSize, Never> {
+        let native = engine.$currentAVPlayerItem.map { item -> AnyPublisher<CGSize, Never> in
+            guard let item else { return Just(.zero).eraseToAnyPublisher() }
+            return item.publisher(for: \.presentationSize).eraseToAnyPublisher()
+        }.switchToLatest()
+        return engine.$softwareDisplaySize.combineLatest(native)
+            .map { software, native in software ?? native }
+            .removeDuplicates()
+            .receive(on: DispatchQueue.main)
+            .eraseToAnyPublisher()
+    }
     package var musicPaused: Bool { isMusic && state == .paused }
     package var previewPosition: TimeInterval { engine.currentTime }
     package var previewIsPaused: Bool { state == .paused || pendingPosition != nil }
@@ -1364,7 +1375,8 @@ struct MacVideoChrome: View {
             // Fit the header and menus once, then retain them across auto-hide.
             if visible || player.hasPresentedControls {
                 VStack(spacing: 0) {
-                    MacPlayerHeader(player: player, close: close, hover: hover(.window))
+                    MacPlayerHeader(player: player, interactive: showTransport && !player.scrubbing,
+                                    close: close, hover: hover(.window))
                         .padding(.top, 8)
                         .opacity(player.scrubbing ? 0 : 1)
                         .allowsHitTesting(!player.scrubbing)

@@ -1,6 +1,7 @@
 #if os(macOS)
 import AppKit
 import CloudSyncRuntime
+import Combine
 import CoreModels
 import CoreNetworking
 import CoreSecureStore
@@ -877,6 +878,11 @@ public final class MacSession {
     }
     private(set) var library: MacLibrary?
     private(set) var player: MacPlayer?
+    fileprivate var windowVideo: MacPlayer? {
+        guard livePlayback?.coordinator.isEnabled != true,
+              let video = player ?? cinema.player, !video.isMusic, !video.failed else { return nil }
+        return video
+    }
     @ObservationIgnored private var playbackOwner: (accountID: String, activation: String)?
     let versionChoice = PlaybackVersionChoiceModel()
     let cinema = MacCinemaPreviews()
@@ -2957,9 +2963,12 @@ public struct MacRootView: View {
         .macAppLanguage(session.viewer?.appLanguage)
         .backgroundPreferenceValue(SidebarWindowControls.self) { sidebar in
             MacPlaybackWindow(session: session, sidebarControls: sidebar,
+                              video: session.windowVideo, locked: session.viewer?.locksVideoWindow ?? true,
                               hideBrowserToolbar: session.player?.isMusic == false || musicDock.presented != nil)
         }
         .windowToolbarFullScreenVisibility(.onHover)
+        // A portrait or ultrawide video may not fit on screen at the browser's minimum size.
+        .frame(minWidth: session.windowVideo == nil ? 760 : 340, minHeight: session.windowVideo == nil ? 480 : 300)
     }
 }
 
@@ -2971,6 +2980,8 @@ private struct SidebarWindowControls: PreferenceKey {
 private struct MacPlaybackWindow: NSViewRepresentable {
     let session: MacSession
     let sidebarControls: Bool
+    let video: MacPlayer?
+    let locked: Bool
     let hideBrowserToolbar: Bool
 
     func makeNSView(context: Context) -> WindowObserver {
@@ -2982,10 +2993,79 @@ private struct MacPlaybackWindow: NSViewRepresentable {
     func updateNSView(_ view: WindowObserver, context: Context) {
         view.sidebarControls = sidebarControls
         view.hideBrowserToolbar = hideBrowserToolbar
+        view.follow(video, locked: locked)
     }
 
     final class WindowObserver: NSView {
         private weak var hiddenToolbar: NSToolbar?
+        private var videoID: ObjectIdentifier?
+        private var sizes: AnyCancellable?
+        private var browserFrame: CGRect?
+        private var locked = false
+        private var ratio: CGFloat?
+        private var enteringFullScreen = false
+
+        func follow(_ player: MacPlayer?, locked: Bool) {
+            let id = player.map(ObjectIdentifier.init)
+            guard id != videoID || self.locked != locked else { return }
+            self.locked = locked
+            videoID = id
+            ratio = nil
+            sizes = nil
+            guard let player, locked else {
+                Task { @MainActor [weak self] in self?.updateAspect() }
+                return
+            }
+            sizes = player.videoPresentationSizes.sink { [weak self] size in
+                guard let self, videoID == id, size.width > 0, size.height > 0 else { return }
+                let aspect = size.width / size.height
+                guard aspect.isFinite, aspect > 0, aspect != ratio else { return }
+                ratio = aspect
+                updateAspect()
+            }
+        }
+
+        @objc private func willEnterFullScreen() {
+            enteringFullScreen = true
+            if browserFrame != nil { window?.resizeIncrements = .init(width: 1, height: 1) }
+        }
+
+        @objc private func didExitFullScreen() {
+            enteringFullScreen = false
+            updateChrome()
+            updateAspect()
+        }
+
+        private func updateAspect() {
+            guard let window, !enteringFullScreen, !window.styleMask.contains(.fullScreen) else { return }
+            guard videoID != nil, locked else {
+                guard let browserFrame else { return }
+                window.resizeIncrements = .init(width: 1, height: 1)
+                if videoID == nil {
+                    self.browserFrame = nil
+                    window.setFrame(window.constrainFrameRect(browserFrame, to: window.screen), display: true)
+                }
+                return
+            }
+            guard let ratio, let screen = window.screen else { return }
+            let frame = window.frame
+            let available = screen.visibleFrame
+            let minimum = max(window.minSize.width, window.minSize.height * ratio)
+            let maximum = min(available.width, available.height * ratio)
+            guard minimum <= maximum else {
+                if browserFrame != nil { window.resizeIncrements = .init(width: 1, height: 1) }
+                return
+            }
+            if browserFrame == nil { browserFrame = frame }
+            let width = min(maximum, max(minimum, frame.width))
+            let height = width / ratio
+            let target = CGRect(x: min(max(available.minX, frame.midX - width / 2), available.maxX - width),
+                                y: min(max(available.minY, frame.midY - height / 2), available.maxY - height),
+                                width: width, height: height)
+            window.aspectRatio = CGSize(width: ratio, height: 1)
+            window.setFrame(target, display: true)
+        }
+
         weak var session: MacSession?
         var sidebarControls = false {
             didSet {
@@ -3000,9 +3080,14 @@ private struct MacPlaybackWindow: NSViewRepresentable {
         }
 
         override func viewWillMove(toWindow newWindow: NSWindow?) {
+            if browserFrame != nil {
+                window?.resizeIncrements = .init(width: 1, height: 1)
+                browserFrame = nil
+            }
+            enteringFullScreen = false
             restoreToolbar()
             if sidebarControls { setTitlebarButtonsHidden(false) }
-            NotificationCenter.default.removeObserver(self, name: NSWindow.didExitFullScreenNotification, object: window)
+            NotificationCenter.default.removeObserver(self)
             super.viewWillMove(toWindow: newWindow)
         }
 
@@ -3010,9 +3095,12 @@ private struct MacPlaybackWindow: NSViewRepresentable {
             super.viewDidMoveToWindow()
             session?.playbackWindow = window
             guard let window else { return }
-            NotificationCenter.default.addObserver(self, selector: #selector(updateChrome),
+            NotificationCenter.default.addObserver(self, selector: #selector(willEnterFullScreen),
+                                                   name: NSWindow.willEnterFullScreenNotification, object: window)
+            NotificationCenter.default.addObserver(self, selector: #selector(didExitFullScreen),
                                                    name: NSWindow.didExitFullScreenNotification, object: window)
             updateChrome()
+            updateAspect()
         }
 
         @objc private func updateChrome() {
@@ -3301,8 +3389,9 @@ extension FocusedValues {
 public struct MacMediaCommands: Commands {
     @FocusedValue(\.macSession) private var session
     @FocusedValue(\.macHomeActions) private var home
+    private let windowSession: MacSession?
 
-    public init() {}
+    public init(windowSession: MacSession?) { self.windowSession = windowSession }
 
     public var body: some Commands {
         CommandGroup(replacing: .newItem) {
@@ -3311,6 +3400,9 @@ public struct MacMediaCommands: Commands {
                 .disabled(session?.canOpenFile != true || session?.player?.isMusic == false || session?.busy == true)
         }
         CommandGroup(after: .toolbar) {
+            if let viewer = windowSession?.viewer {
+                Toggle("Lock Window to Video Aspect Ratio", isOn: Bindable(viewer).locksVideoWindow)
+            }
             if let home {
                 Divider()
                 home
