@@ -889,16 +889,16 @@ headers when updating the vendored sources, and update sources, public headers,
 binary checksums, and bundled notices together.
 
 Plozz pins the playback-corrected
-[AetherEngine fork](https://github.com/brandomoore/AetherEngine/tree/4c8ee85b338aa178487cea53055b8d61677eeb44)
-at commit `4c8ee85b338aa178487cea53055b8d61677eeb44`, integrating upstream
-**7.84.0** (`da31ca6ab0286ae2363c6a53b728f7379e81bd76`) and the HDMI
-passthrough changes through `8d0c3245ad55eb5d09149d535dd8d7c0db0b496e`,
-plus the [TrueHD timing and audio-session fixes](https://github.com/superuser404notfound/AetherEngine/pull/1371)
-and selected upstream changes through `ab7e2e47` for transport fallback,
-clock recovery, remote resume and software-host Dolby Vision. Supported HEVC
+[AetherEngine fork](https://github.com/brandomoore/AetherEngine/tree/7b43c94fdd9d902467adaa27e9bf315f7688740a)
+at commit `7b43c94fdd9d902467adaa27e9bf315f7688740a`, integrating upstream
+**7.87.0** (`5e6a6ca964baa62ad8131952d6800f842d9d5b8d`). The engine now
+prefers CEA-708 text when both embedded caption formats are present and can
+play up to 3x on the software path; native playback still tops out at 2x.
+It also fixes TrueHD timing after seeks and preserves the end of a file on the
+software path. Supported HEVC
 and AV1 sources can retain Dolby Vision metadata when bitstream output selects
 the software host. Profile 5 requires full-range metadata and hardware decode.
-Playback diagnostics show `AetherEngine v7.84.0`, read from the linked engine
+Playback diagnostics show `AetherEngine v7.87.0`, read from the linked engine
 rather than a duplicated version constant. The exact fork commit remains in
 attributions because the upstream version does not identify Plozz's patches.
 This fork applies Volume Boost on decoded soundtracks and progressive native tracks.
@@ -940,7 +940,7 @@ Native audio readback and subtitle selection use bounded off-main media-selectio
 reads, so an unresponsive media service does not block the UI actor. Plozz treats
 AVFoundation's media-services reset as one fresh same-engine recovery, not a
 codec failure, and retains numeric audio-session failure evidence.
-The 7.84.0 integration uses FFmpegBuild 4.2.0 (FFmpeg n9.1) and LibDovi 2.2.0.
+The 7.87.0 integration uses FFmpegBuild 4.4.0 (FFmpeg n9.1) and LibDovi 2.3.0.
 The fork preserves authored seek intervals alongside the upstream HLS timeline
 origin and reports native subtitle selection from the bounded readback. MetalFX
 spatial scaling requires tvOS 27.2; earlier systems retain their existing fallback.
@@ -1635,7 +1635,7 @@ bridging is needed. Volume Boost and song identification do not process HDMI
 bursts. A receiver may take several seconds to lock after opening, seeking or
 resuming. A successful load does not establish what the receiver decoded.
 
-This is not a native compressed HDMI handoff. The [engine](https://github.com/brandomoore/AetherEngine/blob/4c8ee85b338aa178487cea53055b8d61677eeb44/Sources/AetherEngine/Audio/RemoteIOBurstOutput.swift)
+This is not a native compressed HDMI handoff. The [engine](https://github.com/brandomoore/AetherEngine/blob/7b43c94fdd9d902467adaa27e9bf315f7688740a/Sources/AetherEngine/Audio/RemoteIOBurstOutput.swift)
 sends IEC 61937 bursts as linear PCM through Remote IO. The sample-buffer
 renderer keeps time without playing the bursts. Stereo transport checks the
 HDMI clock and can use a short silent clip to restore it before sending audio.

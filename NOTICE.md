@@ -21,12 +21,12 @@ embedded in the app bundle as frameworks (`AetherLibavcodec.framework`,
 
 | Component | Source (pinned) | License |
 |---|---|---|
-| AetherEngine (media engine; "Plozzigen") | `github.com/brandomoore/AetherEngine` @ `4c8ee85b338aa178487cea53055b8d61677eeb44` | LGPL-3.0 with Apple Store exception |
-| FFmpeg `libav*` (demux / decode / audio bridge / HLS-fMP4 and S/PDIF mux) | `github.com/superuser404notfound/FFmpegBuild` @ `4.2.0` (FFmpeg **n9.1**) | **LGPL-2.1-or-later** |
+| AetherEngine (media engine; "Plozzigen") | `github.com/brandomoore/AetherEngine` @ `7b43c94fdd9d902467adaa27e9bf315f7688740a` | LGPL-3.0 with Apple Store exception |
+| FFmpeg `libav*` (demux / decode / audio bridge / HLS-fMP4 and S/PDIF mux) | `github.com/superuser404notfound/FFmpegBuild` @ `4.4.0` (FFmpeg **n9.1**) | **LGPL-2.1-or-later** |
 | dav1d 1.5.5 (AV1 software decoder, separate xcframework) | bundled by FFmpegBuild | BSD-2-Clause (permissive) |
 | zimg 3.0.6 (image scaling and color conversion) | bundled by FFmpegBuild | WTFPL |
 | libzvbi 0.2.46 (teletext decoder) | bundled by FFmpegBuild; GPL sources excluded by its build recipe | LGPL-2.0-or-later, conveyed under LGPL-2.1; `ure.c` MIT |
-| libdovi (Dolby Vision RPU parser) | `github.com/superuser404notfound/LibDovi` @ `2.2.0` | MIT |
+| libdovi (Dolby Vision RPU parser) | `github.com/superuser404notfound/LibDovi` @ `2.3.0` | MIT |
 
 Plozz's own `Package.swift` declares **only** AetherEngine for this stack;
 FFmpegBuild and LibDovi are its transitive dependencies (AetherEngine owns their version
@@ -55,7 +55,7 @@ not imply that height-channel conversion remains available.
 
 ## FFmpeg license facts
 
-The FFmpeg `libav*` components in FFmpegBuild 4.2.0 are **LGPL-2.1-or-later**.
+The FFmpeg `libav*` components in FFmpegBuild 4.4.0 are **LGPL-2.1-or-later**.
 This build includes the upstream LGPL relicensing patches for the AArch64 CRC
 and AC-3 assembly sources; do not substitute the original 4.1.0 binaries.
 The build enables neither `--enable-gpl` nor `--enable-version3`; the exact

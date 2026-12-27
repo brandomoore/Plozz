@@ -103,9 +103,8 @@ let package = Package(
         // Powers the native HLS-fMP4 remux path for MKV → DoVi + Atmos + seek.
         // See docs/playback-engines.md for integration and fork corrections.
         //
-        // Pinned to the playback-corrected fork integrating upstream 7.84.0
-        // (da31ca6ab0286ae2363c6a53b728f7379e81bd76) with the Remote IO
-        // HDMI changes through upstream 8d0c3245. This retains Plozz's
+        // Pinned to the playback-corrected fork integrating upstream 7.87.0
+        // (5e6a6ca964baa62ad8131952d6800f842d9d5b8d). This retains Plozz's
         // AAC timing, ASS duration, dynamic linkage, frame/cache APIs and privacy manifest,
         // plus bounded position-aware compressed-source preparation and older-runtime cleanup.
         //
@@ -277,7 +276,7 @@ let package = Package(
         // 7.78.0 keeps Plozz's bounded native subtitle reads and gates MetalFX at tvOS 27.2.
         localASSEngine.map { .package(path: $0, traits: ["DolbyVisionFelCurves", "BitstreamMediaClock"]) } ?? .package(
             url: "https://github.com/brandomoore/AetherEngine",
-            revision: "4c8ee85b338aa178487cea53055b8d61677eeb44",
+            revision: "7b43c94fdd9d902467adaa27e9bf315f7688740a",
             traits: ["DolbyVisionFelCurves", "BitstreamMediaClock"]
         ),
         // NOTE: FFmpegBuild (FFmpeg n9.1 media libraries) and LibDovi (Dolby Vision
