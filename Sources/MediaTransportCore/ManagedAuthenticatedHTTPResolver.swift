@@ -110,7 +110,7 @@ public final class ManagedAuthenticatedHTTPResolver: AuthenticatedHTTPResourceRe
             // Emby retains its existing query-token contract.
             let tokenParameter = locator.provider == .jellyfin ? "ApiKey" : "api_key"
             queryItems.append(URLQueryItem(name: tokenParameter, value: token))
-            if let playSessionID = locator.playSessionID {
+            if let playSessionID = locator.playSessionID, !locator.isJellyfinStaticVideo {
                 queryItems.append(
                     URLQueryItem(name: "playSessionId", value: playSessionID)
                 )
@@ -138,5 +138,16 @@ public final class ManagedAuthenticatedHTTPResolver: AuthenticatedHTTPResourceRe
             )
         }
         return url
+    }
+}
+
+private extension AuthenticatedHTTPPlaybackLocator {
+    /// Jellyfin only reads the session of a stream it is transcoding. Leaving it
+    /// off an original file keeps the URL the same on every play, so bytes
+    /// fetched before Play can be used. Live TV sends `Static` and keeps its session.
+    var isJellyfinStaticVideo: Bool {
+        provider == .jellyfin && deliveryMode == .directFile && purpose == .mediaStream
+            && resource.pathBase == .configuredBaseURL && resource.path.hasPrefix("Videos/")
+            && resource.queryItems.contains { $0.name == "static" && $0.value == "true" }
     }
 }

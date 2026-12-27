@@ -347,7 +347,9 @@ struct MacHomeCarousel: View {
                 guard !Task.isCancelled, session.library === library, library.active else { return }
                 await library.feeds.recordExposure(exposed)
             }
-            .detailInventoryPreparation(after: HeroInventoryPreparation.delay) {
+            .detailInventoryPreparation(
+                after: HeroInventoryPreparation.delay, prepareFile: session.preparePlaybackFile
+            ) {
                 preparedPlay(verified?.request == lookup ? verified?.copy ?? item : item)
             }
             .onChange(of: item.stablePresentationID, initial: true) { _, id in

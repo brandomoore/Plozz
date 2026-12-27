@@ -387,6 +387,17 @@ records on both platforms; error dialogs, playback routing and timeouts are unch
   slide (`HeroUntouchedSlide`). A series or season prepares only once its episode
   is already known; preparation never walks seasons to find one.
 
+- **Start of the file for Jellyfin** — One second after that list arrives, the app
+  fetches the opening of the file Play would choose, up to 8 MB. Play then opens it
+  from memory, or takes over a download still running. `PlaybackVersionDecision` makes
+  the choice for both, and the address leaves out the playback session so the two
+  match. Nothing is fetched when Play could open something else: a quality limit or
+  forced conversion, another player, a download, a version the viewer still has to
+  pick, or another edition on the same server. iPhone and iPad also skip it on
+  cellular and in Low Data Mode. `PlaybackFileWarmer` owns the download, not the
+  page, because Play ends the page's work. It keeps only the latest title and drops
+  it when the profile or accounts change.
+
 - **Bounded detail playback preparation** — The visible, active detail page may
   prepare one already-known WebDAV file after a 750 ms dwell. Movies use the
   resolved server/version; series use only the hero's resolved playable episode,

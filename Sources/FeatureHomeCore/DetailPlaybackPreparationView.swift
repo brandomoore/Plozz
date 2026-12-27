@@ -48,7 +48,7 @@ private struct DetailPlaybackPreparationModifier: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .detailInventoryPreparation {
+            .detailInventoryPreparation(prepareFile: preparation.prepareFile) {
                 guard isActive, allowed, let item, let account = item.sourceAccountID,
                       let provider = preparation.provider(account),
                       let profileID = preparation.inventoryProfileID()
@@ -71,7 +71,9 @@ private struct HeroPlaybackPreparationModifier: ViewModifier {
     @Environment(\.detailPlaybackPreparationAllowed) private var allowed
 
     func body(content: Content) -> some View {
-        content.detailInventoryPreparation(after: HeroInventoryPreparation.delay) {
+        content.detailInventoryPreparation(
+            after: HeroInventoryPreparation.delay, prepareFile: preparation.prepareFile
+        ) {
             guard allowed, let item else { return nil }
             return preparation.heroInventoryTarget(for: item)
         }
@@ -96,6 +98,8 @@ private struct DetailPlaybackPreparationEnvironmentModifier: ViewModifier {
             .onChange(of: scopes, initial: true) { _, _ in
                 ownership.validate(using: preparation)
             }
+            .onChange(of: accountIDs) { preparation.discardPreparedFile() }
+            .onChange(of: preparation.inventoryProfileID()) { preparation.discardPreparedFile() }
             .onChange(of: scenePhase) { _, phase in
                 if phase != .active { ownership.validate(using: .disabled) }
             }

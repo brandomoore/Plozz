@@ -215,6 +215,28 @@ final class JellyfinVersionsWatchlistRefreshTests: XCTestCase {
         XCTAssertEqual(stub.sentMethods, [.get, .get, .get, .get, .post])
     }
 
+    func testPreparedFileMatchesTheOneNegotiatedForPlay() async throws {
+        let stub = StubHTTPClient()
+        stub.stubPresentation("i1", json: #"{"Id":"i1","Type":"Movie","Etag":"r1"}"#)
+        stub.stubSequence(pathSuffix: "/Items/i1/PlaybackInfo", jsons: [
+            #"{"MediaSources":[{"Id":"a","Container":"mov,mp4"},{"Id":"b","Container":"mkv","ETag":"file"},{"Id":"c","Container":"iso"}]}"#,
+            #"{"PlaySessionId":"fresh","MediaSources":[{"Id":"b","Container":"mkv","ETag":"file","SupportsDirectPlay":true,"MediaStreams":[{"Index":0,"Type":"Video","Codec":"h264"}]}]}"#
+        ])
+        let provider = JellyfinProvider(session: makeSession(), http: stub)
+        let prepared = try await provider.preparePlaybackInventory(id: "i1", kind: .movie)
+        let inventory = try XCTUnwrap(prepared)
+        XCTAssertNil(inventory.originalFileLocator(for: "a"))
+        XCTAssertNil(inventory.originalFileLocator(for: "c"))
+        _ = try await provider.playbackItem(id: "i1")
+        let request = try await provider.playbackInfo(for: "i1", mediaSourceID: "b", forceTranscode: false)
+        guard case .authenticatedHTTP(let played) = request.playbackSource else { return XCTFail("Expected a server file") }
+        let file = try XCTUnwrap(inventory.originalFileLocator(for: "b"))
+        XCTAssertEqual(file.resource, played.resource)
+        XCTAssertEqual(file.deliveryMode, played.deliveryMode)
+        XCTAssertEqual(file.credentialRevision, played.credentialRevision)
+        XCTAssertNil(file.playSessionID)
+    }
+
     func testPreparationSkipsIneligibleCatalogRecordsAndNeverUsesAChangedRevision() async throws {
         let stub = StubHTTPClient()
         let movie = #"{"Items":[{"Id":"i1","Type":"Movie","Etag":"r1"}]}"#

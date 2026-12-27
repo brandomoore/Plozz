@@ -8,10 +8,17 @@ private actor JellyfinFilePresentations {
         let defaultSourceID: String
         let versions: [MediaVersion]
         let mediaInfo: MediaSourceMetadata?
-        init(defaultSourceID: String, versions: [MediaVersion], mediaInfo: MediaSourceMetadata?) {
+        let files: [String: File]
+        init(defaultSourceID: String, versions: [MediaVersion], mediaInfo: MediaSourceMetadata?, files: [String: File]) {
             self.defaultSourceID = defaultSourceID
             self.versions = versions
             self.mediaInfo = mediaInfo
+            self.files = files
+        }
+
+        struct File: Sendable {
+            let container: String?
+            let tag: String?
         }
 
         func covers(_ source: MediaSourceInfo) -> Bool {
@@ -78,17 +85,43 @@ private actor JellyfinFilePresentations {
 extension JellyfinProvider: MediaTagProviding {}
 
 extension JellyfinProvider: PlaybackInventoryPreparing {
-    public func preparePlaybackInventory(id: String, kind: MediaItemKind) async throws {
+    @discardableResult
+    public func preparePlaybackInventory(
+        id: String, kind: MediaItemKind
+    ) async throws -> PreparedPlaybackInventory? {
         guard self.kind == .jellyfin, kind == .movie || kind == .episode,
-              !id.isEmpty, !(await filePresentations.hasHandoff(id)) else { return }
+              !id.isEmpty, !(await filePresentations.hasHandoff(id)) else { return nil }
         try Task.checkCancellation()
         let dto = try await client.presentationItem(userID: session.userID, id: id)
         try Task.checkCancellation()
         guard dto.Id == id, dto.Type == (kind == .movie ? "Movie" : "Episode"),
               dto.PlayAccess == nil || dto.PlayAccess == "Full",
               dto.IsPlaceHolder != true, dto.LocationType != "Virtual", !dto.isIndexedSingleVideoFile,
-              let revision = filePresentationRevision(dto) else { return }
-        _ = try await inventoryFacts(id: id, revision: revision, preparing: true)
+              let revision = filePresentationRevision(dto),
+              let facts = try await inventoryFacts(id: id, revision: revision, preparing: true) else { return nil }
+        return PreparedPlaybackInventory(
+            versions: facts.versions, defaultSourceID: facts.defaultSourceID
+        ) { sourceID in
+            guard let file = facts.files[sourceID] else { return nil }
+            return preparedFileLocator(itemID: id, sourceID: sourceID, file: file)
+        }
+    }
+
+    private func preparedFileLocator(
+        itemID: String, sourceID: String, file: JellyfinFilePresentations.Facts.File
+    ) -> AuthenticatedHTTPPlaybackLocator? {
+        // Negotiation reduces a list such as "mov,mp4,m4a" to one name.
+        guard let container = file.container?.lowercased(), !container.isEmpty,
+              !container.contains(","), !["iso", "hls", "m3u8"].contains(container) else { return nil }
+        do {
+            return try directFileLocator(
+                itemID: itemID, sourceID: sourceID, container: file.container, tag: file.tag,
+                playSessionID: nil, purpose: .mediaStream
+            )
+        } catch {
+            PlozzLog.playback.debug("The original file could not be prepared.")
+            return nil
+        }
     }
 }
 
@@ -1029,7 +1062,10 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
                   versions[index].bitrate != nil else { continue }
             versions[index].hasProvisionalBitrate = true
         }
-        return .init(defaultSourceID: defaultSourceID, versions: versions, mediaInfo: metadata)
+        let files = Dictionary(sources.compactMap { source in
+            source.Id.map { ($0, JellyfinFilePresentations.Facts.File(container: source.Container, tag: source.ETag)) }
+        }, uniquingKeysWith: { first, _ in first })
+        return .init(defaultSourceID: defaultSourceID, versions: versions, mediaInfo: metadata, files: files)
     }
 
     private func playbackSources(id: String, revision: String?, onlyIfIdle: Bool = false) async throws -> [MediaSourceInfo] {
@@ -2826,26 +2862,11 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
             PlozzLog.playback.error("Refusing to open the server's unavailable-source placeholder.")
             throw StreamingQualityError.sourceUnavailable
         }
-        let container = source.Container ?? "mp4"
         let sourceID = source.Id ?? itemID
-        let deliveryMode: AuthenticatedHTTPDeliveryMode
-        let resource: AuthenticatedHTTPResource
-        if !forceDirect, let transcoding = source.TranscodingUrl {
-            deliveryMode = didRemux ? .serverRemux : .serverTranscode
-            resource = try credentialFreeResource(fromServerPath: transcoding)
-        } else {
-            deliveryMode = .directFile
-            var query = [
-                try AuthenticatedHTTPQueryItem(name: "static", value: "true"),
-                try AuthenticatedHTTPQueryItem(name: "mediaSourceId", value: sourceID)
-            ]
-            if let tag = source.ETag, !tag.isEmpty {
-                query.append(try AuthenticatedHTTPQueryItem(name: "tag", value: tag))
-            }
-            resource = try AuthenticatedHTTPResource(
-                pathBase: .configuredBaseURL,
-                path: "Videos/\(itemID)/stream.\(container)",
-                queryItems: query
+        guard !forceDirect, let transcoding = source.TranscodingUrl else {
+            return try directFileLocator(
+                itemID: itemID, sourceID: sourceID, container: source.Container, tag: source.ETag,
+                playSessionID: playSessionID, purpose: purpose
             )
         }
         return try AuthenticatedHTTPPlaybackLocator(
@@ -2854,10 +2875,40 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
             credentialRevision: credentialRevision,
             itemID: itemID,
             mediaSourceID: sourceID,
-            deliveryMode: deliveryMode,
+            deliveryMode: didRemux ? .serverRemux : .serverTranscode,
+            formatHint: MediaFormatHint(container: source.Container ?? "mp4"),
+            purpose: purpose,
+            resource: try credentialFreeResource(fromServerPath: transcoding),
+            playSessionID: playSessionID
+        )
+    }
+
+    private func directFileLocator(
+        itemID: String, sourceID: String, container: String?, tag: String?,
+        playSessionID: String?, purpose: AuthenticatedHTTPResourcePurpose
+    ) throws -> AuthenticatedHTTPPlaybackLocator {
+        let container = container ?? "mp4"
+        var query = [
+            try AuthenticatedHTTPQueryItem(name: "static", value: "true"),
+            try AuthenticatedHTTPQueryItem(name: "mediaSourceId", value: sourceID)
+        ]
+        if let tag, !tag.isEmpty {
+            query.append(try AuthenticatedHTTPQueryItem(name: "tag", value: tag))
+        }
+        return try AuthenticatedHTTPPlaybackLocator(
+            provider: kind,
+            accountID: accountID,
+            credentialRevision: credentialRevision,
+            itemID: itemID,
+            mediaSourceID: sourceID,
+            deliveryMode: .directFile,
             formatHint: MediaFormatHint(container: container),
             purpose: purpose,
-            resource: resource,
+            resource: try AuthenticatedHTTPResource(
+                pathBase: .configuredBaseURL,
+                path: "Videos/\(itemID)/stream.\(container)",
+                queryItems: query
+            ),
             playSessionID: playSessionID
         )
     }

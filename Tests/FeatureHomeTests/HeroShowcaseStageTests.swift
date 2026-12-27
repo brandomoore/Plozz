@@ -1271,7 +1271,10 @@ private final class StageInventoryProvider: FakeMediaProvider, PlaybackInventory
     let log = StageInventoryLog()
 
     init() { super.init(allItems: []) }
-    func preparePlaybackInventory(id: String, kind: MediaItemKind) async throws { await log.record(id) }
+    func preparePlaybackInventory(id: String, kind: MediaItemKind) async throws -> PreparedPlaybackInventory? {
+        await log.record(id)
+        return nil
+    }
 }
 
 private struct StageDwellFixture: View {

@@ -144,6 +144,8 @@ public struct DetailPlaybackPreparationEnvironment {
     let inventoryProfileID: @MainActor () -> String?
     /// The item Play would open for a card, routed to the server it would use.
     private let playbackItem: @MainActor (MediaItem) -> MediaItem
+    let prepareFile: PreparePlaybackFile
+    let discardPreparedFile: @MainActor () -> Void
     private let reserve: @MainActor (NetworkFileLocator, Double) async throws -> DetailPlaybackPreparationReservation
     var ownership: DetailPlaybackPreparationOwnership?
 
@@ -151,6 +153,8 @@ public struct DetailPlaybackPreparationEnvironment {
         allowsMultipleVersions: Bool = false,
         inventoryProfileID: @escaping @MainActor () -> String? = { nil },
         playbackItem: @escaping @MainActor (MediaItem) -> MediaItem = { $0 },
+        prepareFile: @escaping PreparePlaybackFile = { _, _ in },
+        discardPreparedFile: @escaping @MainActor () -> Void = {},
         scope: @escaping @MainActor (String) -> DetailPlaybackPreparationScope?,
         exactFileRelativePath: @escaping @MainActor (MediaItem) -> String? = { _ in nil },
         provider: @escaping @MainActor (String) -> (any MediaProvider)?,
@@ -159,6 +163,8 @@ public struct DetailPlaybackPreparationEnvironment {
         self.allowsMultipleVersions = allowsMultipleVersions
         self.inventoryProfileID = inventoryProfileID
         self.playbackItem = playbackItem
+        self.prepareFile = prepareFile
+        self.discardPreparedFile = discardPreparedFile
         self.scope = scope
         self.exactFileRelativePath = exactFileRelativePath
         self.provider = provider

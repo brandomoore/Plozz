@@ -14,6 +14,7 @@ package struct DetailInventoryTarget: Sendable {
     }
     package let id: ID
     let provider: any PlaybackInventoryPreparing
+    let item: MediaItem
 
     /// - Parameter isRouted: The item is exactly what Play opens, with its server
     ///   already chosen, so other servers' copies don't make it ambiguous.
@@ -35,6 +36,7 @@ package struct DetailInventoryTarget: Sendable {
                 serverID: provider.session.server.id, userID: provider.session.userID,
                 revision: provider.credentialRevision, profileID: profileID)
         self.provider = provider
+        self.item = item
     }
 }
 
@@ -42,6 +44,7 @@ private struct DetailInventoryPreparation: ViewModifier {
     @Environment(\.scenePhase) private var phase
     let delay: Duration
     let current: @MainActor () -> DetailInventoryTarget?
+    let prepareFile: PreparePlaybackFile
 
     func body(content: Content) -> some View {
         let target = phase == .active ? current()?.id : nil
@@ -50,7 +53,12 @@ private struct DetailInventoryPreparation: ViewModifier {
             do {
                 try await Task.sleep(for: delay)
                 guard let live = current(), live.id == target, !OfflineMode.shared.isEnabled else { return }
-                try await live.provider.preparePlaybackInventory(id: target.itemID, kind: target.kind)
+                guard let inventory = try await live.provider.preparePlaybackInventory(
+                    id: target.itemID, kind: target.kind
+                ) else { return }
+                try await Task.sleep(for: PlaybackFilePreparationTiming.delay)
+                guard let live = current(), live.id == target, !OfflineMode.shared.isEnabled else { return }
+                await prepareFile(live.item, inventory)
             } catch is CancellationError {
                 return
             } catch {
@@ -67,11 +75,21 @@ package enum HeroInventoryPreparation {
     package static let delay = Duration.milliseconds(500)
 }
 
+/// Fetches the start of the file Play would open. Implementations own the
+/// download, because the page's own task ends the moment Play is pressed.
+public typealias PreparePlaybackFile = @MainActor (MediaItem, PreparedPlaybackInventory) async -> Void
+
+package enum PlaybackFilePreparationTiming {
+    /// A few megabytes cost more than a version list, so wait for a longer rest.
+    package static let delay = Duration.seconds(1)
+}
+
 package extension View {
     func detailInventoryPreparation(
         after delay: Duration = .milliseconds(250),
+        prepareFile: @escaping PreparePlaybackFile,
         _ current: @escaping @MainActor () -> DetailInventoryTarget?
     ) -> some View {
-        modifier(DetailInventoryPreparation(delay: delay, current: current))
+        modifier(DetailInventoryPreparation(delay: delay, current: current, prepareFile: prepareFile))
     }
 }
