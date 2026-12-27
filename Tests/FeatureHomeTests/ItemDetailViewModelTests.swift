@@ -4396,6 +4396,36 @@ final class ItemDetailViewModelTests: XCTestCase {
         XCTAssertFalse(settings.settings.homeTrailerPlaybackEnabled)
     }
 
+    func testIdentifiedDiscoveryTrailerDoesNotWaitForArtworkAndAvailability() async {
+        let seed = MediaItem(
+            id: "external", title: "Movie", kind: .movie,
+            providerIDs: ["Tmdb": "42"], locallyValidatedPlayableSource: false
+        )
+        let metadata = AsyncGate()
+        let calls = LockedCounter()
+        let vm = ItemDetailViewModel(
+            provider: nil, itemID: seed.id, initialItem: seed, isDiscoveryItem: true,
+            externalMetadataResolver: { _, region in
+                await metadata.wait()
+                return .init(enrichment: .init(), availability: .init(regionCode: region))
+            },
+            onlineTrailerResolver: { item in
+                XCTAssertEqual(item.providerID(.tmdb), "42")
+                _ = calls.increment()
+                return [.youTubeTrailer(videoID: "n9xhJrPXop4", title: item.title)]
+            },
+            trailerCache: TrailerResolutionCache()
+        )
+        await vm.refreshTrailerPolicy()
+        XCTAssertEqual(calls.value, 0)
+        let load = Task { await vm.loadIfNeeded() }
+        await waitUntil { vm.trailers.first?.youTubeTrailerVideoID == "n9xhJrPXop4" }
+        XCTAssertFalse(vm.artworkSourceIsReady)
+        metadata.open()
+        await load.value
+        XCTAssertEqual(calls.value, 1)
+    }
+
     func testDiscoveryUsesSeerrTrailerDespiteUnchangedStatusAndCachedMetadataMiss() async {
         let item = MediaItem(id: "seer:movie:438631", title: "Dune", kind: .movie,
                              availability: .unknown, hasRequestDownloadActivity: false)
@@ -4685,6 +4715,40 @@ final class ItemDetailViewModelTests: XCTestCase {
 
         XCTAssertEqual(vm.extrasState.value?.first?.item.resumePosition, 42)
         XCTAssertEqual(vm.extrasState.value?.first?.item.playedPercentage, 0.25)
+    }
+
+    func testSeriesTrailerLookupStartsOnOpenAndCancelsWhileSeasonsAndResumeArePending() async {
+        let show = series("show")
+        let provider = FakeMediaProvider(allItems: [show], kind: .plex)
+        let listing = AsyncGate()
+        provider.childrenGate = [show.id: { _ in await listing.wait() }]
+        provider.continueWatchingGate = { await listing.wait() }
+        let started = expectation(description: "Trailer lookup overlaps seasons and resume")
+        let release = AsyncGate()
+        let cache = TrailerResolutionCache()
+        let vm = ItemDetailViewModel(
+            provider: provider, itemID: show.id, initialItem: show,
+            onlineTrailerResolver: { item in
+                started.fulfill()
+                await release.wait()
+                return [.youTubeTrailer(videoID: "n9xhJrPXop4", title: item.title)]
+            },
+            trailerCache: cache
+        )
+
+        await vm.refreshTrailerPolicy()
+        XCTAssertTrue(provider.trailerCallCount.isEmpty)
+        let load = Task { await vm.loadIfNeeded() }
+        await fulfillment(of: [started], timeout: 1)
+        XCTAssertEqual(vm.state.value?.childrenLoaded, false)
+        XCTAssertTrue(vm.isResolvingServerResume)
+        load.cancel()
+        release.open()
+        listing.open()
+        await load.value
+        XCTAssertTrue(vm.trailers.isEmpty)
+        XCTAssertNil(cache.outcome(for: show.id))
+        XCTAssertEqual(provider.trailerCallCount[show.id], 1)
     }
 
     func testFallsBackToOnlineTrailerWhenNoLocal() async {

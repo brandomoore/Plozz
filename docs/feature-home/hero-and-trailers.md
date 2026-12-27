@@ -7,8 +7,14 @@
 Trailer discovery and playback honor the active profile's `trailerSources`
 policy in `HeroBackgroundSettings`. Off skips trailer-specific provider and
 metadata lookups; Server only also excludes server-supplied and cached YouTube
-links. Ordinary metadata and non-trailer extras remain independent. Allowed
-manual trailers are prepared during detail loading, not on button press.
+links. Ordinary metadata and non-trailer extras remain independent.
+
+On TV and mobile, opening detail starts manual trailer lookup as soon as the
+source is resolved, without waiting for seasons, resume data or a timer. Discover
+can use a known TMDb ID while artwork and availability load; otherwise it uses
+the enriched identity after checking for a library match. Leaving cancels the
+lookup. Browsing cards does not prefetch manual trailer links.
+
 Policy changes filter visible actions immediately, fence pending results, and
 refresh allowed sources without caching disabled lookups as missing trailers.
 Home and detail autoplay use the effective settings rather than the stored
