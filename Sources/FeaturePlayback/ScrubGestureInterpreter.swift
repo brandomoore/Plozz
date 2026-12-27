@@ -57,6 +57,8 @@ struct ScrubGestureInterpreter {
     /// controls. Longer than the dead-zone so a horizontal swipe whose first
     /// delivered sample still leans vertical can lock horizontal on a later one.
     let verticalNavigationDistance: Double
+    private let opensInfoOnSwipeDown: Bool
+    private static let protectedDownDistance = 90.0
     /// EMA weight at the 60 Hz reference cadence. Actual samples are weighted by
     /// elapsed time, so matching 24 Hz video does not slow the acceleration ramp.
     let speedSmoothing: Double
@@ -75,11 +77,13 @@ struct ScrubGestureInterpreter {
 
     init(axisDeadZone: Double = 18,
          verticalNavigationDistance: Double = 54,
+         opensInfoOnSwipeDown: Bool = true,
          speedSmoothing: Double = 0.25,
          flickCommitThreshold: Double = 1000) {
         precondition((0...1).contains(speedSmoothing))
         self.axisDeadZone = axisDeadZone
         self.verticalNavigationDistance = verticalNavigationDistance
+        self.opensInfoOnSwipeDown = opensInfoOnSwipeDown
         self.speedSmoothing = speedSmoothing
         self.flickCommitThreshold = flickCommitThreshold
     }
@@ -139,8 +143,13 @@ struct ScrubGestureInterpreter {
                 // a right swipe's first sample while it still leans downward; locking
                 // there opened Info and the rest of the swipe moved focus to Cast.
                 guard absY >= verticalNavigationDistance else { return .ignore }
+                // Keep diagonal thumb rolls undecided so they can still become a seek.
+                if translationY > 0, opensInfoOnSwipeDown, preventAccidentalTouches {
+                    guard absY >= Self.protectedDownDistance, absY >= 1.5 * absX else { return .ignore }
+                }
                 axis = .verticalIgnored
-                return translationY > 0 ? .enterControlBar : .moveUp
+                if translationY < 0 { return .moveUp }
+                return opensInfoOnSwipeDown ? .enterControlBar : .ignore
             }
         }
 

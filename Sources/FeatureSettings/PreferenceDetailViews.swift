@@ -1170,9 +1170,8 @@ struct PlaybackDetailView: View {
             SettingsDescribedControl {
                 Toggle("Prevent accidental touches", isOn: $playback.settings.preventAccidentalTouches)
                     .settingsSearchAnchor("prevent-accidental-touches")
-                    .disabled(!playback.settings.seekWithoutPausing)
             } description: {
-                Text("Ignore short swipes on the remote while video is playing.")
+                Text("Require a clearer swipe to open Info or seek during playback.")
             }
         })
         #endif

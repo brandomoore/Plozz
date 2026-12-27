@@ -3037,8 +3037,11 @@ actions as the corresponding directional presses: Up reaches the track controls
 touches** on (the default), a new scrub during playback requires 54 points of
 horizontal-dominant travel, then immediately counts all movement beyond 18 points.
 Paused scrubs, follow-up flicks and unprotected swipes start at 18 points.
-This applies to on-demand and live timelines. Vertical navigation waits for 54 points
-of vertical-dominant travel. A right swipe's first delivered sample can still lean
+This applies to on-demand and live timelines. Opening Info on the on-demand
+surface with protection on requires 90 points down and at least 1.5 times as
+much vertical as horizontal travel, even while paused. Up and unprotected Down
+still require 54 points of vertical-dominant travel. Directional clicks are
+unchanged. A right swipe's first delivered sample can still lean
 downward, and locking there opened Info and let the rest of the swipe move focus to Cast.
 
 First-generation touchpad edge clicks arrive as UIKit **Select** presses, not

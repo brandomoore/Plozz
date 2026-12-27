@@ -85,7 +85,7 @@ final class ScrubGestureInterpreterTests: XCTestCase {
     func testVerticalDownEntersControlBarAndLocksVertical() {
         var g = makeInterpreter()
         g.begin()
-        let outcome = g.changed(translationX: 3, translationY: 60, velocityX: 0,
+        let outcome = g.changed(translationX: 3, translationY: 90, velocityX: 0,
                                 isScrubbing: false, seekWithoutPausing: true, isPaused: true)
         XCTAssertEqual(outcome, .enterControlBar)
         XCTAssertEqual(g.axis, .verticalIgnored)
@@ -132,7 +132,7 @@ final class ScrubGestureInterpreterTests: XCTestCase {
     }
 
     func testVerticalNavigationDoesNotRequirePausing() {
-        for (translationY, expected) in [(60.0, ScrubGestureInterpreter.PanOutcome.enterControlBar),
+        for (translationY, expected) in [(90.0, ScrubGestureInterpreter.PanOutcome.enterControlBar),
                                          (-60.0, .moveUp)] {
             var g = makeInterpreter()
             g.begin()
@@ -186,7 +186,7 @@ final class ScrubGestureInterpreterTests: XCTestCase {
         XCTAssertTrue(beginScrub)
     }
 
-    func testVerticalSwipesNavigateOnceTheyTravelTheNavigationDistance() {
+    func testUnprotectedVerticalSwipesKeepTheirOriginalNavigationDistance() {
         for (sign, expected) in [(1.0, ScrubGestureInterpreter.PanOutcome.enterControlBar),
                                  (-1.0, .moveUp)] {
             var g = makeInterpreter()
@@ -200,7 +200,8 @@ final class ScrubGestureInterpreterTests: XCTestCase {
             }
             XCTAssertEqual(
                 g.changed(translationX: 4, translationY: sign * 54, velocityX: 0,
-                          isScrubbing: false, seekWithoutPausing: false, isPaused: false),
+                          isScrubbing: false, seekWithoutPausing: false, isPaused: false,
+                          preventAccidentalTouches: false),
                 expected)
             XCTAssertEqual(g.axis, .verticalIgnored)
         }
@@ -211,16 +212,35 @@ final class ScrubGestureInterpreterTests: XCTestCase {
         g.begin()
         // Waiting for vertical travel never hands a downward swipe to scrubbing:
         // horizontal still needs at least as much x as y.
-        for (x, y) in [(3.0, 30.0), (20.0, 45.0)] {
+        for (x, y) in [(3.0, 30.0), (20.0, 45.0), (25.0, 89.0)] {
             XCTAssertEqual(
                 g.changed(translationX: x, translationY: y, velocityX: 300,
                           isScrubbing: false, seekWithoutPausing: true, isPaused: true),
                 .ignore)
         }
         XCTAssertEqual(
-            g.changed(translationX: 25, translationY: 70, velocityX: 300,
+            g.changed(translationX: 25, translationY: 90, velocityX: 300,
                       isScrubbing: false, seekWithoutPausing: true, isPaused: true),
             .enterControlBar)
+    }
+
+    func testDiagonalDownwardRollCanResolveToSeekOrInfoWithoutAnotherSwipe() {
+        for direction in [-1.0, 1.0] {
+            var g = makeInterpreter()
+            g.begin()
+            XCTAssertEqual(g.changed(translationX: direction * 80, translationY: 100, velocityX: 500,
+                                     isScrubbing: false, seekWithoutPausing: true, isPaused: false), .ignore)
+            XCTAssertEqual(g.axis, .undecided)
+            XCTAssertEqual(g.changed(translationX: direction * 130, translationY: 105, velocityX: 0,
+                                     isScrubbing: false, seekWithoutPausing: true, isPaused: false),
+                           .advance(deltaPoints: direction * 112, smoothedSpeed: 0,
+                                    beginScrub: true, continueTraversal: false))
+            g.begin()
+            XCTAssertEqual(g.changed(translationX: direction * 80, translationY: 100, velocityX: 500,
+                                     isScrubbing: false, seekWithoutPausing: false, isPaused: false), .ignore)
+            XCTAssertEqual(g.changed(translationX: direction * 80, translationY: 120, velocityX: 0,
+                                     isScrubbing: false, seekWithoutPausing: false, isPaused: false), .enterControlBar)
+        }
     }
 
     func testShortVerticalTwitchDoesNothing() {

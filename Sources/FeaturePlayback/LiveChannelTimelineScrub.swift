@@ -11,7 +11,8 @@ struct LiveChannelTimelineScrub {
     private(set) var behindLive: TimeInterval?
     private(set) var handledHorizontalPan = false
     private var startBehind: TimeInterval = 0
-    private var gesture = ScrubGestureInterpreter()
+    // Native focus owns vertical moves here. Lock them out of scrubbing at the normal distance.
+    private var gesture = ScrubGestureInterpreter(opensInfoOnSwipeDown: false)
     private var lastSpeed: Double = 0
     private var lastSampleTime: TimeInterval?
     private var continuingFlick = false
