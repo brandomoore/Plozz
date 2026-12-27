@@ -990,7 +990,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
                 options.applyRemoteMatroskaStartup(for: request, url: url)
                 let boundedProbe = PlozzigenRemoteProbePolicy.apply(to: &options, request: request, url: url)
                 if boundedProbe {
-                    HandoffDiagnostics.emit("aether PROBE_POLICY kind=bounded-remote-av1")
+                    HandoffDiagnostics.emit("aether PROBE_POLICY kind=bounded-remote-file")
                 }
                 stage = "engine.load"
                 let probe = try await engine.load(
@@ -1001,8 +1001,8 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
                 )
                 if boundedProbe, !PlozzigenRemoteProbePolicy.isComplete(probe, for: request) {
                     guard probePublicationGate.accepts(probeGeneration), !Task.isCancelled else { return }
-                    HandoffDiagnostics.emit("aether PROBE_RETRY reason=incomplete-remote-matroska")
-                    PlozzLog.playback.info("Bounded remote MKV probe missed required media facts; retrying the full probe.")
+                    HandoffDiagnostics.emit("aether PROBE_RETRY reason=incomplete-remote-file")
+                    PlozzLog.playback.info("Bounded remote probe missed required media facts; retrying the full probe.")
                     options.probesize = nil
                     options.maxAnalyzeDuration = nil
                     stage = "engine.fullProbeRetry"

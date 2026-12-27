@@ -155,6 +155,46 @@ final class JellyfinVersionsWatchlistRefreshTests: XCTestCase {
         }
     }
 
+    func testAutomaticSelectionDoesNotPromoteSparseBitrateOverInspectedTracks() async throws {
+        let stub = StubHTTPClient()
+        stub.stubPresentation("i1", json: #"{"Id":"i1","Type":"Movie","Etag":"r1"}"#)
+        let inventory = """
+        {"MediaSources":[
+          {"Id":"estimate","Bitrate":110000000,"MediaStreams":[
+            {"Index":0,"Type":"Video","Height":2160,"Codec":"hevc"},
+            {"Index":1,"Type":"Audio","Codec":"aac"}]},
+          {"Id":"inspected","Bitrate":80000000,"MediaStreams":[
+            {"Index":0,"Type":"Video","Height":2160,"Codec":"hevc","RealFrameRate":24},
+            {"Index":1,"Type":"Audio","Codec":"aac","SampleRate":48000}]}
+        ]}
+        """
+        stub.stubSequence(pathSuffix: "/Items/i1/PlaybackInfo", jsons: [
+            inventory,
+            #"{"MediaSources":[{"Id":"estimate","SupportsDirectPlay":true,"MediaStreams":[{"Index":0,"Type":"Video","Codec":"hevc"}]}]}"#
+        ])
+        let provider = JellyfinProvider(session: makeSession(), http: stub)
+        try await provider.preparePlaybackInventory(id: "i1", kind: .movie)
+        let item = try await provider.playbackItem(id: "i1")
+        XCTAssertEqual(item.versions.map(\.id), ["estimate", "inspected"])
+        XCTAssertEqual(item.versions.first?.bitrate, 110_000_000)
+        XCTAssertEqual(item.versions.recommendedSelection(for: .default)?.id, "inspected")
+        let explicit = try await provider.playbackInfo(for: "i1", mediaSourceID: "estimate", forceTranscode: false)
+        XCTAssertEqual(explicit.audioSourceID, "estimate")
+    }
+
+    func testAllSparseVersionsKeepTheirBitrateRanking() async throws {
+        let stub = StubHTTPClient()
+        stub.stubPresentation("i1", json: #"{"Id":"i1","Type":"Episode"}"#)
+        stub.stub(pathSuffix: "/Items/i1/PlaybackInfo", json: """
+        {"MediaSources":[
+          {"Id":"a","Bitrate":20000000,"MediaStreams":[{"Index":0,"Type":"Video","Height":1080,"Codec":"h264"}]},
+          {"Id":"b","Bitrate":40000000,"MediaStreams":[{"Index":0,"Type":"Video","Height":1080,"Codec":"h264"}]}
+        ]}
+        """)
+        let item = try await JellyfinProvider(session: makeSession(), http: stub).playbackItem(id: "i1")
+        XCTAssertEqual(item.versions.recommendedSelection(for: .default)?.id, "b")
+    }
+
     func testDetailPreparationSharesInventoryWithVersionsAndPlayButNotNegotiation() async throws {
         let stub = StubHTTPClient()
         stub.stubPresentation("i1", json: #"{"Id":"i1","Type":"Episode","Etag":"r1"}"#)

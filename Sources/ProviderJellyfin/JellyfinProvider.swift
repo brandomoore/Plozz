@@ -1014,7 +1014,22 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
             fileSizeBytes: fileSizeBytes(for: first), fileName: first.Path.flatMap(fileName(fromPath:)),
             declaredAudioLanguages: declaredAudioLanguages(for: first)
         )
-        return .init(defaultSourceID: defaultSourceID, versions: versions(from: sources), mediaInfo: metadata)
+        var versions = versions(from: sources)
+        // Lazy inventories can mix inspected tracks with estimates derived
+        // from file size and title runtime. Keep every choice and its label.
+        let measuredHeights = Set(versions.compactMap { version -> Int? in
+            guard let info = version.sourceMetadata, (info.video?.frameRate ?? 0) > 0,
+                  (info.audio?.sampleRate ?? 0) > 0 else { return nil }
+            return version.height
+        })
+        for index in versions.indices {
+            guard let height = versions[index].height, measuredHeights.contains(height),
+                  let info = versions[index].sourceMetadata, info.video?.frameRate == nil,
+                  info.audio?.sampleRate == nil, info.video?.bitrate == nil,
+                  versions[index].bitrate != nil else { continue }
+            versions[index].hasProvisionalBitrate = true
+        }
+        return .init(defaultSourceID: defaultSourceID, versions: versions, mediaInfo: metadata)
     }
 
     private func playbackSources(id: String, revision: String?, onlyIfIdle: Bool = false) async throws -> [MediaSourceInfo] {

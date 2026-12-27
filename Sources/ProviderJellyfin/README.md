@@ -546,6 +546,13 @@ a fresh playback decision. When that decision supplies the selected file's
 tracks, the projected chapters, trickplay and title metadata avoid a second
 all-fields lookup. Sparse decisions retain the full-detail track fallback.
 No playback session or stream URL is taken from the inventory response.
+When a Jellyfin inventory mixes detailed and sparse tracks at the same video
+height, Automatic keeps the sparse file's displayed bitrate but does not give
+it a quality bonus for that rate alone. The detailed file has both video frame
+rate and audio sample rate; the sparse one lacks both and has no video bitrate.
+All-sparse inventories retain their normal ranking. This does not reorder the
+picker, override a remembered or explicit file, or permit a different file at
+negotiation.
 Mobile download selection requests file details only for the chosen titles.
 Local trailers and special features use projected counts to skip empty legacy
 routes; an omitted count is not evidence that the list is empty.

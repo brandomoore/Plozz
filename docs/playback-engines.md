@@ -1343,7 +1343,7 @@ Live streams, server renditions, downloads, and custom network-file readers
 keep their existing delivery. A connection slower than the video may still
 need to buffer during playback.
 
-## Remote AV1 Matroska startup
+## Bounded remote file startup
 
 For HTTP(S) original-file AV1 in MKV/Matroska/WebM with provider-known video
 dimensions, Plozz bounds Aether's initial stream-information analysis to 2 MiB
@@ -1351,11 +1351,20 @@ and two seconds of media analysis. The upstream default is 50 MiB / 60 seconds;
 font-rich files can spend that budget chasing unresolvable attachment metadata
 and hit Plozz's 30-second startup watchdog before presenting video.
 
+The same budget applies to direct Jellyfin HEVC transport-stream movies and
+episodes with known dimensions, a finite positive file runtime and embedded
+TrueHD. A packetless AC-3 companion can otherwise consume the entire scan.
+It may be ignored for completeness only when it shares a PID with resolved
+TrueHD, is neither selected nor default, and every declared audio track is
+accounted for by index and codec. Only the completeness check compensates for
+the extra slot in subsequent provider subtitle indices; decoder IDs and explicit
+original stream indices do not change.
+
 This is an analysis budget, not a total download cap or wall-clock deadline.
 Container headers, read-ahead, seeking, and subtitle readers can transfer more.
 Before accepting the bounded result, the adapter checks the declared video codec
-and dimensions, audio parameters and selected track, all declared embedded
-audio/subtitle indexes, and ASS headers. An incomplete result is logged and gets
+and dimensions, audio parameters and selected track, embedded audio and subtitle
+coverage, and ASS headers. An incomplete result is logged and gets
 one ordinary full-probe retry, fenced against cancellation and replacement.
 External sidecars are not expected in the demuxed inventory. Local files, live
 streams, server renditions, other codecs, and sources without sufficient metadata
