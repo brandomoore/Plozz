@@ -518,21 +518,26 @@ Remote movie/episode detail responses sometimes expose one generic source while
 uses GET. Emby uses POST with `IsPlayback: false` and `AutoOpenLiveStream: false`:
 Emby 4.11.0.21 returns HTTP 500 for a bodyless GET. This request lists versions;
 the later playback negotiation still sends the device profile and selected source.
-`item(id:)` is strictly presentation metadata: Home rows, focused heroes, detail
-pages and episode badges never request PlaybackInfo as background enrichment.
+`item(id:)` is strictly presentation metadata: Home rows, focused heroes and
+episode badges never request PlaybackInfo as background enrichment.
 GET is not proof of a cheap read: Jellyfin can refresh STRM metadata and run
 media probes while producing its playback inventory.
 
 On Jellyfin, browse a title through the viewer's `Items?Ids=…&Fields=…`
 collection, not the legacy single-item route, which returns all fields on
-10.11.11. Season and collection pages do not request file inventory. The title
+10.11.11. Containers are never inventory targets. The title
 projection includes indexed dimensions. Only an individually opened, indexed
 single video file with a native file path may request primary `MediaStreams`;
 STRM, channel, multi-version and ambiguous records never take that path.
 Known version facts remain available for the same viewer, item and catalog
 revision. The hero uses the selected file's facts, not another file's HDR or
-audio. Explicit Version and Play fetch one authoritative inventory after a
-projected title read, rather than asking both endpoints to resolve files.
+audio. A settled detail page can prepare one movie or resolved episode on an
+idle Jellyfin server, excluding indexed single files and unversioned records.
+Only one prepared list of file facts is retained per provider for up to 30
+seconds. Version and Play recheck the viewer's projected title, then join or
+claim those facts only for the same item, type and catalog revision. Otherwise
+they fetch the authoritative inventory themselves. Preparation never opens a
+stream, chooses a file or supplies a negotiation response.
 For up to 30 seconds, a second explicit request on the same Jellyfin provider
 can reuse a validated multi-file list once after a fresh title read confirms
 the same item type and nonempty catalog revision. Missing or changed revisions
@@ -571,7 +576,7 @@ failure and explicit Retry, and shares alternate-file resolution with the Play g
 
 `PlaybackInfoRequestCoordinator` admits one VOD inventory or negotiation request
 per server in this app process, with at most 16 queued requests. Concurrent inventory
-readers for the same client, user and item share in-flight work; changed credentials
+readers for the same client, user, item and revision share in-flight work; changed credentials
 do not share results. Queued work retains its caller's task-local diagnostics and
 authorization context. Cancelling a queued caller removes its work. Cancelling a
 started inventory reader does not free admission before the transport finishes;

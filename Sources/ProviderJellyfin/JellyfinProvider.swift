@@ -28,8 +28,26 @@ private actor JellyfinFilePresentations {
     }
 
     private var pending: [String: Handoff] = [:]
+    private var prepared: (revision: String, facts: Facts, expires: ContinuousClock.Instant)?
     private let cache = NSCache<NSString, Facts>()
     init() { cache.countLimit = 64 }
+
+    func hasHandoff(_ id: String) -> Bool {
+        guard let existing = pending[id] else { return false }
+        return existing.expires > .now
+    }
+
+    func prepare(_ facts: Facts, revision: String) {
+        guard !Task.isCancelled else { return }
+        prepared = (revision, facts, .now.advanced(by: .seconds(30)))
+    }
+
+    /// Only a fresh catalog read may claim these facts, never negotiation itself.
+    func preparedFacts(for revision: String) -> Facts? {
+        guard let prepared, prepared.expires > .now else { prepared = nil; return nil }
+        guard prepared.revision == revision else { return nil }
+        return prepared.facts
+    }
 
     func take(_ id: String) -> Handoff? {
         guard let value = pending.removeValue(forKey: id), value.expires > .now else { return nil }
@@ -37,13 +55,16 @@ private actor JellyfinFilePresentations {
     }
 
     func stage(_ detail: BaseItemDto, facts: Facts, previous: Handoff? = nil) {
+        let preparedExpiry = prepared?.facts === facts ? prepared?.expires : nil
+        if prepared?.facts === facts { prepared = nil }
         pending = pending.filter { $0.value.expires > .now }
         if pending.count >= 16, let oldest = pending.min(by: { $0.value.expires < $1.value.expires }) {
             pending.removeValue(forKey: oldest.key)
         }
         pending[detail.Id] = Handoff(
             detail: detail, facts: facts,
-            expires: previous?.expires ?? .now.advanced(by: .seconds(30)), canReuseInventory: previous == nil
+            expires: previous?.expires ?? preparedExpiry ?? .now.advanced(by: .seconds(30)),
+            canReuseInventory: previous == nil
         )
     }
 
@@ -55,6 +76,21 @@ private actor JellyfinFilePresentations {
 }
 
 extension JellyfinProvider: MediaTagProviding {}
+
+extension JellyfinProvider: PlaybackInventoryPreparing {
+    public func preparePlaybackInventory(id: String, kind: MediaItemKind) async throws {
+        guard self.kind == .jellyfin, kind == .movie || kind == .episode,
+              !id.isEmpty, !(await filePresentations.hasHandoff(id)) else { return }
+        try Task.checkCancellation()
+        let dto = try await client.presentationItem(userID: session.userID, id: id)
+        try Task.checkCancellation()
+        guard dto.Id == id, dto.Type == (kind == .movie ? "Movie" : "Episode"),
+              dto.PlayAccess == nil || dto.PlayAccess == "Full",
+              dto.IsPlaceHolder != true, dto.LocationType != "Virtual", !dto.isIndexedSingleVideoFile,
+              let revision = filePresentationRevision(dto) else { return }
+        _ = try await inventoryFacts(id: id, revision: revision, preparing: true)
+    }
+}
 
 extension JellyfinProvider: ServerProfilePhotoProviding {
     public func currentProfilePhoto() async throws -> ServerProfilePhoto? {
@@ -89,6 +125,7 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
     private let authenticatedStreamProber: (any AuthenticatedHTTPStreamProbing)?
     private let probeDescriptors: MediaBrowserProbeDescriptorStore
     private let filePresentations = JellyfinFilePresentations()
+    private let inventoryReads = JellyfinDiscoveryRequests<JellyfinFilePresentations.Facts?>()
     private let hybridEngineEnabled: Bool
     public var authenticatedHTTPOrigin: URL { client.baseURL }
 
@@ -875,7 +912,7 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
 
     private func filePresentationRevision(_ dto: BaseItemDto) -> String? {
         guard kind == .jellyfin, let etag = dto.Etag, !etag.isEmpty else { return nil }
-        return [accountID, credentialRevision.rawValue.uuidString, session.server.id, session.userID, dto.Id, etag]
+        return [accountID, credentialRevision.rawValue.uuidString, session.server.id, session.userID, dto.Id, dto.Type ?? "", etag]
             .map { "\($0.utf8.count):\($0)" }.joined()
     }
 
@@ -919,55 +956,101 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
                 await filePresentations.stage(dto, facts: previous.facts, previous: previous)
                 return projectingWatchHistory(item)
             }
-            let inventory = try await client.playbackSourceInventory(userID: session.userID, itemID: id)
-            try Task.checkCancellation()
-            try validateStreamingDecision(inventory, route: .playbackInventory)
-            let ids = inventory.MediaSources.compactMap(\.Id)
-            guard !ids.isEmpty, ids.count == inventory.MediaSources.count,
-                  ids.allSatisfy({ !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }),
-                  Set(ids).count == ids.count else {
-                let reason: ResponseValidationDiagnostic.Reason
-                if inventory.MediaSources.isEmpty { reason = .emptySources }
-                else if ids.count != inventory.MediaSources.count { reason = .missingSourceID }
-                else if ids.contains(where: { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) {
-                    reason = .blankSourceID
-                } else { reason = .duplicateSourceID }
-                HTTPResponseDiagnostics.recordValidationFailure(
-                    reason, route: .playbackInventory, sourceCount: inventory.MediaSources.count
-                )
-                throw AppError.invalidResponse
-            }
-            // Placeholder item streams must not overwrite the real first
-            // source's language, codec, or quality facts.
-            let sources = inventory.MediaSources.filter { !Self.isUnavailablePlaceholder($0, itemID: id) }
-            guard !sources.isEmpty else {
-                if let revision = filePresentationRevision(dto) { await filePresentations.remove(revision) }
-                HTTPResponseDiagnostics.recordValidationFailure(
-                    .unavailablePlaceholder, route: .playbackInventory, sourceCount: inventory.MediaSources.count
-                )
-                PlozzLog.playback.error("The server returned an unavailable-source placeholder.")
-                throw StreamingQualityError.noStreams
-            }
-            item.versions = Self.versions(from: sources)
-            if kind == .jellyfin, let first = sources.first, let defaultSourceID = first.Id {
-                item.mediaInfo = Self.sourceMetadata(
-                    container: first.Container, streams: first.MediaStreams ?? [],
-                    sourceRevision: Self.sourceRevision(itemID: id, source: first),
-                    fileSizeBytes: Self.fileSizeBytes(for: first), fileName: first.Path.flatMap(Self.fileName(fromPath:)),
-                    declaredAudioLanguages: Self.declaredAudioLanguages(for: first)
-                )
-                let facts = JellyfinFilePresentations.Facts(
-                    defaultSourceID: defaultSourceID, versions: item.versions, mediaInfo: item.mediaInfo
-                )
+            if kind == .jellyfin {
+                let revision = filePresentationRevision(dto)
+                let facts: JellyfinFilePresentations.Facts
+                if let revision, let shared = try await inventoryFacts(id: id, revision: revision, preparing: false) {
+                    facts = shared
+                } else {
+                    let sources = try await playbackSources(id: id, revision: revision)
+                    facts = try Self.fileFacts(id: id, sources: sources)
+                }
+                try Task.checkCancellation()
+                item.versions = facts.versions
+                item.mediaInfo = facts.mediaInfo
                 await filePresentations.stage(dto, facts: facts)
-                if let revision = filePresentationRevision(dto) {
+                if let revision {
                     item.filePresentationEvidence = .resolved(revision)
                     await filePresentations.remember(revision, facts: facts)
                 }
+            } else {
+                let sources = try await playbackSources(id: id, revision: nil)
+                item.versions = Self.versions(from: sources)
             }
-            await probeDescriptors.remember(itemID: id, sources: sources)
         }
         return projectingWatchHistory(item)
+    }
+
+    /// Share the mapping step as well as the GET: large lists can still be
+    /// processing when Play arrives. A skipped idle-only read is not a Play failure.
+    private func inventoryFacts(
+        id: String, revision: String, preparing: Bool
+    ) async throws -> JellyfinFilePresentations.Facts? {
+        try await inventoryReads.run(key: revision) {
+            if preparing, await filePresentations.hasHandoff(id) { return nil }
+            if let facts = await filePresentations.preparedFacts(for: revision) { return facts }
+            let sources: [MediaSourceInfo]
+            do {
+                sources = try await playbackSources(id: id, revision: revision, onlyIfIdle: preparing)
+            } catch is PlaybackInfoRequestCoordinator.ServerBusy {
+                return nil
+            } catch AppError.rateLimited where preparing {
+                // An explicit reader joining a warm GET still owns its usual
+                // Retry-After policy. The preparer itself must not retry.
+                return nil
+            }
+            try Task.checkCancellation()
+            let facts = try Self.fileFacts(id: id, sources: sources)
+            if preparing { await filePresentations.prepare(facts, revision: revision) }
+            return facts
+        }
+    }
+
+    private static func fileFacts(id: String, sources: [MediaSourceInfo]) throws -> JellyfinFilePresentations.Facts {
+        guard let first = sources.first, let defaultSourceID = first.Id else { throw AppError.invalidResponse }
+        let metadata = sourceMetadata(
+            container: first.Container, streams: first.MediaStreams ?? [],
+            sourceRevision: sourceRevision(itemID: id, source: first),
+            fileSizeBytes: fileSizeBytes(for: first), fileName: first.Path.flatMap(fileName(fromPath:)),
+            declaredAudioLanguages: declaredAudioLanguages(for: first)
+        )
+        return .init(defaultSourceID: defaultSourceID, versions: versions(from: sources), mediaInfo: metadata)
+    }
+
+    private func playbackSources(id: String, revision: String?, onlyIfIdle: Bool = false) async throws -> [MediaSourceInfo] {
+        let inventory = try await client.playbackSourceInventory(
+            userID: session.userID, itemID: id, revision: revision, onlyIfIdle: onlyIfIdle
+        )
+        try Task.checkCancellation()
+        try validateStreamingDecision(inventory, route: .playbackInventory)
+        let ids = inventory.MediaSources.compactMap(\.Id)
+        guard !ids.isEmpty, ids.count == inventory.MediaSources.count,
+              ids.allSatisfy({ !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }),
+              Set(ids).count == ids.count else {
+            let reason: ResponseValidationDiagnostic.Reason
+            if inventory.MediaSources.isEmpty { reason = .emptySources }
+            else if ids.count != inventory.MediaSources.count { reason = .missingSourceID }
+            else if ids.contains(where: { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) {
+                reason = .blankSourceID
+            } else { reason = .duplicateSourceID }
+            HTTPResponseDiagnostics.recordValidationFailure(
+                reason, route: .playbackInventory, sourceCount: inventory.MediaSources.count
+            )
+            throw AppError.invalidResponse
+        }
+        // Placeholder item streams must not overwrite the real first
+        // source's language, codec, or quality facts.
+        let sources = inventory.MediaSources.filter { !Self.isUnavailablePlaceholder($0, itemID: id) }
+        guard !sources.isEmpty else {
+            if !onlyIfIdle, let revision { await filePresentations.remove(revision) }
+            HTTPResponseDiagnostics.recordValidationFailure(
+                .unavailablePlaceholder, route: .playbackInventory, sourceCount: inventory.MediaSources.count
+            )
+            PlozzLog.playback.error("The server returned an unavailable-source placeholder.")
+            throw StreamingQualityError.noStreams
+        }
+        await probeDescriptors.remember(itemID: id, sources: sources)
+        return sources
     }
 
     public func trailers(for itemID: String) async throws -> [MediaItem] {

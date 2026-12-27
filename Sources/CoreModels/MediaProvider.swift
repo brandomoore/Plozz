@@ -1,5 +1,13 @@
 import Foundation
 
+/// A settled detail page may prepare its one Play target. This never starts
+/// playback or substitutes for the explicit, viewer-checked playbackItem read.
+public protocol PlaybackInventoryPreparing: MediaProvider {
+    var accountID: String { get }
+    var credentialRevision: CredentialRevision { get }
+    func preparePlaybackInventory(id: String, kind: MediaItemKind) async throws
+}
+
 /// The provider abstraction that lets Plozz support multiple backends.
 ///
 /// Managed servers, IPTV, network shares and music-only Subsonic use this seam.
@@ -33,7 +41,7 @@ public protocol MediaProvider: Sendable {
     var catalogResumeRequiresEnrichment: Bool { get }
 
     /// Browsing metadata may omit lazily resolved files. Offer explicit source
-    /// discovery when opening the version picker; never preload it while browsing.
+    /// discovery when opening the version picker; never preload it for browse rows.
     var playbackInventoryRequiresEnrichment: Bool { get }
 
     // MARK: Library browsing

@@ -1,5 +1,6 @@
 #if canImport(SwiftUI)
 import CoreModels
+import SharedRendering
 import SwiftUI
 
 private struct DetailPlaybackPreparationKey: EnvironmentKey {
@@ -47,6 +48,13 @@ private struct DetailPlaybackPreparationModifier: ViewModifier {
 
     func body(content: Content) -> some View {
         content
+            .detailInventoryPreparation {
+                guard isActive, allowed, let item, let account = item.sourceAccountID,
+                      let provider = preparation.provider(account),
+                      let profileID = preparation.inventoryProfileID()
+                else { return nil }
+                return DetailInventoryTarget(item, provider: provider, profileID: profileID)
+            }
             .onChange(of: input, initial: true) { _, input in
                 if scenePhase != .active { coordinator.invalidate() }
                 coordinator.update(

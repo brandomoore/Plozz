@@ -1495,8 +1495,10 @@ public struct JellyfinClient: Sendable {
 
     var canRequestHEVC: Bool { capabilityProfile.canRequestHEVC }
 
-    /// Explicit source discovery can trigger server-side probing. Its PlaySessionId is not an encoding lease.
-    func playbackSourceInventory(userID: String, itemID: String) async throws -> PlaybackInfoResponse {
+    /// Source discovery can trigger server-side probing. Its PlaySessionId is not an encoding lease.
+    func playbackSourceInventory(
+        userID: String, itemID: String, revision: String? = nil, onlyIfIdle: Bool = false
+    ) async throws -> PlaybackInfoResponse {
         var endpoint = Endpoint(
             method: providerKind == .emby ? .post : .get,
             path: "/Items/\(itemID)/PlaybackInfo",
@@ -1512,8 +1514,8 @@ public struct JellyfinClient: Sendable {
         let result = try await HTTPResponseDiagnostics.$route.withValue(.playbackInventory) {
             try await playbackRequests.inventory(
                 server: playbackServerKey,
-                key: .init(scope: inventoryScope, userID: userID, itemID: itemID),
-                retryRateLimit: request.method == .get
+                key: .init(scope: inventoryScope, userID: userID, itemID: itemID, revision: revision),
+                retryRateLimit: request.method == .get, onlyIfIdle: onlyIfIdle
             ) {
                 try await interactiveHTTP.decode(PlaybackInfoResponse.self, from: request, baseURL: baseURL)
             }
