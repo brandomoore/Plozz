@@ -57,7 +57,7 @@ final class MacCustomRowEditorTests: XCTestCase {
         XCTAssertEqual(library.home.visibility.collectionSections.count, 1)
     }
 
-    func testDragModelPreservesPinnedSlotsAndDoesNotCrossEditorsOrProfiles() throws {
+    func testHomeDragPreservesHiddenAndPinnedRowsAndCancelsOnEscape() async throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -71,12 +71,27 @@ final class MacCustomRowEditorTests: XCTestCase {
         home.setShufflesRowsDaily(true)
         home.setRowPinned(last, pinned: true)
         home.setRowPinned(first, pinned: false)
-        let editor = UUID()
-        let drag = MacHomeRowDrag(editor: editor, row: first)
+        let host = NSHostingView(rootView: MacHome.MacHomeRows(home: home, choices: choices)
+            .environment(\._accessibilityReduceMotion, true))
+        let window = keyboardFixtureWindow(size: .init(width: 430, height: 380))
+        window.contentView = host
+        window.orderBack(nil)
+        window.makeKey()
+        defer { window.close() }
+        try await waitFor("Home did not load its handles") { self.reorderGrip(first, in: host) != nil }
         let rows = home.visibility.rowSections(choices: choices)
-        XCTAssertNil(drag.moving(to: hidden, in: rows, editor: editor))
-        XCTAssertNil(drag.moving(to: last, in: rows, editor: UUID()))
-        home.applyRows(try XCTUnwrap(drag.moving(to: last, in: rows, editor: editor)), choices: choices)
+        XCTAssertNil(reorderGrip(hidden, in: host))
+        try await dragRow(first, to: last, in: host) {
+            let escape = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+                characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53))
+            NSApp.sendEvent(escape)
+        }
+        XCTAssertEqual(home.visibility.rowSections(choices: choices), rows)
+        host.layoutSubtreeIfNeeded()
+        try await dragRow(first, to: last, in: host) {
+            XCTAssertEqual(home.visibility.rowSections(choices: choices), rows)
+        }
         let saved = MacViewer(profileID: "first", defaults: defaults).home.visibility
         XCTAssertTrue(saved.shufflesRowsDaily)
         XCTAssertTrue(saved.isRowPinned(last))
@@ -88,7 +103,7 @@ final class MacCustomRowEditorTests: XCTestCase {
         XCTAssertFalse(other.isRowPinned(last))
     }
 
-    func testMountedRowArrowsAndPinSurviveSwitchingProfiles() async throws {
+    func testMountedRowDragAndPinSurviveSwitchingProfiles() async throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -113,8 +128,8 @@ final class MacCustomRowEditorTests: XCTestCase {
         }
         let host = mount(home)
         let first = try await renderedPoint("Fresh", in: host)
-        try click(window, at: .init(x: host.bounds.width - 44, y: first.y))
-        try await waitFor("Move Down did not change the order") {
+        try await dragRow(recent, to: resume, in: host)
+        try await waitFor("Dragging did not change the order") {
             home.visibility.rowSections(choices: choices).enabled == [resume, recent]
         }
         let shuffle = try await renderedPoint("Shuffle rows", in: host)
@@ -122,7 +137,7 @@ final class MacCustomRowEditorTests: XCTestCase {
         try await waitFor("Shuffle did not turn on") { home.visibility.shufflesRowsDaily }
         let moved = try await renderedPoint("Fresh", in: host, capture: "Moved row before pinning")
         XCTAssertLessThan(moved.y, first.y)
-        try click(window, at: .init(x: host.bounds.width - 194, y: moved.y))
+        try click(window, at: .init(x: host.bounds.width - 94, y: moved.y))
         try await waitFor("Pin did not update the moved row") { home.visibility.isRowPinned(recent) }
         session.addProfile(named: "Other")
         XCTAssertNotEqual(session.profileID, original)
@@ -138,7 +153,7 @@ final class MacCustomRowEditorTests: XCTestCase {
         let previous = try await renderedPoint("Resume", in: reopened)
         XCTAssertLessThan(position.y, previous.y)
         XCTAssertTrue(restored.visibility.shufflesRowsDaily && restored.visibility.isRowPinned(recent))
-        try click(window, at: .init(x: reopened.bounds.width - 194, y: position.y))
+        try click(window, at: .init(x: reopened.bounds.width - 94, y: position.y))
         try await waitFor("Unpin did not update the restored row") { !restored.visibility.isRowPinned(recent) }
     }
 
@@ -352,7 +367,7 @@ final class MacCustomRowEditorTests: XCTestCase {
         library.continuing = ["Ocean", "Sky"].map {
             MediaItem(id: $0, title: $0, kind: .movie).taggingSource(library.account.id)
         }
-        let section = CollectionSection(sources: [.init(home: .continueWatching)])
+        let section = CollectionSection(sources: [.init(home: .continueWatching), .init(home: .recentlyAdded)])
         try library.home.saveCollectionSection(section, catalog: library.shelves.catalog(for: library.homeLibraries))
 
         for save in [false, true] {
@@ -379,11 +394,23 @@ final class MacCustomRowEditorTests: XCTestCase {
                 guard let scroll = preview(in: content) else { return false }
                 return scroll.bounds.height > 0 && scroll.bounds.height < posterHeight
             }
+            let first = section.sources[0].id
+            let last = section.sources[1].id
+            let grip = try XCTUnwrap(reorderGrip(last, in: content))
+            let document = try XCTUnwrap(grip.enclosingScrollView?.documentView)
+            document.scrollToVisible(grip.convert(grip.bounds.insetBy(dx: 0, dy: -40), to: document))
+            try await waitFor("Sources did not scroll into view") {
+                grip.visibleRect.height > 12 && self.reorderGrip(first, in: content)?.visibleRect.isEmpty == false
+            }
+            try attach(content, name: "Sources-ready")
+            try await dragRow(last, to: first, in: content)
             XCTAssertEqual(library.home.visibility.collectionSections, [section])
             try click(sheet, at: .init(x: content.bounds.width - (save ? 46 : 116), y: 31))
             try await waitFor("Editor did not close") { window.attachedSheet == nil }
             let restored = MacViewer(profileID: library.profileID, defaults: defaults)
             XCTAssertEqual(restored.home.visibility.collectionSections.first?.cardStyle, save ? .landscape : .poster)
+            XCTAssertEqual(restored.home.visibility.collectionSections.first?.sources,
+                           save ? Array(section.sources.reversed()) : section.sources)
         }
     }
 

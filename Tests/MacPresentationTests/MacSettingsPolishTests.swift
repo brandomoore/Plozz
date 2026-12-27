@@ -1197,6 +1197,53 @@ final class MacSettingsPolishTests: XCTestCase {
         try captureControl(edited, name: "Ratings-collapsed-after-edit")
     }
 
+    func testRatingDragChangesSharedPriorityWithoutMovingAnimeOnlySources() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let session = MacSession(defaults: defaults, initialVolume: 0)
+        session.restore { AccountStore(secureStore: InMemorySecureStore()) }
+        let viewer = try XCTUnwrap(session.viewer)
+        let host = NSHostingView(rootView: MacPlaybackSettings(session: session, page: .ratingsAndSpoilers)
+            .environment(\.accessibilityEnabled, true)
+            .defaultAppStorage(defaults).environment(\.locale, Locale(identifier: "en_US")))
+        host.sizingOptions = []
+        let window = offscreenWindow(size: .init(width: 800, height: 900))
+        window.contentView = host
+        window.orderBack(nil)
+        defer { window.close() }
+        try click(window, at: await renderedPoint("Unavailable", in: host))
+        _ = try await renderedPoint("Critics", in: host)
+        let imdb = RatingProviderID(.imdb)
+        let tomato = RatingProviderID(.rottenTomatoes)
+        let audience = RatingProviderID(.rottenTomatoesAudience)
+        let original: [RatingProviderID] = [.init(.anilist), .myAnimeList, tomato, audience, imdb]
+        let before = viewer.detailPage.settings
+        let grip = try XCTUnwrap(reorderGrip(imdb, in: host))
+        XCTAssertTrue(grip.canBecomeKeyView)
+        let children = try XCTUnwrap(grip.enclosingScrollView?.accessibilityChildren())
+        XCTAssertTrue(children.contains { $0 as? NSView === grip })
+        XCTAssertEqual(grip.accessibilityRole(), .handle)
+        XCTAssertEqual(grip.accessibilityLabel(), "IMDb")
+        let count = children.compactMap { $0 as? MacReorderGrip<RatingProviderID>.Grip }.count
+        XCTAssertEqual(grip.accessibilityValue() as? String, "3 of \(count)")
+        XCTAssertEqual(grip.accessibilityCustomActions()?.map(\.name), ["Move Up", "Move Down"])
+        try await dragRow(imdb, to: tomato, in: host) { XCTAssertEqual(viewer.detailPage.settings, before) }
+        let expected: [RatingProviderID] = [.init(.anilist), .myAnimeList, imdb, tomato, audience]
+        XCTAssertEqual(viewer.hero.effectiveSettings.ratingPreferences.orderedProviders(original), expected)
+        let restored = MacViewer(profileID: viewer.profileID, defaults: defaults).detailPage.settings
+        XCTAssertEqual(restored.orderedProviders(original), expected)
+        XCTAssertEqual(restored.isEnabled(imdb, for: .movies), before.isEnabled(imdb, for: .movies))
+        let deadline = ContinuousClock.now + .seconds(2)
+        while grip.accessibilityCustomActions()?.count != 1, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(grip.accessibilityCustomActions()?.map(\.name), ["Move Down"])
+        XCTAssertEqual(grip.accessibilityValue() as? String, "1 of \(count)")
+        XCTAssertTrue(try XCTUnwrap(grip.accessibilityCustomActions()?.first?.handler)())
+        XCTAssertEqual(viewer.detailPage.settings.orderedProviders(original), [.init(.anilist), .myAnimeList, tomato, imdb, audience])
+    }
+
     func testSettingsPagesFadeOnlyWhenMotionIsEnabled() async throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

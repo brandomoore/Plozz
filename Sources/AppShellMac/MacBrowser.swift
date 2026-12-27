@@ -14,7 +14,6 @@ import SeerService
 import SharedRendering
 import SwiftUI
 import TrackerSettingsUI
-import UniformTypeIdentifiers
 
 struct MacProfilePicker: View {
     @Environment(MacSession.self) private var session
@@ -514,7 +513,7 @@ private struct MacNavigationSidebar: View {
     var body: some View {
         let editable = MacNavigationSettings.canEdit(session) && session.library === library && plan.sections.enabled.count > 1
         return List(selection: page) {
-            ForEach(reorder.displayed(plan.visible)) { item in
+            ForEach(reorder.displayed(plan.visible, id: \.id)) { item in
                 if item.showsHeader {
                     Section {
                         ForEach(item.rows) { row in
@@ -531,22 +530,28 @@ private struct MacNavigationSidebar: View {
                 }
             }
         }
-        .modifier(MacNavigationLift(reorder: reorder, plan: plan) { item in
-            VStack(alignment: .leading, spacing: 0) {
-                if item.showsHeader {
-                    item.title.font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
-                        .frame(maxHeight: .infinity)
-                }
-                ForEach(item.rows) { row in
-                    MacSidebarLabel(item: item, row: row)
-                        .labelStyle(MacSidebarLabelStyle())
-                        .fontWeight(row.id == page.wrappedValue ? .semibold : .regular)
-                        .padding(.vertical, item.rows.count > 1 ? 4 : 0)
-                        .frame(minHeight: item.rows.count > 1 ? MacPageLayout.sidebarRowHeight + 8 : nil)
-                }
-            }
+        .modifier(MacRowLift(reorder: reorder) { key in
+            if let item = plan.shortcuts[key] { liftedShortcut(item) }
         })
+        .onChange(of: plan.sections) { reorder.cancel() }
+        .onChange(of: ObjectIdentifier(plan.navigation)) { reorder.cancel() }
         .onChange(of: editable) { if !editable { reorder.cancel() } }
+    }
+
+    private func liftedShortcut(_ item: MacNavigationPlan.Shortcut) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if item.showsHeader {
+                item.title.font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                    .frame(maxHeight: .infinity)
+            }
+            ForEach(item.rows) { row in
+                MacSidebarLabel(item: item, row: row)
+                    .labelStyle(MacSidebarLabelStyle())
+                    .fontWeight(row.id == page.wrappedValue ? .semibold : .regular)
+                    .padding(.vertical, item.rows.count > 1 ? 4 : 0)
+                    .frame(minHeight: item.rows.count > 1 ? MacPageLayout.sidebarRowHeight + 8 : nil)
+            }
+        }
     }
 
     private func shortcut(_ item: MacNavigationPlan.Shortcut, row: MacNavigationPlan.Row, editable: Bool) -> some View {
@@ -557,8 +562,9 @@ private struct MacNavigationSidebar: View {
             }
             .overlay {
                 if editable && plan.sections.enabled.contains(item.id) {
-                    MacNavigationGrip(reorder: reorder, key: item.id, plan: plan,
-                                      destination: row.id, selection: page) { target in
+                    MacReorderGrip(reorder: reorder, key: item.id, select: { page.wrappedValue = row.id }) { grip in
+                        reorder.begin(key: item.id, plan: plan, grip: grip, destination: row.id)
+                    } commit: { target in
                         plan.move(item.id, to: target, session: session, library: library)
                     }
                     .padding(.horizontal, -6)
@@ -1416,7 +1422,6 @@ struct MacHome: View {
         @State private var creating = false
         @State private var discovery = HomeSectionCatalogModel()
         @State private var pendingPreset: HomeRowCustomization.Defaults?
-        @State private var editorID = UUID()
         @State private var removal: (id: HomeRowID, index: Int)?
         @Environment(\.dismiss) private var dismiss
 
@@ -1458,69 +1463,32 @@ struct MacHome: View {
                                     .accessibilityIdentifier("home-add-row")
                             }
                         }
-                        ForEach(rows.combined, id: \.self) { id in
+                        MacReorderRows(order: rows.enabled, inSheet: true) { id, locale in
+                            guard let choice = entries[id] else { return nil }
+                            let name = home.visibility.homeRowName(for: id) ?? choice.localizedTitle?.macString(locale: locale) ?? choice.title
+                            if let entry = choice.library {
+                                return "\(name) · \(entry.library.displayName(in: locale)) · \(entry.serverName)"
+                            }
+                            if let row = choice.serverRow {
+                                return "\(name) · \(library?.source(row.accountID)?.sourceName ?? row.serverName)"
+                            }
+                            return name
+                        } move: { offsets, destination in
+                            guard library?.active != false, rows == sections else { return }
+                            let updated = OrderedVisibilityList.moving(fromOffsets: offsets, toOffset: destination, in: rows)
+                            home.applyRows(updated, choices: rowChoices)
+                        } content: { id in
                             if let choice = entries[id] {
-                                let enabled = rows.enabled.contains(id)
-                                if id == rows.disabled.first {
-                                    Divider()
-                                    Text("Available rows").font(.headline).accessibilityAddTraits(.isHeader)
-                                        .frame(maxWidth: .infinity, alignment: .leading)
-                                }
-                                HStack(spacing: 12) {
-                                    if enabled && rows.enabled.count > 1 {
-                                        Image(systemName: "line.3.horizontal")
-                                            .foregroundStyle(.secondary)
-                                            .frame(width: 24, height: 24)
-                                            .contentShape(.rect)
-                                            .draggable(MacHomeRowDrag(editor: editorID, row: id))
-                                            .help("Drag to reorder")
-                                            .accessibilityHidden(true)
-                                    }
-                                    Toggle(isOn: Binding(get: { enabled }, set: { _ in
-                                        move(id, enabled ? .hide : .show)
-                                    })) {
-                                        VStack(alignment: .leading, spacing: 2) {
-                                            home.visibility.homeRowName(for: id).map { Text(verbatim: $0) } ?? choice.macName
-                                            if let entry = choice.library {
-                                                (entry.library.displayName + Text(verbatim: " · \(entry.serverName)"))
-                                                    .font(.subheadline).foregroundStyle(.secondary)
-                                            } else if let row = choice.serverRow {
-                                                Text(verbatim: library?.source(row.accountID)?.sourceName ?? row.serverName)
-                                                    .font(.subheadline).foregroundStyle(.secondary)
-                                            }
-                                        }.frame(maxWidth: .infinity, alignment: .leading)
-                                    }.toggleStyle(MacSettingsSwitchStyle())
-                                    if enabled && home.visibility.shufflesRowsDaily {
-                                        let pinned = home.visibility.isRowPinned(id)
-                                        Button {
-                                            home.setRowPinned(id, pinned: !pinned)
-                                        } label: {
-                                            Label {
-                                                if pinned { Text("Unpin") } else { Text("Pin") }
-                                            } icon: { Image(systemName: pinned ? "pin.fill" : "pin") }
-                                        }
-                                        .labelStyle(.iconOnly).help(pinned ? Text("Unpin") : Text("Pin"))
-                                        .accessibilityHint(choice.macTitle)
-                                    }
-                                    Button("Edit", systemImage: "pencil") { editing = choice }
-                                        .labelStyle(.iconOnly).help("Edit").accessibilityHint(choice.macTitle)
-                                    Button("Move Up", systemImage: "chevron.up") { move(id, .moveUp) }
-                                        .labelStyle(.iconOnly).help("Move Up").accessibilityHint(choice.macTitle)
-                                        .disabled(!enabled || id == rows.enabled.first)
-                                    Button("Move Down", systemImage: "chevron.down") { move(id, .moveDown) }
-                                        .labelStyle(.iconOnly).help("Move Down").accessibilityHint(choice.macTitle)
-                                        .disabled(!enabled || id == rows.enabled.last)
-                                }
-                                .dropDestination(for: MacHomeRowDrag.self) { items, _ in
-                                    guard library?.active != false, items.count == 1, let drag = items.first,
-                                          let updated = drag.moving(to: id, in: sections, editor: editorID) else { return false }
-                                    home.applyRows(updated, choices: rowChoices)
-                                    return true
-                                }
-                                if let library, let issue = issues.first(where: { $0.id == id })
-                                    ?? library.shelves.customIssue(for: choice, in: library) {
-                                    MacHomeIssueView(library: library, issue: issue, editor: true)
-                                }
+                                row(choice, enabled: true, issues: issues)
+                            }
+                        }
+                        .id(ObjectIdentifier(home))
+                        if !rows.disabled.isEmpty {
+                            Divider()
+                            Text("Available rows").font(.headline).accessibilityAddTraits(.isHeader)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            ForEach(rows.disabled, id: \.self) { id in
+                                if let choice = entries[id] { row(choice, enabled: false, issues: issues) }
                             }
                         }
                         Toggle("Shuffle rows", isOn: Binding(
@@ -1582,7 +1550,6 @@ struct MacHome: View {
                     if library?.active == false { dismiss() }
                 }
                 .onChange(of: ObjectIdentifier(home)) {
-                    editorID = UUID()
                     removal = nil
                 }
                 .onChange(of: home.rowPreset) {
@@ -1606,6 +1573,45 @@ struct MacHome: View {
                 }
         }
 
+        private func row(_ choice: HomeRowChoice, enabled: Bool, issues: [HomeSectionIssue]) -> some View {
+            let id = choice.id
+            return VStack(spacing: 16) {
+                HStack(spacing: 12) {
+                    Toggle(isOn: Binding(get: { enabled }, set: { _ in move(id, enabled ? .hide : .show) })) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            home.visibility.homeRowName(for: id).map { Text(verbatim: $0) } ?? choice.macName
+                            if let entry = choice.library {
+                                (entry.library.displayName + Text(verbatim: " · \(entry.serverName)"))
+                                    .font(.subheadline).foregroundStyle(.secondary)
+                            } else if let row = choice.serverRow {
+                                Text(verbatim: library?.source(row.accountID)?.sourceName ?? row.serverName)
+                                    .font(.subheadline).foregroundStyle(.secondary)
+                            }
+                        }.frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .toggleStyle(MacSettingsSwitchStyle())
+                    if enabled && home.visibility.shufflesRowsDaily {
+                        let pinned = home.visibility.isRowPinned(id)
+                        Button {
+                            home.setRowPinned(id, pinned: !pinned)
+                        } label: {
+                            Label {
+                                if pinned { Text("Unpin") } else { Text("Pin") }
+                            } icon: { Image(systemName: pinned ? "pin.fill" : "pin") }
+                        }
+                        .labelStyle(.iconOnly).help(pinned ? Text("Unpin") : Text("Pin"))
+                        .accessibilityHint(choice.macTitle)
+                    }
+                    Button("Edit", systemImage: "pencil") { editing = choice }
+                        .labelStyle(.iconOnly).help("Edit").accessibilityHint(choice.macTitle)
+                }
+                if let library, let issue = issues.first(where: { $0.id == id })
+                    ?? library.shelves.customIssue(for: choice, in: library) {
+                    MacHomeIssueView(library: library, issue: issue, editor: true)
+                }
+            }
+        }
+
         private func move(_ id: HomeRowID, _ action: OrderedVisibilityList.Action) {
             let rows = sections
             guard library?.active != false, let change = OrderedVisibilityList.applying(action, to: id, in: rows) else { return }
@@ -1616,23 +1622,6 @@ struct MacHome: View {
             }
             home.applyRows(change.sections, choices: rowChoices)
         }
-    }
-}
-
-struct MacHomeRowDrag: Codable, Transferable {
-    let editor: UUID
-    let row: HomeRowID
-
-    static var transferRepresentation: some TransferRepresentation {
-        CodableRepresentation(for: Self.self, contentType: .json).visibility(.ownProcess)
-    }
-
-    func moving(to target: HomeRowID, in rows: OrderedVisibilityList.Sections<HomeRowID>,
-                editor: UUID) -> OrderedVisibilityList.Sections<HomeRowID>? {
-        guard self.editor == editor, row != target, let from = rows.enabled.firstIndex(of: row),
-              let to = rows.enabled.firstIndex(of: target) else { return nil }
-        return OrderedVisibilityList.moving(fromOffsets: IndexSet(integer: from),
-                                            toOffset: from < to ? to + 1 : to, in: rows)
     }
 }
 

@@ -5120,7 +5120,8 @@ final class MacSetupPresentationTests: XCTestCase {
         let other = HomeRowID.global(.continueWatching)
         let choices = HomeRowChoice.shared.filter { [row, other].contains($0.id) }
         home.applyRows(.init(enabled: [row, other], disabled: []), choices: choices)
-        let host = NSHostingView(rootView: MacHome.MacHomeRows(home: home, choices: choices).macAppearance(viewer.appearance))
+        let host = NSHostingView(rootView: MacHome.MacHomeRows(home: home, choices: choices).macAppearance(viewer.appearance)
+            .environment(\.locale, Locale(identifier: "en_US")))
         let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 430, height: 380), styleMask: [.titled],
                               backing: .buffered, defer: false)
         window.animationBehavior = .none
@@ -5132,7 +5133,7 @@ final class MacSetupPresentationTests: XCTestCase {
         host.layoutSubtreeIfNeeded()
         window.displayIfNeeded()
         func edit(_ text: String, segment: Int, save: Bool) async throws {
-            try click(window, at: .init(x: 286, y: 302))
+            try click(window, at: .init(x: 386, y: 302))
             try await waitFor("Editor sheet did not open") { window.attachedSheet?.contentView != nil }
             let sheet = try XCTUnwrap(window.attachedSheet)
             let content = try XCTUnwrap(sheet.contentView)
@@ -5161,10 +5162,20 @@ final class MacSetupPresentationTests: XCTestCase {
         try await edit(" ", segment: 0, save: true)
         XCTAssertNil(home.visibility.homeRowName(for: row))
         XCTAssertNil(home.visibility.homeRowAppearance(for: row).style)
-        try click(window, at: .init(x: 386, y: 302))
+        let grip = try XCTUnwrap(reorderGrip(row, in: host))
+        let top = grip.convert(grip.bounds, to: nil).midY
+        XCTAssertTrue(window.makeFirstResponder(grip))
+        try sendReorderArrow(window, down: true)
         try await waitFor("Move down failed") { home.visibility.rowSections(choices: choices).enabled == [other, row] }
-        host.layoutSubtreeIfNeeded()
-        try click(window, at: .init(x: 229, y: 302))
+        let deadline = ContinuousClock.now + .seconds(3)
+        var moved: CGPoint
+        repeat {
+            await Task.yield()
+            moved = try await renderedPoint("Continue Watching", in: host)
+        } while abs(moved.y - top) > 4 && ContinuousClock.now < deadline
+        XCTAssertEqual(moved.y, top, accuracy: 4)
+        XCTAssertTrue(window.firstResponder === grip)
+        try click(window, at: moved)
         try await waitFor("Hide failed") { home.visibility.rowSections(choices: choices).enabled == [row] }
         host.layoutSubtreeIfNeeded()
         let undo = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command,
@@ -5176,6 +5187,55 @@ final class MacSetupPresentationTests: XCTestCase {
         }
         let saved = MacViewer(profileID: "viewer", defaults: defaults).home
         XCTAssertEqual(saved.visibility.rowSections(choices: choices).enabled, [other, row])
+    }
+
+    private func sendReorderArrow(_ window: NSWindow, down: Bool) throws {
+        let arrow = down ? "\u{F701}" : "\u{F700}"
+        let event = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [.option, .function, .numericPad],
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+            characters: arrow, charactersIgnoringModifiers: arrow, isARepeat: false, keyCode: down ? 125 : 126))
+        window.sendEvent(event)
+    }
+
+    func testKeyboardReorderFollowsTheHandlePastTheVisibleRows() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let home = MacViewer(profileID: "viewer", defaults: defaults).home
+        let choices = HomeRowChoice.shared + (0..<4).map { _ in HomeRowChoice.upcomingCopy(UUID()) }
+        let ids = choices.map(\.id)
+        home.applyRows(.init(enabled: ids, disabled: []), choices: choices)
+        let host = NSHostingView(rootView: MacHome.MacHomeRows(home: home, choices: choices)
+            .environment(\._accessibilityReduceMotion, true))
+        let window = keyboardFixtureWindow(size: .init(width: 430, height: 380))
+        window.contentView = host
+        window.orderBack(nil)
+        window.makeKey()
+        defer { window.close() }
+        let last = try XCTUnwrap(ids.last)
+        try await waitFor("Home did not load the last row") { self.reorderGrip(last, in: host) != nil }
+        let grip = try XCTUnwrap(reorderGrip(ids[0], in: host))
+        let clip = try XCTUnwrap(grip.enclosingScrollView?.contentView)
+        let bottom = try XCTUnwrap(reorderGrip(last, in: host))
+        XCTAssertFalse(clip.bounds.intersects(bottom.convert(bottom.bounds, to: clip)))
+        XCTAssertTrue(window.makeFirstResponder(grip))
+        let rest = Array(ids.dropFirst())
+        for down in [true, false] {
+            for next in down ? rest : rest.reversed() {
+                let neighbor = try XCTUnwrap(reorderGrip(next, in: host))
+                try sendReorderArrow(window, down: down)
+                try await waitFor("Keyboard move did not advance") {
+                    let y = grip.convert(grip.bounds, to: clip).midY
+                    let other = neighbor.convert(neighbor.bounds, to: clip).midY
+                    return down ? y > other : y < other
+                }
+            }
+            XCTAssertTrue(window.firstResponder === grip)
+            try await waitFor("The focused handle scrolled offscreen") {
+                clip.bounds.contains(grip.convert(grip.bounds, to: clip))
+            }
+        }
+        XCTAssertEqual(home.visibility.rowSections(choices: choices).enabled, ids)
     }
 
     func testContinueWatchingSheetDiscardsAndSavesProfileLabels() async throws {
@@ -5206,7 +5266,7 @@ final class MacSetupPresentationTests: XCTestCase {
             await Task.yield()
             host.layoutSubtreeIfNeeded()
             window.displayIfNeeded()
-            try click(window, at: .init(x: 286, y: 302))
+            try click(window, at: .init(x: 386, y: 302))
             try await waitFor("Missing Continue Watching controls") {
                 guard let content = window.attachedSheet?.contentView else { return false }
                 return firstView(NSSegmentedControl.self, in: content) != nil

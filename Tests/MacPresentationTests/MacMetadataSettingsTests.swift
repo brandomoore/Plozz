@@ -3,6 +3,7 @@ import CoreModels
 import CoreSecureStore
 import FeatureAuthCore
 @testable import MetadataKit
+import SwiftUI
 import XCTest
 @testable import AppShellMac
 
@@ -110,6 +111,34 @@ final class MacMetadataSettingsTests: XCTestCase {
         restored.resetOrder()
         XCTAssertEqual(restored.sections, initial)
         XCTAssertFalse(restored.enrichmentConfig.preferOnlineArtwork)
+    }
+
+    func testDraggingAcrossDisabledHeaderChangesProviderAvailabilityOnDrop() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let runtime = MacMetadataRuntime(defaults: defaults, baseline: .init(disabledSources: [.tmdb], order: [.tvdb, .tmdb, .tvmaze]))
+        let session = MacSession(defaults: defaults, initialVolume: 0, metadata: runtime)
+        session.restore { AccountStore(secureStore: InMemorySecureStore()) }
+        runtime.orderMode = .custom
+        let host = NSHostingView(rootView: MacPlaybackSettings(session: session, page: .metadata)
+            .defaultAppStorage(defaults).environment(\.locale, Locale(identifier: "en_US")))
+        host.sizingOptions = []
+        let window = offscreenWindow(size: .init(width: 760, height: 720))
+        window.contentView = host
+        window.orderBack(nil)
+        defer { window.close() }
+        _ = try await renderedPoint("Disabled", in: host, capture: "Metadata-priority")
+        typealias Item = MetadataProviderListLogic.ListItem
+        XCTAssertNil(reorderGrip(Item.divider, in: host))
+        let lastEnabled = try XCTUnwrap(reorderGrip(Item.element(.tvmaze), in: host))
+        XCTAssertEqual(lastEnabled.accessibilityCustomActions()?.map(\.name), ["Move Up"])
+        let disabled = try XCTUnwrap(reorderGrip(Item.element(.tmdb), in: host))
+        XCTAssertFalse(disabled.acceptsFirstResponder)
+        try await dragRow(Item.element(.tvdb), to: .element(.tmdb), in: host) {
+            XCTAssertEqual(runtime.sections.disabled, [.tmdb])
+        }
+        XCTAssertEqual(runtime.sections, .init(enabled: [.tvmaze], disabled: [.tmdb, .tvdb]))
     }
 
     func testCredentialReplacementAndRemovalInvalidateOnlySupersededResultsAndBreakers() async throws {

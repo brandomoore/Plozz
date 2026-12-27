@@ -419,10 +419,16 @@ per profile. **Metadata Providers** controls household provider order, the
 optional Keychain-backed TMDB key and cache budgets. Library artwork remains
 the fallback when an online lookup fails. **App Navigation** lets each viewer,
 including Kids and Plex Home viewers, customize their own sidebar without
-changing library access or other profiles. Drag a shortcut by
-its handle to reorder it, or choose **Move Up** or **Move Down** from its
-context menu. Library rows show the server and user only when more than
-one account contributes libraries.
+changing library access or other profiles. Library rows show the server and
+user only when more than one account contributes libraries.
+
+Drag the handle beside a shortcut, Home row, custom row source, rating source,
+metadata provider or enabled trailer library to reorder it. Rows move aside
+as you drag. Press Escape to cancel. With the handle focused, use Option-Up
+or Option-Down. **Move Up** and **Move Down** are also available in the row's
+context menu and as VoiceOver actions. These commands stay within the current
+section. Use the switch or drag a metadata provider across **Disabled** to
+turn it off or back on.
 
 Libraries open in Browse unless a saved tab order selects another mode.
 Recommended uses the same library-scoped history, recommendations and recent
@@ -565,8 +571,8 @@ Recently Added, Next Up and provider recommendations. Edit a row to rename it
 or preview Posters, Landscape (with optional logo) or Featured using loaded
 items. Save applies the draft to this profile; clear the name and choose
 Default to restore the original presentation. Libraries uses landscape-width
-tiles by default, with the same 5:3 artwork shape as iPad. Drag the handle or use the arrows
-to move a row. **Undo hide** (Command-Z) restores the last hidden row to its
+tiles by default, with the same 5:3 artwork shape as iPad.
+**Undo hide** (Command-Z) restores the last hidden row to its
 previous position. **Shuffle rows** changes the displayed order each day without
 changing the saved arrangement. Pin a row to keep its slot. Continue Watching has its own
 artwork controls. Optional recommendations
@@ -587,7 +593,7 @@ Home refreshes list rows every 12 hours while visible. Where discovery is allowe
 grants playback. Combine multiple sources or rotate them daily.
 Reorder sources to change how their titles interleave. You can also sort the
 whole row or filter by media and watch status. Done in the picker returns to
-the draft; Save adds it to this profile. Use the pencil to edit, arrows to
+the draft; Save adds it to this profile. Use the pencil to edit, the handle to
 move, and the switch to hide or restore it without losing its configuration.
 Server sources stay tied to their original account and viewer.
 In a default-order row, **Load more** continues the available sources while
@@ -998,10 +1004,10 @@ account, credentials, server user and library.
 
 ## Testing
 
-`MacCustomRowEditorTests` sends mouse clicks to the mounted row arrows, shuffle
-switch, pin controls and source preview. It checks the rendered title after a
-preview and after saving and reopening. The drag model test covers ordering and
-editor identity, not a system drag-and-drop session.
+`MacCustomRowEditorTests` drags mounted Home rows and their sources, cancels a
+drag with Escape and checks saved order after a profile switch. It also checks
+the shuffle switch, pin controls and source preview. `MacSettingsPolishTests`
+exercises the native reorder handle and its VoiceOver actions.
 
 `MacTrackerTests` drives the MDBList review sheets with an in-memory tracker
 and a loopback Jellyfin server. It checks confirmation and readback in both

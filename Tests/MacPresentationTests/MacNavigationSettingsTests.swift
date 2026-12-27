@@ -117,11 +117,51 @@ final class MacNavigationSettingsTests: XCTestCase {
         XCTAssertTrue(MacNavigationPlan(library: library).move(Key.watchlistKey, to: Key.homeKey, session: session, library: library))
         let after = try await renderedPoint("Watchlist", in: host, capture: "SidebarOrder-After")
         XCTAssertGreaterThan(after.y, before.y)
-        let grip = try XCTUnwrap(navigationGrip(Key.watchlistKey, in: host))
+        let grip = try XCTUnwrap(reorderGrip(Key.watchlistKey, in: host))
         let frame = grip.convert(grip.bounds, to: nil)
         try await drag(window, from: CGPoint(x: frame.midX, y: frame.midY), by: before.y - after.y,
                        library: library, target: Key.searchKey)
         XCTAssertEqual(MacNavigationPlan(library: library).destinations, [.home, .search, .watchlist])
+    }
+
+    func testTrailerLibraryDragLeavesHiddenLibrariesAlone() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let session = try connectedSession(defaults: defaults)
+        let library = try XCTUnwrap(session.library)
+        defer { library.deactivate() }
+        library.libraries = ["Films", "Classics", "Family"].map { .init(id: $0, title: $0, kind: .movie) }
+        let keys = library.accountLibraries.map(\.key)
+        let model = library.viewer.playback
+        model.settings.cinemaPreviews.source = .plozz
+        model.settings.cinemaPreviews.libraries.apply(.init(enabled: [keys[0], keys[1]], disabled: [keys[2]]), available: keys)
+        let support = try XCTUnwrap(session.cinemaSupport)
+        let host = NSHostingView(rootView: Form {
+            MacCinemaSettings(model: model, support: support)
+        }.formStyle(.grouped).environment(\.locale, Locale(identifier: "en_US")))
+        host.sizingOptions = []
+        let window = offscreenWindow(size: .init(width: 540, height: 650))
+        window.contentView = host
+        window.orderBack(nil)
+        defer { window.close() }
+        try click(window, at: await renderedPoint("Plozz trailer libraries", in: host))
+        _ = try await renderedPoint("Family", in: host)
+        XCTAssertNil(reorderGrip(keys[2], in: host))
+        try await dragRow(keys[0], to: keys[1], in: host)
+        XCTAssertEqual(model.settings.cinemaPreviews.libraries.sections(available: keys),
+                       .init(enabled: [keys[1], keys[0]], disabled: [keys[2]]))
+        let films = try await renderedPoint("Films", in: host, capture: "Trailer-library-order")
+        try await choose("Move Up", inspect: { menu in
+            XCTAssertNil(menu.item(withTitle: "Move Down"))
+        }) {
+            window.sendEvent(try XCTUnwrap(NSEvent.mouseEvent(
+                with: .rightMouseDown, location: films, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                context: nil, eventNumber: 1, clickCount: 1, pressure: 1)))
+        }
+        XCTAssertEqual(model.settings.cinemaPreviews.libraries.sections(available: keys),
+                       .init(enabled: [keys[0], keys[1]], disabled: [keys[2]]))
     }
 
     func testUnavailableOnlySelectionUsesTemporaryFallbackAndNeverHidesLastDestination() throws {
@@ -534,10 +574,10 @@ final class MacNavigationSettingsTests: XCTestCase {
         window.ignoresMouseEvents = false
         window.alphaValue = 1
         window.makeKeyAndOrderFront(nil)
-        while navigationGrip(Key.searchKey, in: host) == nil, ContinuousClock.now < deadline {
+        while reorderGrip(Key.searchKey, in: host) == nil, ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(10))
         }
-        let grip = try XCTUnwrap(navigationGrip(Key.searchKey, in: host))
+        let grip = try XCTUnwrap(reorderGrip(Key.searchKey, in: host))
         let table = try XCTUnwrap(grip.enclosingScrollView?.documentView as? NSTableView)
         let row = table.convert(table.rect(ofRow: 1), to: nil)
         try await drag(window, from: CGPoint(x: row.midX, y: row.midY), by: row.height,
@@ -609,19 +649,41 @@ final class MacNavigationSettingsTests: XCTestCase {
         try await expectSidebar(rows: 4, selected: 3)
     }
 
-    private func navigationGrip(_ key: String, in view: NSView) -> MacNavigationGrip.Grip? {
-        if let grip = view as? MacNavigationGrip.Grip, grip.input?.key == key { return grip }
+    private func drag(_ window: NSWindow, from point: CGPoint, by distance: CGFloat,
+                      library: MacLibrary, target: String, table: NSTableView? = nil) async throws {
+        let initial = MacNavigationPlan(library: library).sections
+        try await dragRow(window, from: point, by: distance, target: target, table: table) {
+            XCTAssertEqual(MacNavigationPlan(library: library).sections, initial)
+        }
+    }
+}
+
+@MainActor
+extension XCTestCase {
+    func reorderGrip<Key: Hashable>(_ key: Key, in view: NSView) -> MacReorderGrip<Key>.Grip? {
+        if let grip = view as? MacReorderGrip<Key>.Grip, grip.input?.key == key { return grip }
         for child in view.subviews {
-            if let grip = navigationGrip(key, in: child) { return grip }
+            if let grip = reorderGrip(key, in: child) { return grip }
         }
         return nil
     }
 
-    private func drag(_ window: NSWindow, from point: CGPoint, by distance: CGFloat,
-                      library: MacLibrary, target: String, table: NSTableView? = nil) async throws {
+    func dragRow<Key: Hashable>(_ key: Key, to target: Key, in host: NSView,
+                                beforeRelease: () throws -> Void = {}) async throws {
+        let grip = try XCTUnwrap(reorderGrip(key, in: host))
+        let destination = try XCTUnwrap(reorderGrip(target, in: host))
+        let frame = grip.convert(grip.bounds, to: nil)
+        let distance = destination.convert(destination.bounds, to: nil).midY - frame.midY
+        try await dragRow(XCTUnwrap(grip.window), from: CGPoint(x: frame.midX, y: frame.midY),
+                          by: distance, target: target, beforeRelease: beforeRelease)
+    }
+
+    fileprivate func dragRow<Key: Hashable>(_ window: NSWindow, from point: CGPoint, by distance: CGFloat,
+                                           target: Key, table: NSTableView? = nil,
+                                           beforeRelease: () throws -> Void) async throws {
         let host = try XCTUnwrap(window.contentView)
         let hit = host.hitTest(try XCTUnwrap(host.superview).convert(point, from: nil))
-        let grip = try XCTUnwrap(hit as? MacNavigationGrip.Grip, "\(String(describing: hit))")
+        let grip = try XCTUnwrap(hit as? MacReorderGrip<Key>.Grip, "\(String(describing: hit))")
         let reorder = try XCTUnwrap(grip.input?.reorder)
         func send(_ type: NSEvent.EventType, _ fraction: CGFloat) throws {
             let event = try XCTUnwrap(NSEvent.mouseEvent(with: type,
@@ -633,9 +695,8 @@ final class MacNavigationSettingsTests: XCTestCase {
                                                        until: .distantPast, inMode: .default, dequeue: true))
             NSApp.sendEvent(queued)
         }
-        let initial = MacNavigationPlan(library: library).sections
         try send(.leftMouseDown, 0)
-        try send(.leftMouseDragged, 0.2)
+        try send(.leftMouseDragged, min(0.2, 8 / abs(distance)))
         let lift = try XCTUnwrap(reorder.lift)
         XCTAssertEqual(lift.source, lift.target)
         host.layoutSubtreeIfNeeded()
@@ -653,15 +714,18 @@ final class MacNavigationSettingsTests: XCTestCase {
                    y > 1, y < distance - 1 { displaced = true }
             } while !displaced && ContinuousClock.now < deadline
             XCTAssertTrue(displaced, "The selected row should slide into the gap before release")
-        } else if grip.input?.destination == nil {
+        } else if grip.input?.select == nil {
             let deadline = ContinuousClock.now + .seconds(1)
-            while (reorder.settingsFrames[target]?.midY ?? .infinity) >= lift.slots[lift.target].midY,
-                  ContinuousClock.now < deadline {
+            let initial = lift.slots[lift.target].midY
+            func displacement() -> CGFloat {
+                ((reorder.frames[target]?.midY ?? initial) - initial) * (distance < 0 ? -1 : 1)
+            }
+            while displacement() <= 0, ContinuousClock.now < deadline {
                 try await Task.sleep(for: .milliseconds(10))
             }
-            XCTAssertLessThan(try XCTUnwrap(reorder.settingsFrames[target]).midY, lift.slots[lift.target].midY)
+            XCTAssertGreaterThan(displacement(), 0, "The neighboring row should move before release")
         }
-        XCTAssertEqual(MacNavigationPlan(library: library).sections, initial)
+        try beforeRelease()
         try send(.leftMouseUp, 0.9)
         let deadline = ContinuousClock.now + .seconds(2)
         while reorder.lift != nil, ContinuousClock.now < deadline {
