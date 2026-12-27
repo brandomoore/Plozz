@@ -889,8 +889,8 @@ headers when updating the vendored sources, and update sources, public headers,
 binary checksums, and bundled notices together.
 
 Plozz pins the playback-corrected
-[AetherEngine fork](https://github.com/brandomoore/AetherEngine/tree/4c8ee85b338aa178487cea53055b8d61677eeb44)
-at commit `4c8ee85b338aa178487cea53055b8d61677eeb44`, integrating upstream
+[AetherEngine fork](https://github.com/brandomoore/AetherEngine/tree/b5f08f0bfad1d527f64bbdc09f1041b806e70aca)
+at commit `b5f08f0bfad1d527f64bbdc09f1041b806e70aca`, integrating upstream
 **7.84.0** (`da31ca6ab0286ae2363c6a53b728f7379e81bd76`) and the HDMI
 passthrough changes through `8d0c3245ad55eb5d09149d535dd8d7c0db0b496e`,
 plus the [TrueHD timing and audio-session fixes](https://github.com/superuser404notfound/AetherEngine/pull/1371)
@@ -947,6 +947,11 @@ spatial scaling requires tvOS 27.2; earlier systems retain their existing fallba
 The fork also backports the [software VOD read-ahead fix](https://github.com/superuser404notfound/AetherEngine/commit/f9db2e897a1e762af56034d5f15b5229f1e8bf50):
 when video packets are stored far ahead of audio in a file, the decoder can read
 on to reach the audio without repeatedly buffering. Live playback keeps its packet cap.
+Three fork changes shorten opening an on-demand file. Untagged 10-bit HEVC is checked
+for Dolby Vision from packets the first open already read, instead of opening the source
+again. A Matroska seek index at the end is fetched early even when chapters or fonts
+come first. An MP4 text track stored far from its picture is collected separately once
+playback has started, when it is small enough, so the main read does not travel to it.
 On iOS and tvOS, Plozz opts out of progressive segments except for eligible
 remote HEVC files. Native macOS retains the engine's progressive VOD default.
 Plozz keeps reading embedded fonts at open so the overlay and frame renderer
@@ -1639,7 +1644,7 @@ bridging is needed. Volume Boost and song identification do not process HDMI
 bursts. A receiver may take several seconds to lock after opening, seeking or
 resuming. A successful load does not establish what the receiver decoded.
 
-This is not a native compressed HDMI handoff. The [engine](https://github.com/brandomoore/AetherEngine/blob/4c8ee85b338aa178487cea53055b8d61677eeb44/Sources/AetherEngine/Audio/RemoteIOBurstOutput.swift)
+This is not a native compressed HDMI handoff. The [engine](https://github.com/brandomoore/AetherEngine/blob/b5f08f0bfad1d527f64bbdc09f1041b806e70aca/Sources/AetherEngine/Audio/RemoteIOBurstOutput.swift)
 sends IEC 61937 bursts as linear PCM through Remote IO. The sample-buffer
 renderer keeps time without playing the bursts. Stereo transport checks the
 HDMI clock and can use a short silent clip to restore it before sending audio.
