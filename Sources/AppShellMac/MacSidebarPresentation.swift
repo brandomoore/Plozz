@@ -6,7 +6,8 @@ import SwiftUI
 @MainActor
 @Observable
 final class MacSidebarPresentation {
-    static let inset: CGFloat = 8
+    static let inset: CGFloat = 3
+    private static let hoverWidth: CGFloat = 8
     static let defaultWidth: CGFloat = 205
     var width = defaultWidth
 
@@ -55,7 +56,7 @@ final class MacSidebarPresentation {
             dismissPeek()
             return
         }
-        let insideEdge = point.x <= Self.inset
+        let insideEdge = point.x <= Self.hoverWidth
         if columns == .detailOnly, insideEdge, !atEdge {
             isPeeking = true
         } else if point.x > width + Self.inset {
@@ -362,18 +363,13 @@ struct MacSidebarPeek<Sidebar: View>: ViewModifier {
     }
 
     @ViewBuilder private var surface: some View {
-        if #available(macOS 26, *) {
-            let shape = ConcentricRectangle(corners: .concentric(minimum: .fixed(8)), isUniform: true)
-            if opaque {
-                shape.fill(palette.opaqueGradientSurface.fill).overlay { shape.stroke(palette.cardBorder) }
-            } else {
-                Color.clear.glassEffect(.regular, in: shape)
-            }
-        } else if opaque {
-            RoundedRectangle(cornerRadius: 8).fill(palette.opaqueGradientSurface.fill)
-                .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(palette.cardBorder) }
+        let shape = RoundedRectangle(cornerRadius: 13, style: .circular)
+        if opaque {
+            shape.fill(palette.opaqueGradientSurface.fill).overlay { shape.strokeBorder(palette.cardBorder) }
+        } else if #available(macOS 26, *) {
+            Color.clear.glassEffect(.regular, in: shape)
         } else {
-            RoundedRectangle(cornerRadius: 8).fill(.regularMaterial)
+            shape.fill(.regularMaterial)
         }
     }
 

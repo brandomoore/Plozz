@@ -239,6 +239,10 @@ final class MacNavigationSettingsTests: XCTestCase {
         sidebar.toggle()
         sidebar.hover(inside)
         XCTAssertFalse(sidebar.isPeeking)
+        sidebar.hover(.active(.init(x: 7, y: 160)))
+        XCTAssertTrue(sidebar.isPeeking, "The hover target should extend past the narrow window gutter")
+        sidebar.hover(.active(.init(x: sidebar.width + 4, y: 160)))
+        XCTAssertFalse(sidebar.isPeeking)
         sidebar.hover(edge)
         sidebar.dismissPeek()
         sidebar.hover(.active(.init(x: 4, y: 200)))
@@ -469,7 +473,7 @@ final class MacNavigationSettingsTests: XCTestCase {
             }
             try await Task.sleep(for: .milliseconds(8))
         } while ContinuousClock.now < deadline
-        XCTAssertTrue(docking.contains { $0 > 1 && $0 < MacSidebarPresentation.inset - 1 }, "No docking motion: \(docking)")
+        XCTAssertTrue(docking.contains { $0 > 0.5 && $0 < MacSidebarPresentation.inset - 0.5 }, "No docking motion: \(docking)")
         XCTAssertTrue(docking.allSatisfy { $0 >= -1 }, "Sidebar slid offscreen: \(docking)")
         XCTAssertTrue(shrinking.contains { $0 > narrow + 5 && $0 < wide - 5 }, "Page snapped shut: \(shrinking)")
         try await waitForLayout { sidebar.columns == .all && !sidebar.isPinning && !split.isSubviewCollapsed(column) }

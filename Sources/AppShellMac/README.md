@@ -660,7 +660,8 @@ Close, minimize and fullscreen stay in the top-left corner and show their
 colors on hover. Use **Toggle Sidebar** beside them or Control-Command-S
 to hide or pin the sidebar.
 When hidden, move the pointer to the left edge of the window to reveal
-the sidebar over the current page at its last pinned width. Move away to
+the sidebar over the current page at its last pinned width. The rounded
+panel sits 3 points from the window edges. Move away to
 dismiss it without resizing the page, or pin it in place. The panel stays
 visible as the page moves aside, unless Reduce Motion skips the transition.
 The native Search field stays centered as the sidebar opens and closes.
