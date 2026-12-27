@@ -270,6 +270,7 @@ struct BaseItemDto: Decodable {
     let Genres: [String]?
     /// Number of children (e.g. albums for an artist, tracks for an album).
     let ChildCount: Int?
+    let RecursiveItemCount: Int?
     /// Online trailer links the server resolved from its own metadata provider
     /// (e.g. YouTube watch URLs). Present only when `RemoteTrailers` is requested
     /// in `Fields`. These let Plozz surface official trailers with no client-side

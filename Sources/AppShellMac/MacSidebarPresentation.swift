@@ -198,7 +198,7 @@ struct MacSidebarWindowButton: NSViewRepresentable {
 }
 
 // Reserve titlebar space without covering the sidebar's own window buttons.
-private struct MacSidebarToolbarInset: NSViewRepresentable {
+struct MacSidebarToolbarInset: NSViewRepresentable {
     let width: CGFloat
     let search: MacSearchField?
     let fieldWidth: CGFloat
@@ -206,6 +206,7 @@ private struct MacSidebarToolbarInset: NSViewRepresentable {
     final class SpacerView: NSView {
         var field: NSHostingView<MacSearchField>?
         var fieldWidth: CGFloat = 0
+        private var forwardingHit = false
 
         override func layout() {
             super.layout()
@@ -218,10 +219,13 @@ private struct MacSidebarToolbarInset: NSViewRepresentable {
         }
 
         override func hitTest(_ point: NSPoint) -> NSView? {
-            if let hit = super.hitTest(point), hit !== self { return hit }
-            guard let content = window?.contentView, let parent = superview,
-                  frame.contains(point) else { return nil }
-            // Returning nil leaves the titlebar container intercepting the click.
+            guard !forwardingHit, let hit = super.hitTest(point) else { return nil }
+            guard hit === self else { return hit }
+            guard let content = window?.contentView, let parent = superview else { return nil }
+            // AppKit can visit this accessory again while looking for the
+            // sidebar controls underneath it. Pass through on that second visit.
+            forwardingHit = true
+            defer { forwardingHit = false }
             return content.hitTest(parent.convert(point, to: content.superview))
         }
     }

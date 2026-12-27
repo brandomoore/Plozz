@@ -346,12 +346,16 @@ records on both platforms; error dialogs, playback routing and timeouts are unch
 
 ## Version inventory
 
-- **Explicit version inventory** — Version is offered only with at least two
+- **Version inventory** — Version is offered only with at least two
   known choices on both platforms. A provider's ability to discover more files
-  is not itself another choice. Lazy file discovery still runs only after an
-  available version action is opened or Play requests its own inventory.
-  Home, detail dwell, returning to a page and passive
-  episode badge enrichment use presentation metadata, never playback inventory.
+  is not itself another choice. Home rows, rotating heroes and passive episode
+  badge enrichment use presentation metadata, never playback inventory.
+  After 750 ms on an active detail page, Jellyfin may start one read for the
+  unambiguous movie or resolved episode behind Play. It skips indexed single
+  files, records without a catalog revision and busy servers. Leaving the page,
+  changing targets or losing authorization cancels the reader. An admitted
+  server request retains its slot until completion, so Play can still join it.
+  Preparation alone never publishes choices, errors or a no-stream state.
   Publication is fenced by the current source and the picker task's cancellation;
   later sparse metadata cannot erase authoritative file choices. Same-account
   alternate files use the same sequential discovery as the Play gate.

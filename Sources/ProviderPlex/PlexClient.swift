@@ -544,6 +544,23 @@ public struct PlexClient: Sendable {
         }
     }
 
+    func specialSeasons(start: Int, limit: Int) async throws -> ([SeriesSpecialsIndex.Season], Int) {
+        let endpoint = Endpoint(
+            path: "/library/all",
+            queryItems: containerQuery(start: start, size: limit) + [
+                .init(name: "type", value: "3"), .init(name: "season.index", value: "0")
+            ], headers: headers, allowsRequestCoalescing: true
+        )
+        let page = try await decode(PlexMediaContainerResponse.self, endpoint).MediaContainer
+        guard let total = page.totalSize, page.offset == nil || page.offset == start else { throw AppError.invalidResponse }
+        return (try (page.Metadata ?? []).map { season in
+            guard season.type == "season", season.index == 0,
+                  let id = season.ratingKey, PlexMetadata.isLibraryKey(id),
+                  let parent = season.parentRatingKey, PlexMetadata.isLibraryKey(parent) else { throw AppError.invalidResponse }
+            return .init(id: id, seriesID: parent)
+        }, total)
+    }
+
     /// Fetches exact metadata records in bounded batches chosen by the caller.
     /// Plex accepts comma-separated rating keys on the metadata route.
     func metadata(ratingKeys: [String]) async throws -> [PlexMetadata] {

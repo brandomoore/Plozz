@@ -8,6 +8,7 @@ extension AppState {
     var detailPlaybackPreparation: DetailPlaybackPreparationEnvironment {
         DetailPlaybackPreparationEnvironment(
             allowsMultipleVersions: profileSettings.playbackModel.settings.versionSelectionMode == .automatic,
+            inventoryProfileID: { [weak self] in self?.profilesModel.activeProfileID },
             scope: { [weak self] accountID in
                 guard let self, self.isActiveProfileAuthorized,
                       let account = self.accountsProviders.resolvedActiveAccounts.first(where: {

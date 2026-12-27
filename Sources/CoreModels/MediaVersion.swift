@@ -56,6 +56,9 @@ public struct MediaVersion: Codable, Hashable, Identifiable, Sendable {
     public var height: Int?
     /// Overall declared bitrate in bits/sec, when known.
     public var bitrate: Int?
+    /// A sparse inventory entry's headline rate is display evidence, not a
+    /// quality advantage over a measured stream at the same resolution.
+    package var hasProvisionalBitrate: Bool?
     /// File size in bytes, when known (drives the human-readable size in the label).
     public var sizeBytes: Int64?
     /// Runtime of this specific file in seconds, when known.

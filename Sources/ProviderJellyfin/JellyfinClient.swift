@@ -40,6 +40,10 @@ public struct JellyfinClient: Sendable {
     // Emby omits release metadata unless explicitly requested, unlike Jellyfin.
     private static let homeRowSortFields = "SortName,DateCreated,ProductionYear,PremiereDate"
 
+    private var seriesCountField: String {
+        providerKind == .jellyfin && SeriesSpecialsIndex.shouldLoad ? ",RecursiveItemCount" : ""
+    }
+
     public init(
         baseURL: URL,
         deviceProfile: JellyfinDeviceProfile,
@@ -651,7 +655,7 @@ public struct JellyfinClient: Sendable {
                 URLQueryItem(name: "SortOrder", value: "Descending"),
                 URLQueryItem(name: "Limit", value: String(limit)),
                 URLQueryItem(name: "EnableTotalRecordCount", value: "false"),
-                URLQueryItem(name: "Fields", value: includeCredits ? "Overview,OriginalTitle,ProviderIds,People" : "Overview,OriginalTitle,ProviderIds")
+                URLQueryItem(name: "Fields", value: "Overview,OriginalTitle,ProviderIds" + seriesCountField + (includeCredits ? ",People" : ""))
             ] + (parentID.map { [URLQueryItem(name: "ParentId", value: $0)] } ?? []),
             headers: authHeaders
         )
@@ -675,7 +679,7 @@ public struct JellyfinClient: Sendable {
                 URLQueryItem(name: "SortBy", value: "PremiereDate,SortName"),
                 URLQueryItem(name: "SortOrder", value: "Descending"),
                 URLQueryItem(name: "Limit", value: String(limit)),
-                URLQueryItem(name: "Fields", value: "Overview,OriginalTitle,ProviderIds")
+                URLQueryItem(name: "Fields", value: "Overview,OriginalTitle,ProviderIds" + seriesCountField)
             ],
             headers: authHeaders
         )
@@ -725,7 +729,7 @@ public struct JellyfinClient: Sendable {
     ) async throws -> [BaseItemDto] {
         var queryItems = [
             URLQueryItem(name: "Limit", value: String(limit)),
-            URLQueryItem(name: "Fields", value: "Overview,OriginalTitle,ProviderIds,\(Self.homeRowSortFields)")
+            URLQueryItem(name: "Fields", value: "Overview,OriginalTitle,ProviderIds,\(Self.homeRowSortFields)" + seriesCountField)
         ]
         if let parentID {
             queryItems.append(URLQueryItem(name: "ParentId", value: parentID))
@@ -773,9 +777,38 @@ public struct JellyfinClient: Sendable {
         }
     }
 
+    func specialSeasons(userID: String, start: Int, limit: Int) async throws -> ([SeriesSpecialsIndex.Season], Int) {
+        // The legacy /Users/{id}/Items route doesn't bind IndexNumber on Jellyfin.
+        let endpoint = Endpoint(path: "/Items", queryItems: [
+            .init(name: "UserId", value: userID), .init(name: "Recursive", value: "true"),
+            .init(name: "IncludeItemTypes", value: "Season"), .init(name: "IndexNumber", value: "0"),
+            .init(name: "Fields", value: "ParentId"), .init(name: "EnableImages", value: "false"),
+            .init(name: "EnableUserData", value: "false"), .init(name: "EnableTotalRecordCount", value: "true"),
+            .init(name: "StartIndex", value: String(start)), .init(name: "Limit", value: String(limit))
+        ], headers: authHeaders, allowsRequestCoalescing: true)
+        let response = try await http.decode(ItemsResponse.self, from: endpoint, baseURL: baseURL)
+        guard let total = response.TotalRecordCount else { throw AppError.invalidResponse }
+        return (try response.Items.map { season in
+            guard season.Type == "Season", season.IndexNumber == 0,
+                  let parent = season.SeriesId ?? season.ParentId else { throw AppError.invalidResponse }
+            return .init(id: season.Id, seriesID: parent)
+        }, total)
+    }
+
+    func specialSeasonCounts(userID: String, ids: [String]) async throws -> [(SeriesSpecialsIndex.Season, SeriesEpisodeCounts)] {
+        let seasons = try await projectedItems(userID: userID, ids: ids,
+            fields: "ParentId,SeasonUserData,RecursiveItemCount,ChildCount", imageLimit: 0, transport: http)
+        return seasons.compactMap { season in
+            guard season.Type == "Season", season.IndexNumber == 0, let parent = season.SeriesId ?? season.ParentId,
+                  let counts = SeriesEpisodeCounts(total: season.RecursiveItemCount ?? season.ChildCount,
+                                                   remaining: season.UserData?.UnplayedItemCount) else { return nil }
+            return (.init(id: season.Id, seriesID: parent), counts)
+        }
+    }
+
     func libraryItems(userID: String, ids: [String]) async throws -> [BaseItemDto] {
         try await projectedItems(userID: userID, ids: ids,
-                                 fields: "Overview,OriginalTitle,ProviderIds,PrimaryImageAspectRatio,Genres,ParentId,\(Self.homeRowSortFields)",
+                                 fields: "Overview,OriginalTitle,ProviderIds,PrimaryImageAspectRatio,Genres,ParentId,\(Self.homeRowSortFields)" + seriesCountField,
                                  imageLimit: 1, transport: http)
     }
 
@@ -792,7 +825,7 @@ public struct JellyfinClient: Sendable {
     func presentationItem(userID: String, id: String, forPlayback: Bool = false) async throws -> BaseItemDto {
         if providerKind == .emby { return try await item(userID: userID, id: id) }
         let fields = "\(Self.presentationFields),Path,MediaSourceCount"
-        return try await projectedItem(userID: userID, id: id, fields: forPlayback ? fields + ",Chapters,Trickplay" : fields)
+        return try await projectedItem(userID: userID, id: id, fields: fields + (forPlayback ? ",Chapters,Trickplay" : seriesCountField))
     }
 
     func primaryFileStreams(userID: String, item: BaseItemDto) async throws -> [MediaStreamDto] {
@@ -931,7 +964,7 @@ public struct JellyfinClient: Sendable {
                     name: "SortBy",
                     value: "ParentIndexNumber,IndexNumber,SortName"
                 ),
-                URLQueryItem(name: "Fields", value: childFields)
+                URLQueryItem(name: "Fields", value: childFields + seriesCountField)
             ],
             headers: authHeaders
         )
@@ -983,7 +1016,7 @@ public struct JellyfinClient: Sendable {
                 URLQueryItem(name: "Limit", value: String(page.limit)),
                 URLQueryItem(name: "EnableTotalRecordCount", value: "true"),
                 URLQueryItem(name: "EnableUserData", value: "true"),
-                URLQueryItem(name: "Fields", value: "\(childFields),ProviderIds,UserData,\(Self.homeRowSortFields)")
+                URLQueryItem(name: "Fields", value: "\(childFields),ProviderIds,UserData,\(Self.homeRowSortFields)" + seriesCountField)
             ],
             headers: authHeaders
         )
@@ -1090,7 +1123,8 @@ public struct JellyfinClient: Sendable {
             // Minimal fields keep the first-page payload small for a fast grid;
             // ProviderIds is included so the aggregated cross-server library
             // browse can collapse a title that lives on multiple servers.
-            URLQueryItem(name: "Fields", value: "\(fields),\(Self.homeRowSortFields)"),
+            URLQueryItem(name: "Fields", value: "\(fields),\(Self.homeRowSortFields)" +
+                (includeItemTypes.isEmpty || includeItemTypes.contains("Series") ? seriesCountField : "")),
             includeImages ? URLQueryItem(name: "ImageTypeLimit", value: "1")
                 : URLQueryItem(name: "EnableImages", value: "false"),
             URLQueryItem(name: "EnableTotalRecordCount", value: "true")
@@ -1432,7 +1466,7 @@ public struct JellyfinClient: Sendable {
             URLQueryItem(name: "Recursive", value: "true"),
             URLQueryItem(name: "IncludeItemTypes", value: includeItemTypes.joined(separator: ",")),
             URLQueryItem(name: "Limit", value: String(limit)),
-            URLQueryItem(name: "Fields", value: "Overview,OriginalTitle,ProviderIds"),
+            URLQueryItem(name: "Fields", value: "Overview,OriginalTitle,ProviderIds" + seriesCountField),
             URLQueryItem(name: "EnableTotalRecordCount", value: "false"),
             URLQueryItem(name: "ImageTypeLimit", value: "1")
         ]
@@ -1463,8 +1497,10 @@ public struct JellyfinClient: Sendable {
 
     var canRequestHEVC: Bool { capabilityProfile.canRequestHEVC }
 
-    /// Explicit source discovery can trigger server-side probing. Its PlaySessionId is not an encoding lease.
-    func playbackSourceInventory(userID: String, itemID: String) async throws -> PlaybackInfoResponse {
+    /// Source discovery can trigger server-side probing. Its PlaySessionId is not an encoding lease.
+    func playbackSourceInventory(
+        userID: String, itemID: String, revision: String? = nil, onlyIfIdle: Bool = false
+    ) async throws -> PlaybackInfoResponse {
         var endpoint = Endpoint(
             method: providerKind == .emby ? .post : .get,
             path: "/Items/\(itemID)/PlaybackInfo",
@@ -1480,8 +1516,8 @@ public struct JellyfinClient: Sendable {
         let result = try await HTTPResponseDiagnostics.$route.withValue(.playbackInventory) {
             try await playbackRequests.inventory(
                 server: playbackServerKey,
-                key: .init(scope: inventoryScope, userID: userID, itemID: itemID),
-                retryRateLimit: request.method == .get
+                key: .init(scope: inventoryScope, userID: userID, itemID: itemID, revision: revision),
+                retryRateLimit: request.method == .get, onlyIfIdle: onlyIfIdle
             ) {
                 try await interactiveHTTP.decode(PlaybackInfoResponse.self, from: request, baseURL: baseURL)
             }
@@ -1889,7 +1925,7 @@ public struct JellyfinClient: Sendable {
                     URLQueryItem(name: "IncludeItemTypes", value: "Movie,Series"),
                     URLQueryItem(name: "StartIndex", value: String(startIndex)),
                     URLQueryItem(name: "Limit", value: String(limit)),
-                    URLQueryItem(name: "Fields", value: "PrimaryImageAspectRatio,ProviderIds"),
+                    URLQueryItem(name: "Fields", value: "PrimaryImageAspectRatio,ProviderIds" + seriesCountField),
                     URLQueryItem(name: "ImageTypeLimit", value: "1"),
                     URLQueryItem(name: "EnableTotalRecordCount", value: "true")
                 ],

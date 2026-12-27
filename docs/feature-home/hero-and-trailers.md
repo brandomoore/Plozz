@@ -143,13 +143,22 @@ for a covered page, another item's theme, or a settings preview.
   New profiles enable Continue Watching, Recently Added, Random from Library,
   and Watchlist; Collections is opt-in. They include Discovery in the carousel
   only while Seerr is configured.
-  On Apple TV, a cold hero waits for the Home feeds its sources use, not every
-  shelf. If Continue Watching is first, its merged live feed can supply one
-  slide without waiting for other selected shelves or for Random, Discovery,
-  or Collections to respond. The usual artwork, watch-state and metadata checks
-  still run before it appears. This opening slide is not saved to disk.
-  The full lineup keeps it in place if its resume feed is unchanged. A slow
-  higher-priority source is not replaced by a lower-priority title.
+  On Apple TV, iPhone and iPad, a cold hero can show one live slide from
+  Continue Watching, Recently Added or Watchlist while later sources load.
+  For example, a new viewer with no history can see a recent movie before
+  Random responds. A higher-priority feed must answer empty before Home skips
+  it. A cached row is not a live answer. The opener follows the usual watch
+  rules and is not saved as a lineup. Apple TV checks the first candidate's
+  artwork before looking ahead; mobile can use direct artwork immediately.
+  The full curation replaces the opener if its source or eligibility changes.
+
+  During appearance setup, after the viewer and libraries are confirmed,
+  Home can sample leading Continue Watching and Recently Added feeds and
+  warm one preview image. Setup previews and hero-only metadata reads skip
+  optional Season 0 badge lookups. This does not start Discovery, a tracker refresh,
+  or a watchlist import. Changing the viewer, credentials or library selection
+  invalidates the work. The authorized Home model starts loading during
+  profile entry and still checks live history before offering a resume target.
   Explicitly toggling Discovery saves that profile's choice, independent of later
   connections or disconnections. Other Hero edits retain the automatic default,
   and temporary Seerr reachability failures do not change it. Existing saved

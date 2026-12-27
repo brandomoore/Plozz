@@ -216,6 +216,29 @@ final class MacNavigationSettingsTests: XCTestCase {
         XCTAssertEqual(sidebar.columns, .all)
     }
 
+    func testToolbarInsetPassesThroughReentrantHitsWithoutCoveringControls() throws {
+        let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 500, height: 200),
+                              styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        let content = try XCTUnwrap(window.contentView)
+        let button = NSButton(frame: .init(x: 30, y: 110, width: 40, height: 30))
+        content.addSubview(button)
+        // Recreate the titlebar configuration where hitting content walks
+        // through the overlapping accessory again before reaching the button.
+        let spacer = MacSidebarToolbarInset.SpacerView(frame: .init(x: 20, y: 100, width: 300, height: 52))
+        content.addSubview(spacer)
+        let search = NSSearchField(frame: .init(x: 100, y: 10, width: 180, height: 30))
+        spacer.addSubview(search)
+
+        let point = NSPoint(x: button.frame.midX, y: button.frame.midY)
+        XCTAssertTrue(spacer.hitTest(point) === button)
+        let fieldHit = try XCTUnwrap(spacer.hitTest(.init(x: 180, y: 125)))
+        XCTAssertTrue(fieldHit === search || fieldHit.isDescendant(of: search))
+        XCTAssertNil(spacer.hitTest(.init(x: 350, y: 125)))
+        XCTAssertTrue(spacer.hitTest(point) === button)
+    }
+
     func testSidebarHeaderUsesNativeWindowActionsAndRevealsColor() throws {
         let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 248, height: 52),
                               styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)

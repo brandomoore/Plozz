@@ -4,6 +4,8 @@ import Foundation
 public final class HomeRecommendationScope: Sendable {
     @TaskLocal public static var current: HomeRecommendationScope?
     @TaskLocal public static var refreshRequested = false
+    /// Artwork and hero metadata reads don't render episode-count badges.
+    @TaskLocal package static var isPreparingHero = false
     public let id = UUID()
     package let mdbListHome: MDBListHomeContext?
     package let pendingMDBListHome: (@MainActor @Sendable () async throws -> MDBListHomeContext?)?

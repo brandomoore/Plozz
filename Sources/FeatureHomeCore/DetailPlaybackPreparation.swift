@@ -139,18 +139,21 @@ public struct DetailPlaybackPreparationEnvironment {
     public let scope: @MainActor (String) -> DetailPlaybackPreparationScope?
     /// Provider-owned decoding of an already-known physical file ID, never a title default.
     private let exactFileRelativePath: @MainActor (MediaItem) -> String?
-    private let provider: @MainActor (String) -> (any MediaProvider)?
+    let provider: @MainActor (String) -> (any MediaProvider)?
+    let inventoryProfileID: @MainActor () -> String?
     private let reserve: @MainActor (NetworkFileLocator, Double) async throws -> DetailPlaybackPreparationReservation
     var ownership: DetailPlaybackPreparationOwnership?
 
     public init(
         allowsMultipleVersions: Bool = false,
+        inventoryProfileID: @escaping @MainActor () -> String? = { nil },
         scope: @escaping @MainActor (String) -> DetailPlaybackPreparationScope?,
         exactFileRelativePath: @escaping @MainActor (MediaItem) -> String? = { _ in nil },
         provider: @escaping @MainActor (String) -> (any MediaProvider)?,
         reserve: @escaping @MainActor (NetworkFileLocator, Double) async throws -> DetailPlaybackPreparationReservation
     ) {
         self.allowsMultipleVersions = allowsMultipleVersions
+        self.inventoryProfileID = inventoryProfileID
         self.scope = scope
         self.exactFileRelativePath = exactFileRelativePath
         self.provider = provider

@@ -1,4 +1,5 @@
 import Foundation
+import CoreNetworking
 
 struct SiloLibrary: Decodable, Sendable {
     let id: String
@@ -140,6 +141,12 @@ struct SiloWatchRollup: Decodable, Sendable {
     let unplayed_count: Int?
     let position_seconds: Double?
     let duration_seconds: Double?
+
+    var episodeCounts: SeriesEpisodeCounts? {
+        guard let watched_count, watched_count >= 0, let unplayed_count, unplayed_count >= 0,
+              watched_count <= Int.max - unplayed_count else { return nil }
+        return SeriesEpisodeCounts(total: watched_count + unplayed_count, remaining: unplayed_count)
+    }
 }
 
 struct SiloFileVersion: Decodable, Sendable {

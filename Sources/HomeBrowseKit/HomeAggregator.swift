@@ -314,6 +314,23 @@ public struct HomeAggregator: Sendable {
         var completed: Set<HomeRowKind> = []
         var failures: [HomeRowKind: AppError] = [:]
         var continueWatchingDiagnostic: LibraryLoadDiagnostic?
+
+        func isReady(_ row: HomeRowKind, progressive: Bool) -> Bool {
+            guard completed.contains(row) else { return false }
+            if row == .watchlist || completed.contains(.libraries) { return true }
+            // Progressive feeds also use inventory failures to revoke source access.
+            // Ordinary rows need inventory only to exclude music by library ID.
+            guard !progressive else { return false }
+            switch row {
+            case .continueWatching:
+                return !continueWatching.contains { $0.libraryID != nil }
+            case .recentlyAdded:
+                return !latest.contains { $0.libraryID != nil }
+                    && recentlyAddedCandidates?.contains { $0.libraryID != nil } != true
+            case .watchlist, .libraries:
+                return true
+            }
+        }
     }
 
     /// Bounded account-level fan-out for Home aggregation so launch-time network
@@ -744,13 +761,11 @@ public struct HomeAggregator: Sendable {
                     let merging = PerformanceDiagnostics.shared.begin(
                         .homeMerge, metrics: .init(accounts: accounts.count)
                     )
-                    let librariesComplete = perAccount.allSatisfy { $0.completed.contains(.libraries) }
                     content.libraries = perAccount.flatMap(\.libraries).filter { !$0.library.isMusic }
                     let previousSnapshotCount = snapshots.count
                     if !progressive { sourceHistory = nil }
                     for row in HomeRowKind.allCases where rows.contains(row) && !publishedRows.contains(row) {
-                        let ready = perAccount.allSatisfy { $0.completed.contains(row) }
-                            && (row == .watchlist || librariesComplete)
+                        let ready = perAccount.allSatisfy { $0.isReady(row, progressive: progressive) }
                         guard ready || (progressive && changedRows.contains(row)) else { continue }
                         if ready { publishedRows.insert(row) }
                         failures[row] = perAccount.compactMap { $0.failures[row] }.first

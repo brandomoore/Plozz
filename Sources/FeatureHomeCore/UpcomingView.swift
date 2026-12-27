@@ -33,6 +33,9 @@
             let boundary = model.nextEpisodeBoundary(for: visibility)
             let listDeadline = model.nextMDBListRefresh
             Color.clear.frame(width: 0, height: 0)
+                .task(id: visibility.rowCustomization?.resolvedDefaults) {
+                    await model.refreshServerLayoutIfNeeded(for: visibility)
+                }
                 .task(id: boundary) {
                     guard let boundary else { return }
                     do {

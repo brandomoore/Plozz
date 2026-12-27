@@ -8,6 +8,30 @@ import XCTest
 
 @MainActor
 final class PreparationHTTPDiagnosticsTests: XCTestCase {
+    func testPlayJoinsStartedInventoryAfterDetailDisappears() async throws {
+        var inventory = LoopbackHTTPServer.Response.json(#"{"MediaSources":[{"Id":"a"},{"Id":"b"}]}"#)
+        inventory.delay = .milliseconds(500)
+        let (provider, server) = try await fixture(.jellyfin, inventory: inventory)
+        let preparer = try XCTUnwrap(provider as? any PlaybackInventoryPreparing)
+        let preparation = Task {
+            try await preparer.preparePlaybackInventory(id: "private-item", kind: .movie)
+        }
+        defer { preparation.cancel() }
+        let deadline = ContinuousClock.now + .seconds(3)
+        while !(await server.requests.contains { $0.target.contains("/PlaybackInfo") }), ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let started = await server.requests.contains { $0.target.contains("/PlaybackInfo") }
+        XCTAssertTrue(started)
+        preparation.cancel()
+        do { try await preparation.value; XCTFail("The detail reader must cancel.") }
+        catch is CancellationError {}
+        let result = try await provider.playbackItem(id: "private-item")
+        XCTAssertEqual(result.versions.map(\.id), ["a", "b"])
+        let requests = await server.requests.filter { $0.target.contains("/PlaybackInfo") }
+        XCTAssertEqual(requests.map(\.method), ["GET"])
+    }
+
     func testRealInventoryHTTPFailureCapturesTimingAndStatusWithoutChangingRequests() async throws {
         for kind in [ProviderKind.jellyfin, .emby] {
             let (provider, server) = try await fixture(kind, inventory: .init(
@@ -29,8 +53,8 @@ final class PreparationHTTPDiagnosticsTests: XCTestCase {
             for field in [
                 "provider=\(kind.rawValue)", "request_0.route=itemDetail", "request_0.http_status=200",
                 "request_1.route=playbackInventory", "request_1.http_status=503",
-                "request_1.format=html", "request_1.request_timeout_ms=10000",
-                "request_1.resource_timeout_ms=12000"
+                "request_1.format=html", "request_1.request_timeout_ms=\(kind == .jellyfin ? 60000 : 10000)",
+                "request_1.resource_timeout_ms=\(kind == .jellyfin ? 60000 : 12000)"
             ] { XCTAssertTrue(text.contains(field), text) }
             let durationField = try XCTUnwrap(text.split(separator: " ").first { $0.hasPrefix("request_1.elapsed_ms=") })
             let milliseconds = try XCTUnwrap(Int(durationField.split(separator: "=").last ?? ""))
@@ -118,7 +142,7 @@ final class PreparationHTTPDiagnosticsTests: XCTestCase {
     ) async throws -> (any MediaProvider, LoopbackHTTPServer) {
         // Separate fixtures must not inherit the shared coordinator's per-server backoff.
         let serverID = UUID().uuidString
-        let item = #"{"Id":"private-item","Name":"private-title","Type":"Movie"}"#
+        let item = #"{"Id":"private-item","Name":"private-title","Type":"Movie","Etag":"v1"}"#
         let server = try LoopbackHTTPServer { request in
             let components = URLComponents(string: request.target)
             switch components?.path {

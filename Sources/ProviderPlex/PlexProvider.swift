@@ -18,6 +18,7 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryCatalogCandida
     public let credentialRevision: CredentialRevision
     package let homeInventoryProviderID = UUID()
     let client: PlexClient
+    private let specials = SeriesSpecialsIndex()
     let liveTVLeases = PlexLiveTVLeaseStore()
     let playbackFailureDiagnostics: PlaybackFailureDiagnostics
     let libraryGenreCache = PlexLibraryGenreCache()
@@ -488,7 +489,7 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryCatalogCandida
     }
 
     public func latest(limit: Int) async throws -> [MediaItem] {
-        try await client.recentlyAdded(limit: limit).map(map(metadata:))
+        try await mapCards(client.recentlyAdded(limit: limit))
     }
 
     /// Titles in this library on which a person worked.
@@ -564,9 +565,9 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryCatalogCandida
 
     public func items(withPerson personID: String, limit: Int) async throws -> [MediaItem] {
         guard let (field, tagID) = Self.personFilter(for: personID) else { return [] }
-        return try await client.itemsWithPersonTag(
+        return try await mapCards(client.itemsWithPersonTag(
             field: field, id: tagID, limit: limit
-        ).map(map(metadata:))
+        ))
     }
 
     private static func personFilter(for personID: String) -> (String, String)? {
@@ -591,6 +592,7 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryCatalogCandida
     public func libraryHubs(libraryID: String, kind: MediaItemKind, limit: Int) async throws -> [LibrarySection] {
         guard Self.collectionSectionID(libraryID) == nil else { return [] }
         let hubs = try await client.sectionHubs(sectionID: libraryID, count: limit)
+        let counts = try await specialCounts(for: hubs.flatMap { $0.Metadata ?? [] })
         return hubs.compactMap { hub in
             guard !Self.isBaseDuplicateHub(identifier: hub.hubIdentifier, context: hub.context, title: hub.title) else { return nil }
             // Drop Plex's auto-generated person hubs ("Top Movies with <actor>",
@@ -598,7 +600,7 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryCatalogCandida
             // these — they only live in the per-section "full menu" — and they read
             // as noise (an actor/director the user has never heard of).
             guard !Self.isPersonHub(identifier: hub.hubIdentifier, context: hub.context, title: hub.title) else { return nil }
-            let items = (hub.Metadata ?? []).map { map(metadata: $0, libraryID: libraryID) }
+            let items = (hub.Metadata ?? []).map { map(metadata: $0, libraryID: libraryID, specials: counts) }
             // Require enough items to justify a whole row — a near-empty shelf reads
             // as broken.
             guard items.count >= Self.minimumHubItems else { return nil }
@@ -626,6 +628,7 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryCatalogCandida
         let promoted = try await client.promotedHubs(sectionID: libraryID, count: limit)
         let optional = includeUnpromoted
             ? try await client.sectionHubs(sectionID: libraryID, count: limit) : []
+        let counts = try await specialCounts(for: (promoted + optional).flatMap { $0.Metadata ?? [] })
         var seen = Set<String>()
         var slots: [String: Int] = [:]
         return (promoted.map { ($0, true) } + optional.map { ($0, false) }).compactMap { hub, isDefault in
@@ -647,7 +650,7 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryCatalogCandida
             }
             let items = (hub.Metadata ?? []).filter {
                 $0.librarySectionID.map(String.init).map { $0 == libraryID } ?? true
-            }.map { map(metadata: $0, libraryID: libraryID) }
+            }.map { map(metadata: $0, libraryID: libraryID, specials: counts) }
             guard !items.isEmpty else { return nil }
             return LibrarySection(
                 id: id, title: title, items: Array(items.prefix(max(1, limit))),
@@ -716,7 +719,7 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryCatalogCandida
                 throw AppError.invalidResponse
             }
         }
-        return await stampExtras(metadata.map { map(metadata: $0) })
+        return try await stampExtras(mapCards(metadata))
     }
 
     public func libraryCandidates(for items: [MediaItem], kind: MediaItemKind, excludingLibraries: [String]) async throws -> [MediaItem] {
@@ -755,7 +758,9 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryCatalogCandida
             return item
         }
         do {
-            return await stampExtra(map(metadata: try await client.metadata(ratingKey: id)))
+            let record = try await client.metadata(ratingKey: id)
+            let counts = try await specialCounts(for: [record])
+            return await stampExtra(map(metadata: record, libraryID: nil, specials: counts))
         } catch let error as AppError where error == .notFound {
             // A numeric-looking id the server no longer has *might* actually be a
             // global Discover id (defensive) — retry against Discover if derivable,
@@ -855,7 +860,7 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryCatalogCandida
     }
 
     public func children(of itemID: String) async throws -> [MediaItem] {
-        try await client.children(ratingKey: itemID).map(map(metadata:))
+        try await mapCards(client.children(ratingKey: itemID))
     }
 
     public func collectionMembers(of collectionID: String, page: PageRequest) async throws -> MediaPage {
@@ -866,7 +871,7 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryCatalogCandida
         )
         try Self.validateCollectionPage(container, startIndex: page.startIndex)
         let members = container.Metadata ?? []
-        var items = members.map(map(metadata:))
+        var items = try await mapCards(members)
         let incompleteIDs = Array(Set(members.compactMap { member -> String? in
             guard trackerWatchHistory?.enabled != true else { return nil }
             let kind = Self.kind(forItemType: member.type)
@@ -881,17 +886,20 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryCatalogCandida
             try Task.checkCancellation()
             let ids = Array(incompleteIDs[start..<min(start + 50, incompleteIDs.count)])
             let metadata = try await client.metadata(ratingKeys: ids)
-            var watchStates: [String: MediaItem] = [:]
-            for var record in metadata {
+            let resolved = try metadata.map { record in
+                var record = record
                 guard let id = record.ratingKey, ids.contains(id),
                       let member = members.first(where: { $0.ratingKey == id }) else { throw AppError.invalidResponse }
                 record.leafCount = record.leafCount ?? member.leafCount
                 record.viewedLeafCount = record.viewedLeafCount ?? member.viewedLeafCount
                 guard let total = record.leafCount, let watched = record.viewedLeafCount,
                       total >= 0, watched >= 0, watched <= total else { throw AppError.invalidResponse }
-                let state = map(metadata: record)
+                return record
+            }
+            var watchStates: [String: MediaItem] = [:]
+            for state in try await mapCards(resolved) {
                 guard state.kind == .series || state.kind == .season,
-                      watchStates.updateValue(state, forKey: id) == nil else { throw AppError.invalidResponse }
+                      watchStates.updateValue(state, forKey: state.id) == nil else { throw AppError.invalidResponse }
             }
             guard watchStates.count == ids.count else { throw AppError.invalidResponse }
             for index in items.indices {
@@ -1001,7 +1009,7 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryCatalogCandida
         let response = try await client.videoPlaylistItems(
             ratingKey: playlistID, start: page.startIndex, size: page.limit
         )
-        let items = (response.Metadata ?? []).map(map(metadata:))
+        let items = try await mapCards(response.Metadata ?? [])
         return MediaPage(
             items: items,
             startIndex: page.startIndex,
@@ -1070,7 +1078,7 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryCatalogCandida
         )
         guard container.offset == nil || container.offset == page.startIndex,
               let total = container.totalSize else { throw AppError.invalidResponse }
-        return MediaPage(items: (container.Metadata ?? []).map { map(metadata: $0, libraryID: libraryID) },
+        return MediaPage(items: try await mapCards(container.Metadata ?? [], libraryID: libraryID),
                          startIndex: page.startIndex, totalCount: total)
     }
 
@@ -1110,7 +1118,7 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryCatalogCandida
             if page.usesServerCollections(for: kind) {
                 try Self.validateCollectionPage(container, startIndex: page.startIndex)
             }
-            let items = (container.Metadata ?? []).map { map(metadata: $0, libraryID: containerID) }
+            let items = try await mapCards(container.Metadata ?? [], libraryID: containerID)
             let total = container.totalSize ?? container.size ?? (page.startIndex + items.count)
             PlozzLog.networking.info("Plex library browse: section=\(containerID) returned=\(items.count) total=\(total)")
             return MediaPage(items: items, startIndex: page.startIndex, totalCount: total)
@@ -1142,7 +1150,7 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryCatalogCandida
         let batch = start == 0 && size == 1 ? first : try await window(start: start, size: size)
         guard batch.totalSize == total, batch.offset == nil || batch.offset == start,
               let rows = batch.Metadata, rows.count == size else { throw AppError.invalidResponse }
-        return MediaPage(items: rows.reversed().map { map(metadata: $0, libraryID: sectionID) },
+        return MediaPage(items: try await mapCards(Array(rows.reversed()), libraryID: sectionID),
                          startIndex: page.startIndex, totalCount: total)
     }
 
@@ -1316,14 +1324,13 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryCatalogCandida
             // order rather than hub interleaving to break equal-strength ties.
             candidates.sort { (titleOrder[$0.ratingKey ?? ""] ?? .max) < (titleOrder[$1.ratingKey ?? ""] ?? .max) }
         }
-        var items = candidates.map(map(metadata:))
+        var items = try await mapCards(candidates)
         for (field, id, person) in people.prefix(4) {
             try Task.checkCancellation()
             guard let credits = try await optionalSearchPage({
                 try await client.itemsWithPersonTag(field: field, id: String(id), limit: budget)
             }) else { continue }
-            for dto in credits where eligible(dto) {
-                var item = map(metadata: dto)
+            for var item in try await mapCards(credits.filter(eligible)) {
                 if !item.people.contains(where: { $0.id == person.id }) { item.people.append(person) }
                 if let index = items.firstIndex(where: { $0.id == item.id }) {
                     if !items[index].people.contains(where: { $0.id == person.id }) { items[index].people.append(person) }
@@ -2354,7 +2361,32 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryCatalogCandida
         map(metadata: dto, libraryID: nil)
     }
 
-    func map(metadata dto: PlexMetadata, libraryID: String?) -> MediaItem {
+    func specialCounts(for records: [PlexMetadata]) async throws -> [String: SeriesEpisodeCounts] {
+        guard SeriesSpecialsIndex.shouldLoad, trackerWatchHistory?.enabled != true else { return [:] }
+        let series = Set(records.compactMap { dto -> String? in
+            guard dto.type == "show", let id = dto.ratingKey, PlexMetadata.isLibraryKey(id),
+                  let total = dto.leafCount, total > 1,
+                  let watched = dto.viewedLeafCount, watched >= 0, watched < total else { return nil }
+            return id
+        })
+        guard !series.isEmpty else { return [:] }
+        return try await specials.counts(for: series, page: { start, limit in
+            try await client.specialSeasons(start: start, limit: limit)
+        }, read: { ids in
+            try await client.metadata(ratingKeys: ids).compactMap { dto in
+                guard dto.type == "season", dto.index == 0, let id = dto.ratingKey, let parent = dto.parentRatingKey,
+                      let counts = SeriesEpisodeCounts(total: dto.leafCount, watched: dto.viewedLeafCount) else { return nil }
+                return (.init(id: id, seriesID: parent), counts)
+            }
+        })
+    }
+
+    func mapCards(_ records: [PlexMetadata], libraryID: String? = nil) async throws -> [MediaItem] {
+        let counts = try await specialCounts(for: records)
+        return records.map { map(metadata: $0, libraryID: libraryID, specials: counts) }
+    }
+
+    func map(metadata dto: PlexMetadata, libraryID: String?, specials: [String: SeriesEpisodeCounts] = [:]) -> MediaItem {
         let kind = Self.kind(forItemType: dto.type)
         let sectionID = dto.librarySectionID.map(String.init) ?? libraryID
         let personalVideo = isPersonalVideo(dto, kind: kind, sectionID: sectionID)
@@ -2480,6 +2512,11 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryCatalogCandida
                 watched: isContainer ? completedContainer : viewCount > 0
             )
         )
+        if kind == .series, let special = specials[item.id],
+           let all = SeriesEpisodeCounts(total: dto.leafCount, remaining: unwatchedEpisodeCount),
+           let regular = all.excluding(special) {
+            return projectingWatchHistory(regular.applying(to: item))
+        }
         return projectingWatchHistory(item)
     }
 

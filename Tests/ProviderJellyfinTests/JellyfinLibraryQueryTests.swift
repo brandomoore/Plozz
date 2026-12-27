@@ -293,6 +293,30 @@ final class JellyfinLibraryQueryTests: XCTestCase {
         ), http: http)
     }
 
+    func testUnwatchedMixedLibraryExcludesCompletedRegularSeasonsBeforePaging() async throws {
+        let http = StubHTTPClient()
+        let movie = #"{"Id":"movie","Name":"B","Type":"Movie","UserData":{"Played":false}}"#
+        http.stub(pathSuffix: "/Users/user/Items", requiring: [.init(name: "IncludeItemTypes", value: "Movie,Series")], json: """
+        {"TotalRecordCount":2,"Items":[
+          {"Id":"show","Name":"A","Type":"Series","RecursiveItemCount":9,"UserData":{"Played":false,"UnplayedItemCount":1}},
+          \(movie)]}
+        """)
+        http.stub(pathSuffix: "/Items", requiring: [.init(name: "IndexNumber", value: "0")], json: """
+        {"TotalRecordCount":1,"Items":[{"Id":"bonus","Type":"Season","IndexNumber":0,"SeriesId":"show"}]}
+        """)
+        http.stub(pathSuffix: "/Users/user/Items", requiring: [.init(name: "Ids", value: "bonus")], json: """
+        {"Items":[{"Id":"bonus","Type":"Season","IndexNumber":0,"SeriesId":"show","RecursiveItemCount":1,
+                   "UserData":{"UnplayedItemCount":1}}]}
+        """)
+        http.stub(pathSuffix: "/Users/user/Items", requiring: [.init(name: "Ids", value: "movie")],
+                  json: #"{"Items":[\#(movie)]}"#)
+        let page = try await provider(http).items(in: "library", kind: .mixedLibrary,
+                                                  page: .init(limit: 1, filters: .init(filter: .unwatched)))
+        XCTAssertEqual(page.items.map(\.id), ["movie"])
+        XCTAssertEqual(page.totalCount, 1)
+        XCTAssertFalse(http.sentQueryItems.joined().contains { $0.name == "IsPlayed" || $0.value == "Episode" })
+    }
+
     func testNativeFilterRequestsStaySmallAndIntersectFacets() async throws {
         let http = StubHTTPClient()
         http.stub(pathSuffix: "/Users/user/Items", json: #"{"Items":[],"TotalRecordCount":0}"#)

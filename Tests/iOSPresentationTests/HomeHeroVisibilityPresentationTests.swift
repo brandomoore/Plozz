@@ -1259,6 +1259,69 @@ final class HomeHeroVisibilityPresentationTests: XCTestCase {
         }
     }
 
+    func testEmptyHistoryShowsRecentHeroWhileLibraryInventoryIsPending() async throws {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "ColdHero-\(UUID())"))
+        let app = PlozziOSAppModel(
+            accountStore: AccountStore(secureStore: InMemorySecureStore()),
+            profileStore: ProfileStore(defaults: defaults)
+        )
+        let url = try XCTUnwrap(URL(string: "https://hero-preview.invalid/\(UUID()).png"))
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 800, height: 450)).image { context in
+            UIColor.systemTeal.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 800, height: 450))
+        }
+        let cache = try XCTUnwrap(ArtworkSession.shared.configuration.urlCache)
+        let response = try XCTUnwrap(HTTPURLResponse(
+            url: url, statusCode: 200, httpVersion: nil,
+            headerFields: ["Content-Type": "image/png", "Cache-Control": "max-age=86400"]
+        ))
+        cache.storeCachedResponse(CachedURLResponse(response: response, data: try XCTUnwrap(image.pngData())),
+                                  for: URLRequest(url: url))
+        defer { cache.removeCachedResponse(for: URLRequest(url: url)) }
+        app.settings.hero.settings = .default
+        app.settings.homeVisibility.applyRows(
+            .init(enabled: [.libraries], disabled: [.global(.recentlyAdded), .global(.continueWatching), .global(.watchlist)]),
+            choices: HomeRowChoice.shared
+        )
+        for sizeClass in [UserInterfaceSizeClass.compact, .regular] {
+            let inventory = HomeHeroLoadingGate()
+            let provider = EmptyHeroHomeProvider(inventoryGate: inventory, artworkURL: url)
+            let model = HomeViewModel(
+                accounts: [ResolvedAccount(account: provider.account, provider: provider)],
+                layoutStore: InMemoryHomeLayoutStore(), contentStore: InMemoryHomeContentStore(),
+                currentVisibility: { app.settings.homeVisibility.visibility }
+            )
+            defer { inventory.opened.withLock { $0 = true }; model.invalidate() }
+            let home = NavigationStack {
+                PlozziOSHomeView(appModel: app, viewModel: model, onAddServer: {}, onShowSettings: {})
+            }
+            .environment(app)
+            .environment(HeroTrailerController())
+            .environment(PlozziOSSidebarGeometryModel())
+            try await withWindow(home, sizeClass: sizeClass) { window in
+                let loading = Task { await model.loadIfNeeded(for: app.settings.homeVisibility.visibility) }
+                defer { loading.cancel() }
+                let deadline = ContinuousClock.now + .seconds(5)
+                var text = ""
+                repeat {
+                    try await self.settle(window)
+                    text = try self.renderedText(in: window)
+                } while !text.contains("Play") && ContinuousClock.now < deadline
+                XCTAssertTrue(model.loadingRows.contains(.libraries))
+                XCTAssertTrue(text.localizedCaseInsensitiveContains("Available movie"), text)
+                XCTAssertTrue(text.contains("Play"), text)
+                let capture = XCTAttachment(image: UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
+                    window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+                })
+                capture.name = "Recent hero before inventory-\(sizeClass)"
+                capture.lifetime = .keepAlways
+                self.add(capture)
+                inventory.opened.withLock { $0 = true }
+                await loading.value
+            }
+        }
+    }
+
     func testActualHomeKeepsHeroAndScrollThroughPreparationAndPartialProviderResponses() async throws {
         let app = PlozziOSAppModel()
         let original = app.profiles.activeProfileID
@@ -1629,6 +1692,8 @@ private struct PreparingLiveTV: ViewModifier {
 private struct EmptyHeroHomeProvider: MediaProvider {
     var latestGate: HomeHeroLoadingGate? = nil
     var moviesGate: HomeHeroLoadingGate? = nil
+    var inventoryGate: HomeHeroLoadingGate? = nil
+    var artworkURL: URL? = nil
     let kind: ProviderKind = .jellyfin
     let account = Account(
         id: "empty-hero-account",
@@ -1641,12 +1706,13 @@ private struct EmptyHeroHomeProvider: MediaProvider {
     var session: UserSession { account.session(token: "fixture") }
 
     func libraries() async throws -> [MediaLibrary] {
-        [MediaLibrary(id: "movies", title: "Movies", kind: .movie)]
+        await inventoryGate?.wait()
+        return [MediaLibrary(id: "movies", title: "Movies", kind: .movie)]
     }
     func continueWatching(limit: Int) async throws -> [MediaItem] { [] }
     func latest(limit: Int) async throws -> [MediaItem] {
         await latestGate?.wait()
-        return [MediaItem(id: "movie", title: "Available movie", kind: .movie,
+        return [MediaItem(id: "movie", title: "Available movie", kind: .movie, backdropURL: artworkURL,
                           allowsTitleBasedMetadataMatching: false)]
     }
 

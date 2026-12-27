@@ -763,6 +763,8 @@ final class LibraryQuerySessionTests: XCTestCase {
     func testSeriesRollupDeduplicatesFilesAndStampsMaterializedCard() async throws {
         let parent = MediaItem(id: "s", title: "Series", kind: .series)
         let episodes = [
+            MediaItem(id: "bonus", title: "Bonus", kind: .episode, seasonNumber: 0, episodeNumber: 1,
+                      seriesID: "s"),
             MediaItem(id: "e1a", title: "E1", kind: .episode, seasonNumber: 1, episodeNumber: 1,
                       seriesID: "s", isPlayed: true, librarySortValues: .init(playCount: 2)),
             MediaItem(id: "e1b", title: "E1 alternative", kind: .episode, seasonNumber: 1, episodeNumber: 1,

@@ -187,6 +187,34 @@ final class PlexCollectionBrowsingTests: XCTestCase {
         XCTAssertEqual(http.sentPaths, ["/library/collections/13/children"])
     }
 
+    func testSeriesSpecialsUseOneBatchAndNeverCompleteASpecialsOnlyShow() async throws {
+        let http = StubHTTPClient()
+        http.stub(pathSuffix: "/library/collections/set/children", json: """
+        {"MediaContainer":{"size":3,"totalSize":3,"Metadata":[
+          {"ratingKey":"1","type":"show","title":"Complete","leafCount":12,"viewedLeafCount":10},
+          {"ratingKey":"2","type":"show","title":"Partial","leafCount":12,"viewedLeafCount":5},
+          {"ratingKey":"3","type":"show","title":"Specials only","leafCount":2,"viewedLeafCount":0}]}}
+        """)
+        http.stub(pathSuffix: "/library/all", json: """
+        {"MediaContainer":{"totalSize":3,"Metadata":[
+          {"ratingKey":"11","parentRatingKey":"1","type":"season","index":0},
+          {"ratingKey":"12","parentRatingKey":"2","type":"season","index":0},
+          {"ratingKey":"13","parentRatingKey":"3","type":"season","index":0}]}}
+        """)
+        http.stub(pathSuffix: "/library/metadata/11,12,13", json: """
+        {"MediaContainer":{"Metadata":[
+          {"ratingKey":"11","parentRatingKey":"1","type":"season","index":0,"leafCount":2,"viewedLeafCount":0},
+          {"ratingKey":"12","parentRatingKey":"2","type":"season","index":0,"leafCount":2,"viewedLeafCount":1},
+          {"ratingKey":"13","parentRatingKey":"3","type":"season","index":0,"leafCount":2,"viewedLeafCount":0}]}}
+        """)
+        let items = try await provider(http).collectionMembers(of: "set", page: PageRequest()).items
+        XCTAssertEqual(items.map(\.unwatchedEpisodeCount), [0, 6, 2])
+        XCTAssertEqual(items.map(\.isPlayed), [true, false, false])
+        XCTAssertEqual(items[1].playedPercentage, 0.4)
+        XCTAssertEqual(http.sentPaths.count, 3)
+        XCTAssertTrue(http.sentQueryItems[1].contains(.init(name: "season.index", value: "0")))
+    }
+
     func testCollectionHydratesMissingWatchCountsWithoutReplacingMemberMetadata() async throws {
         let http = StubHTTPClient()
         http.stub(pathSuffix: "/library/collections/set/children", json: """
