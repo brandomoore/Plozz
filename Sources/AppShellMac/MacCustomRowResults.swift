@@ -75,8 +75,7 @@ struct MacCustomRowResults: View {
                         }
                     }
                 } else {
-                    title.macRailHeading().lineLimit(editingHome ? 1 : nil).padding(.horizontal, MacPageLayout.inset)
-                        .padding(.trailing, editingHome ? MacPageLayout.headerHeight : 0)
+                    title.macRailHeading().lineLimit(editingHome ? 1 : nil).macHomeRailHeading(editing: editingHome)
                 }
                 if !items.isEmpty { MacGrid(items: items, library: library) }
                 else if request != nil { MacPosterGridLoading() }

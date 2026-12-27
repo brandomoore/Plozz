@@ -30,6 +30,7 @@ extension XCTestCase {
         let host = NSHostingView(rootView: MacHome(library: library, openDetails: { _ in XCTFail("Opened Details") },
                                                  openLibrary: { _ in XCTFail("Opened library") })
             .background { MacPageBackground() }.environment(session).macAppearance(session.appearance)
+            .environment(\.accessibilityEnabled, true)
             .environment(\.locale, Locale(identifier: "en_US")).environment(\.macTransparencyPreference, .off)
             .environment(\._accessibilityReduceMotion, reduced))
         host.sizingOptions = []
@@ -51,8 +52,15 @@ extension XCTestCase {
         let grip = try XCTUnwrap(reorderGrip(row, in: host))
         let frame = grip.convert(grip.bounds, to: nil)
         try await choose(name) {
-            try queueClick(XCTUnwrap(host.window), at: .init(x: host.bounds.width - frame.midX, y: frame.midY))
+            try queueClick(XCTUnwrap(host.window), at: .init(x: frame.midX + 34, y: frame.midY))
         }
+    }
+
+    func undoHomeRemoval(in window: NSWindow) throws {
+        let undo = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command,
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+            characters: "z", charactersIgnoringModifiers: "z", isARepeat: false, keyCode: 6))
+        XCTAssertTrue(window.performKeyEquivalent(with: undo))
     }
 }
 
@@ -117,8 +125,8 @@ final class MacCustomRowEditorTests: XCTestCase {
             let add = try await renderedPoint("Add row", in: host)
             try await choose(item) { try queueClick(window, at: add) }
         }
-        let hero = try await renderedPoint("Hero", in: host)
-        try click(window, at: hero)
+        let point = CGPoint(x: host.bounds.midX, y: host.bounds.height - MacHomeEditor.topInset - 24)
+        try clickHomeControl("home-edit-hero", label: "Edit Hero", at: point, in: host)
         try await waitForSheet(window, open: true)
         let sheet = try XCTUnwrap(window.attachedSheet)
         let content = try XCTUnwrap(sheet.contentView)
@@ -130,6 +138,91 @@ final class MacCustomRowEditorTests: XCTestCase {
         XCTAssertTrue(saved.hero.settings.isEnabled)
         XCTAssertEqual(saved.home.visibility.rowSections(choices: choices).enabled, [.global(.continueWatching)])
         XCTAssertNil(session.player)
+    }
+
+    private func clickHomeControl(_ id: String, label: String, at point: CGPoint, in host: NSView) throws {
+        let window = try XCTUnwrap(host.window)
+        host.layoutSubtreeIfNeeded()
+        let element = try XCTUnwrap(host.accessibilityHitTest(window.convertPoint(toScreen: point)) as? NSAccessibilityElementProtocol)
+        XCTAssertEqual(element.accessibilityIdentifier?(), id)
+        XCTAssertEqual((element as AnyObject).accessibilityLabel?(), label)
+        try click(window, at: point)
+    }
+
+    func testCornerButtonsRemoveAndRestoreTheNamedRowAndHero() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let session = try await homeEditorSession(defaults: defaults)
+        let library = try XCTUnwrap(session.library)
+        defer { library.deactivate() }
+        let choices = MacHome.choices(for: library)
+        let ids: [HomeRowID] = [.global(.continueWatching), .global(.recentlyAdded)]
+        library.home.applyRows(.init(enabled: ids, disabled: choices.map(\.id).filter { !ids.contains($0) }), choices: choices)
+        library.home.setHomeRowName("Fresh", for: ids[1])
+        let window = keyboardFixtureWindow(size: .init(width: 760, height: 580))
+        let host = try mountHomeEditor(session, in: window)
+        defer { window.close() }
+        library.hero.settings.isEnabled = true
+        _ = try await renderedPoint("Fresh", in: host)
+        var rows: [HomeRowID] { library.home.visibility.rowSections(choices: choices).enabled }
+        let grip = try XCTUnwrap(reorderGrip(ids[1], in: host))
+        try clickHomeControl("home-remove-\(ids[1].presentationID)", label: "Remove Fresh from Home",
+                             at: .init(x: 20, y: grip.convert(grip.bounds, to: nil).midY + 16), in: host)
+        XCTAssertEqual(rows, [ids[0]], "Reduce Motion should hide the row immediately")
+        try await waitFor("The removed row stayed visible") { self.reorderGrip(ids[1], in: host) == nil }
+        XCTAssertTrue(library.hero.settings.isEnabled)
+        try undoHomeRemoval(in: window)
+        try await waitFor("Undo lost the row's position") { rows == ids && self.reorderGrip(ids[1], in: host) != nil }
+        try clickHomeControl("home-remove-hero", label: "Remove Hero from Home",
+                             at: .init(x: 20, y: host.bounds.height - MacHomeEditor.topInset - 4), in: host)
+        XCTAssertFalse(library.hero.settings.isEnabled)
+        host.layoutSubtreeIfNeeded()
+        try undoHomeRemoval(in: window)
+        try await waitFor("Undo did not restore the hero") { library.hero.settings.isEnabled }
+        XCTAssertEqual(rows, ids)
+        XCTAssertNil(window.attachedSheet)
+    }
+
+    func testOverlappingRemovalsCloseTheGapAtTheBottomWithoutLosingAnEdit() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let session = try await homeEditorSession(defaults: defaults)
+        let library = try XCTUnwrap(session.library)
+        defer { library.deactivate() }
+        let home = library.home
+        let ids = try (0..<8).map {
+            try home.addUpcomingRow(name: "Row \($0)", categories: Set(UpcomingHomeCategory.allCases), catalog: library.homeCatalog)
+        }
+        let choices = MacHome.choices(for: library)
+        home.applyRows(.init(enabled: ids, disabled: choices.map(\.id).filter { !ids.contains($0) }), choices: choices)
+        let window = keyboardFixtureWindow(size: .init(width: 760, height: 380))
+        defer { window.close() }
+        let host = try mountHomeEditor(session, in: window, reduced: false)
+        try await waitFor("Home editor did not open") { self.reorderGrip(ids[0], in: host) != nil }
+        let clip = try XCTUnwrap(reorderGrip(ids[0], in: host)?.enclosingScrollView?.contentView)
+        try await waitFor("Last row was not visible") {
+            host.layoutSubtreeIfNeeded()
+            clip.scroll(to: .init(x: 0, y: clip.documentRect.height - clip.bounds.height))
+            guard let grip = self.reorderGrip(ids[7], in: host) else { return false }
+            return clip.bounds.contains(grip.convert(grip.bounds, to: clip))
+        }
+        _ = try await renderedPoint("Row 7", in: host)
+        let bottom = clip.bounds.minY
+        for id in ids.suffix(2) {
+            let grip = try XCTUnwrap(reorderGrip(id, in: host))
+            try click(window, at: .init(x: 20, y: grip.convert(grip.bounds, to: nil).midY + 16))
+        }
+        var offsets = Set<CGFloat>()
+        let remaining = Array(ids.dropLast(2))
+        try await waitFor("Both hides should persist even when their animations overlap") {
+            offsets.insert(clip.bounds.minY)
+            return home.visibility.rowSections(choices: choices).enabled == remaining
+        }
+        let end = clip.bounds.minY
+        XCTAssertGreaterThan(offsets.filter { $0 < bottom - 1 && $0 > end + 1 }.count, 1,
+                             "The scroll position snapped instead of animating")
     }
 
     func testHomeDragPreservesHiddenAndPinnedRowsAndCancelsOnEscape() async throws {

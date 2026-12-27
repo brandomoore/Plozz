@@ -576,14 +576,18 @@ combine common rows and keep their own recommendations. Servers without
 a Home layout use provider defaults. Manually moving or hiding rows switches
 the profile to **Custom**; names and card styles survive preset changes.
 
-Use the row menu to **Hide** a shared, server or per-library row. **Add row**
-restores hidden rows and the hero. Click a row to rename it
-or preview Posters, Landscape (with optional logo) or Featured using loaded
-items. Save applies the draft to this profile; clear the name and choose
-Default to restore the original presentation. Libraries uses landscape-width
-tiles by default, with the same 5:3 artwork shape as iPad.
-**Undo hide** (Command-Z) restores the last hidden row to its
-previous position. **Shuffle rows** in Home options changes the displayed order
+Click the minus in the top-left corner to hide the hero or a row. You can
+also choose **Hide** from a row's **…** menu. **Undo hide** (Command-Z)
+restores the last item to its previous position. Use **Add row** to bring
+back any hidden row or the hero.
+
+Click a row to rename it or preview Posters, Landscape (with optional logo)
+or Featured using loaded items. Save applies the draft to this profile.
+Clear the name and choose Default to restore the original presentation.
+Libraries uses landscape-width tiles by default, with the same 5:3 artwork
+shape as iPad.
+
+**Shuffle rows** in Home options changes the displayed order
 each day. Editing always shows the saved order. Choose **Pin** in a row's menu
 to keep its slot when shuffling. Continue Watching has its own
 artwork controls. Optional recommendations

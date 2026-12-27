@@ -5196,10 +5196,7 @@ final class MacSetupPresentationTests: XCTestCase {
         try await chooseRowOption("Hide", row: other, in: host)
         try await waitFor("Hide failed") { home.visibility.rowSections(choices: choices).enabled == [row] }
         host.layoutSubtreeIfNeeded()
-        let undo = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command,
-            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
-            characters: "z", charactersIgnoringModifiers: "z", isARepeat: false, keyCode: 6))
-        XCTAssertTrue(window.performKeyEquivalent(with: undo))
+        try undoHomeRemoval(in: window)
         try await waitFor("Undo did not restore the previous slot") {
             home.visibility.rowSections(choices: choices).enabled == [other, row]
         }
@@ -5246,6 +5243,7 @@ final class MacSetupPresentationTests: XCTestCase {
                     return index == neighbor + (down ? 1 : -1) && grip.input?.actions?.position == index + 1
                 }
             }
+            host.layoutSubtreeIfNeeded()
             XCTAssertTrue(window.firstResponder === grip)
             try await waitFor("The focused handle scrolled offscreen") {
                 clip.bounds.contains(grip.convert(grip.bounds, to: clip))
@@ -7075,8 +7073,9 @@ final class MacSetupPresentationTests: XCTestCase {
                             XCTAssertTrue(rail.enclosingScrollView === page)
                             XCTAssertEqual(page.contentView.bounds.minY, y, accuracy: 1)
                             XCTAssertEqual(offset, x, accuracy: 1)
-                            // The editing card scales inward; exiting should restore the exact position.
-                            XCTAssertEqual(try cardX(in: image), xBeforeEdit, accuracy: editing ? rail.bounds.width * 0.02 : 2)
+                            // Only the gutter changes. Keep the paged card and restore its exact position.
+                            let shift = editing ? 2 * MacPageLayout.spacing - MacRailLayout.inset : 0
+                            XCTAssertEqual(try cardX(in: image), xBeforeEdit + shift, accuracy: 2)
                         }
                     }
                     let pagedRect = rail.convert(rail.bounds, to: nil)

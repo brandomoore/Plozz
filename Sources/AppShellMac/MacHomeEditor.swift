@@ -22,6 +22,11 @@ extension EnvironmentValues {
 
 @MainActor @Observable
 final class MacHomeEditor {
+    enum Removal: Equatable {
+        case hero
+        case row(HomeRowChoice, index: Int)
+    }
+
     enum Sheet: Identifiable {
         case hero, create, row(HomeRowChoice)
 
@@ -35,13 +40,19 @@ final class MacHomeEditor {
     }
 
     static let motion = Animation.smooth(duration: 0.46)
+    static let topInset = MacSidebarHeader.height + CardGeometry.inset
+
+    static func heroHeight(in viewport: CGFloat, editing: Bool) -> CGFloat {
+        max(1, DesktopHomeHero.height(in: viewport) - (editing ? topInset : 0))
+    }
+
     let library: MacLibrary
     let home: HomeLibraryVisibilityModel
     private let session: MacSession
     let discovery = HomeSectionCatalogModel()
     let reorder = MacRowReorder<HomeRowID>(lazy: true)
     var sheet: Sheet?
-    var removal: (choice: HomeRowChoice, index: Int)?
+    var removal: Removal?
 
     init(library: MacLibrary, session: MacSession) {
         self.library = library
@@ -59,6 +70,7 @@ final class MacHomeEditor {
 @MainActor
 struct MacHomeArrangement {
     let editor: MacHomeEditor
+    private let defaultsRevision: UUID
     let choices: [HomeRowChoice]
     let entries: [HomeRowID: HomeRowChoice]
     let sections: OrderedVisibilityList.Sections<HomeRowID>
@@ -69,6 +81,7 @@ struct MacHomeArrangement {
         self.editor = editor
         let library = editor.library
         let home = editor.home
+        defaultsRevision = home.rowDefaultsRevision
         let visibility = home.visibility
         var rows = choices.filter { $0.collectionSection == nil }
         if home.rowPreset != .matchServer {
@@ -82,7 +95,7 @@ struct MacHomeArrangement {
         rows += visibility.collectionSections.map { section in
             HomeRowChoice(collectionSection: section, library: choices.first { $0.id == section.rowID }?.library)
         }
-        if let hidden = editor.removal?.choice, hidden.id.libraryKind == .hubs,
+        if case .row(let hidden, _) = editor.removal, hidden.id.libraryKind == .hubs,
            library.homeLibraries.contains(where: { $0.key == hidden.id.libraryKey }), !rows.contains(where: { $0.id == hidden.id }) {
             rows.append(hidden)
         }
@@ -104,43 +117,77 @@ struct MacHomeArrangement {
         return name
     }
 
-    private var current: Bool {
+    private var currentSections: OrderedVisibilityList.Sections<HomeRowID> {
         let visibility = editor.home.visibility
-        return editor.isCurrent(in: editor.library) && sections == visibility.rowSections(choices: choices.filter { !visibility.isMergedHomeRow($0) })
+        return visibility.rowSections(choices: choices.filter { !visibility.isMergedHomeRow($0) })
+    }
+
+    private var current: Bool {
+        editor.isCurrent(in: editor.library) && editor.home.rowDefaultsRevision == defaultsRevision
     }
 
     func move(_ offsets: IndexSet, to destination: Int) {
-        guard current else { return }
+        guard current, sections == currentSections else { return }
         let updated = OrderedVisibilityList.moving(fromOffsets: offsets, toOffset: destination, in: sections)
         editor.home.applyRows(updated, choices: choices)
     }
 
-    func setVisible(_ visible: Bool, choice: HomeRowChoice) {
-        guard current, let change = OrderedVisibilityList.applying(visible ? .show : .hide, to: choice.id, in: sections) else { return }
+    func setVisible(_ visible: Bool, choice: HomeRowChoice?) {
+        guard current else { return }
+        guard let choice else {
+            editor.library.hero.settings.isEnabled = visible
+            return
+        }
+        // Another card can finish collapsing first. Apply this ID to the latest order.
+        let sections = currentSections
+        guard let change = OrderedVisibilityList.applying(visible ? .show : .hide, to: choice.id, in: sections) else { return }
         if !visible, let index = sections.enabled.firstIndex(of: choice.id) {
-            editor.removal = (choice, index)
-        } else if editor.removal?.choice.id == choice.id {
+            editor.removal = .row(choice, index: index)
+        } else if case .row(let hidden, _) = editor.removal, hidden.id == choice.id {
             editor.removal = nil
         }
         editor.home.applyRows(change.sections, choices: choices)
     }
 
+    var canUndo: Bool {
+        switch editor.removal {
+        case .hero: !editor.library.hero.settings.isEnabled
+        case .row(let choice, _): sections.disabled.contains(choice.id)
+        case nil: false
+        }
+    }
+
     func undo() {
-        guard current, let removal = editor.removal,
-              let updated = sections.restoring(removal.choice.id, at: removal.index) else { return }
-        editor.home.applyRows(updated, choices: choices)
+        guard current, sections == currentSections, let removal = editor.removal else { return }
+        switch removal {
+        case .hero:
+            editor.library.hero.settings.isEnabled = true
+        case .row(let choice, let index):
+            guard let updated = sections.restoring(choice.id, at: index) else { return }
+            editor.home.applyRows(updated, choices: choices)
+        }
         editor.removal = nil
     }
 }
 
-/// Keep the scroll document, carousel, poster sizes and horizontal offsets
-/// alive. Transform the intact rail rather than laying out new columns.
+extension View {
+    func macHomeRailHeading(editing: Bool) -> some View {
+        padding(.leading, editing ? MacPageLayout.spacing : MacRailLayout.inset)
+            .padding(.trailing, editing ? 3 * MacPageLayout.headerHeight + MacPageLayout.spacing : MacRailLayout.inset)
+    }
+}
+
+/// The card margins replace the paging-arrow gutter, keeping the same
+/// available width for the live posters and the trailing peek.
 struct MacHomeEditCard<Content: View>: View {
     let arrangement: MacHomeArrangement?
     let choice: HomeRowChoice?
     @ViewBuilder let content: Content
     @Environment(\.themePalette) private var palette
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hovered = false
+    @State private var removing = false
+    @State private var height: CGFloat = 0
 
     var body: some View {
         let editing = arrangement != nil
@@ -156,14 +203,16 @@ struct MacHomeEditCard<Content: View>: View {
                 .accessibilityHidden(editing)
                 .overlay {
                     if let arrangement {
-                        MacHomeCardActions(arrangement: arrangement, choice: choice)
-                            .onHover { hovered = $0 }
+                        MacHomeCardActions(arrangement: arrangement, choice: choice) {
+                            remove(in: arrangement)
+                        }
+                        .onHover { hovered = $0 }
                     }
                 }
             if let arrangement, let choice,
                let issue = arrangement.issues[choice.id] ?? arrangement.editor.library.shelves.customIssue(for: choice, in: arrangement.editor.library) {
                 MacHomeIssueView(library: arrangement.editor.library, issue: issue, editor: true)
-                    .padding(.horizontal, MacPageLayout.inset)
+                    .padding(.horizontal, MacPageLayout.spacing)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -175,11 +224,13 @@ struct MacHomeEditCard<Content: View>: View {
                     .shadow(color: .black.opacity(lifted ? 0.25 : 0), radius: MacPageLayout.spacing)
             }
         }
-        .scaleEffect(editing ? 0.96 : 1, anchor: hero ? .bottom : .center)
+        .padding(.horizontal, editing ? MacPageLayout.spacing : 0)
         .overlay {
-            if let arrangement, let choice {
+            if let arrangement {
                 Color.clear.allowsHitTesting(false)
                     .onGeometryChange(for: CGSize.self) { $0.size } action: { size in
+                        height = size.height
+                        guard let choice else { return }
                         let frame = CGRect(origin: .zero, size: size).insetBy(dx: 0, dy: -MacPageLayout.sectionSpacing / 2)
                         arrangement.editor.reorder.measureLazyRow(choice.id, frame: frame)
                     }
@@ -187,13 +238,41 @@ struct MacHomeEditCard<Content: View>: View {
         }
         .offset(y: lifted ? lift?.inlineOffset ?? 0 : 0)
         .zIndex(lifted ? 1 : 0)
+        .scaleEffect(removing ? 0.94 : 1)
+        .opacity(removing ? 0 : 1)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.15), value: removing)
+        // Shrink the document with the gap so AppKit doesn't snap to a new bottom.
+        .padding(.bottom, removing ? -height : MacPageLayout.sectionSpacing)
+        .allowsHitTesting(!removing)
+        .accessibilityHidden(removing)
+        .transition(transition)
+    }
+
+    private var transition: AnyTransition {
+        guard !reduceMotion else { return .identity }
+        guard arrangement != nil else { return .opacity }
+        return .asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.16).delay(0.16)), removal: .identity)
+    }
+
+    private func remove(in arrangement: MacHomeArrangement) {
+        guard !removing else { return }
+        if reduceMotion || height == 0 {
+            arrangement.setVisible(false, choice: choice)
+        } else {
+            withAnimation(.easeInOut(duration: 0.28).delay(0.09)) {
+                removing = true
+            } completion: {
+                arrangement.setVisible(false, choice: choice)
+                removing = false
+            }
+        }
     }
 }
 
 private struct MacHomeCardActions: View {
     let arrangement: MacHomeArrangement
     let choice: HomeRowChoice?
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let remove: () -> Void
 
     private var editor: MacHomeEditor { arrangement.editor }
 
@@ -215,27 +294,42 @@ private struct MacHomeCardActions: View {
         .accessibilityValue(status(pinned: pinned, rotating: rotating))
         .accessibilityActions { if let choice { commands(choice, pinned: pinned, actions: actions) } }
         .contextMenu { if let choice { commands(choice, pinned: pinned, actions: actions) } }
-        .overlay(alignment: .top) {
+        .overlay(alignment: .topLeading) {
+            let label = Text("Remove \(title) from Home")
+            let side: CGFloat = 28
+            let overhang = (side - CardGeometry.inset) / 2
+            Button(action: remove) {
+                Image(systemName: "minus.circle.fill")
+                    .font(.title)
+                    .frame(width: side, height: side)
+                    .contentShape(.circle)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(label).help(label)
+            .accessibilityIdentifier("home-remove-\(choice?.id.presentationID ?? "hero")")
+            .padding([.leading, .top], -overhang)
+            .padding(.top, choice == nil ? 0 : -CardGeometry.inset)
+        }
+        .overlay(alignment: .topTrailing) {
             if let choice {
                 HStack(spacing: CardGeometry.inset) {
+                    if pinned { Image(systemName: "pin.fill").help("Pinned").accessibilityHidden(true) }
+                    if rotating { Image(systemName: "arrow.triangle.2.circlepath").help("Rotates daily").accessibilityHidden(true) }
                     if let actions {
                         MacRowHandle(reorder: editor.reorder, key: choice.id, order: arrangement.sections.enabled,
                                      actions: actions, move: arrangement.move)
                     }
-                    Spacer()
-                    if pinned { Image(systemName: "pin.fill").help("Pinned").accessibilityHidden(true) }
-                    if rotating { Image(systemName: "arrow.triangle.2.circlepath").help("Rotates daily").accessibilityHidden(true) }
                     Menu {
                         commands(choice, pinned: pinned, actions: actions)
                     } label: {
-                        Image(systemName: "ellipsis.circle")
-                            .frame(width: DesktopMediaRailLayout.headingHeight, height: DesktopMediaRailLayout.headingHeight)
-                            .contentShape(.rect)
+                        Image(systemName: "ellipsis").frame(width: 14, height: 14)
                     }
-                    .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                    .menuIndicator(.hidden).modifier(MacHeroButton(.menu)).fixedSize()
                     .accessibilityLabel("More options").accessibilityValue(title).help("More options")
+                    .accessibilityIdentifier("home-options-\(choice.id.presentationID)")
                 }
-                .padding(.horizontal, DesktopMediaRailLayout.headingSpacing)
+                .frame(height: DesktopMediaRailLayout.headingHeight)
+                .padding(.trailing, CardGeometry.inset)
             }
         }
     }
@@ -265,9 +359,7 @@ private struct MacHomeCardActions: View {
         }
         actions?.buttons
         Divider()
-        Button("Hide", systemImage: "eye.slash") {
-            withAnimation(reduceMotion ? nil : .snappy) { arrangement.setVisible(false, choice: choice) }
-        }
+        Button("Hide", systemImage: "eye.slash", action: remove)
     }
 }
 
@@ -322,7 +414,7 @@ struct MacHomeEditControls: View {
             Menu {
                 Button("Custom row", systemImage: "plus") { editor.sheet = .create }
                 if !library.hero.settings.isEnabled {
-                    Button("Hero", systemImage: "rectangle.stack") { library.hero.settings.isEnabled = true }
+                    Button("Hero", systemImage: "rectangle.stack") { arrangement.setVisible(true, choice: nil) }
                 }
                 if !arrangement.sections.disabled.isEmpty {
                     Section("Available rows") {
@@ -356,7 +448,7 @@ struct MacHomeEditControls: View {
             .menuIndicator(.hidden).modifier(MacHeroButton(.menu)).help("Home options")
             .accessibilityIdentifier("home-edit-options")
             .homeRowPresetConfirmation(home, pending: $pendingPreset)
-            if let removal = editor.removal, arrangement.sections.disabled.contains(removal.choice.id) {
+            if arrangement.canUndo {
                 Button("Undo hide", systemImage: "arrow.uturn.backward") {
                     withAnimation(reduceMotion ? nil : .snappy) { arrangement.undo() }
                 }
@@ -368,10 +460,25 @@ struct MacHomeEditControls: View {
                 .accessibilityIdentifier("home-edit-done")
         }
         .macPageControl()
+        .animation(reduceMotion ? nil : .smooth(duration: 0.2), value: arrangement.canUndo)
         .padding(.bottom, MacPageLayout.verticalInset)
         .onAppear { doneFocused = true }
         .onChange(of: active) { if active == .inactive { editor.reorder.cancel() } }
         .onChange(of: arrangement.sections) { editor.reorder.cancel() }
+        .onChange(of: library.hero.settings.isEnabled) { _, enabled in
+            if !enabled { editor.removal = .hero }
+            else if case .hero = editor.removal { editor.removal = nil }
+        }
+        .onChange(of: editor.removal) { _, removal in
+            guard let removal, arrangement.canUndo else { return }
+            let name = switch removal {
+            case .hero: LocalizedStringResource("Hero").macString(locale: locale)
+            case .row(let choice, _): arrangement.rowName(choice, locale: locale)
+            }
+            AccessibilityNotification.Announcement(
+                LocalizedStringResource("\(name) hidden from Home").macString(locale: locale)
+            ).post()
+        }
         .onChange(of: home.rowDefaultsRevision) { editor.removal = nil }
         .onDisappear { editor.reorder.cancel() }
         .task(id: followsServer ? nil : library.revision) {

@@ -102,7 +102,10 @@ class MacRowReorder<Key: Hashable> {
         lift.offset = travel - scrolled
         let next = lift.destination(for: travel)
         guard next != lift.target else { return }
-        withAnimation(reduceMotion ? nil : .snappy(duration: 0.2)) { lift.target = next }
+        withAnimation(reduceMotion ? nil : .snappy(duration: 0.2)) {
+            // A quick crossing can precede the stack's first observation of this lift.
+            withMutation(keyPath: \.lift) { lift.target = next }
+        }
         NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
     }
 
@@ -430,7 +433,9 @@ extension MacRowReorder {
                 return { grip in
                     guard reorder.lift == nil else { return }
                     if reorder.lazy, let grip, let scroll = grip.enclosingScrollView, let document = scroll.documentView {
-                        // Make space before a lazy stack can retire the focused handle.
+                        // Key repeat can beat AppKit layout. Scroll from the grip's latest position
+                        // before the lazy stack can retire it.
+                        grip.window?.contentView?.layoutSubtreeIfNeeded()
                         let height = reorder.frames[order[index + delta]]?.height ?? scroll.contentSize.height / 2
                         let target = grip.convert(grip.bounds, to: document).offsetBy(dx: 0, dy: CGFloat(delta) * height)
                         document.scrollToVisible(target.insetBy(dx: 0, dy: -MacPageLayout.headerHeight - MacPageLayout.verticalInset))

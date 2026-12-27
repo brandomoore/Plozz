@@ -1260,15 +1260,17 @@ struct MacHome: View {
             }
         }
         let content = ScrollView {
-            LazyVStack(alignment: .leading, spacing: MacPageLayout.sectionSpacing) {
+            LazyVStack(alignment: .leading, spacing: 0) {
                 if heroSlot != .hidden || (customizing && library.hero.settings.isEnabled) {
                     MacHomeEditCard(arrangement: arrangement, choice: nil) {
                         if heroSlot == .content {
                             MacHomeCarousel(titles: titles, settings: settings, obscured: obscured || customizing,
                                             reduceMotion: reduceMotion, selectedID: $selectedID)
                         } else if heroSlot == .placeholder {
-                            Color.clear.containerRelativeFrame(.vertical) { height, _ in DesktopHomeHero.height(in: height) }
-                                .overlay { ProgressView() }
+                            Color.clear.containerRelativeFrame(.vertical) { height, _ in
+                                MacHomeEditor.heroHeight(in: height, editing: customizing)
+                            }
+                            .overlay { ProgressView() }
                         } else {
                             Label("Hero", systemImage: "rectangle.stack").macRailHeading()
                                 .frame(maxWidth: .infinity, minHeight: MacPageLayout.inset)
@@ -1287,15 +1289,18 @@ struct MacHome: View {
                 .environment(\.macHomeRailLayout, true)
                 if let arrangement {
                     MacHomeEditStatus(arrangement: arrangement)
+                        .padding(.bottom, MacPageLayout.sectionSpacing)
                 } else {
                     messages(rows: rows, issues: issues, presentations: presentations, external: external,
                              heroSlot: heroSlot, pending: pending, hasTitles: !titles.isEmpty, savedFailed: savedFailed)
+                        .padding(.bottom, MacPageLayout.sectionSpacing)
                 }
             }
-            .padding(.top, heroSlot == .hidden ? MacPageLayout.verticalInset : 0)
-            .padding(.bottom, MacPageLayout.sectionSpacing + (customizing ? MacPageLayout.headerHeight + MacPageLayout.spacing : 0))
+            // Keep the first card clear of the toolbar even when the hero collapses.
+            .padding(.top, customizing ? MacHomeEditor.topInset : (heroSlot == .hidden ? MacPageLayout.verticalInset : 0))
+            .padding(.bottom, customizing ? MacPageLayout.headerHeight + MacPageLayout.spacing : 0)
         }
-        .ignoresSafeArea(.container, edges: heroSlot == .hidden ? [] : .top)
+        .ignoresSafeArea(.container, edges: customizing || heroSlot != .hidden ? .top : [])
         .overlay(alignment: .topTrailing) {
             if !obscured, !customizing, library.active, library.viewer === session.viewer {
                 MacHomeDiagnostics()
@@ -1429,8 +1434,7 @@ struct MacHome: View {
 
     private func emptyHeading(_ choice: HomeRowChoice) -> some View {
         (library.home.visibility.homeRowName(for: choice.id).map { Text(verbatim: $0) } ?? choice.macTitle)
-            .macRailHeading().lineLimit(1).padding(.horizontal, MacPageLayout.inset)
-            .padding(.trailing, MacPageLayout.headerHeight)
+            .macRailHeading().lineLimit(1).macHomeRailHeading(editing: true)
     }
 
     @ViewBuilder
@@ -1751,12 +1755,13 @@ private struct MacHeroSidebarExtension: ViewModifier {
 
 private struct MacHeroPull: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.macEditingHome) private var editingHome
 
     func body(content: Content) -> some View {
         let stationary = reduceMotion
+        let editing = editingHome
         content.visualEffect { artwork, geometry in
-            // The editor scales from the bottom. Its top inset isn't a rubber-band pull.
-            let pull = max(0, geometry.frame(in: .scrollView(axis: .vertical)).maxY - geometry.size.height)
+            let pull = editing ? 0 : max(0, geometry.frame(in: .scrollView(axis: .vertical)).minY)
             // Extend the masked artwork only; text and buttons keep their native scroll positions.
             let scale = 1 + (stationary ? 0 : pull / max(1, geometry.size.height))
             return artwork
@@ -1840,7 +1845,8 @@ struct MacHero: View {
         )
         return Color.clear
             .containerRelativeFrame(.vertical) { height, _ in
-                usesHomeLayout ? DesktopHomeHero.height(in: height) : Self.detailHeight(width: detailWidth, viewport: height)
+                usesHomeLayout ? MacHomeEditor.heroHeight(in: height, editing: editingHome)
+                    : Self.detailHeight(width: detailWidth, viewport: height)
             }
             .overlay {
                 let scrimScale = textSize.scrimHeightScale(logoSize: logoSize, descriptionLines: detail ? 3 : 2)
@@ -1924,7 +1930,7 @@ struct MacHero: View {
                         MacHeroCredits(item: target, textSize: textSize, width: min(280, detailWidth * 0.24))
                     }
                 }
-                .padding(.horizontal, MacPageLayout.inset)
+                .padding(.horizontal, editingHome ? MacPageLayout.spacing : MacPageLayout.inset)
                 .padding(.bottom, usesHomeLayout ? 40 : 24)
                 .opacity(foregroundVisible ? 1 : 0)
                 .allowsHitTesting(slide == nil)
@@ -2756,7 +2762,7 @@ struct MacCardRail<Cards: View>: View {
     var loadMore: (@MainActor () async -> Void)?
     @State var hovered = false
     @ViewBuilder let cards: (CGFloat) -> Cards
-    private let inset = MacRailLayout.inset
+    private var inset: CGFloat { editingHome ? MacPageLayout.spacing : MacRailLayout.inset }
     @Environment(\.macCardScale) private var scale
     @Environment(\.macHomeRailLayout) private var isHome
     @Environment(\.macEditingHome) private var editingHome
@@ -2796,8 +2802,7 @@ struct MacCardRail<Cards: View>: View {
                     }
                 }
                 .help(heading)
-                .padding(.horizontal, inset)
-                .padding(.trailing, editingHome ? MacPageLayout.headerHeight : 0)
+                .macHomeRailHeading(editing: editingHome)
             }
             Group(subviews: cards(layout.cardWidth)) { cells in
                 row(cells, layout: layout, heading: heading)
