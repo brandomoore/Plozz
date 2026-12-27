@@ -133,9 +133,9 @@ private struct MacFullMusicPlayer: View, Animatable {
                     if let player = session.player, player.isMusic {
                         HStack(spacing: 8) {
                             MacMusicOutput(player: player)
-                            MacPlayerVolume(width: 116, player: player)
+                            MacPlayerVolume(width: 116, player: player, trailing: 14)
                         }
-                        .padding(.horizontal, 14).frame(height: 36).modifier(MacPlayerGlass())
+                        .padding(.leading, 14).frame(height: 36).modifier(MacPlayerGlass())
                     }
                 }
                 .padding(.leading, fullscreen ? 10 : 100).padding(.trailing, 10)

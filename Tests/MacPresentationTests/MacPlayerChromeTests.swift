@@ -1184,6 +1184,89 @@ final class MacPlayerChromeTests: XCTestCase {
         XCTAssertEqual(bitmap.width, bitmap.height)
     }
 
+    func testVolumeDragsAcrossTheWholeHeaderControlWithoutMovingTheWindow() async throws {
+        let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "glow-hd", withExtension: "mp4"))
+        var settings = PlaybackSettings.default
+        settings.controlsAutoHide = .never
+        let player = try MacPlayer(url: url, title: "Orbit", settings: settings)
+        player.volume = 0
+        let window = keyboardFixtureWindow(size: .init(width: 760, height: 480))
+        window.styleMask.insert([.resizable, .fullSizeContentView])
+        window.titleVisibility = .hidden
+        window.titlebarAppearsTransparent = true
+        let host = NSHostingView(rootView: MacPlayerView(player: player, close: {}).ignoresSafeArea())
+        host.sizingOptions = []
+        window.contentView = host
+        window.orderBack(nil)
+        window.makeKey()
+        defer { player.stop(); window.close() }
+        try await waitFor("The silent video did not start with controls visible") {
+            host.layoutSubtreeIfNeeded()
+            return player.state == .playing && player.engine.currentTime > 0 && self.timeline(in: host) != nil
+        }
+        guard player.engine.audioTracks.isEmpty else { return XCTFail("Volume drags require a video-only fixture") }
+        let frame = window.frame
+        let root = try XCTUnwrap(host.superview)
+        func target(_ point: CGPoint) -> NSView? { root.hitTest(root.convert(point, from: nil)) }
+        let volume = try XCTUnwrap(target(.init(x: frame.width - 80, y: frame.height - 28)) as? NSSlider)
+        XCTAssertEqual(volume.accessibilityIdentifier(), "playback-volume")
+        XCTAssertFalse(volume.mouseDownCanMoveWindow)
+        let track = volume.convert(volume.bounds, to: nil)
+        XCTAssertGreaterThan(track.maxY, window.contentLayoutRect.maxY)
+        let gap = CGPoint(x: track.minX - 80, y: track.maxY - 2)
+        XCTAssertTrue(try XCTUnwrap(target(gap)).mouseDownCanMoveWindow)
+        let center = CGPoint(x: track.midX, y: track.midY)
+        player.volume = 0.5
+        try await waitFor("The volume slider did not follow an external change") { volume.doubleValue == 0.5 }
+        try dragSlider(volume, from: center, to: CGPoint(x: track.maxX + 40, y: track.midY))
+        XCTAssertEqual(player.volume, 1)
+        XCTAssertEqual(window.frame, frame)
+        func checkDrags() throws {
+            let state = player.state
+            for start in [
+                CGPoint(x: track.minX + 20, y: track.maxY - 1),
+                CGPoint(x: track.maxX - 20, y: track.minY + 1),
+                CGPoint(x: track.minX - 15, y: track.midY),
+                CGPoint(x: track.maxX + 8, y: track.midY)
+            ] {
+                let raising = start.x < track.midX
+                let end = CGPoint(x: track.midX + (raising ? 35 : -35), y: track.midY)
+                try dragSlider(volume, from: start, to: end)
+                XCTAssertEqual(player.volume, raising ? 0.85 : 0.15, accuracy: 0.05, "Drag from \(start)")
+                XCTAssertEqual(player.engine.volume, Float(player.volume))
+                XCTAssertEqual(window.frame, frame)
+                XCTAssertEqual(player.state, state)
+            }
+        }
+        try checkDrags()
+        player.toggle()
+        try await waitFor("The video did not pause") { player.state == .paused }
+        try checkDrags()
+        let beforeAccessibility = player.volume
+        XCTAssertTrue(volume.accessibilityPerformDecrement())
+        XCTAssertLessThan(player.volume, beforeAccessibility)
+        XCTAssertTrue(window.makeFirstResponder(volume))
+        let beforeKey = player.volume
+        try sendSliderArrow(window, right: false)
+        XCTAssertLessThan(player.volume, beforeKey)
+        window.makeFirstResponder(nil)
+        player.volume = 0
+        player.scrubbing = true
+        try await waitFor("The hidden volume control intercepted a title-bar drag") {
+            host.layoutSubtreeIfNeeded()
+            return target(center) !== volume
+        }
+        player.scrubbing = false
+        window.setContentSize(.init(width: 340, height: 300))
+        try await waitFor("The compact volume button didn't replace the slider") {
+            host.layoutSubtreeIfNeeded()
+            return self.timeline(in: host) != nil && volume.window == nil
+        }
+        try click(window, at: .init(x: host.bounds.maxX - 29, y: host.bounds.maxY - 29))
+        try await waitFor("The compact volume button did not open the popover") { player.panel == .volume }
+        player.dismissPanel()
+    }
+
     func testMutedPlayerChromeOnBrightFrames() async throws {
         let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "glow-hd", withExtension: "mp4"))
         var settings = PlaybackSettings.default
@@ -1323,14 +1406,6 @@ final class MacPlayerChromeTests: XCTestCase {
             .environment(\.colorScheme, scheme)
             .transaction { $0.disablesAnimations = true }
         }
-    }
-
-    private func timeline(in view: NSView) -> NSSlider? {
-        if let slider = view as? NSSlider, slider.accessibilityIdentifier() == "playback-position" { return slider }
-        for child in view.subviews {
-            if let slider = timeline(in: child) { return slider }
-        }
-        return nil
     }
 
     private func assertPictureUnobstructed(_ shown: NSBitmapImageRep, clean: NSBitmapImageRep,

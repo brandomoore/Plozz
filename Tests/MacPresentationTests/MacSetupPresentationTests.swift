@@ -24,10 +24,10 @@ import XCTest
 @testable import PlozzMac
 
 @MainActor
-private func firstView<T: NSView>(_ type: T.Type, in view: NSView) -> T? {
-    if let match = view as? T { return match }
+private func firstView<T: NSView>(_ type: T.Type, in view: NSView, matching: (T) -> Bool = { _ in true }) -> T? {
+    if let match = view as? T, matching(match) { return match }
     for child in view.subviews {
-        if let match = firstView(type, in: child) { return match }
+        if let match = firstView(type, in: child, matching: matching) { return match }
     }
     return nil
 }
@@ -54,6 +54,42 @@ func click(_ window: NSWindow, at point: CGPoint) throws {
 
 @MainActor
 extension XCTestCase {
+    func timeline(in view: NSView) -> NSSlider? {
+        firstView(NSSlider.self, in: view) { $0.accessibilityIdentifier() == "playback-position" }
+    }
+
+    func dragSlider(_ slider: NSSlider, from start: CGPoint, to end: CGPoint) throws {
+        let window = try XCTUnwrap(slider.window)
+        let root = try XCTUnwrap(window.contentView?.superview)
+        let hit = root.hitTest(root.convert(start, from: nil))
+        guard hit === slider else { return XCTFail("Drag at \(start) hit \(String(describing: hit)) instead of the slider") }
+        let time = ProcessInfo.processInfo.systemUptime - 0.25
+        let sequence: [NSEvent.EventType] = [.leftMouseDown, .leftMouseDragged, .leftMouseUp]
+        for (index, type) in sequence.enumerated() {
+            let event = try XCTUnwrap(NSEvent.mouseEvent(with: type, location: index == 0 ? start : end,
+                modifierFlags: [], timestamp: time + Double(index) * 0.1, windowNumber: window.windowNumber,
+                context: nil, eventNumber: 1, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1))
+            NSApp.postEvent(event, atStart: false)
+        }
+        // The title bar may defer the press until the first drag. Native tracking
+        // consumes the rest of the sequence once the slider takes over.
+        for _ in sequence {
+            guard let event = window.nextEvent(matching: [.leftMouseDown, .leftMouseDragged, .leftMouseUp],
+                                               until: .distantPast, inMode: .default, dequeue: true) else { break }
+            NSApp.sendEvent(event)
+        }
+    }
+
+    func sendSliderArrow(_ window: NSWindow, right: Bool) throws {
+        let characters = right ? "\u{F703}" : "\u{F702}"
+        for type in [NSEvent.EventType.keyDown, .keyUp] {
+            let arrow = try XCTUnwrap(NSEvent.keyEvent(with: type, location: .zero, modifierFlags: [.function, .numericPad],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+                characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: right ? 124 : 123))
+            NSApp.sendEvent(arrow)
+        }
+    }
+
     func profileChooserWindow(_ session: MacSession, reduceMotion: Bool = false) -> (NSWindow, NSView) {
         let host = NSHostingView(rootView: MacRootView(session: session).defaultAppStorage(session.cloud.defaults)
             .environment(\.locale, Locale(identifier: "en_US")).environment(\._accessibilityReduceMotion, reduceMotion))
@@ -1034,12 +1070,12 @@ final class MacSetupPresentationTests: XCTestCase {
             !player.engine.subtitleCues.isEmpty && !player.engine.secondarySubtitleCues.isEmpty
         }
         player.toggle()
-        try await waitFor("Couldn't pause") { player.state == .paused }
-        let slider = try XCTUnwrap(firstView(NSSlider.self, in: host))
-        XCTAssertEqual(slider.accessibilityIdentifier(), "playback-position")
         try await waitFor("The paused timeline never received the movie duration") {
-            slider.isEnabled && slider.maxValue > 12 && slider.maxValue == player.engine.duration
+            host.layoutSubtreeIfNeeded()
+            guard player.state == .paused, let slider = self.timeline(in: host) else { return false }
+            return slider.isEnabled && slider.maxValue > 12 && slider.maxValue == player.engine.duration
         }
+        let slider = try XCTUnwrap(timeline(in: host))
         slider.doubleValue = 8
         XCTAssertTrue(slider.sendAction(slider.action, to: slider.target))
         XCTAssertEqual(player.pendingPosition, 8)
@@ -1057,23 +1093,7 @@ final class MacSetupPresentationTests: XCTestCase {
         let knob = cell.knobRect(flipped: slider.isFlipped)
         let start = slider.convert(CGPoint(x: knob.midX, y: knob.midY), to: nil)
         let end = slider.convert(CGPoint(x: slider.bounds.midX, y: knob.midY), to: nil)
-        let timestamp = ProcessInfo.processInfo.systemUptime - 0.25
-        func mouse(_ type: NSEvent.EventType, _ point: CGPoint, _ offset: TimeInterval) throws -> NSEvent {
-            try XCTUnwrap(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
-                timestamp: timestamp + offset, windowNumber: window.windowNumber, context: nil,
-                eventNumber: 1, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1))
-        }
-        let down = try mouse(.leftMouseDown, start, 0)
-        let drag = try mouse(.leftMouseDragged, end, 0.1)
-        let up = try mouse(.leftMouseUp, end, 0.2)
-        let hit = host.hitTest(try XCTUnwrap(host.superview).convert(start, from: nil))
-        XCTAssertTrue(hit === slider, "\(String(describing: hit))")
-        // AppKit must dequeue the initial press to establish the tracking session.
-        NSApp.postEvent(down, atStart: false)
-        NSApp.postEvent(drag, atStart: false)
-        NSApp.postEvent(up, atStart: false)
-        let press = try XCTUnwrap(window.nextEvent(matching: .leftMouseDown, until: .distantPast, inMode: .default, dequeue: true))
-        NSApp.sendEvent(press)
+        try dragSlider(slider, from: start, to: end)
         XCTAssertFalse(player.scrubbing)
         let dragged = try XCTUnwrap(player.pendingPosition, "Slider \(slider.bounds), knob \(knob), \(start) to \(end), value \(slider.doubleValue)")
         XCTAssertEqual(dragged, slider.maxValue / 2, accuracy: 0.5)
@@ -1083,12 +1103,7 @@ final class MacSetupPresentationTests: XCTestCase {
         XCTAssertTrue(window.makeFirstResponder(slider))
         let previous = slider.doubleValue
         XCTAssertTrue(window.firstResponder === slider)
-        for type in [NSEvent.EventType.keyDown, .keyUp] {
-            let rightArrow = try XCTUnwrap(NSEvent.keyEvent(with: type, location: .zero, modifierFlags: [.function, .numericPad],
-                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
-                characters: "\u{F703}", charactersIgnoringModifiers: "\u{F703}", isARepeat: false, keyCode: 124))
-            NSApp.sendEvent(rightArrow)
-        }
+        try sendSliderArrow(window, right: true)
         let adjusted = try XCTUnwrap(player.pendingPosition, "After right arrow: \(previous) -> \(slider.doubleValue)")
         XCTAssertEqual(adjusted, previous + 1, accuracy: 0.01)
         try await waitFor("Focused slider key did not seek") {
@@ -1196,7 +1211,7 @@ final class MacSetupPresentationTests: XCTestCase {
         NSApp.sendEvent(escape)
         try await waitFor("Escape did not restore the transport") {
             player.subtitlePresentation == nil && firstView(NSSegmentedControl.self, in: host) == nil
-                && firstView(NSSlider.self, in: host)?.accessibilityIdentifier() == "playback-position"
+                && self.timeline(in: host) != nil
         }
         XCTAssertTrue(session.player === player && player.controls)
         try await choose("Customize subtitle style") { try queueClick(window, at: captionsButton) }
@@ -1222,7 +1237,7 @@ final class MacSetupPresentationTests: XCTestCase {
         try await waitFor("Done did not close the editor") { player.subtitlePresentation == nil && form.window == nil }
         window.setContentSize(.init(width: 1240, height: 800))
         try await waitFor("The timeline did not return") {
-            host.bounds.width == 1240 && firstView(NSSlider.self, in: host)?.accessibilityIdentifier() == "playback-position"
+            host.bounds.width == 1240 && self.timeline(in: host) != nil
         }
         try await choose("Later", in: "Subtitle Timing") { try queueClick(window, at: captionsButton) }
         try await waitFor("Direct subtitle timing action failed") { player.subtitleDelay == 0.25 }
@@ -1270,7 +1285,7 @@ final class MacSetupPresentationTests: XCTestCase {
         let label = LanguageMatch.matches(alternate.language, "de") ? "German (Dolby Digital+ 5.1)" : "English (Dolby Digital+ Atmos)"
         player.reveal()
         host.layoutSubtreeIfNeeded()
-        let timeline = try XCTUnwrap(firstView(NSSlider.self, in: host))
+        let timeline = try XCTUnwrap(self.timeline(in: host))
         let point = CGPoint(x: host.bounds.midX + 250, y: timeline.convert(timeline.bounds, to: nil).midY)
         try await choose("Later", in: "Subtitle Timing") {
             try queueClick(window, at: CGPoint(x: point.x - 36, y: point.y))
@@ -1368,7 +1383,7 @@ final class MacSetupPresentationTests: XCTestCase {
         let alternate = try XCTUnwrap(first.engine.audioTracks.first { LanguageMatch.matches($0.language, "pt") })
         first.reveal()
         host.layoutSubtreeIfNeeded()
-        let timeline = try XCTUnwrap(firstView(NSSlider.self, in: host))
+        let timeline = try XCTUnwrap(self.timeline(in: host))
         let point = CGPoint(x: host.bounds.midX + 250, y: timeline.convert(timeline.bounds, to: nil).midY)
         try await choose("Portuguese (Dolby Digital+ Atmos)") { try queueClick(window, at: point) }
         try await waitFor("Manual dub did not become active") { first.engine.activeAudioTrackIndex == alternate.id }
@@ -1851,7 +1866,7 @@ final class MacSetupPresentationTests: XCTestCase {
                 window.orderOut(nil)
                 window.orderFront(nil)
             }
-            let slider = try XCTUnwrap(firstView(NSSlider.self, in: host))
+            let slider = try XCTUnwrap(timeline(in: host))
             XCTAssertEqual(slider.maxValue, 20, accuracy: 0.5)
             if step < 2 {
                 player.seek(9)
@@ -2203,7 +2218,8 @@ final class MacSetupPresentationTests: XCTestCase {
         let host = NSHostingView(rootView: ZStack(alignment: .bottom) {
             MacMusicDock().frame(width: 459)
             MacMusicPresentation(dock: dock)
-        }.environment(session).environment(\.musicDockGeometry, dock)
+        }.frame(width: 940, height: 640)
+            .environment(session).environment(\.musicDockGeometry, dock)
             .environment(\.locale, Locale(identifier: "en_US"))
             .environment(\._accessibilityReduceMotion, true)
             .environment(\._accessibilityReduceTransparency, true))
@@ -2231,6 +2247,16 @@ final class MacSetupPresentationTests: XCTestCase {
             return try XCTUnwrap(bitmap.colorAt(x: bitmap.pixelsWide / 16, y: bitmap.pixelsHigh / 2)?.usingColorSpace(.sRGB))
         }
         XCTAssertGreaterThan(try background().brightnessComponent, 0.85)
+        let volume = try XCTUnwrap(firstView(NSSlider.self, in: host) { $0.accessibilityIdentifier() == "playback-volume" })
+        let track = volume.convert(volume.bounds, to: nil)
+        let speaker = CGPoint(x: track.maxX + 15, y: track.midY)
+        try click(window, at: speaker)
+        XCTAssertEqual(player.volume, 0)
+        try dragSlider(volume, from: speaker, to: .init(x: track.midX, y: track.midY))
+        host.layoutSubtreeIfNeeded()
+        XCTAssertEqual(volume.convert(volume.bounds, to: nil), track)
+        XCTAssertEqual(player.volume, 0.5, accuracy: 0.02)
+        player.volume = 0
         model.appearance = .pureBlack
         try await waitFor("Black did not apply to the open player") { try background().brightnessComponent < 0.01 }
         model.appearance = .artwork
@@ -2384,7 +2410,7 @@ final class MacSetupPresentationTests: XCTestCase {
             !commands.previousTrackCommand.isEnabled && player.pendingPosition == nil && player.engine.currentTime < 1
         }
         XCTAssertTrue(session.player === player)
-        let mini = try XCTUnwrap(firstView(NSSlider.self, in: host))
+        let mini = try XCTUnwrap(timeline(in: host))
         let firstPicker = try XCTUnwrap(firstView(AVRoutePickerView.self, in: host))
         let firstNative = try XCTUnwrap(player.engine.nativeAudioOnlyPlayer)
         XCTAssertTrue(firstPicker.player === firstNative)
@@ -2560,7 +2586,7 @@ final class MacSetupPresentationTests: XCTestCase {
         await fulfillment(of: [exited], timeout: 6)
         XCTAssertFalse(window.styleMask.contains(.fullScreen))
         XCTAssertTrue(session.player === player)
-        XCTAssertTrue(firstView(NSSlider.self, in: host) === mini)
+        XCTAssertTrue(timeline(in: host) === mini)
         // The mesh moves individual colors. Compare the unobstructed margin across both covers.
         func blueBias(_ image: NSBitmapImageRep) throws -> CGFloat {
             let samples = try (3...10).map { row in
@@ -2631,11 +2657,11 @@ final class MacSetupPresentationTests: XCTestCase {
         try click(window, at: CGPoint(x: 118, y: host.bounds.height - 28))
         try await captureTravel("NowPlaying-Closing")
         try await waitFor("Minimize didn't dismiss Now Playing") { session.musicPanel == nil }
-        try await waitFor("Minimize didn't restore the dock") { firstView(NSSlider.self, in: host) != nil }
+        try await waitFor("Minimize didn't restore the dock") { self.timeline(in: host) != nil }
         try await waitFor("Minimize didn't restore the browser toolbar") { window.toolbar?.isVisible == true }
         XCTAssertTrue(session.player === next)
         XCTAssertEqual(session.queueIndex, 1)
-        let dockSlider = try XCTUnwrap(firstView(NSSlider.self, in: host))
+        let dockSlider = try XCTUnwrap(timeline(in: host))
         let dock = dockSlider.convert(dockSlider.bounds, to: nil)
         func sampleCover(_ name: String) async throws -> NSColor {
             let frame = try await compositedFixture(window)
@@ -2816,7 +2842,7 @@ final class MacSetupPresentationTests: XCTestCase {
         }
         stop.continuation.finish()
         let winner = try XCTUnwrap(session.player)
-        let timeline = try XCTUnwrap(firstView(NSSlider.self, in: host))
+        let timeline = try XCTUnwrap(self.timeline(in: host))
         let frame = timeline.convert(timeline.bounds, to: host)
         XCTAssertEqual(frame.midX, (host.bounds.maxX + sidebar.convert(sidebar.bounds, to: host).maxX) / 2, accuracy: 4)
         let time = winner.engine.currentTime
@@ -2825,7 +2851,7 @@ final class MacSetupPresentationTests: XCTestCase {
             firstView(NSSegmentedControl.self, in: host) == nil && winner.engine.currentTime > time
         }
         XCTAssertTrue(session.player === winner)
-        XCTAssertTrue(firstView(NSSlider.self, in: host) === timeline)
+        XCTAssertTrue(self.timeline(in: host) === timeline)
         func navigate(_ action: String, query: String) async throws {
             let bar = timeline.convert(timeline.bounds, to: nil)
             try await choose(action, inspect: { menu in

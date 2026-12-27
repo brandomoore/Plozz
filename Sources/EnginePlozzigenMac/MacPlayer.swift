@@ -1683,13 +1683,38 @@ package struct MacMusicTimeline: View {
     }
 }
 
+private class MacPlayerSlider: NSSlider {
+    weak var player: MacPlayer?
+    var adjustmentStep: Double { 1 }
+
+    override func keyDown(with event: NSEvent) {
+        guard isEnabled, event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty,
+              event.specialKey == .leftArrow || event.specialKey == .rightArrow else {
+            super.keyDown(with: event)
+            return
+        }
+        let forward = (event.specialKey == .rightArrow) == (userInterfaceLayoutDirection == .leftToRight)
+        _ = adjust(by: forward ? adjustmentStep : -adjustmentStep)
+    }
+
+    override func accessibilityPerformIncrement() -> Bool { adjust(by: adjustmentStep) }
+    override func accessibilityPerformDecrement() -> Bool { adjust(by: -adjustmentStep) }
+
+    private func adjust(by amount: Double) -> Bool {
+        guard isEnabled, let player, !player.scrubbing else { return false }
+        let next = min(maxValue, max(minValue, doubleValue + amount))
+        guard next != doubleValue else { return false }
+        doubleValue = next
+        return sendAction(action, to: target)
+    }
+}
+
 private struct MacTimeline: NSViewRepresentable {
     let player: MacPlayer
     var expansion: CGFloat = 0
     var fullPlayer = false
 
-    class Position: NSSlider {
-        weak var player: MacPlayer?
+    class Position: MacPlayerSlider {
         let elapsed = NSTextField(labelWithString: "")
         let total = NSTextField(labelWithString: "")
         var labelLocale: Locale?
@@ -1699,28 +1724,6 @@ private struct MacTimeline: NSViewRepresentable {
         private var timePattern: Duration.TimeFormatStyle.Pattern {
             if duration.rounded() >= 3_600 { return .hourMinuteSecond }
             return player?.isMusic == true && duration.rounded() < 600 ? .minuteSecond : .minuteSecond(padMinuteToLength: 2)
-        }
-
-        override func keyDown(with event: NSEvent) {
-            guard isEnabled, event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty,
-                  event.specialKey == .leftArrow || event.specialKey == .rightArrow else {
-                super.keyDown(with: event)
-                return
-            }
-            let forward = (event.specialKey == .rightArrow) == (userInterfaceLayoutDirection == .leftToRight)
-            _ = adjust(by: forward ? 1 : -1)
-        }
-
-        override func accessibilityPerformIncrement() -> Bool { adjust(by: 1) }
-        override func accessibilityPerformDecrement() -> Bool { adjust(by: -1) }
-
-        private func adjust(by seconds: Double) -> Bool {
-            guard isEnabled, let player, !player.scrubbing else { return false }
-            let next = min(maxValue, max(minValue, doubleValue + seconds))
-            guard next != doubleValue else { return false }
-            doubleValue = next
-            changed()
-            return true
         }
 
         override func mouseDown(with event: NSEvent) {
@@ -1965,32 +1968,93 @@ private struct MacTimeline: NSViewRepresentable {
     }
 }
 
-package struct MacPlayerVolume: View {
+package struct MacPlayerVolume: NSViewRepresentable {
     let width: CGFloat
     let player: MacPlayer
+    let leading: CGFloat
+    let trailing: CGFloat
 
-    package init(width: CGFloat, player: MacPlayer) {
+    package init(width: CGFloat, player: MacPlayer, leading: CGFloat = 0, trailing: CGFloat = 0) {
         self.width = width
         self.player = player
+        self.leading = leading
+        self.trailing = trailing
     }
 
-    package var body: some View {
-        HStack(spacing: 8) {
-            if !player.isMusic { speaker }
-            // A focused slider's key handler can outlive its presentation.
-            Slider(value: Binding(get: { [weak player] in player?.volume ?? 0 },
-                                  set: { [weak player] in player?.volume = $0 }))
-                .controlSize(.small)
-                .frame(width: width, height: MacVideoLayout.sliderTarget)
-                .accessibilityLabel("Volume").help("Volume")
-            if player.isMusic { speaker.font(.title2) }
+    package final class Surface: NSStackView {
+        fileprivate let slider = Control()
+        let speaker = NSImageView()
+        let audible = NSImage(systemSymbolName: "speaker.wave.2.fill", accessibilityDescription: nil)
+        let muted = NSImage(systemSymbolName: "speaker.slash.fill", accessibilityDescription: nil)
+
+        // The speaker and padding belong to the slider, not the draggable title bar.
+        package override func hitTest(_ point: NSPoint) -> NSView? {
+            super.hitTest(point) == nil ? nil : slider
         }
-        .font(.headline)
     }
 
-    private var speaker: some View {
-        Image(systemName: player.volume == 0 ? "speaker.slash.fill" : "speaker.wave.2.fill")
-            .accessibilityHidden(true)
+    fileprivate final class Control: MacPlayerSlider {
+        override var adjustmentStep: Double { 0.05 }
+        override var mouseDownCanMoveWindow: Bool { false }
+
+        override func mouseDown(with event: NSEvent) { track(event) }
+        override func mouseDragged(with event: NSEvent) { track(event) }
+
+        private func track(_ event: NSEvent) {
+            // A speaker or padding press must not jump straight to full volume.
+            // Once the pointer reaches the rail, the native cell owns the rest of the drag.
+            guard isEnabled, let cell, bounds.contains(convert(event.locationInWindow, from: nil)) else { return }
+            cell.trackMouse(with: event, in: bounds, of: self, untilMouseUp: true)
+            player?.reveal()
+        }
+
+        @objc func changed() { player?.volume = doubleValue }
+    }
+
+    package func makeNSView(context: Context) -> Surface {
+        let surface = Surface()
+        let slider = surface.slider
+        slider.maxValue = 1
+        slider.controlSize = .small
+        slider.trackFillColor = .labelColor
+        slider.isContinuous = true
+        slider.target = slider
+        slider.action = #selector(Control.changed)
+        slider.setAccessibilityIdentifier("playback-volume")
+        slider.widthAnchor.constraint(equalToConstant: width).isActive = true
+        slider.heightAnchor.constraint(equalToConstant: 36).isActive = true
+        let speaker = surface.speaker
+        speaker.symbolConfiguration = .init(textStyle: player.isMusic ? .title2 : .headline)
+        // Reserve the wider symbol so unmuting doesn't move the rail under the pointer.
+        speaker.image = surface.audible
+        speaker.widthAnchor.constraint(equalToConstant: speaker.intrinsicContentSize.width).isActive = true
+        speaker.contentTintColor = .labelColor
+        speaker.setAccessibilityElement(false)
+        surface.orientation = .horizontal
+        surface.alignment = .centerY
+        surface.spacing = 8
+        surface.addArrangedSubview(player.isMusic ? slider : speaker)
+        surface.addArrangedSubview(player.isMusic ? speaker : slider)
+        return surface
+    }
+
+    package func sizeThatFits(_ proposal: ProposedViewSize, nsView: Surface, context: Context) -> CGSize? {
+        nsView.fittingSize
+    }
+
+    package func updateNSView(_ surface: Surface, context: Context) {
+        let rtl = context.environment.layoutDirection == .rightToLeft
+        surface.edgeInsets = .init(top: 0, left: rtl ? trailing : leading, bottom: 0, right: rtl ? leading : trailing)
+        surface.speaker.image = player.volume == 0 ? surface.muted : surface.audible
+        let slider = surface.slider
+        slider.player = player
+        slider.isEnabled = context.environment.isEnabled
+        if slider.doubleValue != player.volume { slider.doubleValue = player.volume }
+        let locale = context.environment.locale
+        let label = LocalizedStringResource("Volume").macString(locale: locale)
+        slider.setAccessibilityLabel(label)
+        slider.setAccessibilityValueDescription(player.volume.formatted(.percent.precision(.fractionLength(0)).locale(locale)))
+        slider.toolTip = label
     }
 }
 

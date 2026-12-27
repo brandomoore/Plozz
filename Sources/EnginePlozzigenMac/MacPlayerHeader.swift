@@ -234,8 +234,9 @@ private struct PlayerSound: View {
     let compact: Bool
 
     var body: some View {
+        let hasPiP = player.pip.active || player.pip.possible
         HStack(spacing: 4) {
-            if player.pip.active || player.pip.possible {
+            if hasPiP {
                 Button(player.pip.active ? "Stop Picture in Picture" : "Picture in Picture",
                        systemImage: player.pip.active ? "pip.exit" : "pip.enter", action: player.pip.toggle)
                     .disabled(player.pip.transitioning)
@@ -245,11 +246,11 @@ private struct PlayerSound: View {
             if compact {
                 MacPlayerVolumeButton(player: player)
             } else {
-                MacPlayerVolume(width: 120, player: player).padding(.leading, 5)
+                MacPlayerVolume(width: 120, player: player, leading: hasPiP ? 5 : 10, trailing: 14)
             }
         }
         .buttonStyle(MacVideoButtonStyle()).labelStyle(.iconOnly).font(.headline)
-        .padding(.leading, 5).padding(.trailing, compact ? 5 : 14)
+        .padding(.leading, hasPiP || compact ? 5 : 0).padding(.trailing, compact ? 5 : 0)
         .frame(height: 36).fixedSize().modifier(MacPlayerGlass())
     }
 }
