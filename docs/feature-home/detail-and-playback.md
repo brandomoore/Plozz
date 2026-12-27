@@ -236,9 +236,12 @@ renders only real results, including short rows, without a speculative skeleton.
 Its request still starts during page entry, not when the row scrolls into view.
 
 Compact series pages reserve the facts, synopsis and badge rows when opened
-from a sparse episode card. The trailer slot participates in action fitting
-before lookup completes. On a portrait-to-landscape player presentation, the
-last portrait frame covers the page's layout change until presentation ends.
+from a sparse episode card. Reserve the trailer slot from first paint so a late
+trailer does not move Play. If no trailer is available, remove the slot from
+action fitting so the remaining buttons use normal spacing.
+
+On a portrait-to-landscape player presentation, the last portrait frame covers
+the page's layout change until presentation ends.
 Playback prepares during rotation. Reveal the player only once the scene and
 window agree on its orientation and geometry. The player owns a single Close
 button through loading and transport startup; the transport reserves its space

@@ -159,18 +159,23 @@ public final class ItemDetailViewModel {
     // Keep Seerr links scoped to this detail, independent of cached metadata misses.
     private var discoveryTrailer: MediaItem?
 
-    /// Playable trailers for this item, loaded alongside detail. Empty until
-    /// resolved (and when the backend has none). Each is tagged with this
-    /// detail's owning account so it routes back to the right provider.
-    private var resolvedTrailers: [MediaItem] = []
+    // A seeded hero can render before the provider lookup starts.
+    private var resolvedTrailers: LoadState<[MediaItem]> = .loading
+    public var isTrailerLookupPending: Bool {
+        guard resolvedTrailers.isLoading, state.value?.item.kind != .collection else { return false }
+        return isDiscoveryItem ? trailerPolicy.allowsYouTube : trailerPolicy.allowsServerTrailers
+    }
+
+    /// Playable trailers tagged with their owning account for playback.
     public private(set) var trailers: [MediaItem] {
         get {
-            if resolvedTrailers.isEmpty, isDiscoveryItem, trailerPolicy.allowsYouTube, let discoveryTrailer {
+            let items = resolvedTrailers.value ?? []
+            if items.isEmpty, isDiscoveryItem, trailerPolicy.allowsYouTube, let discoveryTrailer {
                 return [discoveryTrailer]
             }
-            return resolvedTrailers.filter { trailerPolicy.allows($0) }
+            return items.filter { trailerPolicy.allows($0) }
         }
-        set { resolvedTrailers = newValue }
+        set { resolvedTrailers = newValue.isEmpty ? .empty : .loaded(newValue) }
     }
 
     @ObservationIgnored private let trailerSettings: HeroBackgroundSettingsModel?
@@ -200,7 +205,7 @@ public final class ItemDetailViewModel {
         trailerLoadGeneration &+= 1
         preparedTrailerPolicy = trailerPolicy
         trailerLoadNeedsRetry = false
-        trailers = []
+        resolvedTrailers = .loading
         return trailerLoadGeneration
     }
 
@@ -212,9 +217,13 @@ public final class ItemDetailViewModel {
             && isStillLoaded(item, sourceGeneration: sourceGeneration)
     }
 
-    private func finishTrailerLoad(_ generation: UInt64) {
-        if trailerLoadGeneration == generation, Task.isCancelled {
+    private func finishTrailerLoad(_ generation: UInt64, sourceGeneration: UInt64) {
+        guard trailerLoadGeneration == generation, self.sourceGeneration == sourceGeneration else { return }
+        if Task.isCancelled {
             trailerLoadNeedsRetry = true
+            if resolvedTrailers.isLoading { resolvedTrailers = .idle }
+        } else if preparedTrailerPolicy == trailerPolicy, resolvedTrailers.isLoading {
+            resolvedTrailers = .empty
         }
     }
 
@@ -1117,6 +1126,7 @@ public final class ItemDetailViewModel {
                     if let detail = state.value,
                        detail.item.id == itemID, detail.item.sourceAccountID == account,
                        detail.childrenLoaded || [.movie, .episode, .video].contains(detail.item.kind) {
+                        if resolvedTrailers.isLoading { resolvedTrailers = .failed(failure) }
                         artworkSourceIsReady = true
                         reconcileSeriesSelection()
                         return
@@ -1386,6 +1396,7 @@ public final class ItemDetailViewModel {
             let failure = error as? AppError ?? .unknown("")
             guard failure != .cancelled else { return }
             PlozzLog.app.error("Library detail request failed")
+            if resolvedTrailers.isLoading { resolvedTrailers = .failed(failure) }
             guard var detail = state.value else {
                 state = .failed(failure)
                 return
@@ -1628,7 +1639,7 @@ public final class ItemDetailViewModel {
         guard !Task.isCancelled, isStillLoaded(item, sourceGeneration: sourceGeneration) else { return }
         let policy = trailerPolicy
         let generation = beginTrailerLoad()
-        defer { finishTrailerLoad(generation) }
+        defer { finishTrailerLoad(generation, sourceGeneration: sourceGeneration) }
         func isCurrent() -> Bool {
             isCurrentTrailerLoad(generation, policy: policy, item: item, sourceGeneration: sourceGeneration)
         }
@@ -2270,7 +2281,7 @@ public final class ItemDetailViewModel {
         guard !Task.isCancelled, isStillLoaded(item, sourceGeneration: sourceGeneration) else { return }
         let policy = trailerPolicy
         let generation = beginTrailerLoad()
-        defer { finishTrailerLoad(generation) }
+        defer { finishTrailerLoad(generation, sourceGeneration: sourceGeneration) }
         func isCurrent() -> Bool {
             isCurrentTrailerLoad(generation, policy: policy, item: item, sourceGeneration: sourceGeneration)
         }
@@ -2508,7 +2519,9 @@ public final class ItemDetailViewModel {
                 return updated
             })
         }
-        resolvedTrailers = resolvedTrailers.map { mutation.applied(to: $0) }
+        if case let .loaded(items) = resolvedTrailers {
+            resolvedTrailers = .loaded(items.map { mutation.applied(to: $0) })
+        }
         if case let .loaded(extras) = resolvedExtrasState {
             extrasState = .loaded(extras.map { extra in
                 var copy = extra
@@ -2884,7 +2897,7 @@ public final class ItemDetailViewModel {
         nativeDetailItem = nil
         artworkSourceIsReady = false
         interruptedLanguageSeasonIDs = []
-        trailers = []
+        resolvedTrailers = .loading
         extrasState = .idle
         seasonLoadingResumeSourceGeneration = sourceGeneration
 
@@ -2897,7 +2910,13 @@ public final class ItemDetailViewModel {
 
         // Reload the new server's detail + children in place over the existing
         // hero (no spinner). reload() now reads activeProvider/activeItemID.
+        let generation = sourceGeneration
+        let previousLookup = trailerLoadGeneration
         await reload()
+        // A failed source fetch can leave the old hero visible without ever starting a lookup.
+        if sourceGeneration == generation, trailerLoadGeneration == previousLookup {
+            resolvedTrailers = .idle
+        }
     }
 
     /// Fetches a container's children (seasons/episodes) but never waits forever:

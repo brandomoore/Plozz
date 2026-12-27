@@ -642,6 +642,7 @@ private struct PlozziOSCanonicalItemDetailView: View {
         let seriesTarget = seriesPlayTarget
         let versionTarget = viewModel.episodeWithEnrichedBadges(seriesTarget ?? detail.item)
         let heroTarget = HeroContentPolicy.detailSubject(focused: versionTarget, root: detail.item)
+        let trailer = viewModel.trailers.first
         let playableHeroTarget = seriesTarget.map(playbackItem(for:))
             ?? detailPlayableItem(for: detail.item)
         let showsPlayPlaceholder = !isDiscoveryItem
@@ -734,9 +735,8 @@ private struct PlozziOSCanonicalItemDetailView: View {
                         }
                         play(selected, fromBeginning: fromBeginning)
                     },
-                    trailerItem: viewModel.trailers.first,
-                    onPlayTrailer: appModel.settings.heroBackground.settings.trailerSources == .off
-                        ? nil : { play($0) },
+                    trailerItem: trailer,
+                    onPlayTrailer: trailer != nil || viewModel.isTrailerLookupPending ? { play($0) } : nil,
                     heroRequest: request,
                     // "Go to Episode" opens the episode's own page, so offer
                     // a way over to its show.
