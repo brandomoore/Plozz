@@ -290,13 +290,28 @@ package final class MacPlayer {
         if case .audio = request { return true }
         return false
     }
+    private var initialVideoSize: CGSize {
+        guard case .video(let video) = request, !video.usesUnidentifiedDiscTimeline else { return .zero }
+        if let stream = video.sourceMetadata?.video,
+           let width = stream.width, let height = stream.height, width > 0, height > 0 {
+            return CGSize(width: width, height: height)
+        }
+        let selected = streamMenu?.versions.first { $0.id == streamMenu?.selectedID } ?? video.item.selectedVersion
+        guard let width = selected?.width, let height = selected?.height, width > 0, height > 0 else { return .zero }
+        return CGSize(width: width, height: height)
+    }
+
     package var videoPresentationSizes: AnyPublisher<CGSize, Never> {
         let native = engine.$currentAVPlayerItem.map { item -> AnyPublisher<CGSize, Never> in
             guard let item else { return Just(.zero).eraseToAnyPublisher() }
             return item.publisher(for: \.presentationSize).eraseToAnyPublisher()
         }.switchToLatest()
         return engine.$softwareDisplaySize.combineLatest(native)
-            .map { software, native in software ?? native }
+            .scan(initialVideoSize) { previous, sizes in
+                // Use the selected source only until the renderer knows the display geometry.
+                let size = sizes.0 ?? sizes.1
+                return size.width > 0 && size.height > 0 ? size : previous
+            }
             .removeDuplicates()
             .receive(on: DispatchQueue.main)
             .eraseToAnyPublisher()

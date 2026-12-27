@@ -685,6 +685,8 @@ final class MacPlayerChromeTests: XCTestCase {
         }
         let still = try artwork([.cyan, .blue, .indigo], size: .init(width: 480, height: 270))
         let cover = try artwork([.purple, .pink, .orange], size: .init(width: 180, height: 180))
+        let videoGate = AsyncStream.makeStream(of: Void.self)
+        defer { videoGate.continuation.finish() }
         let episodes = ["Night Crossing", "Daybreak", "First Light", "Blue Horizon"].enumerated().map { index, name in
             """
             {"Id":"e\(index)","Type":"Episode","Name":"\(name)","SeriesName":"Orbit","SeriesId":"show",
@@ -717,9 +719,10 @@ final class MacPlayerChromeTests: XCTestCase {
             case "/Items/e0/PlaybackInfo", "/Items/e1/PlaybackInfo":
                 return .json("""
                 {"MediaSources":[{"Id":"hd","Container":"mp4","SupportsDirectPlay":true,
-                 "MediaStreams":[{"Index":0,"Type":"Video","Codec":"h264","Width":1280,"Height":720}]}]}
+                 "MediaStreams":[{"Index":0,"Type":"Video","Codec":"h264","Width":960,"Height":720}]}]}
                 """)
             case "/Videos/e0/stream.mp4", "/Videos/e1/stream.mp4":
+                for await _ in videoGate.stream { break }
                 return MacPlaybackTests.mediaResponse(request, media: path.contains("/e1/") ? alternate : movie,
                                                       type: "video/mp4", etag: path)
             case "/Sessions/Playing", "/Sessions/Playing/Progress", "/Sessions/Playing/Stopped":
@@ -767,6 +770,11 @@ final class MacPlayerChromeTests: XCTestCase {
         window.setContentSize(.init(width: 960, height: 660))
         let browserFrame = window.frame
         session.play(item, version: MediaVersion(id: "hd", height: 720, container: "mp4"))
+        try await waitFor("The window did not use the advertised dimensions before receiving video") {
+            window.aspectRatio.height > 0 && abs(window.frame.width / window.frame.height - 4.0 / 3) < 0.005
+        }
+        XCTAssertFalse(try XCTUnwrap(session.player).engine.hasFirstFrameReadyForDisplay)
+        videoGate.continuation.finish()
         try await waitFor("Episode did not start") {
             session.player?.engine.hasFirstFrameReadyForDisplay == true && session.player?.state == .playing
         }

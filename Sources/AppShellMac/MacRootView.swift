@@ -2991,12 +2991,14 @@ private struct MacPlaybackWindow: NSViewRepresentable {
     }
 
     func updateNSView(_ view: WindowObserver, context: Context) {
+        view.reduceMotion = context.environment.accessibilityReduceMotion
         view.sidebarControls = sidebarControls
         view.hideBrowserToolbar = hideBrowserToolbar
         view.follow(video, locked: locked)
     }
 
     final class WindowObserver: NSView {
+        var reduceMotion = false
         private weak var hiddenToolbar: NSToolbar?
         private var videoID: ObjectIdentifier?
         private var sizes: AnyCancellable?
@@ -3004,10 +3006,12 @@ private struct MacPlaybackWindow: NSViewRepresentable {
         private var locked = false
         private var ratio: CGFloat?
         private var enteringFullScreen = false
+        private var transition: (link: CADisplayLink, start: CGRect, end: CGRect, time: CFTimeInterval)?
 
         func follow(_ player: MacPlayer?, locked: Bool) {
             let id = player.map(ObjectIdentifier.init)
             guard id != videoID || self.locked != locked else { return }
+            if videoID != nil && self.locked { cancelResize() }
             self.locked = locked
             videoID = id
             ratio = nil
@@ -3026,6 +3030,7 @@ private struct MacPlaybackWindow: NSViewRepresentable {
         }
 
         @objc private func willEnterFullScreen() {
+            cancelResize()
             enteringFullScreen = true
             if browserFrame != nil { window?.resizeIncrements = .init(width: 1, height: 1) }
         }
@@ -3043,7 +3048,7 @@ private struct MacPlaybackWindow: NSViewRepresentable {
                 window.resizeIncrements = .init(width: 1, height: 1)
                 if videoID == nil {
                     self.browserFrame = nil
-                    window.setFrame(window.constrainFrameRect(browserFrame, to: window.screen), display: true)
+                    resize(window, to: window.constrainFrameRect(browserFrame, to: window.screen))
                 }
                 return
             }
@@ -3056,14 +3061,49 @@ private struct MacPlaybackWindow: NSViewRepresentable {
                 if browserFrame != nil { window.resizeIncrements = .init(width: 1, height: 1) }
                 return
             }
-            if browserFrame == nil { browserFrame = frame }
+            // The previous episode may still be restoring the browser window.
+            if browserFrame == nil { browserFrame = transition?.end ?? frame }
             let width = min(maximum, max(minimum, frame.width))
             let height = width / ratio
             let target = CGRect(x: min(max(available.minX, frame.midX - width / 2), available.maxX - width),
                                 y: min(max(available.minY, frame.midY - height / 2), available.maxY - height),
                                 width: width, height: height)
             window.aspectRatio = CGSize(width: ratio, height: 1)
-            window.setFrame(target, display: true)
+            resize(window, to: target)
+        }
+
+        private func resize(_ window: NSWindow, to target: CGRect) {
+            cancelResize()
+            let start = window.frame
+            guard start != target else { return }
+            guard !reduceMotion, window.isVisible, !window.inLiveResize, !window.isMiniaturized else {
+                window.setFrame(target, display: true)
+                return
+            }
+            // A decoder correction or immediate close must supersede an in-flight resize.
+            let link = displayLink(target: self, selector: #selector(stepResize(_:)))
+            transition = (link, start, target, CACurrentMediaTime())
+            link.add(to: .main, forMode: .common)
+        }
+
+        @objc private func cancelResize() {
+            transition?.link.invalidate()
+            transition = nil
+        }
+
+        @objc private func stepResize(_ link: CADisplayLink) {
+            guard let window, let (_, start, end, time) = transition else { return cancelResize() }
+            let t = max(0, (link.targetTimestamp - time) / 0.22)
+            guard t < 1, !reduceMotion else {
+                cancelResize()
+                window.setFrame(end, display: true)
+                return
+            }
+            let progress = t * t * (3 - 2 * t)
+            func interpolate(_ a: CGFloat, _ b: CGFloat) -> CGFloat { a + (b - a) * progress }
+            window.setFrame(CGRect(x: interpolate(start.minX, end.minX), y: interpolate(start.minY, end.minY),
+                                   width: interpolate(start.width, end.width), height: interpolate(start.height, end.height)),
+                            display: true)
         }
 
         weak var session: MacSession?
@@ -3080,6 +3120,7 @@ private struct MacPlaybackWindow: NSViewRepresentable {
         }
 
         override func viewWillMove(toWindow newWindow: NSWindow?) {
+            cancelResize()
             if browserFrame != nil {
                 window?.resizeIncrements = .init(width: 1, height: 1)
                 browserFrame = nil
@@ -3095,6 +3136,9 @@ private struct MacPlaybackWindow: NSViewRepresentable {
             super.viewDidMoveToWindow()
             session?.playbackWindow = window
             guard let window else { return }
+            for name in [NSWindow.willMoveNotification, NSWindow.willStartLiveResizeNotification] {
+                NotificationCenter.default.addObserver(self, selector: #selector(cancelResize), name: name, object: window)
+            }
             NotificationCenter.default.addObserver(self, selector: #selector(willEnterFullScreen),
                                                    name: NSWindow.willEnterFullScreenNotification, object: window)
             NotificationCenter.default.addObserver(self, selector: #selector(didExitFullScreen),
