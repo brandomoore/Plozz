@@ -685,6 +685,11 @@ extension XCTestCase {
         let hit = host.hitTest(try XCTUnwrap(host.superview).convert(point, from: nil))
         let grip = try XCTUnwrap(hit as? MacReorderGrip<Key>.Grip, "\(String(describing: hit))")
         let reorder = try XCTUnwrap(grip.input?.reorder)
+        func neighborY() -> CGFloat? {
+            guard let neighbor = reorderGrip(target, in: host), let document = neighbor.enclosingScrollView?.documentView else { return nil }
+            return neighbor.convert(neighbor.bounds, to: document).midY
+        }
+        let initialY = neighborY()
         func send(_ type: NSEvent.EventType, _ fraction: CGFloat) throws {
             let event = try XCTUnwrap(NSEvent.mouseEvent(with: type,
                 location: CGPoint(x: point.x, y: point.y + distance * fraction),
@@ -716,9 +721,9 @@ extension XCTestCase {
             XCTAssertTrue(displaced, "The selected row should slide into the gap before release")
         } else if grip.input?.select == nil {
             let deadline = ContinuousClock.now + .seconds(1)
-            let initial = lift.slots[lift.target].midY
+            let initial = try XCTUnwrap(initialY)
             func displacement() -> CGFloat {
-                ((reorder.frames[target]?.midY ?? initial) - initial) * (distance < 0 ? -1 : 1)
+                ((neighborY() ?? initial) - initial) * (distance < 0 ? -1 : 1)
             }
             while displacement() <= 0, ContinuousClock.now < deadline {
                 try await Task.sleep(for: .milliseconds(10))

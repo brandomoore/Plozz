@@ -125,10 +125,7 @@ extension XCTestCase {
         repeat {
             await Task.yield()
             let bitmap = try renderedShelf(host)
-            let request = VNRecognizeTextRequest()
-            request.usesLanguageCorrection = false
-            try VNImageRequestHandler(cgImage: XCTUnwrap(bitmap.cgImage)).perform([request])
-            let rows = request.results ?? []
+            let rows = try recognizedText(in: bitmap)
             labels = rows.compactMap { $0.topCandidates(1).first?.string }
             let exact = rows.last { $0.topCandidates(1).first?.string == label }
             if let row = exact ?? rows.last(where: { $0.topCandidates(1).first?.string.localizedCaseInsensitiveContains(label) == true }) {
@@ -148,11 +145,15 @@ extension XCTestCase {
         throw AppError.notFound
     }
 
-    fileprivate func recognizedLabels(in bitmap: NSBitmapImageRep) throws -> [String] {
+    fileprivate func recognizedText(in bitmap: NSBitmapImageRep) throws -> [VNRecognizedTextObservation] {
         let request = VNRecognizeTextRequest()
         request.usesLanguageCorrection = false
         try VNImageRequestHandler(cgImage: XCTUnwrap(bitmap.cgImage)).perform([request])
-        return request.results?.compactMap { $0.topCandidates(1).first?.string } ?? []
+        return request.results ?? []
+    }
+
+    fileprivate func recognizedLabels(in bitmap: NSBitmapImageRep) throws -> [String] {
+        try recognizedText(in: bitmap).compactMap { $0.topCandidates(1).first?.string }
     }
 
     func captureControl(_ bitmap: NSBitmapImageRep, name: String) throws {
@@ -3512,9 +3513,15 @@ final class MacSetupPresentationTests: XCTestCase {
             }
             viewer.hero.settings.setEnabled(.randomFromLibrary, enabled: false)
             library.home.setGlobalRowEnabled(true, for: .recentlyAdded)
-            try await render("Rows-\(scheme == .dark ? "dark" : "light")-430",
-                             size: CGSize(width: 430, height: 380), scheme: scheme) {
-                MacHome.MacHomeRows(home: library.home, choices: MacHome.choices(for: library))
+            library.editHomeRequested = true
+            try await render("Rows-\(scheme == .dark ? "dark" : "light")-760",
+                             size: CGSize(width: 760, height: 480), scheme: scheme, beforeCapture: {
+                let host = try XCTUnwrap(self.bitmapWindow.contentView)
+                _ = try await self.renderedPoint("Add row", in: host)
+            }) {
+                MacHome(library: library, openDetails: { _ in }, openLibrary: { _ in })
+                    .background { MacPageBackground() }.environment(session).macAppearance(viewer.appearance)
+                    .environment(\._accessibilityReduceMotion, true)
             }
             for section in [SettingsSearchSubtitlePage.background, .dual, .outline, .formatting] {
                 try await render("Caption\(section)-\(scheme == .dark ? "dark" : "light")-560",
@@ -5100,22 +5107,19 @@ final class MacSetupPresentationTests: XCTestCase {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
-        let viewer = MacViewer(profileID: "viewer", defaults: defaults)
-        let home = viewer.home
+        let session = try await homeEditorSession(defaults: defaults)
+        let library = try XCTUnwrap(session.library)
+        defer { library.deactivate() }
+        let home = library.home
         home.setGlobalRowEnabled(false, for: .watchlist)
-        let host = NSHostingView(rootView: MacHome.MacHomeRows(home: home, choices: HomeRowChoice.shared)
-            .macAppearance(viewer.appearance))
-        let window = offscreenWindow(size: .init(width: 430, height: 380))
-        window.contentView = host
-        window.orderBack(nil)
+        let window = keyboardFixtureWindow(size: .init(width: 760, height: 480))
+        let host = try mountHomeEditor(session, in: window)
         defer { window.close() }
-        await Task.yield()
-        host.layoutSubtreeIfNeeded()
         for confirm in [false, true] {
-            try await choose("Match server", inspect: { menu in
+            try await chooseHomeOption("Match server", in: host) { menu in
                 XCTAssertNotNil(menu.item(withTitle: "Combined rows"))
                 XCTAssertEqual(menu.item(withTitle: "Custom")?.state, .on)
-            }) { try queueClick(window, at: .init(x: 130, y: 28)) }
+            }
             try await waitFor("Missing preset confirmation") { window.attachedSheet != nil }
             let sheet = try XCTUnwrap(window.attachedSheet)
             XCTAssertEqual(home.rowPreset, .custom)
@@ -5124,33 +5128,28 @@ final class MacSetupPresentationTests: XCTestCase {
             try await waitFor("Preset confirmation did not close") { window.attachedSheet == nil }
             XCTAssertEqual(home.rowPreset, confirm ? .matchServer : .custom)
         }
-        XCTAssertEqual(MacViewer(profileID: "viewer", defaults: defaults).home.rowPreset, .matchServer)
+        XCTAssertEqual(MacViewer(profileID: library.profileID, defaults: defaults).home.rowPreset, .matchServer)
     }
 
     func testMountedHomeEditorSavesCancelsResetsAndReordersRows() async throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
-        let viewer = MacViewer(profileID: "viewer", defaults: defaults)
-        let home = viewer.home
+        let session = try await homeEditorSession(defaults: defaults)
+        let library = try XCTUnwrap(session.library)
+        defer { library.deactivate() }
+        let home = library.home
         let row = HomeRowID.global(.recentlyAdded)
         let other = HomeRowID.global(.continueWatching)
-        let choices = HomeRowChoice.shared.filter { [row, other].contains($0.id) }
-        home.applyRows(.init(enabled: [row, other], disabled: []), choices: choices)
-        let host = NSHostingView(rootView: MacHome.MacHomeRows(home: home, choices: choices).macAppearance(viewer.appearance)
-            .environment(\.locale, Locale(identifier: "en_US")))
-        let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 430, height: 380), styleMask: [.titled],
-                              backing: .buffered, defer: false)
-        window.animationBehavior = .none
-        window.isReleasedWhenClosed = false
-        window.contentView = host
-        window.makeKeyAndOrderFront(nil)
+        let choices = MacHome.choices(for: library)
+        home.applyRows(.init(enabled: [row, other], disabled: choices.map(\.id).filter { ![row, other].contains($0) }), choices: choices)
+        let window = keyboardFixtureWindow(size: .init(width: 760, height: 480))
+        let host = try mountHomeEditor(session, in: window)
         defer { window.close() }
-        await Task.yield()
-        host.layoutSubtreeIfNeeded()
-        window.displayIfNeeded()
+        try await waitFor("Missing Recent row") { self.reorderGrip(row, in: host) != nil }
         func edit(_ text: String, segment: Int, save: Bool) async throws {
-            try click(window, at: .init(x: 386, y: 302))
+            let handle = try XCTUnwrap(reorderGrip(row, in: host))
+            try click(window, at: .init(x: host.bounds.midX, y: handle.convert(handle.bounds, to: nil).midY))
             try await waitFor("Editor sheet did not open") { window.attachedSheet?.contentView != nil }
             let sheet = try XCTUnwrap(window.attachedSheet)
             let content = try XCTUnwrap(sheet.contentView)
@@ -5173,13 +5172,15 @@ final class MacSetupPresentationTests: XCTestCase {
         XCTAssertEqual(home.visibility.homeRowName(for: row), "Fresh picks")
         XCTAssertEqual(home.visibility.homeRowAppearance(for: row).style, .featured)
         try await edit("Discard", segment: 1, save: false)
-        let restored = MacViewer(profileID: "viewer", defaults: defaults).home
+        let restored = MacViewer(profileID: library.profileID, defaults: defaults).home
         XCTAssertEqual(restored.visibility.homeRowName(for: row), "Fresh picks")
         XCTAssertEqual(restored.visibility.homeRowAppearance(for: row).style, .featured)
         try await edit(" ", segment: 0, save: true)
         XCTAssertNil(home.visibility.homeRowName(for: row))
         XCTAssertNil(home.visibility.homeRowAppearance(for: row).style)
         let grip = try XCTUnwrap(reorderGrip(row, in: host))
+        XCTAssertEqual(grip.accessibilityLabel(), "Recently Added")
+        XCTAssertEqual(grip.accessibilityCustomActions()?.map(\.name), ["Move Down"])
         let top = grip.convert(grip.bounds, to: nil).midY
         XCTAssertTrue(window.makeFirstResponder(grip))
         try sendReorderArrow(window, down: true)
@@ -5192,7 +5193,7 @@ final class MacSetupPresentationTests: XCTestCase {
         } while abs(moved.y - top) > 4 && ContinuousClock.now < deadline
         XCTAssertEqual(moved.y, top, accuracy: 4)
         XCTAssertTrue(window.firstResponder === grip)
-        try click(window, at: moved)
+        try await chooseRowOption("Hide", row: other, in: host)
         try await waitFor("Hide failed") { home.visibility.rowSections(choices: choices).enabled == [row] }
         host.layoutSubtreeIfNeeded()
         let undo = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command,
@@ -5202,7 +5203,7 @@ final class MacSetupPresentationTests: XCTestCase {
         try await waitFor("Undo did not restore the previous slot") {
             home.visibility.rowSections(choices: choices).enabled == [other, row]
         }
-        let saved = MacViewer(profileID: "viewer", defaults: defaults).home
+        let saved = MacViewer(profileID: library.profileID, defaults: defaults).home
         XCTAssertEqual(saved.visibility.rowSections(choices: choices).enabled, [other, row])
     }
 
@@ -5218,33 +5219,31 @@ final class MacSetupPresentationTests: XCTestCase {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
-        let home = MacViewer(profileID: "viewer", defaults: defaults).home
-        let choices = HomeRowChoice.shared + (0..<4).map { _ in HomeRowChoice.upcomingCopy(UUID()) }
-        let ids = choices.map(\.id)
-        home.applyRows(.init(enabled: ids, disabled: []), choices: choices)
-        let host = NSHostingView(rootView: MacHome.MacHomeRows(home: home, choices: choices)
-            .environment(\._accessibilityReduceMotion, true))
-        let window = keyboardFixtureWindow(size: .init(width: 430, height: 380))
-        window.contentView = host
-        window.orderBack(nil)
-        window.makeKey()
+        let session = try await homeEditorSession(defaults: defaults)
+        let library = try XCTUnwrap(session.library)
+        defer { library.deactivate() }
+        let home = library.home
+        let ids = try (0..<12).map {
+            try home.addUpcomingRow(name: "Row \($0)", categories: Set(UpcomingHomeCategory.allCases), catalog: library.homeCatalog)
+        }
+        let choices = MacHome.choices(for: library)
+        home.applyRows(.init(enabled: ids, disabled: choices.map(\.id).filter { !ids.contains($0) }), choices: choices)
+        let window = keyboardFixtureWindow(size: .init(width: 760, height: 380))
+        let host = try mountHomeEditor(session, in: window)
         defer { window.close() }
-        let last = try XCTUnwrap(ids.last)
-        try await waitFor("Home did not load the last row") { self.reorderGrip(last, in: host) != nil }
+        try await waitFor("Missing first row") { self.reorderGrip(ids[0], in: host) != nil }
         let grip = try XCTUnwrap(reorderGrip(ids[0], in: host))
         let clip = try XCTUnwrap(grip.enclosingScrollView?.contentView)
-        let bottom = try XCTUnwrap(reorderGrip(last, in: host))
-        XCTAssertFalse(clip.bounds.intersects(bottom.convert(bottom.bounds, to: clip)))
+        XCTAssertGreaterThan(clip.documentRect.height, clip.bounds.height)
         XCTAssertTrue(window.makeFirstResponder(grip))
         let rest = Array(ids.dropFirst())
         for down in [true, false] {
             for next in down ? rest : rest.reversed() {
-                let neighbor = try XCTUnwrap(reorderGrip(next, in: host))
                 try sendReorderArrow(window, down: down)
                 try await waitFor("Keyboard move did not advance") {
-                    let y = grip.convert(grip.bounds, to: clip).midY
-                    let other = neighbor.convert(neighbor.bounds, to: clip).midY
-                    return down ? y > other : y < other
+                    let order = home.visibility.rowSections(choices: choices).enabled
+                    guard let index = order.firstIndex(of: ids[0]), let neighbor = order.firstIndex(of: next) else { return false }
+                    return index == neighbor + (down ? 1 : -1) && grip.input?.actions?.position == index + 1
                 }
             }
             XCTAssertTrue(window.firstResponder === grip)
@@ -5259,31 +5258,19 @@ final class MacSetupPresentationTests: XCTestCase {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
-        let viewer = MacViewer(profileID: "viewer", defaults: defaults)
-        let store = AccountStore(secureStore: InMemorySecureStore())
-        let server = MediaServer(id: "s", name: "Cinema", baseURL: try XCTUnwrap(URL(string: "https://example.invalid")),
-                                 provider: .jellyfin)
-        let login = UserSession(server: server, userID: "u", userName: "Viewer", deviceID: "test", accessToken: "fixture")
-        let account = try store.registerAuthenticatedSession(login).account
-        let library = try MacLibrary(account: account, store: store, http: StubHTTPClient(),
-                                     profileID: viewer.profileID, viewer: viewer)
+        let session = try await homeEditorSession(defaults: defaults)
+        let library = try XCTUnwrap(session.library)
+        let viewer = library.viewer
         defer { library.deactivate() }
         library.libraries = [.init(id: "series", title: "Shows", kind: .series)]
-        let choices = HomeRowChoice.shared.filter { $0.id == .global(.continueWatching) }
-        let host = NSHostingView(rootView: MacHome.MacHomeRows(home: viewer.home, choices: choices, library: library)
-            .macAppearance(viewer.appearance))
-        let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 430, height: 380), styleMask: [.titled],
-                              backing: .buffered, defer: false)
-        window.animationBehavior = .none
-        window.isReleasedWhenClosed = false
-        window.contentView = host
-        window.makeKeyAndOrderFront(nil)
+        let window = keyboardFixtureWindow(size: .init(width: 760, height: 560))
+        let host = try mountHomeEditor(session, in: window)
         defer { window.close() }
         for save in [false, true] {
             await Task.yield()
             host.layoutSubtreeIfNeeded()
             window.displayIfNeeded()
-            try click(window, at: .init(x: 386, y: 302))
+            try click(window, at: await renderedPoint("Continue Watching", in: host))
             try await waitFor("Missing Continue Watching controls") {
                 guard let content = window.attachedSheet?.contentView else { return false }
                 return firstView(NSSegmentedControl.self, in: content) != nil
@@ -6873,14 +6860,14 @@ final class MacSetupPresentationTests: XCTestCase {
         let revision = library.revision
         try await command("Refresh")
         try await waitFor("Refresh is unreachable") { revision != library.revision }
-        try await command("Customize Home…")
-        try await waitFor("Customize Home did not open") { window.attachedSheet?.contentView != nil }
-        let sheet = try XCTUnwrap(window.attachedSheet)
+        try await command("Edit Home")
+        _ = try await renderedPoint("Done", in: host)
+        XCTAssertNil(window.attachedSheet)
         let done = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
-            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: sheet.windowNumber, context: nil,
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
             characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36))
-        NSApp.sendEvent(done)
-        try await waitFor("Return did not dismiss Customize Home") { window.attachedSheet == nil }
+        XCTAssertTrue(window.performKeyEquivalent(with: done))
+        try await waitFor("Return did not finish editing Home") { self.reorderGrip(HomeRowID.global(.continueWatching), in: host) == nil }
         try await command("Upcoming")
         try await rendered("Nothing upcoming yet", in: host)
         let home = try await rendered("Home", in: host)
@@ -6889,6 +6876,12 @@ final class MacSetupPresentationTests: XCTestCase {
         try await rendered("No saved titles", in: host)
         try queueClick(window, at: home)
         try await rendered("Nothing upcoming yet", in: host)
+        try queueClick(window, at: watchlist)
+        try await rendered("No saved titles", in: host)
+        library.editHomeRequested = true
+        _ = try await renderedPoint("Done", in: host)
+        XCTAssertFalse(library.editHomeRequested)
+        XCTAssertNil(window.attachedSheet)
     }
 
     func testHomeUsesTheWholeWindowBehindNativeControls() async throws {
@@ -7023,7 +7016,7 @@ final class MacSetupPresentationTests: XCTestCase {
                 await Task.yield()
                 try await waitFor("Sidebar did not settle after resizing", until: sidebarExpanded)
                 let labels = window.toolbar?.items.map(\.label) ?? []
-                XCTAssertTrue(Set(labels).isDisjoint(with: ["Toggle Sidebar", "Upcoming", "Customize Home", "Refresh"]))
+                XCTAssertTrue(Set(labels).isDisjoint(with: ["Toggle Sidebar", "Upcoming", "Edit Home", "Refresh"]))
                 try await capture("WindowHome-\(mode)-\(width)", in: window)
                 // The window bitmap omits AppKit's separately composited glass sidebar.
                 let rows = table.visibleRect
@@ -7046,7 +7039,46 @@ final class MacSetupPresentationTests: XCTestCase {
                     await Task.yield()
                     try click(window, at: point)
                     try await waitFor("Next did not reveal the whole last card") { rail.contentView.bounds.minX >= endX - 1 }
-                    try await attach(compositedFixture(window), name: "Paged-\(mode)-760")
+                    let paged = try await compositedFixture(window)
+                    try attach(paged, name: "Paged-\(mode)-760")
+                    if scheme == .dark {
+                        // In edit mode the rail stops extending under the sidebar. AppKit
+                        // trades that width between the clip origin and the leading inset.
+                        var offset: CGFloat { rail.contentView.bounds.minX + rail.contentInsets.left }
+                        let x = offset
+                        let y = page.contentView.bounds.minY
+                        XCTAssertGreaterThan(rail.contentView.bounds.minX, initialX + 100)
+                        XCTAssertGreaterThan(y, top.y)
+                        func cardX(in image: NSBitmapImageRep) throws -> CGFloat {
+                            let card = try recognizedText(in: image).first { $0.topCandidates(1).first?.string == "Coastline" }
+                            return try XCTUnwrap(card).boundingBox.midX * window.frame.width
+                        }
+                        let xBeforeEdit = try cardX(in: paged)
+                        let key = HomeRowID.global(.continueWatching)
+                        for editing in [true, false] {
+                            if editing {
+                                library.editHomeRequested = true
+                            } else {
+                                let escape = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+                                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+                                    characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53))
+                                NSApp.sendEvent(escape)
+                            }
+                            try await waitFor("Home did not change editing mode") {
+                                (self.reorderGrip(key, in: controller.view) != nil) == editing
+                            }
+                            window.displayIfNeeded()
+                            let image = try await compositedFixture(window)
+                            try attach(image, name: editing ? "Editing-paged" : "Restored-paged")
+                            XCTAssertNil(window.attachedSheet)
+                            XCTAssertTrue(rail.window === window)
+                            XCTAssertTrue(rail.enclosingScrollView === page)
+                            XCTAssertEqual(page.contentView.bounds.minY, y, accuracy: 1)
+                            XCTAssertEqual(offset, x, accuracy: 1)
+                            // The editing card scales inward; exiting should restore the exact position.
+                            XCTAssertEqual(try cardX(in: image), xBeforeEdit, accuracy: editing ? rail.bounds.width * 0.02 : 2)
+                        }
+                    }
                     let pagedRect = rail.convert(rail.bounds, to: nil)
                     // The scroll view extends behind the pinned sidebar; its leading arrow does not.
                     let sidebarEdge = sidebar.convert(sidebar.bounds, to: nil).maxX

@@ -118,6 +118,7 @@ final class MacLibrary {
     private let activationID = UUID().uuidString
     var profileID: String { viewer.profileID }
     var home: HomeLibraryVisibilityModel { viewer.home }
+    var editHomeRequested = false
     var watchlistBrowse: WatchlistBrowseModel { viewer.watchlistBrowse }
     var cards: CardStyleSettingsModel { viewer.cards }
     var hero: HeroSettingsModel { viewer.hero }

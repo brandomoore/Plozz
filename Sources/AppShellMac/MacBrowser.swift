@@ -124,6 +124,12 @@ struct MacBrowser: View {
                         Button("Lock Profile", action: session.lockCurrentProfile).disabled(session.player != nil)
                     }
                     if session.canManageProfiles {
+                        if plan.shortcut(for: .home) != nil {
+                            Button("Edit Home", systemImage: "rectangle.grid.1x2") {
+                                if session.canEditHome(in: library) { library.editHomeRequested = true }
+                            }
+                            .disabled(!session.canEditHome(in: library))
+                        }
                         Group {
                             Button("Edit Profile") { editingProfile = profile }
                             Button("Add Profile") { addingProfile = true }
@@ -421,6 +427,15 @@ struct MacBrowser: View {
             }
         }
         .onChange(of: stackID) { session.mediaLinks.cancel() }
+        .onChange(of: library.editHomeRequested, initial: true) { _, requested in
+            guard requested else { return }
+            guard session.canEditHome(in: library), plan.shortcut(for: .home) != nil else {
+                library.editHomeRequested = false
+                return
+            }
+            if paths[.home]?.isEmpty == false { paths[.home] = nil }
+            page.wrappedValue = .home
+        }
         .onChange(of: paths[.home]?.isEmpty != false) { _, atHome in
             if atHome {
                 pendingHeroStack = nil
@@ -1147,21 +1162,16 @@ private struct MacLiveChannelRow: View {
 struct MacHomeActions: View {
     let library: MacLibrary
     let session: MacSession
-    @Binding var customizing: Bool
     let upcoming: Binding<NavigationPath>?
 
-    private var available: Bool {
-        library.active && session.library === library && session.unlockRequest == nil && !session.switchingProfile
-            && !session.offlineMode && session.player?.isMusic != false && session.musicPanel == nil
-            && (!session.busy || session.preparingMusic)
-    }
+    private var available: Bool { session.canUseHomeActions(in: library) }
 
     var body: some View {
         if available {
             if session.canManageProfiles {
-                Button("Customize Home…") {
-                    guard available, session.canManageProfiles else { return }
-                    customizing = true
+                Button("Edit Home") {
+                    guard session.canEditHome(in: library) else { return }
+                    library.editHomeRequested = true
                 }
             }
             if let upcoming {
@@ -1187,9 +1197,10 @@ struct MacHome: View {
     @Environment(MacSession.self) private var session
     @Environment(\.macBrowserPath) private var path
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.locale) private var locale
     @State private var selectedID: String?
     @State private var curated: (request: MacHeroSourceRequest, result: HeroCurationResult)?
-    @State private var customizing = false
+    @State private var editor: MacHomeEditor?
     @Environment(\.scenePhase) private var phase
     static func choices(for library: MacLibrary, issues: [HomeSectionIssue]? = nil) -> [HomeRowChoice] {
         let libraries = library.homeLibraries
@@ -1210,10 +1221,15 @@ struct MacHome: View {
     var body: some View {
         let issues = library.homeIssues
         let choices = Self.choices(for: library, issues: issues)
+        let editing = editor.flatMap { $0.isCurrent(in: library) ? $0 : nil }
+        let customizing = editing != nil
+        let arrangement = editing.map {
+            MacHomeArrangement(editor: $0, choices: choices, issues: issues, locale: locale, reduceMotion: reduceMotion)
+        }
         let visibility = library.home.visibility
-        let rows = visibility.presentedRowOrder(visibility.rowSections(choices: choices).enabled)
+        let rows = arrangement?.sections.enabled ?? visibility.presentedRowOrder(visibility.rowSections(choices: choices).enabled)
         let actions = !obscured && !customizing
-            ? MacHomeActions(library: library, session: session, customizing: $customizing,
+            ? MacHomeActions(library: library, session: session,
                              upcoming: rows.contains(where: \.isUpcoming) ? path : nil) : nil
         let requests = library.shelfRequests(discovering: customizing)
         let settings = library.hero.effectiveSettings
@@ -1236,128 +1252,48 @@ struct MacHome: View {
                                             retaining: selectedID)
         let pending = library.awaitingHeroFeeds || (heroRequest != nil && curated?.request != heroRequest)
         let heroSlot = HomeHeroSlotState.resolve(settings: settings, hasItems: !titles.isEmpty, recomputeComplete: !pending)
-        ScrollView {
+        let finishEditing = {
+            if let editing, editing.reorder.lift != nil {
+                editing.reorder.cancel()
+            } else {
+                withAnimation(reduceMotion ? nil : MacHomeEditor.motion) { editor = nil }
+            }
+        }
+        let content = ScrollView {
             LazyVStack(alignment: .leading, spacing: MacPageLayout.sectionSpacing) {
-                if heroSlot == .placeholder {
-                    Color.clear.containerRelativeFrame(.vertical) { height, _ in DesktopHomeHero.height(in: height) }
-                        .overlay { ProgressView() }
-                } else if heroSlot == .content {
-                    MacHomeCarousel(titles: titles, settings: settings, obscured: obscured || customizing,
-                                    reduceMotion: reduceMotion, selectedID: $selectedID)
+                if heroSlot != .hidden || (customizing && library.hero.settings.isEnabled) {
+                    MacHomeEditCard(arrangement: arrangement, choice: nil) {
+                        if heroSlot == .content {
+                            MacHomeCarousel(titles: titles, settings: settings, obscured: obscured || customizing,
+                                            reduceMotion: reduceMotion, selectedID: $selectedID)
+                        } else if heroSlot == .placeholder {
+                            Color.clear.containerRelativeFrame(.vertical) { height, _ in DesktopHomeHero.height(in: height) }
+                                .overlay { ProgressView() }
+                        } else {
+                            Label("Hero", systemImage: "rectangle.stack").macRailHeading()
+                                .frame(maxWidth: .infinity, minHeight: MacPageLayout.inset)
+                        }
+                    }
                 }
-                ForEach(rows, id: \.self) { row in
-                    let name = library.home.visibility.homeRowName(for: row)
-                    let appearance = library.home.visibility.homeRowAppearance(for: row)
-                    if case .section = row, let saved = choices.first(where: { $0.id == row })?.collectionSection {
-                        let section = library.presentedRow(saved)
-                        MacCustomRowResults(library: library, section: section)
-                            .id(MacCustomRowRequest(library: library, section: section))
-                    } else if row.isUpcoming {
-                        MacUpcomingRail(library: library, source: presentations[row]?.source, name: name, appearance: appearance)
-                    } else if let presentation = presentations[row], case .library(let shelf) = presentation.source,
-                              let issue = shelf.issue {
-                        MacHomeIssueView(library: library, issue: issue).padding(.horizontal, MacPageLayout.inset)
-                    } else if row == .liveTV {
-                        MacLiveRail(catalog: library.liveCatalog, name: name, style: appearance.style ?? .landscape)
-                    } else if row == .libraries {
-                        let entries = library.homeLibraries
-                        MacCardRail(title: Text("Libraries"), customTitle: name,
-                                    preferredWidth: (appearance.style ?? .landscape).macWidth,
-                                    loadingCard: entries.isEmpty && feeds.contains(.libraries)
-                                        ? .init(style: appearance.style ?? .landscape, showsSubtitle: !library.additional.isEmpty,
-                                                layout: .library(aspect: appearance.style?.macAspect ?? 1 / 0.6)) : nil) { width in
-                            ForEach(entries) { entry in
-                                Button { openLibrary(entry) } label: {
-                                    MacLibraryCard(entry: entry, width: width, showServer: !library.additional.isEmpty,
-                                                   style: appearance.style)
-                                }.modifier(MacBrowseCardInteraction())
-                            }
-                        }
-                    } else if let presentation = presentations[row], case let .library(shelf) = presentation.source,
-                              !shelf.section.items.isEmpty || shelf.isLoading {
-                        let section = shelf.section
-                        let choice = choices.first { $0.id == row } ?? presentation.choice
-                        let title = name.map { Text(verbatim: $0) } ?? choice.macTitle
-                        let browse = browseAction(for: presentation, title: title)
-                        let landscape = section.style.forMediaGroup(section.items) == .landscape
-                        if presentation.isWatchHistoryRow && landscape && appearance.style == nil {
-                            MacContinueWatchingRail(title: title, items: section.items, style: .thumbnail,
-                                details: library.home.continueWatchingPlaybackDetails,
-                                action: library.home.continueWatchingAction, openDetails: openDetails, browse: browse)
-                        } else {
-                            let layout = appearance.style == nil && landscape ? HomeRowAppearance(style: .landscape) : appearance
-                            MacCardRail(title: title, customTitle: nil,
-                                        preferredWidth: (layout.style ?? .poster).macWidth, browse: browse,
-                                        loadingCard: shelf.isLoading ? .init(style: layout.style ?? .poster, titleLogo: layout.titleLogo) : nil) { width in
-                                ForEach(section.items, id: \.stablePresentationID) { item in
-                                    MacPoster(item: item, appearance: layout).frame(width: width)
-                                }
-                            }
-                        }
-                    } else if case .global(let kind) = row, let presentation = presentations[row],
-                              case let .home(shelf) = presentation.source, !shelf.items.isEmpty || shelf.loadingPlaceholderCount > 0 {
-                        let title = name.map { Text(verbatim: $0) } ?? Text(kind.title)
-                        let browse = browseAction(for: presentation, title: title)
-                        if kind == .continueWatching {
-                            MacContinueWatchingRail(title: title, items: shelf.items,
-                                style: library.home.continueWatchingArtworkStyle,
-                                details: library.home.continueWatchingPlaybackDetails,
-                                action: library.home.continueWatchingAction, openDetails: openDetails, browse: browse)
-                        } else {
-                            MacRail(title: kind.title, items: shelf.items, customTitle: name, appearance: appearance, browse: browse)
+                ForEach(editing?.reorder.displayed(rows, id: \.self) ?? rows, id: \.self) { row in
+                    let choice = arrangement?.entries[row] ?? choices.first { $0.id == row }
+                    if let choice, customizing || presentations[row] != nil || row == .libraries || row == .liveTV
+                        || choice.collectionSection != nil || (row.isUpcoming && library.upcoming.isLoading) {
+                        MacHomeEditCard(arrangement: arrangement, choice: choice) {
+                            rail(choice, presentation: presentations[row], feeds: feeds, editing: customizing)
                         }
                     }
                 }
                 .environment(\.macHomeRailLayout, true)
-                if case .failed(let error) = external?.collectionState {
-                    HStack {
-                        Text(error.userMessage)
-                        Button("Retry") { library.revision = UUID() }
-                    }.padding(.horizontal, MacPageLayout.inset)
-                }
-                if rows.contains(where: \.isUpcoming) {
-                    if library.upcoming.failedSourceCount > 0 {
-                        MacUpcomingFailure(model: library.upcoming).padding(.horizontal, MacPageLayout.inset)
-                    }
-                    if library.upcoming.lastHiddenTitle != nil {
-                        Button("Undo hide") { library.upcoming.undoHide() }.padding(.horizontal, MacPageLayout.inset)
-                    }
-                }
-                if savedFailed {
-                    HStack {
-                        Text("Some Watchlists couldn’t load.")
-                        Button("Retry") { library.revision = UUID() }
-                    }.padding(.horizontal, MacPageLayout.inset)
-                }
-                if let failure = library.failure ?? (library.shelves.failures.isEmpty && !library.serverRowsFailed
-                                                    ? nil : "Some server rows couldn’t load.") {
-                    VStack(alignment: .leading, spacing: 8) {
-                        if !issues.contains(where: { if case .failed = $0.reason { true } else { false } })
-                            || issues.contains(where: { presentations[$0.id]?.showsHomeMedia == true }) {
-                            Text(failure)
-                            Button("Retry") { library.revision = UUID() }
-                        }
-                    }
-                    .padding(.horizontal, MacPageLayout.inset)
-                } else if heroSlot == .placeholder {
-                    EmptyView()
-                } else if !library.loaded || (titles.isEmpty && (library.shelves.loading || library.shelves.loadingServerRows || pending)) {
-                    if presentations.isEmpty && !rows.contains(.libraries) {
-                        ProgressView().frame(maxWidth: .infinity, minHeight: 300)
-                    }
-                } else if titles.isEmpty && rows.isEmpty {
-                    ContentUnavailableView("Home rows are hidden", systemImage: "eye.slash")
-                } else if titles.isEmpty && !savedFailed && !rows.contains(.libraries) && !rows.contains(.liveTV)
-                    && !library.upcoming.isLoading && issues.isEmpty
-                    && rows.allSatisfy({ row in
-                        if case .section = row { return false }
-                        return presentations[row]?.showsHomeMedia != true
-                    }) {
-                    ContentUnavailableView("No videos to show", systemImage: "film")
+                if let arrangement {
+                    MacHomeEditStatus(arrangement: arrangement)
+                } else {
+                    messages(rows: rows, issues: issues, presentations: presentations, external: external,
+                             heroSlot: heroSlot, pending: pending, hasTitles: !titles.isEmpty, savedFailed: savedFailed)
                 }
             }
             .padding(.top, heroSlot == .hidden ? MacPageLayout.verticalInset : 0)
-            .padding(.bottom, 32)
+            .padding(.bottom, MacPageLayout.sectionSpacing + (customizing ? MacPageLayout.headerHeight + MacPageLayout.spacing : 0))
         }
         .ignoresSafeArea(.container, edges: heroSlot == .hidden ? [] : .top)
         .overlay(alignment: .topTrailing) {
@@ -1365,40 +1301,188 @@ struct MacHome: View {
                 MacHomeDiagnostics()
             }
         }
-        .task(id: requests) { await library.shelves.load(requests, for: library) }
-        .task(id: rows.contains(.liveTV) ? library.liveTVAccounts.map(\.liveAuthorizationID) : []) {
-            if rows.contains(.liveTV) { await library.liveCatalog.loadHome() }
-        }
-        .task(id: heroRequest) {
-            guard let heroRequest else { curated = nil; return }
-            let result = await library.heroSourceContent(heroRequest)
-            guard !Task.isCancelled, heroRequest == MacHeroSourceRequest(library) else { return }
-            curated = (heroRequest, result ?? .empty)
-        }
-        .task(id: refreshHero) {
-            if refreshHero { await library.feeds.heroRefresh.runWhileVisible() }
-        }
-        .task(id: listDeadline) {
-            guard let listDeadline else { return }
-            do { try await Task.sleep(for: .seconds(max(0, listDeadline.timeIntervalSinceNow))) }
-            catch { return }
-            guard !Task.isCancelled, session.library === library, library.activeMDBList != nil else { return }
-            library.feeds.refreshMDBListsIfDue(at: listDeadline)
-        }
-        .task(id: library.feeds.heroRefresh.revision) {
-            if settings.isActive, settings.watchlistDiscoveryEnabled, settings.isEnabled(.watchlist) {
-                await library.feeds.prepareExposureHistory(in: library)
+        .overlay(alignment: .bottom) {
+            if let arrangement {
+                MacHomeEditControls(arrangement: arrangement, done: finishEditing)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
-        .task(id: showsSaved ? library.revision : nil) {
-            if showsSaved { await library.feeds.loadWatchlist(in: library) }
+        .onExitCommand(perform: customizing ? finishEditing : nil)
+        .onChange(of: library.editHomeRequested && !obscured, initial: true) { _, requested in
+            guard requested else { return }
+            library.editHomeRequested = false
+            guard session.canEditHome(in: library), editor == nil else { return }
+            withAnimation(reduceMotion ? nil : MacHomeEditor.motion) {
+                editor = MacHomeEditor(library: library, session: session)
+            }
         }
-        .sheet(isPresented: $customizing) {
-            MacHomeRows(home: library.home, choices: choices, library: library, loading: library.shelves.loading,
-                        failed: !library.shelves.failures.isEmpty)
+        .onChange(of: editor != nil && !customizing) { _, invalid in
+            if invalid { editor = nil }
         }
         .contextMenu { actions }
         .focusedSceneValue(\.macHomeActions, actions)
+
+        content
+            .task(id: requests) { await library.shelves.load(requests, for: library) }
+            .task(id: rows.contains(.liveTV) ? library.liveTVAccounts.map(\.liveAuthorizationID) : []) {
+                if rows.contains(.liveTV) { await library.liveCatalog.loadHome() }
+            }
+            .task(id: heroRequest) {
+                guard let heroRequest else { curated = nil; return }
+                let result = await library.heroSourceContent(heroRequest)
+                guard !Task.isCancelled, heroRequest == MacHeroSourceRequest(library) else { return }
+                curated = (heroRequest, result ?? .empty)
+            }
+            .task(id: refreshHero) {
+                if refreshHero { await library.feeds.heroRefresh.runWhileVisible() }
+            }
+            .task(id: listDeadline) {
+                guard let listDeadline else { return }
+                do { try await Task.sleep(for: .seconds(max(0, listDeadline.timeIntervalSinceNow))) }
+                catch { return }
+                guard !Task.isCancelled, session.library === library, library.activeMDBList != nil else { return }
+                library.feeds.refreshMDBListsIfDue(at: listDeadline)
+            }
+            .task(id: library.feeds.heroRefresh.revision) {
+                if settings.isActive, settings.watchlistDiscoveryEnabled, settings.isEnabled(.watchlist) {
+                    await library.feeds.prepareExposureHistory(in: library)
+                }
+            }
+            .task(id: showsSaved ? library.revision : nil) {
+                if showsSaved { await library.feeds.loadWatchlist(in: library) }
+            }
+    }
+
+    @ViewBuilder
+    private func rail(_ choice: HomeRowChoice, presentation: HomePresentationRow?, feeds: Set<HomeRowKind>, editing: Bool) -> some View {
+        let row = choice.id
+        let name = library.home.visibility.homeRowName(for: row)
+        let appearance = library.home.visibility.homeRowAppearance(for: row)
+        if let saved = choice.collectionSection {
+            let section = library.presentedRow(saved)
+            MacCustomRowResults(library: library, section: section)
+                .id(MacCustomRowRequest(library: library, section: section))
+        } else if row.isUpcoming {
+            if editing && presentation == nil && !library.upcoming.isLoading {
+                emptyHeading(choice)
+            } else {
+                MacUpcomingRail(library: library, source: presentation?.source, name: name, appearance: appearance)
+            }
+        } else if let presentation, case .library(let shelf) = presentation.source,
+                  let issue = shelf.issue {
+            if editing { emptyHeading(choice) }
+            else { MacHomeIssueView(library: library, issue: issue).padding(.horizontal, MacPageLayout.inset) }
+        } else if editing && row == .liveTV && library.liveCatalog.snapshot.channels.isEmpty && !library.liveCatalog.loading {
+            emptyHeading(choice)
+        } else if row == .liveTV {
+            MacLiveRail(catalog: library.liveCatalog, name: name, style: appearance.style ?? .landscape)
+        } else if row == .libraries {
+            let entries = library.homeLibraries
+            MacCardRail(title: Text("Libraries"), customTitle: name,
+                        preferredWidth: (appearance.style ?? .landscape).macWidth,
+                        loadingCard: entries.isEmpty && feeds.contains(.libraries)
+                            ? .init(style: appearance.style ?? .landscape, showsSubtitle: !library.additional.isEmpty,
+                                    layout: .library(aspect: appearance.style?.macAspect ?? 1 / 0.6)) : nil) { width in
+                ForEach(entries) { entry in
+                    Button { openLibrary(entry) } label: {
+                        MacLibraryCard(entry: entry, width: width, showServer: !library.additional.isEmpty,
+                                       style: appearance.style)
+                    }.modifier(MacBrowseCardInteraction())
+                }
+            }
+        } else if let presentation, case let .library(shelf) = presentation.source,
+                  !shelf.section.items.isEmpty || shelf.isLoading {
+            let section = shelf.section
+            let title = name.map { Text(verbatim: $0) } ?? choice.macTitle
+            let browse = browseAction(for: presentation, title: title)
+            let landscape = section.style.forMediaGroup(section.items) == .landscape
+            if presentation.isWatchHistoryRow && landscape && appearance.style == nil {
+                MacContinueWatchingRail(title: title, items: section.items, style: .thumbnail,
+                    details: library.home.continueWatchingPlaybackDetails,
+                    action: library.home.continueWatchingAction, openDetails: openDetails, browse: browse)
+            } else {
+                let layout = appearance.style == nil && landscape ? HomeRowAppearance(style: .landscape) : appearance
+                MacCardRail(title: title, customTitle: nil,
+                            preferredWidth: (layout.style ?? .poster).macWidth, browse: browse,
+                            loadingCard: shelf.isLoading ? .init(style: layout.style ?? .poster, titleLogo: layout.titleLogo) : nil) { width in
+                    ForEach(section.items, id: \.stablePresentationID) { item in
+                        MacPoster(item: item, appearance: layout).frame(width: width)
+                    }
+                }
+            }
+        } else if case .global(let kind) = row, let presentation,
+                  case let .home(shelf) = presentation.source, !shelf.items.isEmpty || shelf.loadingPlaceholderCount > 0 {
+            let title = name.map { Text(verbatim: $0) } ?? Text(kind.title)
+            let browse = browseAction(for: presentation, title: title)
+            if kind == .continueWatching {
+                MacContinueWatchingRail(title: title, items: shelf.items,
+                    style: library.home.continueWatchingArtworkStyle,
+                    details: library.home.continueWatchingPlaybackDetails,
+                    action: library.home.continueWatchingAction, openDetails: openDetails, browse: browse)
+            } else {
+                MacRail(title: kind.title, items: shelf.items, customTitle: name, appearance: appearance, browse: browse)
+            }
+        } else if editing {
+            emptyHeading(choice)
+        }
+    }
+
+    private func emptyHeading(_ choice: HomeRowChoice) -> some View {
+        (library.home.visibility.homeRowName(for: choice.id).map { Text(verbatim: $0) } ?? choice.macTitle)
+            .macRailHeading().lineLimit(1).padding(.horizontal, MacPageLayout.inset)
+            .padding(.trailing, MacPageLayout.headerHeight)
+    }
+
+    @ViewBuilder
+    private func messages(rows: [HomeRowID], issues: [HomeSectionIssue], presentations: [HomeRowID: HomePresentationRow],
+                          external: HeroCurationResult?, heroSlot: HomeHeroSlotState, pending: Bool,
+                          hasTitles: Bool, savedFailed: Bool) -> some View {
+        if case .failed(let error) = external?.collectionState {
+            HStack {
+                Text(error.userMessage)
+                Button("Retry") { library.revision = UUID() }
+            }.padding(.horizontal, MacPageLayout.inset)
+        }
+        if rows.contains(where: \.isUpcoming) {
+            if library.upcoming.failedSourceCount > 0 {
+                MacUpcomingFailure(model: library.upcoming).padding(.horizontal, MacPageLayout.inset)
+            }
+            if library.upcoming.lastHiddenTitle != nil {
+                Button("Undo hide") { library.upcoming.undoHide() }.padding(.horizontal, MacPageLayout.inset)
+            }
+        }
+        if savedFailed {
+            HStack {
+                Text("Some Watchlists couldn’t load.")
+                Button("Retry") { library.revision = UUID() }
+            }.padding(.horizontal, MacPageLayout.inset)
+        }
+        if let failure = library.failure ?? (library.shelves.failures.isEmpty && !library.serverRowsFailed
+                                            ? nil : "Some server rows couldn’t load.") {
+            VStack(alignment: .leading, spacing: 8) {
+                if !issues.contains(where: { if case .failed = $0.reason { true } else { false } })
+                    || issues.contains(where: { presentations[$0.id]?.showsHomeMedia == true }) {
+                    Text(failure)
+                    Button("Retry") { library.revision = UUID() }
+                }
+            }
+            .padding(.horizontal, MacPageLayout.inset)
+        } else if heroSlot == .placeholder {
+            EmptyView()
+        } else if !library.loaded || (!hasTitles && (library.shelves.loading || library.shelves.loadingServerRows || pending)) {
+            if presentations.isEmpty && !rows.contains(.libraries) {
+                ProgressView().frame(maxWidth: .infinity, minHeight: 300)
+            }
+        } else if !hasTitles && rows.isEmpty {
+            ContentUnavailableView("Home rows are hidden", systemImage: "eye.slash")
+        } else if !hasTitles && !savedFailed && !rows.contains(.libraries) && !rows.contains(.liveTV)
+            && !library.upcoming.isLoading && issues.isEmpty
+            && rows.allSatisfy({ row in
+                if case .section = row { return false }
+                return presentations[row]?.showsHomeMedia != true
+            }) {
+            ContentUnavailableView("No videos to show", systemImage: "film")
+        }
     }
 
     private func browseAction(for row: HomePresentationRow, title: Text) -> MacRailDestination? {
@@ -1408,214 +1492,6 @@ struct MacHome: View {
                 row: row, title: title, library: library, session: session
             ) else { return }
             path.wrappedValue.append(route)
-        }
-    }
-
-    struct MacHomeRows: View {
-        let home: HomeLibraryVisibilityModel
-        let choices: [HomeRowChoice]
-        var library: MacLibrary?
-        var loading = false
-        var failed = false
-        var sample: (HomeRowID) -> MacHomeRowEditor.Preview? = { _ in nil }
-        @State private var editing: HomeRowChoice?
-        @State private var creating = false
-        @State private var discovery = HomeSectionCatalogModel()
-        @State private var pendingPreset: HomeRowCustomization.Defaults?
-        @State private var removal: (id: HomeRowID, index: Int)?
-        @Environment(\.dismiss) private var dismiss
-
-        private var rowChoices: [HomeRowChoice] {
-            var ordinary = choices.filter { $0.collectionSection == nil }
-            if home.rowPreset != .matchServer, let library {
-                let known = Set(ordinary.map(\.id))
-                ordinary += discovery.catalog.availableChoices(in: home.visibility).filter { choice in
-                    guard let row = choice.serverRow, !known.contains(choice.id) else { return false }
-                    return library.source(row.accountID)?.active == true
-                }
-            }
-            let custom = home.visibility.collectionSections.map { section in
-                HomeRowChoice(collectionSection: section, library: choices.first { $0.id == section.rowID }?.library)
-            }
-            return ordinary + custom
-        }
-
-        private var sections: OrderedVisibilityList.Sections<HomeRowID> {
-            home.visibility.rowSections(choices: rowChoices.filter { !home.visibility.isMergedHomeRow($0) })
-        }
-
-        var body: some View {
-            let rows = sections
-            let entries = Dictionary(uniqueKeysWithValues: rowChoices.map { ($0.id, $0) })
-            let issues = library?.homeIssues ?? []
-            let serverRows = rowChoices.compactMap(\.serverRow)
-            let followsServer = home.rowPreset == .matchServer
-            let serverFailures = followsServer ? home.serverMatchFailures : discovery.serverFailures
-            VStack(spacing: 16) {
-                ScrollView {
-                    VStack(spacing: 16) {
-                        HStack {
-                            Text("Customize Home").font(.title.bold()).accessibilityAddTraits(.isHeader)
-                            if library != nil {
-                                Spacer()
-                                Button("Add row", systemImage: "plus") { creating = true }
-                                    .buttonBorderShape(.capsule)
-                                    .accessibilityIdentifier("home-add-row")
-                            }
-                        }
-                        MacReorderRows(order: rows.enabled, inSheet: true) { id, locale in
-                            guard let choice = entries[id] else { return nil }
-                            let name = home.visibility.homeRowName(for: id) ?? choice.localizedTitle?.macString(locale: locale) ?? choice.title
-                            if let entry = choice.library {
-                                return "\(name) · \(entry.library.displayName(in: locale)) · \(entry.serverName)"
-                            }
-                            if let row = choice.serverRow {
-                                return "\(name) · \(library?.source(row.accountID)?.sourceName ?? row.serverName)"
-                            }
-                            return name
-                        } move: { offsets, destination in
-                            guard library?.active != false, rows == sections else { return }
-                            let updated = OrderedVisibilityList.moving(fromOffsets: offsets, toOffset: destination, in: rows)
-                            home.applyRows(updated, choices: rowChoices)
-                        } content: { id in
-                            if let choice = entries[id] {
-                                row(choice, enabled: true, issues: issues)
-                            }
-                        }
-                        .id(ObjectIdentifier(home))
-                        if !rows.disabled.isEmpty {
-                            Divider()
-                            Text("Available rows").font(.headline).accessibilityAddTraits(.isHeader)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                            ForEach(rows.disabled, id: \.self) { id in
-                                if let choice = entries[id] { row(choice, enabled: false, issues: issues) }
-                            }
-                        }
-                        Toggle("Shuffle rows", isOn: Binding(
-                            get: { home.visibility.shufflesRowsDaily }, set: home.setShufflesRowsDaily
-                        ))
-                        .toggleStyle(MacSettingsSwitchStyle())
-                        .accessibilityIdentifier("home-row-shuffle-daily")
-                        if loading || discovery.isLoading || library?.shelves.loadingServerRows == true {
-                            ProgressView().controlSize(.small)
-                        }
-                        if failed || library?.serverRowsFailed == true || !serverFailures.isEmpty {
-                            HStack {
-                                if serverFailures.isEmpty {
-                                    Text("Some server rows couldn’t load.")
-                                } else {
-                                    VStack(alignment: .leading) {
-                                        ForEach(serverFailures.keys.sorted(), id: \.self) { id in
-                                            if let owner = library?.source(id), let error = serverFailures[id], error != .cancelled {
-                                                HomeSectionCatalogModel.failureMessage(server: owner.sourceName, error: error)
-                                            }
-                                        }
-                                    }
-                                }
-                                if let library { Button("Retry") { library.revision = UUID() } }
-                            }.font(.callout)
-                        }
-                        if rows.enabled.contains(where: {
-                            $0 == .global(.recentlyAdded) || $0.libraryKind == .recentlyAdded
-                                || entries[$0]?.serverRow?.section.kind == .recentlyAdded
-                        }) {
-                            Divider()
-                            Toggle(isOn: Binding(
-                                get: { home.visibility.hideWatchedRecentlyAdded }, set: home.setHideWatchedRecentlyAdded
-                            )) {
-                                Text("Hide watched in Recently Added").frame(maxWidth: .infinity, alignment: .leading)
-                            }.toggleStyle(MacSettingsSwitchStyle())
-                        }
-                    }.padding(.horizontal, 24).padding(.vertical, 8)
-                }
-                HStack {
-                    HomeRowPresetSelection(visibility: home, pending: $pendingPreset)
-                        .fixedSize()
-                        .accessibilityIdentifier("home-row-preset")
-                        .homeRowPresetConfirmation(home, pending: $pendingPreset)
-                    Spacer()
-                    if let removal, rows.disabled.contains(removal.id) {
-                        Button("Undo hide") {
-                            guard library?.active != false,
-                                  let updated = sections.restoring(removal.id, at: removal.index) else { return }
-                            home.applyRows(updated, choices: rowChoices)
-                            self.removal = nil
-                        }
-                        .keyboardShortcut("z")
-                    }
-                    Button("Done") { dismiss() }.keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent)
-                }.padding(.horizontal, 24)
-            }.padding(.vertical, 16).frame(width: 430, height: 380).macSheetSurface(settings: true)
-                .onChange(of: library?.active, initial: true) {
-                    if library?.active == false { dismiss() }
-                }
-                .onChange(of: ObjectIdentifier(home)) {
-                    removal = nil
-                }
-                .onChange(of: home.rowPreset) {
-                    if home.rowPreset != .custom { removal = nil }
-                }
-                .task(id: followsServer ? nil : library?.revision) {
-                    guard !followsServer, let library, library.active else { return }
-                    // The Mac shelf loader already discovers library recommendations.
-                    await discovery.load(libraries: [], accounts: library.customRowAccounts, visibility: home)
-                }
-                .sheet(item: $editing) { choice in
-                    if let section = choice.collectionSection, let library {
-                        MacCustomRowEditor(library: library, section: section, serverRows: serverRows)
-                    } else {
-                        MacHomeRowEditor(choice: choice, home: home,
-                                         sample: sample(choice.id) ?? library?.homePreview(for: choice.id), library: library)
-                    }
-                }
-                .sheet(isPresented: $creating) {
-                    if let library { MacCustomRowEditor(library: library, section: nil, serverRows: serverRows) }
-                }
-        }
-
-        private func row(_ choice: HomeRowChoice, enabled: Bool, issues: [HomeSectionIssue]) -> some View {
-            let id = choice.id
-            return VStack(spacing: 16) {
-                HStack(spacing: 12) {
-                    Toggle(isOn: Binding(get: { enabled }, set: { _ in move(id, enabled ? .hide : .show) })) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            home.visibility.homeRowName(for: id).map { Text(verbatim: $0) } ?? choice.macName
-                            if let entry = choice.library {
-                                (entry.library.displayName + Text(verbatim: " · \(entry.serverName)"))
-                                    .font(.subheadline).foregroundStyle(.secondary)
-                            } else if let row = choice.serverRow {
-                                Text(verbatim: library?.source(row.accountID)?.sourceName ?? row.serverName)
-                                    .font(.subheadline).foregroundStyle(.secondary)
-                            }
-                        }.frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    .toggleStyle(MacSettingsSwitchStyle())
-                    if enabled && home.visibility.shufflesRowsDaily {
-                        let pinned = home.visibility.isRowPinned(id)
-                        MacSettingsIconButton(title: pinned ? "Unpin" : "Pin", systemImage: pinned ? "pin.fill" : "pin") {
-                            home.setRowPinned(id, pinned: !pinned)
-                        }
-                        .accessibilityHint(choice.macTitle)
-                    }
-                    MacSettingsIconButton(title: "Edit", systemImage: "pencil") { editing = choice }
-                        .accessibilityHint(choice.macTitle)
-                }
-                if let library, let issue = issues.first(where: { $0.id == id })
-                    ?? library.shelves.customIssue(for: choice, in: library) {
-                    MacHomeIssueView(library: library, issue: issue, editor: true)
-                }
-            }
-        }
-
-        private func move(_ id: HomeRowID, _ action: OrderedVisibilityList.Action) {
-            let rows = sections
-            guard library?.active != false, let change = OrderedVisibilityList.applying(action, to: id, in: rows) else { return }
-            if action == .hide, let index = rows.enabled.firstIndex(of: id) {
-                removal = (id, index)
-            } else if removal?.id == id {
-                removal = nil
-            }
-            home.applyRows(change.sections, choices: rowChoices)
         }
     }
 }
@@ -1853,6 +1729,7 @@ struct MacHeroPager: View {
 
 private struct MacHeroSidebarExtension: ViewModifier {
     @Environment(\.macReduceTransparency) private var opaque
+    @Environment(\.macEditingHome) private var editingHome
     let stillDetail: Bool
 
     func body(content: Content) -> some View {
@@ -1865,7 +1742,7 @@ private struct MacHeroSidebarExtension: ViewModifier {
                 }
             }
         } else if #available(macOS 26, *) {
-            content.backgroundExtensionEffect(isEnabled: !opaque)
+            content.backgroundExtensionEffect(isEnabled: !opaque && !editingHome)
         } else {
             content
         }
@@ -1878,7 +1755,8 @@ private struct MacHeroPull: ViewModifier {
     func body(content: Content) -> some View {
         let stationary = reduceMotion
         content.visualEffect { artwork, geometry in
-            let pull = max(0, geometry.frame(in: .scrollView(axis: .vertical)).minY)
+            // The editor scales from the bottom. Its top inset isn't a rubber-band pull.
+            let pull = max(0, geometry.frame(in: .scrollView(axis: .vertical)).maxY - geometry.size.height)
             // Extend the masked artwork only; text and buttons keep their native scroll positions.
             let scale = 1 + (stationary ? 0 : pull / max(1, geometry.size.height))
             return artwork
@@ -1889,6 +1767,7 @@ private struct MacHeroPull: ViewModifier {
 }
 
 struct MacHero: View {
+    @Environment(\.macEditingHome) private var editingHome
     @Environment(\.supplementalRatings) private var supplementalRatings
     let item: MediaItem
     let detail: Bool
@@ -2031,6 +1910,13 @@ struct MacHero: View {
                             }
                         }
                         .environment(\.macHeroControlSize, MacHeroButtonMetrics.controlSize)
+                        .opacity(editingHome ? 0 : 1)
+                        .overlay(alignment: .leading) {
+                            if editingHome {
+                                Label { Text("Edit \(Text("Hero"))") } icon: { Image(systemName: "pencil") }
+                                    .font(.headline)
+                            }
+                        }
                         .layoutPriority(1)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -2044,7 +1930,7 @@ struct MacHero: View {
                 .allowsHitTesting(slide == nil)
                 .accessibilityHidden(slide != nil)
             }
-            .overlay(alignment: .bottom) { pager }
+            .overlay(alignment: .bottom) { pager.opacity(editingHome ? 0 : 1) }
             .modifier(MacHeroAmbient(item: target, detail: detail, enabled: ambientEnabled && slide == nil))
     }
 
@@ -2092,6 +1978,7 @@ struct MacHero: View {
         .mask {
             HeroArtworkFade.gradient(isLight: palette.isLight, start: HeroArtworkFade.start(isLight: palette.isLight))
         }
+        .clipShape(.rect(cornerRadius: editingHome ? CardGeometry.radius : 0))
         .modifier(MacHeroSidebarExtension(stillDetail: detail && !showingTrailer && slide == nil))
         .accessibilityHidden(true)
     }
@@ -2671,7 +2558,7 @@ private struct MacLiveRail: View {
                 ForEach(channels) { channel in
                     Button { session.tune(channel.route) } label: {
                         MacLiveCard(channel: channel, style: style, width: width)
-                    }.buttonStyle(.plain)
+                    }.buttonStyle(MacHomeCardButtonStyle())
                         .accessibilityHint("Watch this channel")
                         .accessibilityIdentifier("home-live-channel-\(channel.route.channelID)")
                 }
@@ -2872,6 +2759,7 @@ struct MacCardRail<Cards: View>: View {
     private let inset = MacRailLayout.inset
     @Environment(\.macCardScale) private var scale
     @Environment(\.macHomeRailLayout) private var isHome
+    @Environment(\.macEditingHome) private var editingHome
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var leadingID: Subview.ID?
     @State private var layoutRevision = 0
@@ -2887,7 +2775,7 @@ struct MacCardRail<Cards: View>: View {
             if showsHeading {
                 let titleLabel = heading.macRailHeading().lineLimit(1)
                 Group {
-                    if let browse {
+                    if let browse, !editingHome {
                         browse.link {
                             HStack(spacing: 4) {
                                 titleLabel
@@ -2909,6 +2797,7 @@ struct MacCardRail<Cards: View>: View {
                 }
                 .help(heading)
                 .padding(.horizontal, inset)
+                .padding(.trailing, editingHome ? MacPageLayout.headerHeight : 0)
             }
             Group(subviews: cards(layout.cardWidth)) { cells in
                 row(cells, layout: layout, heading: heading)
@@ -2972,13 +2861,13 @@ struct MacCardRail<Cards: View>: View {
             GeometryReader { proxy in
                 let center = bounds.map { proxy[$0].midY } ?? proxy.size.height / 2
                 HStack(spacing: 0) {
-                    if let previous = paging.previous {
+                    if let previous = paging.previous, !editingHome {
                         MacRailArrow(forward: false, heading: heading, rowHovered: hovered) {
                             scroll(to: cells[previous].id)
                         }
                     }
                     Spacer(minLength: 0)
-                    if let next = paging.next {
+                    if let next = paging.next, !editingHome {
                         MacRailArrow(forward: true, heading: heading, rowHovered: hovered) {
                             scroll(to: cells[next].id)
                         }
@@ -3001,8 +2890,20 @@ struct MacCardRail<Cards: View>: View {
     }
 }
 
+// Keep one label subtree through edit mode; swapping styles remounts loaded artwork.
+private struct MacHomeCardButtonStyle: ButtonStyle {
+    @Environment(\.macEditingHome) private var editing
+    @Environment(\.isEnabled) private var enabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        let opacity = configuration.isPressed ? 0.75 : 1.0
+        configuration.label.opacity(enabled || editing ? opacity : 0.5)
+    }
+}
+
 struct MacBrowseCardInteraction: ViewModifier {
     @Environment(\.isEnabled) private var enabled
+    @Environment(\.macHomeRailLayout) private var isHome
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var scheme
     @FocusState private var focused: Bool
@@ -3010,13 +2911,15 @@ struct MacBrowseCardInteraction: ViewModifier {
 
     func body(content: Content) -> some View {
         let highlighted = enabled && (hovered || focused)
-        content
-            .buttonStyle(.plain)
-            .focused($focused)
-            .pointerStyle(.link)
-            .brightness(highlighted ? (scheme == .dark ? 0.07 : -0.07) : 0)
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: highlighted)
-            .onHover { [hovered = $hovered] inside in hovered.wrappedValue = inside }
+        Group {
+            if isHome { content.buttonStyle(MacHomeCardButtonStyle()) }
+            else { content.buttonStyle(.plain) }
+        }
+        .focused($focused)
+        .pointerStyle(.link)
+        .brightness(highlighted ? (scheme == .dark ? 0.07 : -0.07) : 0)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: highlighted)
+        .onHover { [hovered = $hovered] inside in hovered.wrappedValue = inside }
     }
 }
 

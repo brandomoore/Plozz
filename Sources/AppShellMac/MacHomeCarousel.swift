@@ -108,18 +108,22 @@ extension MacLibrary {
 
 struct MacHomeSettings: View {
     let library: MacLibrary
-    @State private var customizing = false
+    @Environment(MacSession.self) private var session
+    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
-        @Bindable var hero = library.hero
-        let libraries = library.heroLibraries
         Form {
             MacSettingsSection(title: "Continue Watching", systemImage: "play.circle") {
                 MacContinueWatchingSettings(library: library)
             }
             MacSettingsSection(title: "Home rows", systemImage: "rectangle.grid.1x2") {
-                Button("Customize Home", systemImage: "slider.horizontal.3") { customizing = true }
-                    .macSetting("home-row-arrangement")
+                Button("Customize Home", systemImage: "slider.horizontal.3") {
+                    guard session.canEditHome(in: library) else { return }
+                    library.editHomeRequested = true
+                    openWindow(id: "main")
+                }
+                .disabled(!session.canEditHome(in: library) || MacNavigationPlan(library: library).shortcut(for: .home) == nil)
+                .macSetting("home-row-arrangement")
                 Toggle("Hide watched in Recently Added", isOn: Binding(
                     get: { library.home.visibility.hideWatchedRecentlyAdded },
                     set: library.home.setHideWatchedRecentlyAdded
@@ -129,6 +133,18 @@ struct MacHomeSettings: View {
                     MacCaptionPicker(cards: library.cards, view: .homeLibraries)
                 }.macSetting("home-labels")
             }
+            MacHomeHeroSettings(library: library)
+        }
+    }
+}
+
+struct MacHomeHeroSettings: View {
+    let library: MacLibrary
+
+    var body: some View {
+        @Bindable var hero = library.hero
+        let libraries = library.heroLibraries
+        Group {
             MacSettingsSection(title: "Hero", systemImage: "rectangle.stack") {
                 Toggle("Show hero", isOn: $hero.settings.isEnabled)
                     .macSetting("hero-enabled")
@@ -197,13 +213,6 @@ struct MacHomeSettings: View {
                 }
             }
         }
-        .sheet(isPresented: $customizing) {
-            let requests = library.shelfRequests(discovering: true)
-            MacHome.MacHomeRows(home: library.home, choices: MacHome.choices(for: library), library: library,
-                                loading: library.shelves.loading, failed: !library.shelves.failures.isEmpty)
-                .task(id: requests) { await library.shelves.load(requests, for: library) }
-        }
-        .onChange(of: ObjectIdentifier(library)) { customizing = false }
     }
 }
 
@@ -245,6 +254,7 @@ struct MacSlidingBackdrop: View {
 }
 
 struct MacHomeCarousel: View {
+    @Environment(\.macEditingHome) private var editingHome
     let titles: [MediaItem]
     let settings: HeroSettings
     let obscured: Bool
@@ -316,7 +326,7 @@ struct MacHomeCarousel: View {
                 verified = (lookup, copy)
             }
             .overlay {
-                if titles.count > 1 {
+                if titles.count > 1 && !editingHome {
                     HStack(spacing: 0) {
                         MacHeroArrow(forward: false) { page(forward: false) }
                         Spacer(minLength: 0)

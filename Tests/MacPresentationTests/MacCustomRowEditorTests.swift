@@ -6,22 +6,63 @@ import XCTest
 @testable import AppShellMac
 
 @MainActor
-final class MacCustomRowEditorTests: XCTestCase {
-    private func makeSession(defaults: UserDefaults) throws -> MacSession {
+extension XCTestCase {
+    func homeEditorSession(defaults: UserDefaults) async throws -> MacSession {
+        let listener = try LoopbackHTTPServer { request in
+            if request.target.contains("/DisplayPreferences/") { return .json(#"{"CustomPrefs":{"homesection5":"none"}}"#) }
+            if request.target.contains("/Items/Latest") { return .json("[]") }
+            return .json(#"{"Items":[],"TotalRecordCount":0}"#)
+        }
+        addTeardownBlock { await listener.stop() }
         let session = MacSession(defaults: defaults, initialVolume: 0)
         session.restore { AccountStore(secureStore: InMemorySecureStore()) }
         session.choosingServer = true
-        let server = MediaServer(id: "films", name: "Cinema", baseURL: try XCTUnwrap(URL(string: "https://example.invalid")),
-                                 provider: .jellyfin)
+        let server = MediaServer(id: "films", name: "Cinema", baseURL: try await listener.start(), provider: .jellyfin)
         try session.connect(UserSession(server: server, userID: "u", userName: "Viewer", deviceID: "test", accessToken: "fixture"))
         return session
     }
 
-    func testDraftSavesOrderedSourcesAndQueryOnlyToItsProfileAndRejectsStaleEdits() throws {
+    func mountHomeEditor(_ session: MacSession, in window: NSWindow, reduced: Bool = true) throws -> NSView {
+        let library = try XCTUnwrap(session.library)
+        library.hero.settings.isEnabled = false
+        library.loaded = true
+        library.editHomeRequested = true
+        let host = NSHostingView(rootView: MacHome(library: library, openDetails: { _ in XCTFail("Opened Details") },
+                                                 openLibrary: { _ in XCTFail("Opened library") })
+            .background { MacPageBackground() }.environment(session).macAppearance(session.appearance)
+            .environment(\.locale, Locale(identifier: "en_US")).environment(\.macTransparencyPreference, .off)
+            .environment(\._accessibilityReduceMotion, reduced))
+        host.sizingOptions = []
+        window.contentView = host
+        window.orderBack(nil)
+        window.makeKey()
+        return host
+    }
+
+    func chooseHomeOption(_ name: String, in host: NSView, inspect: @escaping @MainActor (NSMenu) -> Void = { _ in }) async throws {
+        let add = try await renderedPoint("Add row", in: host, wordOnly: true)
+        let done = try await renderedPoint("Done", in: host, wordOnly: true)
+        try await choose(name, inspect: inspect) {
+            try queueClick(XCTUnwrap(host.window), at: .init(x: (add.x + done.x) / 2, y: done.y))
+        }
+    }
+
+    func chooseRowOption(_ name: String, row: HomeRowID, in host: NSView) async throws {
+        let grip = try XCTUnwrap(reorderGrip(row, in: host))
+        let frame = grip.convert(grip.bounds, to: nil)
+        try await choose(name) {
+            try queueClick(XCTUnwrap(host.window), at: .init(x: host.bounds.width - frame.midX, y: frame.midY))
+        }
+    }
+}
+
+@MainActor
+final class MacCustomRowEditorTests: XCTestCase {
+    func testDraftSavesOrderedSourcesAndQueryOnlyToItsProfileAndRejectsStaleEdits() async throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
-        let session = try makeSession(defaults: defaults)
+        let session = try await homeEditorSession(defaults: defaults)
         let library = try XCTUnwrap(session.library)
         defer { library.deactivate() }
         var draft = MacCustomRowDraft(library: library, section: nil)
@@ -57,28 +98,65 @@ final class MacCustomRowEditorTests: XCTestCase {
         XCTAssertEqual(library.home.visibility.collectionSections.count, 1)
     }
 
+    func testEmptyHomeCanRestoreARowAndEditTheHeroWithoutOpeningDetails() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let session = try await homeEditorSession(defaults: defaults)
+        let library = try XCTUnwrap(session.library)
+        defer { library.deactivate() }
+        library.hero.settings.sources = [.continueWatching]
+        library.continuing = [MediaItem(id: "film", title: "Mountain", kind: .movie).taggingSource(library.account.id)]
+        let choices = MacHome.choices(for: library)
+        library.home.applyRows(.init(enabled: [], disabled: choices.map(\.id)), choices: choices)
+        let window = keyboardFixtureWindow(size: .init(width: 760, height: 580))
+        let host = try mountHomeEditor(session, in: window)
+        defer { window.close() }
+        _ = try await renderedPoint("Home rows are hidden", in: host)
+        for item in ["Continue Watching", "Hero"] {
+            let add = try await renderedPoint("Add row", in: host)
+            try await choose(item) { try queueClick(window, at: add) }
+        }
+        let hero = try await renderedPoint("Hero", in: host)
+        try click(window, at: hero)
+        try await waitForSheet(window, open: true)
+        let sheet = try XCTUnwrap(window.attachedSheet)
+        let content = try XCTUnwrap(sheet.contentView)
+        _ = try await renderedPoint("Show hero", in: content, capture: "Edit Hero")
+        try click(sheet, at: await renderedPoint("Done", in: content))
+        try await waitForSheet(window, open: false)
+        try click(window, at: await renderedPoint("Done", in: host))
+        let saved = MacViewer(profileID: library.profileID, defaults: defaults)
+        XCTAssertTrue(saved.hero.settings.isEnabled)
+        XCTAssertEqual(saved.home.visibility.rowSections(choices: choices).enabled, [.global(.continueWatching)])
+        XCTAssertNil(session.player)
+    }
+
     func testHomeDragPreservesHiddenAndPinnedRowsAndCancelsOnEscape() async throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
-        let home = MacViewer(profileID: "first", defaults: defaults).home
+        let session = try await homeEditorSession(defaults: defaults)
+        let library = try XCTUnwrap(session.library)
+        defer { library.deactivate() }
+        let home = library.home
         let first = HomeRowID.global(.continueWatching)
-        let second = HomeRowID.global(.watchlist)
+        let second = HomeRowID.global(.upcoming)
         let last = HomeRowID.global(.recentlyAdded)
-        let hidden = HomeRowID.global(.upcoming)
+        let hidden = HomeRowID.global(.watchlist)
+        library.continuing = [MediaItem(id: "film", title: "Mountain", kind: .movie).taggingSource(library.account.id)]
         let choices = HomeRowChoice.shared.filter { [first, second, last, hidden].contains($0.id) }
         home.applyRows(.init(enabled: [first, second, last], disabled: [hidden]), choices: choices)
         home.setShufflesRowsDaily(true)
         home.setRowPinned(last, pinned: true)
         home.setRowPinned(first, pinned: false)
-        let host = NSHostingView(rootView: MacHome.MacHomeRows(home: home, choices: choices)
-            .environment(\._accessibilityReduceMotion, true))
-        let window = keyboardFixtureWindow(size: .init(width: 430, height: 380))
-        window.contentView = host
-        window.orderBack(nil)
-        window.makeKey()
+        let window = keyboardFixtureWindow(size: .init(width: 760, height: 480))
+        let host = try mountHomeEditor(session, in: window)
         defer { window.close() }
-        try await waitFor("Home did not load its handles") { self.reorderGrip(first, in: host) != nil }
+        try await waitFor("Home did not load its handles") {
+            guard let grip = self.reorderGrip(first, in: host), let frames = grip.input?.reorder.frames else { return false }
+            return frames[last] != nil && (frames[first]?.height ?? 0) > 150
+        }
         let rows = home.visibility.rowSections(choices: choices)
         XCTAssertNil(reorderGrip(hidden, in: host))
         try await dragRow(first, to: last, in: host) {
@@ -92,7 +170,7 @@ final class MacCustomRowEditorTests: XCTestCase {
         try await dragRow(first, to: last, in: host) {
             XCTAssertEqual(home.visibility.rowSections(choices: choices), rows)
         }
-        let saved = MacViewer(profileID: "first", defaults: defaults).home.visibility
+        let saved = MacViewer(profileID: library.profileID, defaults: defaults).home.visibility
         XCTAssertTrue(saved.shufflesRowsDaily)
         XCTAssertTrue(saved.isRowPinned(last))
         XCTAssertFalse(saved.isRowPinned(first))
@@ -107,7 +185,7 @@ final class MacCustomRowEditorTests: XCTestCase {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
-        let session = try makeSession(defaults: defaults)
+        let session = try await homeEditorSession(defaults: defaults)
         defer { session.library?.deactivate() }
         let original = session.profileID
         let home = try XCTUnwrap(session.library?.home)
@@ -117,43 +195,36 @@ final class MacCustomRowEditorTests: XCTestCase {
         home.applyRows(.init(enabled: [recent, resume], disabled: []), choices: choices)
         home.setHomeRowName("Fresh", for: recent)
         home.setHomeRowName("Resume", for: resume)
-        let window = offscreenWindow(size: .init(width: 430, height: 380))
+        let window = keyboardFixtureWindow(size: .init(width: 760, height: 480))
         defer { window.close() }
-        func mount(_ home: HomeLibraryVisibilityModel) -> NSView {
-            let host = NSHostingView(rootView: MacHome.MacHomeRows(home: home, choices: choices)
-                .environment(\.locale, Locale(identifier: "en_US")))
-            window.contentView = host
-            window.orderFront(nil)
-            return host
-        }
-        let host = mount(home)
+        let host = try mountHomeEditor(session, in: window, reduced: false)
         let first = try await renderedPoint("Fresh", in: host)
         try await dragRow(recent, to: resume, in: host)
         try await waitFor("Dragging did not change the order") {
             home.visibility.rowSections(choices: choices).enabled == [resume, recent]
         }
-        let shuffle = try await renderedPoint("Shuffle rows", in: host)
-        try click(window, at: shuffle)
+        try await chooseHomeOption("Shuffle rows", in: host)
         try await waitFor("Shuffle did not turn on") { home.visibility.shufflesRowsDaily }
         let moved = try await renderedPoint("Fresh", in: host, capture: "Moved row before pinning")
         XCTAssertLessThan(moved.y, first.y)
-        try click(window, at: .init(x: host.bounds.width - 94, y: moved.y))
+        try await chooseRowOption("Pin", row: recent, in: host)
         try await waitFor("Pin did not update the moved row") { home.visibility.isRowPinned(recent) }
         session.addProfile(named: "Other")
         XCTAssertNotEqual(session.profileID, original)
         let other = try XCTUnwrap(session.library?.home)
-        _ = try await renderedPoint("Shuffle rows", in: mount(other))
+        try await waitFor("Retired editor remained active") { self.reorderGrip(recent, in: host) == nil }
+        _ = try await renderedPoint("Done", in: mountHomeEditor(session, in: window))
         XCTAssertFalse(other.visibility.shufflesRowsDaily || other.visibility.isRowPinned(recent))
         XCTAssertNil(other.visibility.homeRowName(for: recent))
         session.select(profile: original)
         let restored = try XCTUnwrap(session.library?.home)
         XCTAssertFalse(restored === home)
-        let reopened = mount(restored)
+        let reopened = try mountHomeEditor(session, in: window)
         let position = try await renderedPoint("Fresh", in: reopened)
         let previous = try await renderedPoint("Resume", in: reopened)
         XCTAssertLessThan(position.y, previous.y)
         XCTAssertTrue(restored.visibility.shufflesRowsDaily && restored.visibility.isRowPinned(recent))
-        try click(window, at: .init(x: reopened.bounds.width - 94, y: position.y))
+        try await chooseRowOption("Unpin", row: recent, in: reopened)
         try await waitFor("Unpin did not update the restored row") { !restored.visibility.isRowPinned(recent) }
     }
 
@@ -161,7 +232,7 @@ final class MacCustomRowEditorTests: XCTestCase {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
-        let session = try makeSession(defaults: defaults)
+        let session = try await homeEditorSession(defaults: defaults)
         let library = try XCTUnwrap(session.library)
         defer { library.deactivate() }
         var row = CollectionSection(name: "Weekend", sources: [.init(home: .recentlyAdded), .init(home: .continueWatching)])
@@ -220,11 +291,11 @@ final class MacCustomRowEditorTests: XCTestCase {
         return view.subviews.lazy.compactMap { self.verticalScroll(in: $0) }.first
     }
 
-    func testRotationKeepsAllSourcesInTheEditorAndUsesOnlyTodaysFeedOnHome() throws {
+    func testRotationKeepsAllSourcesInTheEditorAndUsesOnlyTodaysFeedOnHome() async throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
-        let session = try makeSession(defaults: defaults)
+        let session = try await homeEditorSession(defaults: defaults)
         let library = try XCTUnwrap(session.library)
         defer { library.deactivate() }
         var draft = MacCustomRowDraft(library: library, section: nil)
@@ -273,7 +344,7 @@ final class MacCustomRowEditorTests: XCTestCase {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
-        let session = try makeSession(defaults: defaults)
+        let session = try await homeEditorSession(defaults: defaults)
         let library = try XCTUnwrap(session.library)
         defer { library.deactivate() }
         library.hero.settings.isEnabled = false
@@ -289,18 +360,12 @@ final class MacCustomRowEditorTests: XCTestCase {
             MediaItem(id: "\($0)", title: "Film \($0)", kind: .movie, posterURL: poster).taggingSource(library.account.id)
         }
         library.home.setGlobalRowEnabled(false, for: .watchlist)
-        let host = NSHostingView(rootView: MacHome.MacHomeRows(home: library.home, choices: MacHome.choices(for: library),
-                                                               library: library).environment(session).macAppearance(session.appearance))
-        let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 430, height: 380), styleMask: [.titled],
-                              backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.animationBehavior = .none
-        window.contentView = host
-        window.makeKeyAndOrderFront(nil)
+        let window = keyboardFixtureWindow(size: .init(width: 960, height: 480))
+        let host = try mountHomeEditor(session, in: window)
         defer { window.close() }
-        await Task.yield()
+        let add = try await renderedPoint("Add row", in: host)
         try attach(host, name: "Custom-Arranger")
-        try click(window, at: .init(x: 356, y: 343))
+        try await choose("Custom row") { try queueClick(window, at: add) }
         try await waitFor("Add row did not open the editor") { window.attachedSheet?.firstResponder is NSTextView }
         let sheet = try XCTUnwrap(window.attachedSheet)
         let content = try XCTUnwrap(sheet.contentView)
@@ -330,12 +395,8 @@ final class MacCustomRowEditorTests: XCTestCase {
         XCTAssertTrue(choices.contains { $0.collectionSection == section })
         library.home.applyRows(.init(enabled: [section.rowID], disabled: choices.map(\.id).filter { $0 != section.rowID }),
                                choices: choices)
-        let home = NSHostingView(rootView: NavigationStack {
-            MacHome(library: library, openDetails: { _ in }, openLibrary: { _ in })
-        }.background { MacPageBackground() }.environment(session).macAppearance(session.appearance))
-        home.sizingOptions = []
-        window.setContentSize(.init(width: 960, height: 480))
-        window.contentView = home
+        let home = host
+        try click(window, at: await renderedPoint("Done", in: host))
         // Lazy stacks can retain an offscreen NSScrollView. Check the actual visible poster.
         func posterVisible() -> Bool? {
             home.layoutSubtreeIfNeeded()
@@ -361,7 +422,7 @@ final class MacCustomRowEditorTests: XCTestCase {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
-        let session = try makeSession(defaults: defaults)
+        let session = try await homeEditorSession(defaults: defaults)
         let library = try XCTUnwrap(session.library)
         defer { library.deactivate() }
         library.continuing = ["Ocean", "Sky"].map {

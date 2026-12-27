@@ -32,8 +32,8 @@ struct MacHeaderControls: View {
         if homeRatings == nil {
             Toggle("Show ratings", isOn: $ratings.showsHeaderRatings).macSetting("detail-ratings")
         }
-        if homeRatings ?? ratings.showsHeaderRatings {
-            Button { open?(.ratingsAndSpoilers) } label: {
+        if let open, homeRatings ?? ratings.showsHeaderRatings {
+            Button { open(.ratingsAndSpoilers) } label: {
                 HStack {
                     Text("Rating sources")
                     Spacer()

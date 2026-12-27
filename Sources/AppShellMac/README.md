@@ -305,8 +305,8 @@ Burned-in and system-rendered captions cannot be restyled by the overlay.
 | Downloads | Save movies, episodes, seasons and shows from eligible accounts. Choose individual files and supported quality, pause, resume, retry, or remove selections. Offline Mode browses local titles without a server fallback. |
 | Desktop | Command-O opens files. F or double-click toggles fullscreen, Space toggles pause, arrows skip by the configured intervals. Escape closes the open drawer, then leaves fullscreen before closing playback. Picture in Picture uses AVKit on supported native and software video routes. Settings includes playback and subtitle preferences. |
 
-Settings > Live TV controls Live TV sources per profile. Enable **Live TV**
-in Customize Home to show channels from those sources. Use the guide's star
+Settings > Live TV controls Live TV sources per profile. Choose **Edit Home >
+Add row > Live TV** to show channels from those sources. Use the guide's star
 to change favorites, or the channel menu to hide a channel. Choose **Hidden**
 to restore it. Favorites, hidden channels and the three most recent channels
 belong to the profile. Browsing never tunes a channel. A video joins Recent
@@ -558,34 +558,43 @@ premieres, season premieres or other episodes. Adding Upcoming alone creates
 an independent row with its own categories, name and layout. Existing custom
 rows using Upcoming or Coming Soon retain their media cards and saved filters.
 
-On Home, use the **View** menu or right-click the background to open
-**Customize Home**, browse **Upcoming** when enabled, or **Refresh** (Command-R).
-**Customize Home** is also in Settings > Edit Home. Under
-**Preset**, choose **Match server** to follow supported server rows or
+On Home, use the **View** menu or right-click the background to choose
+**Edit Home**, browse **Upcoming** when enabled, or **Refresh** (Command-R).
+The profile menu and **Settings > Edit Home > Customize Home** also open the
+editor in the main window.
+
+Edit directly on Home. Click the hero or a row to change its settings instead
+of opening a title. Drag a row by its handle, focus the handle and press
+Option-Up or Option-Down, or use the **Move Up** and **Move Down** actions
+in the row menu or VoiceOver. Escape cancels a drag. Choose **Done** or
+press Return or Escape to leave edit mode.
+
+Under **Home options**, choose **Match server** to follow supported server rows or
 **Combined rows** for shared rows across libraries. Confirm to replace the
 current arrangement. New profiles start with Match server. Multiple servers
 combine common rows and keep their own recommendations. Servers without
 a Home layout use provider defaults. Manually moving or hiding rows switches
 the profile to **Custom**; names and card styles survive preset changes.
 
-Customize Home can reorder or hide shared, server and per-library rows, including
-Recently Added, Next Up and provider recommendations. Edit a row to rename it
+Use the row menu to **Hide** a shared, server or per-library row. **Add row**
+restores hidden rows and the hero. Click a row to rename it
 or preview Posters, Landscape (with optional logo) or Featured using loaded
 items. Save applies the draft to this profile; clear the name and choose
 Default to restore the original presentation. Libraries uses landscape-width
 tiles by default, with the same 5:3 artwork shape as iPad.
 **Undo hide** (Command-Z) restores the last hidden row to its
-previous position. **Shuffle rows** changes the displayed order each day without
-changing the saved arrangement. Pin a row to keep its slot. Continue Watching has its own
+previous position. **Shuffle rows** in Home options changes the displayed order
+each day. Editing always shows the saved order. Choose **Pin** in a row's menu
+to keep its slot when shuffling. Continue Watching has its own
 artwork controls. Optional recommendations
 are discovered when the editor opens. A missing section keeps its saved
 position. Retry an unavailable source, or dismiss an empty message without
-hiding future titles. Restore the message in Customize Home.
+hiding future titles. Restore the message in Edit Home.
 Turning off **Include Next Up** in
 Home settings makes separate Next Up rows available for supported series
 libraries. Hiding watched titles in Recently Added keeps in-progress rewatches.
 
-Choose **Customize Home > Add row** from Home or Settings > Edit Home. Select
+Choose **Edit Home > Add row > Custom row**. Select
 **Choose Sources** to combine supported video libraries, collections,
 playlists, server recommendations, Continue Watching, Watchlist, Upcoming,
 Recently Added and MDBList lists. Paste a public MDBList link without connecting
@@ -595,8 +604,7 @@ Home refreshes list rows every 12 hours while visible. Where discovery is allowe
 grants playback. Combine multiple sources or rotate them daily.
 Reorder sources to change how their titles interleave. You can also sort the
 whole row or filter by media and watch status. Done in the picker returns to
-the draft; Save adds it to this profile. Use the pencil to edit, the handle to
-move, and the switch to hide or restore it without losing its configuration.
+the draft; Save adds it to this profile. Hiding a row keeps its configuration.
 Server sources stay tied to their original account and viewer.
 In a default-order row, **Load more** continues the available sources while
 **Retry** resumes the failed ones without replacing cards already shown.
@@ -767,7 +775,7 @@ It isn't available with tracker-only history. **Refresh Metadata** queues a
 server refresh from the context menu of a supported library title or episode.
 
 The Watchlist remembers its sort order and media filter
-for each profile. Renaming the Watchlist row in Customize Home also changes
+for each profile. Renaming the Watchlist row in Edit Home also changes
 the sidebar label and page heading. Clear the row name to restore Watchlist.
 Settings shares one background across its sidebar and controls. The
 active profile appears below search. Use its menu to switch profiles.

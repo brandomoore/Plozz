@@ -13,11 +13,25 @@ class MacRowReorder<Key: Hashable> {
         let frame: CGRect
         let order: [Key]
         let source: Int
-        let slots: [CGRect]
-        let travel: ClosedRange<CGFloat>
+        var slots: [CGRect]
+        private var travel: ClosedRange<CGFloat> {
+            let origin = slots[source]
+            return (slots[0].minY - origin.minY)...(slots[slots.count - 1].maxY - origin.maxY)
+        }
         var offset: CGFloat = 0
+        var scrolled: CGFloat = 0
         var target: Int
         var settling = false
+
+        var distance: CGFloat {
+            let origin = slots[source]
+            let slot = slots[target]
+            return target > source ? slot.maxY - origin.maxY : slot.minY - origin.minY
+        }
+
+        // A live rail moves with its scroll document and the insertion gap.
+        // Subtract both movements instead of mounting a second copy of the rail.
+        var inlineOffset: CGFloat { offset + scrolled - distance }
 
         init(order: [Key], source: Int, frame: CGRect, slots: [CGRect]) {
             self.order = order
@@ -25,9 +39,11 @@ class MacRowReorder<Key: Hashable> {
             self.key = order[source]
             self.frame = frame
             self.slots = slots
-            let origin = slots[source]
-            travel = (slots[0].minY - origin.minY)...(slots[slots.count - 1].maxY - origin.maxY)
             target = source
+        }
+
+        func clamp(_ delta: CGFloat) -> CGFloat {
+            min(travel.upperBound, max(travel.lowerBound, delta))
         }
 
         func destination(for delta: CGFloat) -> Int {
@@ -37,13 +53,13 @@ class MacRowReorder<Key: Hashable> {
             while next + 1 < order.count {
                 let index = next < source ? next : next + 1
                 let edge = index < source ? origin.minY : origin.maxY
-                guard edge + delta > slots[index].midY + 2 else { break }
+                guard slots[index].height > 0, edge + delta > slots[index].midY + 2 else { break }
                 next += 1
             }
             while next > 0 {
                 let index = next > source ? next : next - 1
                 let edge = index < source ? origin.minY : origin.maxY
-                guard edge + delta < slots[index].midY - 2 else { break }
+                guard slots[index].height > 0, edge + delta < slots[index].midY - 2 else { break }
                 next -= 1
             }
             return next
@@ -53,6 +69,11 @@ class MacRowReorder<Key: Hashable> {
     private(set) var lift: Lift?
     @ObservationIgnored var frames: [Key: CGRect] = [:]
     @ObservationIgnored private var escape: Any?
+    let lazy: Bool
+
+    init(lazy: Bool = false) {
+        self.lazy = lazy
+    }
 
     func displayed<Item>(_ items: [Item], id: KeyPath<Item, Key>) -> [Item] {
         guard let lift, lift.source != lift.target,
@@ -76,7 +97,8 @@ class MacRowReorder<Key: Hashable> {
 
     func drag(delta: CGFloat, scrolled: CGFloat, reduceMotion: Bool) {
         guard let lift, !lift.settling else { return }
-        let travel = min(lift.travel.upperBound, max(lift.travel.lowerBound, delta + scrolled))
+        let travel = lift.clamp(delta + scrolled)
+        lift.scrolled = scrolled
         lift.offset = travel - scrolled
         let next = lift.destination(for: travel)
         guard next != lift.target else { return }
@@ -86,12 +108,10 @@ class MacRowReorder<Key: Hashable> {
 
     func end(scrolled: CGFloat, reduceMotion: Bool, commit: @escaping (Key) -> Void) {
         guard let lift, !lift.settling else { return }
-        let origin = lift.slots[lift.source]
-        let slot = lift.slots[lift.target]
         lift.settling = true
-        let distance = lift.target > lift.source ? slot.maxY - origin.maxY : slot.minY - origin.minY
+        lift.scrolled = scrolled
         withAnimation(reduceMotion ? nil : .snappy(duration: 0.18)) {
-            lift.offset = distance - scrolled
+            lift.offset = lift.distance - scrolled
         } completion: {
             guard self.lift === lift else { return }
             self.cancel()
@@ -290,6 +310,55 @@ struct MacReorderActions {
     }
 }
 
+struct MacRowHandle<Key: Hashable>: View {
+    let reorder: MacRowReorder<Key>
+    let key: Key
+    let order: [Key]
+    let actions: MacReorderActions
+    var lifted = false
+    let move: (IndexSet, Int) -> Void
+
+    var body: some View {
+        Image(systemName: "line.3.horizontal")
+            .foregroundStyle(.secondary)
+            .frame(width: 24, height: 24)
+            .contentShape(.rect)
+            .accessibilityHidden(true)
+            .overlay {
+                if !lifted {
+                    MacReorderGrip(reorder: reorder, key: key, actions: actions) { grip in
+                        guard let frame = reorder.frames[key] else { return }
+                        let slots = reorder.lazy ? reorder.lazySlots(order) : order.compactMap { reorder.frames[$0] }
+                        reorder.begin(key: key, order: order, frame: frame, slots: slots, grip: grip)
+                    } commit: { target in
+                        guard let index = order.firstIndex(of: key), let to = order.firstIndex(of: target) else { return }
+                        move(IndexSet(integer: index), to > index ? to + 1 : to)
+                    }
+                }
+            }
+    }
+}
+
+extension MacRowReorder {
+    // The lazy Home stack measures new neighbors as autoscroll reveals them.
+    // Only their heights matter; their current origins already include the gap.
+    fileprivate func lazySlots(_ order: [Key]) -> [CGRect] {
+        var y: CGFloat = 0
+        return order.map {
+            var frame = frames[$0] ?? .zero
+            frame.origin.y = y
+            y += frame.height
+            return frame
+        }
+    }
+
+    func measureLazyRow(_ key: Key, frame: CGRect) {
+        let previous = frames.updateValue(frame, forKey: key)
+        guard let lift, !lift.settling, previous?.height != frame.height else { return }
+        lift.slots = lazySlots(lift.order)
+    }
+}
+
 /// The same live gap as the sidebar, with a separate grip so switches and
 /// editors keep their native clicks. The move uses SwiftUI's onMove offsets.
 struct MacReorderRows<Key: Hashable, Row: View>: View {
@@ -304,7 +373,7 @@ struct MacReorderRows<Key: Hashable, Row: View>: View {
     @Environment(\.locale) private var locale
 
     var body: some View {
-        let handles = handlesByKey()
+        let handles = reorder.handles(order: order, locale: locale, reduceMotion: reduceMotion, label: label, move: move)
         VStack(spacing: inSheet ? 16 : 0) {
             ForEach(reorder.displayed(order, id: \.self), id: \.self) { key in
                 row(key, actions: handles[key])
@@ -331,23 +400,7 @@ struct MacReorderRows<Key: Hashable, Row: View>: View {
     private func row(_ key: Key, actions: MacReorderActions?, lifted: Bool = false) -> some View {
         let row = HStack(spacing: 10) {
             if let actions {
-                Image(systemName: "line.3.horizontal")
-                    .foregroundStyle(.secondary)
-                    .frame(width: 24, height: 24)
-                    .contentShape(.rect)
-                    .accessibilityHidden(true)
-                    .overlay {
-                        if !lifted {
-                            MacReorderGrip(reorder: reorder, key: key, actions: actions) { grip in
-                                guard let frame = reorder.frames[key] else { return }
-                                reorder.begin(key: key, order: order, frame: frame,
-                                              slots: order.compactMap { reorder.frames[$0] }, grip: grip)
-                            } commit: { target in
-                                guard let index = order.firstIndex(of: key), let to = order.firstIndex(of: target) else { return }
-                                move(IndexSet(integer: index), to > index ? to + 1 : to)
-                            }
-                        }
-                    }
+                MacRowHandle(reorder: reorder, key: key, order: order, actions: actions, lifted: lifted, move: move)
             }
             content(key)
         }
@@ -360,8 +413,12 @@ struct MacReorderRows<Key: Hashable, Row: View>: View {
             row
         }
     }
+}
 
-    private func handlesByKey() -> [Key: MacReorderActions] {
+extension MacRowReorder {
+    func handles(order: [Key], locale: Locale, reduceMotion: Bool, label: (Key, Locale) -> String?,
+                 move: @escaping (IndexSet, Int) -> Void) -> [Key: MacReorderActions] {
+        let reorder = self
         guard order.count > 1 else { return [:] }
         // Only an explicit drag or toggle may cross Disabled. A step must not turn a provider off.
         let rows = order.indices.compactMap { index in label(order[index], locale).map { (index, $0) } }
@@ -372,6 +429,12 @@ struct MacReorderRows<Key: Hashable, Row: View>: View {
                 guard rows.indices.contains(neighbor), rows[neighbor].0 == index + delta else { return nil }
                 return { grip in
                     guard reorder.lift == nil else { return }
+                    if reorder.lazy, let grip, let scroll = grip.enclosingScrollView, let document = scroll.documentView {
+                        // Make space before a lazy stack can retire the focused handle.
+                        let height = reorder.frames[order[index + delta]]?.height ?? scroll.contentSize.height / 2
+                        let target = grip.convert(grip.bounds, to: document).offsetBy(dx: 0, dy: CGFloat(delta) * height)
+                        document.scrollToVisible(target.insetBy(dx: 0, dy: -MacPageLayout.headerHeight - MacPageLayout.verticalInset))
+                    }
                     withAnimation(reduceMotion ? nil : .snappy(duration: 0.2)) {
                         move(IndexSet(integer: index), delta < 0 ? index - 1 : index + 2)
                     } completion: { [weak grip] in
