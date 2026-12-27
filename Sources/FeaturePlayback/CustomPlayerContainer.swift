@@ -1293,6 +1293,16 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
             isPaused: model.isPaused,
             preventAccidentalTouches: model.skipGesture.preventAccidentalTouches,
             elapsed: elapsed)
+        if HandoffDiagnostics.remoteTouchTrace, wasUndecided,
+           scrubGesture.axis != .undecided || gesture.state == .ended,
+           let start = surfacePan?.contactStartTimestamp {
+            let speed = gesture.velocity(in: view)
+            HandoffDiagnostics.emit(
+                "input PAN id=\(start) ms=\((timestamp - start) * 1000) x=\(translation.x) y=\(translation.y)"
+                    + " vx=\(speed.x) vy=\(speed.y) decision=\(outcome) paused=\(model.isPaused)"
+                    + " protected=\(model.skipGesture.preventAccidentalTouches)"
+            )
+        }
         if ScrubDiagnostics.enabled, wasUndecided, scrubGesture.axis != .undecided {
             ScrubDiagnostics.note(
                 "remote-pan lock phase=\(gesture.state.rawValue) dt=\(elapsed) x=\(translation.x) y=\(translation.y) outcome=\(outcome) "

@@ -383,6 +383,11 @@ bounded language-match/accessibility flags without track titles or URLs.
   flick-bridged swipes, and catch up when motion slows; reversing requests a new
   frame immediately. Commit, cancellation and teardown discard pending requests.
   Held directional scanning, button skips, and mobile scrubbing are unchanged.
+  For a tvOS Debug launch with `PLOZZ_REMOTE_TRACE=1`, the playback journal
+  pairs `CONTACT` (relative travel, peak displacement and duration) with `PAN`
+  (axis decision or undecided lift) by contact timestamp. Distances are points
+  and velocities are points/second. Contacts below UIKit's pan threshold
+  have no `PAN` entry. A normal relaunch disables capture.
   Final settling may require finishing the current extraction and one latest
   extraction; this trades a bounded extra decode for continuous motion feedback.
   The opt-in `seek-generated-*` and `seek-plex-bif` workloads in

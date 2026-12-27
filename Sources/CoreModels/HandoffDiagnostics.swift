@@ -31,6 +31,12 @@ public enum HandoffDiagnostics {
     /// Whether hand-off telemetry is currently emitted.
     public static var isEnabled: Bool { gate.isEnabled }
 
+    #if PLOZZ_DIAGNOSTICS && os(tvOS)
+    public static let remoteTouchTrace = ProcessInfo.processInfo.environment["PLOZZ_REMOTE_TRACE"] == "1"
+    #else
+    public static var remoteTouchTrace: Bool { false }
+    #endif
+
     /// Enables/disables emission at runtime (e.g. mirrors a diagnostics setting).
     public static func setEnabled(_ enabled: Bool) { gate.setEnabled(enabled) }
 

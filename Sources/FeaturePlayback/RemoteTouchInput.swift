@@ -1,5 +1,6 @@
 #if canImport(UIKit)
 import UIKit
+import CoreModels
 
 final class PlayerSurfacePanGestureRecognizer: UIPanGestureRecognizer {
     var click = RemoteClickInterpreter()
@@ -8,12 +9,31 @@ final class PlayerSurfacePanGestureRecognizer: UIPanGestureRecognizer {
     private weak var tapTouch: UITouch?
     private(set) var contactStartTimestamp: TimeInterval?
     private(set) var sampleTimestamp: TimeInterval?
+    private var traceOrigin: CGPoint?
+    private var peakDistance: CGFloat = 0
+
+    private func traceContact(_ result: String, touches: Set<UITouch>, event: UIEvent) {
+        guard let origin = traceOrigin, let start = contactStartTimestamp,
+              let touch = touches.first else { return }
+        let point = touch.location(in: view)
+        let speed = velocity(in: view)
+        HandoffDiagnostics.emit(
+            "input CONTACT id=\(start) result=\(result) ms=\((event.timestamp - start) * 1000)"
+                + " dx=\(point.x - origin.x) dy=\(point.y - origin.y) peak=\(peakDistance)"
+                + " vx=\(speed.x) vy=\(speed.y) state=\(state.rawValue)"
+        )
+        traceOrigin = nil
+    }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
         click.touchBegan()
         if tapTouch == nil, touches.count == 1, let touch = touches.first, touch.type == .indirect {
             tapTouch = touch
             tap.began(at: touch.location(in: view), timestamp: event.timestamp)
+            if HandoffDiagnostics.remoteTouchTrace {
+                traceOrigin = touch.location(in: view)
+                peakDistance = 0
+            }
         } else {
             tap.cancel()
         }
@@ -42,12 +62,18 @@ final class PlayerSurfacePanGestureRecognizer: UIPanGestureRecognizer {
         }
         tap.cancel()
         tapTouch = nil
+        if HandoffDiagnostics.remoteTouchTrace {
+            traceContact(click.suppressesPan ? "click" : (stationary ? "tap" : "lift"), touches: touches, event: event)
+        }
         super.touchesEnded(touches, with: event)
         if stationary { onStationaryTap?() }
     }
 
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) {
         sampleTimestamp = event.timestamp
+        if HandoffDiagnostics.remoteTouchTrace {
+            traceContact("cancelled", touches: touches, event: event)
+        }
         tap.cancel()
         tapTouch = nil
         super.touchesCancelled(touches, with: event)
@@ -60,12 +86,17 @@ final class PlayerSurfacePanGestureRecognizer: UIPanGestureRecognizer {
     private func observeTapMovement(in event: UIEvent) {
         guard let touch = tapTouch else { return }
         for sample in event.coalescedTouches(for: touch) ?? [touch] {
-            tap.moved(to: sample.location(in: view))
+            let point = sample.location(in: view)
+            tap.moved(to: point)
+            if let origin = traceOrigin {
+                peakDistance = max(peakDistance, hypot(point.x - origin.x, point.y - origin.y))
+            }
         }
     }
 
     override func reset() {
         super.reset()
+        traceOrigin = nil
         tap.cancel()
         tapTouch = nil
     }
