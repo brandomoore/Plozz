@@ -135,6 +135,9 @@ and fetches individual movie or show histories that need verification. The
 summary is not a change feed: it includes unchanged titles, but not their
 individual plays. If pagination headers do not prove the entire summary fits
 in the response, Plozz reads the affected category's verified history instead.
+If pagination totals change during a filtered read, Plozz discards the result
+and tries the full watch or playback list once. The same completeness checks
+and original activity timestamps must still hold before replacing cached history.
 A watch-date cursor alone would miss backdated plays,
 deletions and equal-count replacements. Bulk edits can read the affected kind
 when that takes fewer pages. Missing baselines or missing native IDs also

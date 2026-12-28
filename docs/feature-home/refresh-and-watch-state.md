@@ -192,6 +192,10 @@ the enabled trackers without changing server history. Season, series and
 **Mark Watched Up to Here** actions resolve library episodes first and skip
 episodes already watched in tracker history. They never send a container
 as a scrobble. Server resets and history removal stay unavailable in this mode.
+Live and restored episode rails apply tracker history after adding the parent
+show IDs, so reopening a season uses the same match as an in-place refresh.
+Repeating an already delivered manual Trakt watch requests a refresh without
+recording another play that day.
 
 With server history, in-progress movies, episodes and videos offer both **Mark as Watched** and
 **Mark as Unwatched** in the shared TV/mobile menu. Mark as Unwatched resets

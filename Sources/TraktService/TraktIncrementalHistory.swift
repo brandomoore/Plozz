@@ -2,6 +2,8 @@ import CoreModels
 import CoreNetworking
 import Foundation
 
+struct TraktFilteredTotalsChanged: Error {}
+
 extension TraktClient {
     func refreshedRecords(
         _ group: TraktHistoryGroup, prior: TraktHistoryCache.Entry?, revision: String, token: String,
@@ -10,7 +12,8 @@ extension TraktClient {
         let type = group.movies ? "movies" : "episodes"
         let path = group.playback ? "/sync/playback/\(type)" : "/users/me/history/\(type)"
         func category() async throws -> [TraktHistoryRecord] {
-            try await paginatedGET(path: path, accessToken: token, requiresCompleteEvidence: true, validateScope: validate)
+            try await paginatedGET(path: path, accessToken: token, requiresCompleteEvidence: true,
+                                   reportFilteredTotalsChange: true, validateScope: validate)
         }
         // Playback has no deletion cursor. Replace the affected current list,
         // never infer deletion or a backdated watch from a watch-date window.
@@ -49,7 +52,7 @@ extension TraktClient {
         for (id, plays) in changed {
             let records: [TraktHistoryRecord] = try await paginatedGET(
                 path: "/users/me/history/\(group.movies ? "movies" : "shows")/\(id)", accessToken: token,
-                requiresCompleteEvidence: true, validateScope: validate
+                requiresCompleteEvidence: true, reportFilteredTotalsChange: true, validateScope: validate
             )
             guard records.count == plays, records.allSatisfy({
                 $0.type == group.type && (group.movies ? $0.movie?.ids.trakt : $0.show?.ids.trakt) == id

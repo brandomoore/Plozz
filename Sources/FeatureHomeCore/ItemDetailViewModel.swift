@@ -3159,7 +3159,7 @@ public final class ItemDetailViewModel {
                     } else {
                         state.setLoadFailed(false)
                         self.listEvidence.seasons[seasonID] = listing?.evidence ?? .unknown
-                        state.setEpisodes(self.stampSeriesTMDb(into: episodes.map(self.tagged)))
+                        state.setEpisodes(self.preparedSeasonEpisodes(episodes))
                         if provider.kind == .mediaShare, self.seasonOverviewLoader != nil {
                             self.listEvidence.overviews[seasonID] = .init(revision: token)
                         }
@@ -3625,10 +3625,10 @@ public final class ItemDetailViewModel {
         listEvidence.seasons[seasonID] = .snapshot
         let mediaBrowser = activeProvider?.kind.usesMediaBrowserAPI == true
         let state = seasonState(for: seasonID)
-        state.setEpisodes(episodes.lazy
+        let restored = episodes.lazy
             .filter { !mediaBrowser || !$0.isMetadataOnlyEpisode }
             .prefix(Self.maxRestoredEpisodesPerSeason)
-            .map(tagged))
+        state.setEpisodes(preparedSeasonEpisodes(Array(restored)))
         state.setFromSnapshot(true)
         reconcileSeriesSelection()
     }
@@ -3691,9 +3691,21 @@ public final class ItemDetailViewModel {
     /// the show's anime ids/genre, so the series-banner fallback would otherwise
     /// misclassify them as non-anime and show nothing). Done here once per fetch to
     /// avoid per-focus remapping in the view layer.
-    private func stampSeriesTMDb(into episodes: [MediaItem]) -> [MediaItem] {
-        guard let seriesEpisodeContext else { return episodes }
-        return seriesEpisodeContext.stamping(episodes)
+    private func preparedSeasonEpisodes(_ episodes: [MediaItem]) -> [MediaItem] {
+        let taggedEpisodes = episodes.map(tagged)
+        let stamped = seriesEpisodeContext?.stamping(taggedEpisodes) ?? taggedEpisodes
+        guard let history = activeProvider?.trackerWatchHistory, history.enabled else { return stamped }
+        // The provider may have projected these before the parent IDs were
+        // available. Trakt requires an exact episode and parent identity pair.
+        let series = state.value?.item
+        return stamped.map { episode in
+            var item = episode
+            if let series, series.kind == .series, item.kind == .episode,
+               item.seriesID == nil || item.seriesID == series.id {
+                item.providerIDs.mergeSeriesProviderIDs(from: series.providerIDs)
+            }
+            return history.project(item)
+        }
     }
 
     /// Server metadata is independent of load completion and never delays Play.
