@@ -1198,6 +1198,8 @@ dismissing the card does not advance playback, even during a post-credits previe
 In a playlist the card offers the next entry in playlist order, including repeated
 videos, without opening a stream for it. Outside a playlist it offers the next
 episode, if there is one. Standalone movies and final playlist entries have no card.
+The episode browser and Up Next use the same season listing as detail when the
+series is known. A generic folder can include unaired episodes as ordinary files.
 Advancing to the queued successor during terminal credits completes the outgoing
 episode even if its credits begin before the usual watched-percentage cutoff.
 Dismissing Skip Credits does not change that result or mark an ordinary exit as watched.

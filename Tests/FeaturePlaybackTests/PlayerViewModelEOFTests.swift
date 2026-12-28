@@ -1920,11 +1920,13 @@ final class PlayerViewModelEOFTests: XCTestCase {
             id: "loose", title: "Special", kind: .episode,
             seriesID: "series", seasonID: nil
         ).taggingSource("account")
+        var future = MediaItem(id: "future", title: "Upcoming", kind: .episode)
+        future.scheduledAirDate = .distantFuture
         let provider = RecordingPlaybackProvider(
             request: PlaybackRequest(
                 item: episode, streamURL: URL(string: "https://example.test/special.m3u8")!
             ),
-            childrenByParent: ["series": [episode]]
+            childrenByParent: ["series": [episode, future]]
         )
         let browser = PlayerEpisodeBrowser(item: episode, provider: provider)
         await browser.loadIfNeeded()

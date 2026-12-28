@@ -820,9 +820,8 @@ struct PlozziOSPlayerView: View {
             let next = offline.next
             return { (previous: previous, next: next) }
         }
-        guard item.kind == .episode, let seasonID = item.seasonID else { return nil }
+        guard item.kind == .episode, item.seasonID != nil else { return nil }
         let provider = self.provider
-        let accountID = item.sourceAccountID
         // Carry the show's remembered version onto the neighbours — see the tvOS
         // shell's resolver for the reasoning. Both platforms need this: the
         // neighbours arrive from the provider with no version selected, so
@@ -831,11 +830,9 @@ struct PlozziOSPlayerView: View {
         let versionPreferences = appModel.versionPreferences
         let deviceCapabilities = MediaCapabilities.detected()
         return {
-            let siblings = (try? await provider.children(of: seasonID)) ?? []
-            let tagged = accountID.map { id in
-                siblings.map { $0.taggingSource(id) }
-            } ?? siblings
-            let (previous, next) = EpisodeSequence.neighbors(of: item, in: tagged)
+            guard let (previous, next) = try? await EpisodeSequence.playbackNeighbors(
+                of: item, from: provider
+            ) else { return (nil, nil) }
             func applyingPreferredVersion(_ episode: MediaItem?) -> MediaItem? {
                 guard let episode, episode.versions.count > 1 else { return episode }
                 guard let id = DetailPlaybackSelection.preferredVersionID(

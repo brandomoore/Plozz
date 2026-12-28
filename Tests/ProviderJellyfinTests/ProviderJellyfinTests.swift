@@ -1574,6 +1574,27 @@ final class JellyfinProviderMappingTests: XCTestCase {
         }
     }
 
+    func testPlaybackNeighborsUseTheSeasonRosterNotFutureFolderEntries() async throws {
+        let stub = StubHTTPClient()
+        stub.stub(pathSuffix: "/Users/u1/Items", json: """
+        {"Items":[{"Id":"two","Type":"Episode","IndexNumber":2},
+            {"Id":"three","Type":"Episode","IndexNumber":3,"LocationType":"FileSystem","PlayAccess":"Full"}]}
+        """)
+        stub.stub(pathSuffix: "/Shows/show/Episodes", requiring: [
+            .init(name: "SeasonId", value: "season"), .init(name: "IsMissing", value: "false")
+        ], json: """
+        {"Items":[{"Id":"one","Type":"Episode","IndexNumber":1},
+            {"Id":"two","Type":"Episode","IndexNumber":2}]}
+        """)
+        let provider = JellyfinProvider(session: makeSession(), http: stub)
+        let current = MediaItem(id: "two", title: "Two", kind: .episode, seriesID: "show", seasonID: "season")
+        let pair = try await EpisodeSequence.playbackNeighbors(of: current.taggingSource("account"), from: provider)
+        XCTAssertEqual(pair.previous?.id, "one")
+        XCTAssertEqual(pair.previous?.sourceAccountID, "account")
+        XCTAssertNil(pair.next)
+        XCTAssertEqual(stub.sentQueryItems.count, 1)
+    }
+
     func testSeasonChildrenOmitFiveVirtualEpisodesButKeepAllFiveLibraryIDs() async throws {
         let missing = (6...10).map { number in
             """
