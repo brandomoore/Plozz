@@ -213,7 +213,7 @@ struct MacSeriesBrowser<Route: Hashable>: View {
     let subject: MediaItem
     let route: (MediaItem) -> Route
     @Environment(MacSession.self) private var session
-    @State private var model = MacSeriesEpisodes()
+    let model: MacSeriesEpisodes
     @State private var seasonDownload: MacDownloadRequest?
 
     private struct Request: Equatable {
@@ -288,26 +288,6 @@ struct MacSeriesBrowser<Route: Hashable>: View {
                         }
                     }
                     .id(model.selectedID)
-                }
-            }
-            .toolbar {
-                if subject.kind == .series, subject.sourceAccountID == library.account.id,
-                   let revision = request.revision, library.authorized,
-                   library.discoveryScope.allows(accountID: library.account.id, libraryID: subject.libraryID) {
-                    MacDetailToolbarSpacer()
-                    ToolbarItemGroup(placement: .primaryAction) {
-                        if !subject.isPersonalVideo, let children = model.requestChildren(for: revision),
-                           let discovery = library.viewer.discovery, let scope = discovery.audience,
-                           scope.accounts.contains(library.account.id), discovery.seer.isConfigured,
-                           discovery.seer.hasRequestIdentity(for: subject) {
-                            MacRequestAction(discovery: discovery, item: subject, children: children, episodes: model)
-                                .id(scope)
-                        }
-                        if let downloads = library.downloads, downloads.canSave {
-                            MacDownloadAction(downloads: downloads, item: subject, version: nil, seriesModel: model, inToolbar: true)
-                                .id(subject.stablePresentationID)
-                        }
-                    }
                 }
             }
             .task(id: request) { await model.load(subject, library: library, session: session) }

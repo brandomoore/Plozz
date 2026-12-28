@@ -70,6 +70,18 @@ func activeHeroCapture(_ window: NSPanel) async throws -> NSBitmapImageRep {
     return image
 }
 
+@MainActor
+func heroControlFrame(_ id: String, in host: NSView, screenY: CGFloat) -> CGRect? {
+    guard let window = host.window else { return nil }
+    host.layoutSubtreeIfNeeded()
+    // Scroll views may expose only their AppKit children, not SwiftUI's virtual buttons.
+    for x in stride(from: window.frame.minX, to: window.frame.maxX, by: MacPageLayout.headerHeight / 2) {
+        let element = host.accessibilityHitTest(.init(x: x, y: screenY)) as AnyObject
+        if element.accessibilityIdentifier?() == id { return element.accessibilityFrame?() }
+    }
+    return nil
+}
+
 final class MacHeroBadgeTests: XCTestCase {
     @MainActor
     func testHeroMenuAndWatchActionsUseMatchingNativeCircles() async throws {
@@ -122,6 +134,54 @@ final class MacHeroBadgeTests: XCTestCase {
                 try click(window, at: .init(x: center + 10, y: host.bounds.midY))
             }
         }
+    }
+
+    @MainActor
+    func testVersionSelectionMovesIntoMoreWhenTheRowNarrows() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let session = MacSession(defaults: defaults, initialVolume: 0)
+        session.restore { AccountStore(secureStore: InMemorySecureStore()) }
+        session.choosingServer = true
+        let server = MediaServer(id: suite, name: "Cinema", baseURL: try XCTUnwrap(URL(string: "https://fixture.invalid")),
+                                 provider: .jellyfin)
+        try session.connect(UserSession(server: server, userID: "viewer", userName: "Viewer", deviceID: "test", accessToken: "fixture"))
+        let library = try XCTUnwrap(session.library)
+        defer { library.deactivate() }
+        let movie = MediaItem(id: "bay", title: "Across the Bay", kind: .movie, sourceAccountID: library.account.id)
+        var selected: String?
+        let actions = MacDetailActions(library: library, item: movie, downloadVersion: nil, trailer: nil,
+                                       versions: [.init(id: "one"), .init(id: "two")], checkedVersions: true,
+                                       versionID: Binding(get: { selected }, set: { selected = $0 }), quality: .constant(.original),
+                                       loadingVersions: .constant(false)) { _, _ in }
+        let panel = backgroundFixturePanel(size: .init(width: 480, height: 100))
+        defer { panel.close() }
+        let host = NSHostingView(rootView: HStack(spacing: 12) {
+            MacHeroPlay(item: movie, detail: true, version: nil, quality: .original)
+            actions
+        }.environment(session).environment(\.macHeroControlSize, .extraLarge)
+            .environment(\.macTransparencyPreference, .off).environment(\.appearsActive, true)
+            .environment(\.accessibilityEnabled, true).environment(\.locale, Locale(identifier: "en_US"))
+            .environment(\.themePalette, .dark).environment(\.colorScheme, .dark)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading).background(Color(white: 0.1)))
+        host.sizingOptions = []
+        panel.contentView = host
+        panel.makeKeyAndOrderFront(nil)
+        func point(_ id: String) -> CGPoint? {
+            let y = panel.convertPoint(toScreen: .init(x: 0, y: host.bounds.midY)).y
+            guard let frame = heroControlFrame(id, in: host, screenY: y) else { return nil }
+            return panel.convertPoint(fromScreen: .init(x: frame.midX, y: frame.midY))
+        }
+        try captureControl(renderedShelf(host), name: "Versions-wide")
+        try await choose("Version 2") { try click(panel, at: XCTUnwrap(point("detail-versions"))) }
+        XCTAssertEqual(selected, "two")
+        panel.setContentSize(.init(width: 206, height: 100))
+        try captureControl(renderedShelf(host), name: "Versions-compact")
+        XCTAssertNil(point("detail-versions"))
+        XCTAssertNotNil(point("detail-hero-play"))
+        try await choose("Version 1", in: "Version") { try click(panel, at: XCTUnwrap(point("detail-more-actions"))) }
+        XCTAssertEqual(selected, "one")
     }
 
     @MainActor

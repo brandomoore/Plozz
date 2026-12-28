@@ -204,7 +204,9 @@ sections within a page. Full-bleed heroes keep their artwork edge to edge.
 Hero facts and badges use the available width independently of the synopsis.
 Wide detail heroes place cast and director credits beside the actions, with
 studio and source information for anime. Narrow windows keep the actions and
-let badges wrap rather than shrinking them.
+let badges wrap rather than shrinking them. Detail actions sit beside Play.
+As the window narrows, secondary actions such as version selection, rating
+and navigation move into **More actions** one at a time.
 
 Press Escape to go back in the current stack. An open prompt or editor
 handles Escape first. Opening a page and going back blend the whole page,
@@ -733,7 +735,7 @@ announces the same status. Rendering a row doesn't make per-title permission
 requests; Seerr checks permissions again before submission.
 
 With Seerr connected, open an individual result to check
-status or request a title. In the top-right toolbar, **Season Requests**
+status or request a title. Beside Play, **Season Requests**
 opens a list of missing, requested and available seasons. Open a library
 season to check for missing episodes. **Downloads** opens a separate list
 of seasons you can save on this Mac. Choose **Download All** for the show,

@@ -3779,117 +3779,194 @@ struct MacDetailActions: View {
     @Binding var quality: StreamingQuality
     @Binding var loadingVersions: Bool
     let update: (MediaItem, Bool) -> Void
+    var episodes: MacSeriesEpisodes?
     @State private var editing: StreamingQuality?
-    @State private var download: MacDownloadRequest?
     @Environment(MacSession.self) private var session
+    @Environment(\.personalRatingMenu) private var rating
+
+    private enum Extra {
+        case trailer(MediaItem), watched(MediaItem), watchlist, versions, rating, navigate(MediaItemAction, MediaItem)
+    }
 
     var body: some View {
         let canPlay = item.locallyValidatedPlayableSource && !item.opensExternalSource && !item.isMetadataOnlyEpisode
-        let target = item.kind.needsPlaybackTargetResolution ? MacHeroPlayback.knownTarget(for: item, session: session) : item
         let video = canPlay && [.movie, .episode, .video].contains(item.kind)
         let support = (library.provider as? any StreamingQualityProviding)?.streamingQualitySupport
         let checksVersions = library.provider.playbackInventoryRequiresEnrichment && item.kind != .video
+        let players = video && [.jellyfin, .emby, .plex].contains(library.provider.kind)
+            ? MacExternalPlayer.playWithOptions(session.externalPlayer.settings) : []
+        let singleVersion = video && checksVersions && checkedVersions && versions.count <= 1
+        let hasOptions = video && (!players.isEmpty || support != nil || singleVersion || (item.resumePosition ?? 0) > 0)
+        let extras = actions(canPlay: canPlay, showVersions: video && (versions.count > 1 || checksVersions && !checkedVersions))
+        // Keep sheet presenters and asynchronous membership lookups mounted across resizes.
+        downloadAndRequest
+        if item.watchlistSubject.id != item.id, library.supportsFavorites {
+            MacHeroWatchlist(owner: library, item: item).id(item.stablePresentationID)
+        }
+        ViewThatFits(in: .horizontal) {
+            ForEach((0...extras.count).reversed(), id: \.self) { count in
+                HStack(spacing: 12) {
+                    ForEach(0..<count, id: \.self) { index in
+                        inline(extras[index])
+                    }
+                    if hasOptions || count < extras.count {
+                        Menu {
+                            ForEach(count..<extras.count, id: \.self) { index in
+                                command(extras[index])
+                            }
+                            MacExternalPlayerActions(players: players) { player in
+                                session.play(item.requestingExternalPlayer(player), version: versions.first { $0.id == versionID },
+                                             quality: quality, playlistOrigin: playlistOrigin)
+                            }
+                            if video, (item.resumePosition ?? 0) > 0 {
+                                Button("Start Over", systemImage: "arrow.counterclockwise", action: restart)
+                            }
+                            if singleVersion { Text("One version available") }
+                            if video, let support {
+                                Menu("Quality") { MacQualityChoices(support: support, selection: $quality, editing: $editing) }
+                            }
+                        } label: {
+                            Image(systemName: "ellipsis").frame(width: 14, height: 14)
+                        }
+                        .menuIndicator(.hidden).accessibilityLabel("More actions")
+                        .modifier(MacHeroButton(.menu)).help("More actions")
+                        .accessibilityIdentifier("detail-more-actions")
+                    }
+                }.fixedSize()
+            }
+        }
+        .sheet(item: $editing) { value in
+            if let support {
+                MacCustomQualityEditor(quality: value, support: support) { quality = $0 }
+                    .macAppearance(session.appearance)
+            }
+        }
+    }
+
+    @ViewBuilder private var downloadAndRequest: some View {
+        if item.kind == .series {
+            if let episodes, item.locallyValidatedPlayableSource, !item.opensExternalSource,
+               item.sourceAccountID == library.account.id, let root = session.library,
+               root.source(library.account.id) === library, session.profileID == library.profileID, library.authorized,
+               library.discoveryScope.allows(accountID: library.account.id, libraryID: item.libraryID) {
+                if let downloads = library.downloads, downloads.canSave {
+                    MacDownloadAction(downloads: downloads, item: item, version: nil, seriesModel: episodes)
+                        .id(item.stablePresentationID)
+                }
+                if !item.isPersonalVideo, let children = episodes.requestChildren(for: root.revision),
+                   let discovery = library.viewer.discovery, let scope = discovery.audience,
+                   scope.accounts.contains(library.account.id), discovery.seer.isConfigured,
+                   discovery.seer.hasRequestIdentity(for: item) {
+                    MacRequestAction(discovery: discovery, item: item, children: children, episodes: episodes)
+                        .id(scope)
+                }
+            }
+        } else if let root = session.library,
+                  let target = MacProviderActionTarget(item: item, root: root, session: session,
+                                                       isCurrent: { root.source(item.sourceAccountID) === library }),
+                  let downloads = target.downloads, downloads.canSave,
+                  item.kind == .season || downloads.eligible(item, version: downloadVersion) {
+            MacDownloadAction(downloads: downloads, item: item, version: downloadVersion)
+                .id(downloadVersion?.id ?? item.stablePresentationID)
+        }
+    }
+
+    private func actions(canPlay: Bool, showVersions: Bool) -> [Extra] {
+        var result: [Extra] = []
+        if let trailer, trailer.youTubeTrailerWatchURL != nil ||
+            (!trailer.isYouTubeTrailer && trailer.locallyValidatedPlayableSource && !trailer.opensExternalSource) {
+            result.append(.trailer(trailer))
+        }
+        let target = item.kind.needsPlaybackTargetResolution ? MacHeroPlayback.knownTarget(for: item, session: session) : item
         if library.provider is any WatchStateProviding, canPlay, let target, [.movie, .episode].contains(target.kind),
            !library.playback.trackerWatchHistory.enabled ||
             (!target.isPlayed && MediaItemActionCatalog.supportsTrackerOnlyAction(.markWatched, item: target)) {
+            result.append(.watched(target))
+        }
+        if !(item.watchlistSubject.id != item.id && library.supportsFavorites), library.canToggleFavorite(item) {
+            result.append(.watchlist)
+        }
+        if showVersions { result.append(.versions) }
+        if rating != nil { result.append(.rating) }
+        if library.provider is any MediaFileBrowsing, item.kind != .folder,
+           let container = item.fileBrowserContainerID, !container.isEmpty {
+            result.append(.navigate(.browseFiles, MediaItem(
+                id: container, title: item.title, kind: .folder, allowsTitleBasedMetadataMatching: false,
+                sourceAccountID: library.account.id
+            )))
+        }
+        if item.kind == .episode, let series = SeriesEpisodeEntry.parent(for: item) {
+            result.append(.navigate(.goToSeason, series))
+        }
+        return result
+    }
+
+    @ViewBuilder private func inline(_ extra: Extra) -> some View {
+        switch extra {
+        case .rating: MacPersonalRatingAction()
+        case .versions where versions.count > 1:
+            Menu { versionPicker.pickerStyle(.inline).labelsHidden() } label: { Image(systemName: "square.stack") }
+                .menuIndicator(.hidden).modifier(MacHeroButton(.menu))
+                .accessibilityLabel("Version").help("Version").accessibilityIdentifier("detail-versions")
+        default:
+            command(extra).labelStyle(.iconOnly).modifier(MacHeroButton(.icon))
+        }
+    }
+
+    private var versionPicker: some View {
+        Picker("Version", selection: $versionID) {
+            if let mode = library.playback.settings.versionSelectionMode {
+                Text(mode.title).tag(String?.none)
+            } else {
+                Text("Choose on first play").tag(String?.none)
+            }
+            ForEach(Array(versions.enumerated()), id: \.element.id) { index, version in
+                if !session.spoilers.shouldHideText(for: item), let label = version.displayLabel {
+                    Text(verbatim: label).tag(Optional(version.id))
+                } else {
+                    Text("Version \(index + 1)").tag(Optional(version.id))
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private func command(_ extra: Extra) -> some View {
+        switch extra {
+        case .versions:
+            if versions.count > 1 {
+                versionPicker
+            } else {
+                Button("Check Versions", systemImage: "square.stack") { loadingVersions = true }
+                    .disabled(loadingVersions).help("Check Versions")
+            }
+        case .rating: rating
+        case .watched(let target):
             let action: MediaItemAction = target.isPlayed ? .markUnwatched : .markWatched
             icon(action.title, symbol: target.isPlayed ? "checkmark.circle.fill" : "eye") { update(target, false) }
-        }
-        if item.watchlistSubject.id != item.id, library.supportsFavorites {
-            MacHeroWatchlist(owner: library, item: item).id(item.stablePresentationID)
-        } else if library.canToggleFavorite(item) {
+        case .watchlist:
             let saved = library.universal?.universalWatchlistMembership(item) ?? item.isFavorite
             let action: MediaItemAction = saved ? .removeFromWatchlist : .addToWatchlist
             icon(action.title, symbol: saved ? "bookmark.fill" : "bookmark") { update(item, true) }
-        }
-        if library.provider is any MediaFileBrowsing, item.kind != .folder,
-           let container = item.fileBrowserContainerID, !container.isEmpty {
-            NavigationLink(value: MacTitleRoute(item: MediaItem(
-                id: container, title: item.title, kind: .folder, allowsTitleBasedMetadataMatching: false,
-                sourceAccountID: library.account.id
-            ))) {
-                Label { Text(MediaItemAction.browseFiles.title) } icon: { Image(systemName: "folder") }
-            }
-            .labelStyle(.iconOnly).modifier(MacHeroButton(.icon))
-            .help(Text(MediaItemAction.browseFiles.title))
-        }
-        if item.kind == .episode, let series = SeriesEpisodeEntry.parent(for: item) {
-            NavigationLink(value: MacTitleRoute(item: series)) {
-                Label { Text(MediaItemAction.goToSeason.title) } icon: {
-                    Image(systemName: MediaItemAction.goToSeason.systemImage)
-                }
-            }
-            .labelStyle(.iconOnly).modifier(MacHeroButton(.icon))
-            .help(Text(MediaItemAction.goToSeason.title))
-        }
-        let players = video && [.jellyfin, .emby, .plex].contains(library.provider.kind)
-            ? MacExternalPlayer.playWithOptions(session.externalPlayer.settings) : []
-        MacPersonalRatingAction()
-        let hasPlaybackOptions = video && (!players.isEmpty || versions.count > 1 || checksVersions || support != nil || (item.resumePosition ?? 0) > 0)
-        if hasPlaybackOptions {
-            Menu {
-                MacExternalPlayerActions(players: players) { player in
-                    session.play(item.requestingExternalPlayer(player), version: versions.first { $0.id == versionID },
-                                 quality: quality, playlistOrigin: playlistOrigin)
-                }
-                if video, (item.resumePosition ?? 0) > 0 {
-                    Button("Start Over", systemImage: "arrow.counterclockwise") {
-                        let version = versions.first { $0.id == versionID }
-                        if let origin = downloadOrigin, origin.matches(item, version: version) {
-                            Task { await origin.downloads.play(origin.record, session: session, restart: true) }
-                        } else {
-                            session.play(item, version: version, quality: quality, restart: true, playlistOrigin: playlistOrigin)
-                        }
-                    }
-                }
-                if video, versions.count > 1 {
-                    Picker("Version", selection: $versionID) {
-                        if let mode = library.playback.settings.versionSelectionMode {
-                            Text(mode.title).tag(String?.none)
-                        } else {
-                            Text("Choose on first play").tag(String?.none)
-                        }
-                        ForEach(Array(versions.enumerated()), id: \.element.id) { index, version in
-                            if !session.spoilers.shouldHideText(for: item), let label = version.displayLabel {
-                                Text(verbatim: label).tag(Optional(version.id))
-                            } else {
-                                Text("Version \(index + 1)").tag(Optional(version.id))
-                            }
-                        }
-                    }
-                } else if video, checksVersions {
-                    if checkedVersions {
-                        Text("One version available")
-                    } else {
-                        Button("Check Versions") { loadingVersions = true }.disabled(loadingVersions)
-                    }
-                }
-                if video, let support {
-                    Menu("Quality") { MacQualityChoices(support: support, selection: $quality, editing: $editing) }
-                }
-                MacDownloadMenuAction(item: item, version: downloadVersion, request: $download) { [session, library, item] in
-                    session.library?.source(item.sourceAccountID) === library
-                }
-            } label: {
-                Image(systemName: "ellipsis").frame(width: 14, height: 14)
-            }
-            .menuIndicator(.hidden).accessibilityLabel("More actions")
-            .modifier(MacHeroButton(.menu)).help("More actions")
-            .macDownloadPresentation($download)
-            .sheet(item: $editing) { value in
-                if let support {
-                    MacCustomQualityEditor(quality: value, support: support) { quality = $0 }
-                        .macAppearance(session.appearance)
-                }
-            }
-        }
-        if let trailer {
+        case .navigate(let action, let destination):
+            NavigationLink(value: MacTitleRoute(item: destination)) {
+                Label { Text(action.title) } icon: { Image(systemName: action.systemImage) }
+            }.help(Text(action.title))
+        case .trailer(let trailer):
             if let url = trailer.youTubeTrailerWatchURL {
                 Link(destination: url) { Label("Watch on YouTube", systemImage: "film.fill") }
-                    .labelStyle(.iconOnly).modifier(MacHeroButton(.icon)).help("Watch on YouTube")
-            } else if !trailer.isYouTubeTrailer, trailer.locallyValidatedPlayableSource, !trailer.opensExternalSource {
+                    .help("Watch on YouTube")
+            } else {
                 icon(trailer.trailerActionTitle, symbol: "film.fill") { session.play(trailer) }
             }
+        }
+    }
+
+    private func restart() {
+        let version = versions.first { $0.id == versionID }
+        if let origin = downloadOrigin, origin.matches(item, version: version) {
+            Task { await origin.downloads.play(origin.record, session: session, restart: true) }
+        } else {
+            session.play(item, version: version, quality: quality, restart: true, playlistOrigin: playlistOrigin)
         }
     }
 
@@ -3897,8 +3974,6 @@ struct MacDetailActions: View {
         Button(action: action) {
             Label { Text(title) } icon: { Image(systemName: symbol) }
         }
-        .labelStyle(.iconOnly)
-        .modifier(MacHeroButton(.icon))
         .help(Text(title))
     }
 }
@@ -3940,11 +4015,12 @@ private struct MacDetailChildren: View {
     let library: MacLibrary
     let subject: MediaItem
     let items: [MediaItem]
+    let episodes: MacSeriesEpisodes
 
     var body: some View {
         if subject.kind == .series || subject.kind == .season {
             if subject.locallyValidatedPlayableSource, !subject.opensExternalSource {
-                MacSeriesBrowser(library: library, subject: subject) { MacTitleRoute(item: $0) }
+                MacSeriesBrowser(library: library, subject: subject, route: { MacTitleRoute(item: $0) }, model: episodes)
                     .id(subject.stablePresentationID)
             }
         } else if !items.isEmpty {
@@ -4006,6 +4082,7 @@ struct MacDetail: View {
     let item: MediaItem
     @State private var resolved: MediaItem?
     @State private var children: [MediaItem] = []
+    @State private var episodes = MacSeriesEpisodes()
     @State private var failure: LocalizedStringResource?
     @State private var updating = false
     @State private var versionID: String?
@@ -4051,7 +4128,7 @@ struct MacDetail: View {
                 downloadVersion: downloadVersion,
                 trailer: session.spoilers.shouldHideText(for: media) ? nil : visibleExtras.first { $0.kind == .trailer }?.playbackItem,
                 versions: versions, checkedVersions: inventory != nil, versionID: $versionID, quality: selectedQuality,
-                loadingVersions: $loadingVersions, update: update
+                loadingVersions: $loadingVersions, update: update, episodes: episodes
             )
         }
         return ScrollView {
@@ -4085,7 +4162,7 @@ struct MacDetail: View {
                     }
                 if versionError { Text("Couldn't load versions").padding(.horizontal, Self.pageInset) }
                 if let resolved = subject {
-                    MacDetailChildren(library: library, subject: resolved, items: children)
+                    MacDetailChildren(library: library, subject: resolved, items: children, episodes: episodes)
                     if !session.spoilers.shouldHideText(for: resolved) {
                         MacDetailCredits(owner: library, credits: resolved.detailCredits)
                         if !visibleExtras.isEmpty { MacDetailExtras(extras: visibleExtras) }
@@ -4119,20 +4196,6 @@ struct MacDetail: View {
                 return library.permitsCatalogDetail(subject)
             }
             return root.discoveryScope.allows(accountID: library.account.id, libraryID: subject.libraryID)
-        }
-        .toolbar {
-            if let subject, subject.kind != .series, let root = session.library,
-               let target = MacProviderActionTarget(item: subject, root: root, session: session,
-                                                    isCurrent: { root.source(subject.sourceAccountID) === library }),
-               let downloads = target.downloads, downloads.canSave,
-               subject.kind == .season || downloads.eligible(subject, version: downloadVersion) {
-                MacDetailToolbarSpacer()
-                ToolbarItem(placement: .primaryAction) {
-                    MacDownloadAction(downloads: downloads, item: subject, version: downloadVersion, inToolbar: true)
-                        .id(downloadVersion?.id ?? subject.stablePresentationID)
-                        .disabled(updating)
-                }
-            }
         }
         .task(id: session.library?.revision) {
             failure = nil
