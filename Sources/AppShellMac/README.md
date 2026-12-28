@@ -821,9 +821,10 @@ adjusts the volume without moving the window.
 The entire sound capsule, including Picture in Picture, is excluded from title-bar dragging.
 Drag the video or its black bars to move the window. Click to play or pause,
 or double-click to toggle full screen. Controls and open drawers keep their own gestures.
-Windowed playback fits the selected file as soon as you press Play when its
-dimensions are known, or opens at the size reported during preparation.
-Later corrections and the return to browsing animate unless Reduce Motion is on.
+Windowed playback uses the selected video's display aspect ratio when you press
+Play, falling back to its pixel dimensions. If neither is known, the window
+waits for the stream's geometry. The first display size is applied immediately;
+later changes and the return to browsing animate unless Reduce Motion is on.
 Turn off **View > Lock Window to Video Aspect Ratio** to resize freely.
 The choice is saved per profile. Closing playback restores the browsing window.
 The top-left **×** closes playback, not the window. Windowed video keeps the

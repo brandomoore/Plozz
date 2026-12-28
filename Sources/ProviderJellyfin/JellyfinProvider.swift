@@ -2572,6 +2572,7 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
                 isInterlaced: v.IsInterlaced,
                 width: v.Width,
                 height: v.Height,
+                displayAspectRatio: v.AspectRatio?.value,
                 bitDepth: v.BitDepth,
                 bitrate: v.BitRate,
                 frameRate: v.RealFrameRate ?? v.AverageFrameRate,

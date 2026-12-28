@@ -1929,8 +1929,10 @@ public final class MacSession {
             if selected?.isExternalSource != true,
                selected?.sourceAccountID == nil || selected?.sourceAccountID == owner.account.id {
                 let singleFile = opened.versions.count <= 1 && (selected == nil || selected?.id == opened.versions.first?.id)
-                loadingVideoSize = MacPlayer.videoSize(for: selected)
-                    ?? (singleFile ? MacPlayer.videoSize(for: nil, metadata: opened.mediaInfo) : nil)
+                let matching = opened.versions.first { $0.id == selected?.id && $0.sourceAccountID == selected?.sourceAccountID }
+                let fallback = matching?.sourceMetadata ?? (singleFile ? opened.mediaInfo : nil)
+                loadingVideoSize = MacPlayer.videoSize(for: selected, metadata: selected?.sourceMetadata ?? fallback)
+                    ?? MacPlayer.videoSize(for: matching, metadata: singleFile ? opened.mediaInfo : nil)
             }
         }
         prepare(title: item.title, accountID: item.sourceAccountID, selectedItem: item,
@@ -2557,6 +2559,7 @@ public final class MacSession {
             player.setSystemMedia(track: player.isMusic ? playingTrack : nil)
         }
         if !player.isMusic, livePlayback?.coordinator.isEnabled != true, !player.failed {
+            player.awaitingWindowFit = windowObserver != nil && (viewer?.locksVideoWindow ?? true)
             windowObserver?.follow(player, locked: viewer?.locksVideoWindow ?? true, loading: nil)
         }
         self.player = player
@@ -3037,7 +3040,7 @@ private struct MacPlaybackWindow: NSViewRepresentable {
         func follow(_ player: MacPlayer?, locked: Bool, loading: CGSize?) {
             let id = player.map(ObjectIdentifier.init)
             guard id != videoID || self.locked != locked || loadingSize != loading else { return }
-            let opening = videoID == nil && loadingSize == nil
+            let opening = videoID == nil
             let initial = player?.initialVideoSize ?? loading ?? loadingSize
             loadingSize = loading
             if videoID != nil && self.locked { cancelResize() }
@@ -3046,7 +3049,10 @@ private struct MacPlaybackWindow: NSViewRepresentable {
             ratio = nil
             sizes = nil
             guard (player != nil || loading != nil), locked else {
-                Task { @MainActor [weak self] in self?.updateAspect() }
+                Task { @MainActor [weak self, weak player] in
+                    player?.awaitingWindowFit = false
+                    self?.updateAspect()
+                }
                 return
             }
             if let initial {
@@ -3054,12 +3060,22 @@ private struct MacPlaybackWindow: NSViewRepresentable {
                 updateAspect(immediate: opening)
             }
             guard let player else { return }
-            sizes = player.videoPresentationSizes.sink { [weak self] size in
-                guard let self, videoID == id, size.width > 0, size.height > 0 else { return }
+            var receivedDisplay = false
+            sizes = player.videoPresentationSizes.sink { [weak self, weak player] geometry in
+                guard let self, videoID == id else { return }
+                let hasDisplay = geometry.display.width > 0 && geometry.display.height > 0
+                defer {
+                    if hasDisplay || geometry.ready { player?.awaitingWindowFit = false }
+                    if hasDisplay { receivedDisplay = true }
+                }
+                // A probe can fill a missing size, but must not override known display geometry.
+                guard hasDisplay || ratio == nil else { return }
+                let size = hasDisplay ? geometry.display : geometry.probe
+                guard size.width > 0, size.height > 0 else { return }
                 let aspect = size.width / size.height
                 guard aspect.isFinite, aspect > 0, aspect != ratio else { return }
                 ratio = aspect
-                updateAspect()
+                updateAspect(immediate: !receivedDisplay)
             }
         }
 
