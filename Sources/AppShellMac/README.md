@@ -95,7 +95,8 @@ Plex Home member uses their own portrait, not the server owner's. Profile
 photos carry through to the PIN prompt; a missing picture never blocks selection.
 In the profile chooser, the selected picture and name move above the PIN field.
 Back or Escape returns them to their place in the grid. Reduce Motion skips
-the animation. Switching profiles from a menu still uses a separate sheet.
+the animation. A locked profile opens directly to PIN entry at launch.
+Switching profiles from a menu still uses a separate sheet.
 Plex Home shows the server name when choosing a user. The unlock prompt
 keeps the portrait and name above the PIN slots.
 PIN prompts focus the first field automatically. When changing a PIN, type
@@ -177,7 +178,7 @@ Scroll past the cast to read the full synopsis, review scores, title and
 crew details and selected file information. Header limits don't hide full
 scores, but **Hide ratings until watched** does.
 For movies and series with Common Sense guidance, select **Common Sense**
-under **Ratings**. The sheet shows the recommended age and summary, then loads
+alongside the other scores in **Ratings**. The sheet shows the recommended age and summary, then loads
 available topics, review scores and discussion prompts for the viewing account.
 Detailed guidance may require Plex Pass. The age recommendation is independent
 of the quality score and the movie or series classification.

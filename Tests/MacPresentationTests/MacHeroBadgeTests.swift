@@ -465,6 +465,11 @@ final class MacHeroBadgeTests: XCTestCase {
         } catch { XCTAssertEqual(error as? AppError, .accessRestricted) }
         viewer.spoilers.settings = .default
         let host = NSHostingView(rootView: MacDetailInformation(item: item, version: nil, spoilers: .default)
+            .environment(\.detailInformationRatings, [
+                .init(source: .rottenTomatoes, value: 91, scale: .percent),
+                .init(source: .imdb, value: 8.2, scale: .outOfTen),
+                .init(source: .tmdb, value: 8, scale: .outOfTen)
+            ])
             .frame(width: 760, height: 480, alignment: .topLeading)
             .background { MacPageBackground() }
             .environment(\.locale, Locale(identifier: "en_US"))
@@ -499,9 +504,12 @@ final class MacHeroBadgeTests: XCTestCase {
             try VNImageRequestHandler(cgImage: image).perform([request])
             return (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: " ")
         }
-        try capture(host, "Ratings")
+        let critic = try await renderedPoint("Rotten Tomatoes", in: host, capture: "Guidance-Ratings", wordOnly: true)
+        let guidance = try await renderedPoint("Common Sense", in: host, wordOnly: true)
+        XCTAssertEqual(critic.y, guidance.y, accuracy: 3)
+        XCTAssertGreaterThan(guidance.x, critic.x)
         XCTAssertTrue(http.sentPaths.isEmpty)
-        try click(window, at: .init(x: 120, y: 480 - 76))
+        try click(window, at: guidance)
         try await wait("Ratings did not open guidance") { window.attachedSheet?.contentView != nil }
         let sheet = try XCTUnwrap(window.attachedSheet)
         let content = try XCTUnwrap(sheet.contentView)

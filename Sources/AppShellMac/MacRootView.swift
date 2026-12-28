@@ -1120,7 +1120,7 @@ public final class MacSession {
             guard selectableProfiles.contains(where: { $0.id == profileID }) else { return }
             if roster.count > 1, try profiles.readActiveAccountIDs(forProfile: profileID) == nil,
                try requiresExplicitMembership(roster) { return }
-            try activate(profileID, restoring: true)
+            try activate(profileID, restoring: true, fromChooser: true)
         } catch {
             store = nil
             // Restoration validates local membership before any provider request.
