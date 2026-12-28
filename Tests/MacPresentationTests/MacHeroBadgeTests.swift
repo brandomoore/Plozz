@@ -136,8 +136,27 @@ final class MacHeroBadgeTests: XCTestCase {
         }
     }
 
+    private struct VersionRow: View {
+        let library: MacLibrary
+        let movie: MediaItem
+        let changed: (String?) -> Void
+        @State var selected: String? = "one"
+
+        var body: some View {
+            let versions = [MediaVersion(id: "one"), MediaVersion(id: "two")]
+            let version = versions.first { $0.id == selected }
+            let actions = MacDetailActions(library: library, item: movie, downloadVersion: version, trailer: nil,
+                                           versions: versions, checkedVersions: true, versionID: $selected,
+                                           quality: .constant(.original), loadingVersions: .constant(false)) { _, _ in }
+            HStack(spacing: 12) {
+                MacHeroPlay(item: movie, detail: true, version: version, quality: .original, versionPicker: actions.versionPicker)
+                actions
+            }.onChange(of: selected) { _, value in changed(value) }
+        }
+    }
+
     @MainActor
-    func testVersionSelectionMovesIntoMoreWhenTheRowNarrows() async throws {
+    func testVersionSelectionStaysOnPlayWhenTheRowNarrows() async throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -150,17 +169,15 @@ final class MacHeroBadgeTests: XCTestCase {
         let library = try XCTUnwrap(session.library)
         defer { library.deactivate() }
         let movie = MediaItem(id: "bay", title: "Across the Bay", kind: .movie, sourceAccountID: library.account.id)
-        var selected: String?
-        let actions = MacDetailActions(library: library, item: movie, downloadVersion: nil, trailer: nil,
-                                       versions: [.init(id: "one"), .init(id: "two")], checkedVersions: true,
-                                       versionID: Binding(get: { selected }, set: { selected = $0 }), quality: .constant(.original),
-                                       loadingVersions: .constant(false)) { _, _ in }
+        let second = expectation(description: "Selected second version")
+        let first = expectation(description: "Restored first version")
         let panel = backgroundFixturePanel(size: .init(width: 480, height: 100))
         defer { panel.close() }
-        let host = NSHostingView(rootView: HStack(spacing: 12) {
-            MacHeroPlay(item: movie, detail: true, version: nil, quality: .original)
-            actions
-        }.environment(session).environment(\.macHeroControlSize, .extraLarge)
+        let host = NSHostingView(rootView: VersionRow(library: library, movie: movie) { id in
+            if id == "two" { second.fulfill() }
+            if id == "one" { first.fulfill() }
+        }
+            .environment(session).environment(\.macHeroControlSize, .extraLarge)
             .environment(\.macTransparencyPreference, .off).environment(\.appearsActive, true)
             .environment(\.accessibilityEnabled, true).environment(\.locale, Locale(identifier: "en_US"))
             .environment(\.themePalette, .dark).environment(\.colorScheme, .dark)
@@ -168,20 +185,26 @@ final class MacHeroBadgeTests: XCTestCase {
         host.sizingOptions = []
         panel.contentView = host
         panel.makeKeyAndOrderFront(nil)
-        func point(_ id: String) -> CGPoint? {
-            let y = panel.convertPoint(toScreen: .init(x: 0, y: host.bounds.midY)).y
-            guard let frame = heroControlFrame(id, in: host, screenY: y) else { return nil }
-            return panel.convertPoint(fromScreen: .init(x: frame.midX, y: frame.midY))
+        func indicator() throws -> CGPoint {
+            let point = panel.convertPoint(toScreen: .init(x: 32, y: host.bounds.midY))
+            let primary = host.accessibilityHitTest(point) as AnyObject
+            let frame = try XCTUnwrap(primary.accessibilityFrame?())
+            let arrow = CGPoint(x: frame.maxX + 12, y: frame.midY)
+            let menu = host.accessibilityHitTest(arrow) as AnyObject
+            XCTAssertEqual(menu.accessibilityRole?(), .menuButton)
+            return panel.convertPoint(fromScreen: arrow)
         }
         try captureControl(renderedShelf(host), name: "Versions-wide")
-        try await choose("Version 2") { try click(panel, at: XCTUnwrap(point("detail-versions"))) }
-        XCTAssertEqual(selected, "two")
-        panel.setContentSize(.init(width: 206, height: 100))
+        try await selectMenuItem("Version 2", replacing: "Version 1", in: panel, at: indicator())
+        await fulfillment(of: [second], timeout: 3)
+        panel.setContentSize(.init(width: 230, height: 100))
         try captureControl(renderedShelf(host), name: "Versions-compact")
-        XCTAssertNil(point("detail-versions"))
-        XCTAssertNotNil(point("detail-hero-play"))
-        try await choose("Version 1", in: "Version") { try click(panel, at: XCTUnwrap(point("detail-more-actions"))) }
-        XCTAssertEqual(selected, "one")
+        try await selectMenuItem("Version 1", replacing: "Version 2", in: panel, at: indicator())
+        await fulfillment(of: [first], timeout: 3)
+        XCTAssertFalse(session.busy)
+        try click(panel, at: .init(x: 32, y: host.bounds.midY))
+        XCTAssertTrue(session.busy)
+        session.cancelPreparation()
     }
 
     @MainActor

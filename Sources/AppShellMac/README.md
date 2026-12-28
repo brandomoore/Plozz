@@ -205,8 +205,10 @@ Hero facts and badges use the available width independently of the synopsis.
 Wide detail heroes place cast and director credits beside the actions, with
 studio and source information for anime. Narrow windows keep the actions and
 let badges wrap rather than shrinking them. Detail actions sit beside Play.
-As the window narrows, secondary actions such as version selection, rating
-and navigation move into **More actions** one at a time.
+When multiple versions are available, the arrow on **Play** or **Resume**
+opens the version picker, even in narrow windows. The main button plays as
+usual. **More actions** contains personal ratings, **Check Versions** when
+needed, and secondary actions that no longer fit.
 
 Press Escape to go back in the current stack. An open prompt or editor
 handles Escape first. Opening a page and going back blend the whole page,

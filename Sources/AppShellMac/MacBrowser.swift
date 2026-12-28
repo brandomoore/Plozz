@@ -1893,7 +1893,8 @@ struct MacHero: View {
                         HStack(spacing: 12) {
                             if [.movie, .episode, .video, .series, .season].contains(target.kind),
                                target.heroCTA(seerConnected: false) == .play, !target.opensExternalSource, !target.isUpcomingUnaired {
-                                MacHeroPlay(item: target, detail: detail, version: version, quality: quality)
+                                MacHeroPlay(item: target, detail: detail, version: version, quality: quality,
+                                            versionPicker: detailActions?.versionPicker)
                                     .id(target.stablePresentationID)
                             }
                             if detail {
@@ -2251,11 +2252,37 @@ struct MacHeroButton: ViewModifier {
     }
 }
 
+struct MacHeroVersionPicker: View {
+    let library: MacLibrary
+    let item: MediaItem
+    let versions: [MediaVersion]
+    @Binding var versionID: String?
+    @Environment(MacSession.self) private var session
+
+    var body: some View {
+        Picker("Version", selection: $versionID) {
+            if let mode = library.playback.settings.versionSelectionMode {
+                Text(mode.title).tag(String?.none)
+            } else {
+                Text("Choose on first play").tag(String?.none)
+            }
+            ForEach(Array(versions.enumerated()), id: \.element.id) { index, version in
+                if !session.spoilers.shouldHideText(for: item), let label = version.displayLabel {
+                    Text(verbatim: label).tag(Optional(version.id))
+                } else {
+                    Text("Version \(index + 1)").tag(Optional(version.id))
+                }
+            }
+        }.pickerStyle(.inline).labelsHidden()
+    }
+}
+
 struct MacHeroPlay: View {
     let item: MediaItem
     let detail: Bool
     let version: MediaVersion?
     let quality: StreamingQuality?
+    var versionPicker: MacHeroVersionPicker?
     @Environment(MacSession.self) private var session
     @Environment(\.macPlaylistOrigin) private var playlistOrigin
     @Environment(\.macDownloadOrigin) private var downloadOrigin
@@ -2265,16 +2292,26 @@ struct MacHeroPlay: View {
     var body: some View {
         let container = item.kind.needsPlaybackTargetResolution
         let target = container ? MacHeroPlayback.knownTarget(for: item, session: session) ?? item : item
-        Button {
-            if let origin = downloadOrigin, origin.matches(item, version: version) {
-                Task { await origin.downloads.play(origin.record, session: session) }
-            } else if container { requested = true }
-            else { session.play(item, version: version, quality: quality, playlistOrigin: playlistOrigin) }
-        } label: {
-            MacHeroPlayLabel(item: target)
-                .padding(.horizontal, 6)
-                .opacity(requested ? 0 : 1)
-                .overlay { if requested { ProgressView().controlSize(.small) } }
+        let label = MacHeroPlayLabel(item: target)
+            .padding(.horizontal, 6)
+            .opacity(requested ? 0 : 1)
+            .overlay { if requested { ProgressView().controlSize(.small) } }
+        Group {
+            if let versionPicker {
+                Menu {
+                    versionPicker
+                } label: {
+                    label
+                } primaryAction: {
+                    play()
+                }
+                .menuStyle(.button)
+                .menuIndicator(.visible)
+                // AppKit otherwise reuses the split menu's previous checkmark.
+                .id(version?.id)
+            } else {
+                Button(action: play) { label }
+            }
         }
         .modifier(MacHeroButton(.play))
         .disabled(requested)
@@ -2283,6 +2320,16 @@ struct MacHeroPlay: View {
             guard requested else { return }
             defer { requested = false }
             await resolver.play(item, session: session, quality: quality, detail: detail)
+        }
+    }
+
+    private func play() {
+        if let origin = downloadOrigin, origin.matches(item, version: version) {
+            Task { await origin.downloads.play(origin.record, session: session) }
+        } else if item.kind.needsPlaybackTargetResolution {
+            requested = true
+        } else {
+            session.play(item, version: version, quality: quality, playlistOrigin: playlistOrigin)
         }
     }
 }
@@ -3784,20 +3831,32 @@ struct MacDetailActions: View {
     @Environment(MacSession.self) private var session
     @Environment(\.personalRatingMenu) private var rating
 
+    private var canPlay: Bool {
+        item.locallyValidatedPlayableSource && !item.opensExternalSource && !item.isMetadataOnlyEpisode
+    }
+
+    private var video: Bool {
+        canPlay && [.movie, .episode, .video].contains(item.kind)
+    }
+
+    var versionPicker: MacHeroVersionPicker? {
+        guard video, versions.count > 1 else { return nil }
+        return MacHeroVersionPicker(library: library, item: item, versions: versions, versionID: $versionID)
+    }
+
     private enum Extra {
-        case trailer(MediaItem), watched(MediaItem), watchlist, versions, rating, navigate(MediaItemAction, MediaItem)
+        case trailer(MediaItem), watched(MediaItem), watchlist, navigate(MediaItemAction, MediaItem)
     }
 
     var body: some View {
-        let canPlay = item.locallyValidatedPlayableSource && !item.opensExternalSource && !item.isMetadataOnlyEpisode
-        let video = canPlay && [.movie, .episode, .video].contains(item.kind)
         let support = (library.provider as? any StreamingQualityProviding)?.streamingQualitySupport
         let checksVersions = library.provider.playbackInventoryRequiresEnrichment && item.kind != .video
         let players = video && [.jellyfin, .emby, .plex].contains(library.provider.kind)
             ? MacExternalPlayer.playWithOptions(session.externalPlayer.settings) : []
         let singleVersion = video && checksVersions && checkedVersions && versions.count <= 1
         let hasOptions = video && (!players.isEmpty || support != nil || singleVersion || (item.resumePosition ?? 0) > 0)
-        let extras = actions(canPlay: canPlay, showVersions: video && (versions.count > 1 || checksVersions && !checkedVersions))
+        let canCheck = video && checksVersions && !checkedVersions && versions.count <= 1
+        let extras = actions()
         // Keep sheet presenters and asynchronous membership lookups mounted across resizes.
         downloadAndRequest
         if item.watchlistSubject.id != item.id, library.supportsFavorites {
@@ -3807,13 +3866,18 @@ struct MacDetailActions: View {
             ForEach((0...extras.count).reversed(), id: \.self) { count in
                 HStack(spacing: 12) {
                     ForEach(0..<count, id: \.self) { index in
-                        inline(extras[index])
+                        command(extras[index]).labelStyle(.iconOnly).modifier(MacHeroButton(.icon))
                     }
-                    if hasOptions || count < extras.count {
+                    if hasOptions || canCheck || rating != nil || count < extras.count {
                         Menu {
                             ForEach(count..<extras.count, id: \.self) { index in
                                 command(extras[index])
                             }
+                            if canCheck {
+                                Button("Check Versions", systemImage: "square.stack") { loadingVersions = true }
+                                    .disabled(loadingVersions).help("Check Versions")
+                            }
+                            rating
                             MacExternalPlayerActions(players: players) { player in
                                 session.play(item.requestingExternalPlayer(player), version: versions.first { $0.id == versionID },
                                              quality: quality, playlistOrigin: playlistOrigin)
@@ -3871,11 +3935,14 @@ struct MacDetailActions: View {
         }
     }
 
-    private func actions(canPlay: Bool, showVersions: Bool) -> [Extra] {
+    private func actions() -> [Extra] {
         var result: [Extra] = []
         if let trailer, trailer.youTubeTrailerWatchURL != nil ||
             (!trailer.isYouTubeTrailer && trailer.locallyValidatedPlayableSource && !trailer.opensExternalSource) {
             result.append(.trailer(trailer))
+        }
+        if !(item.watchlistSubject.id != item.id && library.supportsFavorites), library.canToggleFavorite(item) {
+            result.append(.watchlist)
         }
         let target = item.kind.needsPlaybackTargetResolution ? MacHeroPlayback.knownTarget(for: item, session: session) : item
         if library.provider is any WatchStateProviding, canPlay, let target, [.movie, .episode].contains(target.kind),
@@ -3883,11 +3950,6 @@ struct MacDetailActions: View {
             (!target.isPlayed && MediaItemActionCatalog.supportsTrackerOnlyAction(.markWatched, item: target)) {
             result.append(.watched(target))
         }
-        if !(item.watchlistSubject.id != item.id && library.supportsFavorites), library.canToggleFavorite(item) {
-            result.append(.watchlist)
-        }
-        if showVersions { result.append(.versions) }
-        if rating != nil { result.append(.rating) }
         if library.provider is any MediaFileBrowsing, item.kind != .folder,
            let container = item.fileBrowserContainerID, !container.isEmpty {
             result.append(.navigate(.browseFiles, MediaItem(
@@ -3901,45 +3963,8 @@ struct MacDetailActions: View {
         return result
     }
 
-    @ViewBuilder private func inline(_ extra: Extra) -> some View {
-        switch extra {
-        case .rating: MacPersonalRatingAction()
-        case .versions where versions.count > 1:
-            Menu { versionPicker.pickerStyle(.inline).labelsHidden() } label: { Image(systemName: "square.stack") }
-                .menuIndicator(.hidden).modifier(MacHeroButton(.menu))
-                .accessibilityLabel("Version").help("Version").accessibilityIdentifier("detail-versions")
-        default:
-            command(extra).labelStyle(.iconOnly).modifier(MacHeroButton(.icon))
-        }
-    }
-
-    private var versionPicker: some View {
-        Picker("Version", selection: $versionID) {
-            if let mode = library.playback.settings.versionSelectionMode {
-                Text(mode.title).tag(String?.none)
-            } else {
-                Text("Choose on first play").tag(String?.none)
-            }
-            ForEach(Array(versions.enumerated()), id: \.element.id) { index, version in
-                if !session.spoilers.shouldHideText(for: item), let label = version.displayLabel {
-                    Text(verbatim: label).tag(Optional(version.id))
-                } else {
-                    Text("Version \(index + 1)").tag(Optional(version.id))
-                }
-            }
-        }
-    }
-
     @ViewBuilder private func command(_ extra: Extra) -> some View {
         switch extra {
-        case .versions:
-            if versions.count > 1 {
-                versionPicker
-            } else {
-                Button("Check Versions", systemImage: "square.stack") { loadingVersions = true }
-                    .disabled(loadingVersions).help("Check Versions")
-            }
-        case .rating: rating
         case .watched(let target):
             let action: MediaItemAction = target.isPlayed ? .markUnwatched : .markWatched
             icon(action.title, symbol: target.isPlayed ? "checkmark.circle.fill" : "eye") { update(target, false) }
