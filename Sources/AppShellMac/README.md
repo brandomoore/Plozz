@@ -219,8 +219,11 @@ without changing the app-wide server. Each account appears once.
 
 Press Escape to go back in the current stack. An open prompt or editor
 handles Escape first. Opening a page and going back blend the whole page,
-including the hero and its reflection, without zooming or sliding. Genres,
-actions and Cast & Crew fade in together when the server replies. Seasons,
+including the hero and its reflection, without zooming or sliding. Server
+updates replace hero facts and actions without animating their layout. Home
+and Details share logo selection, plate removal, fitting and adaptive contrast
+with the other platforms. Only late wordmarks fade within the title slot.
+Cast & Crew fades in when the server replies. Seasons,
 episodes and related titles use the same fade as each row arrives.
 Click the Home artwork or the Details button to open
 the title. The artwork and its reflection scroll with the text and controls.

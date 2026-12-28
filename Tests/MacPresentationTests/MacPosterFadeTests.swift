@@ -389,6 +389,44 @@ final class MacPosterFadeTests: XCTestCase {
         try await checkReveal(reduceMotion: true)
     }
 
+    func testHeroSkipsBlankLogoAndRecolorsBlackLetteringWithoutItsWhitePlate() async throws {
+        let session = try makeSession(XCTUnwrap(URL(string: "https://fixture.invalid")))
+        let library = try XCTUnwrap(session.library)
+        defer { library.deactivate() }
+        let blank = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".tiff")
+        let mark = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".tiff")
+        defer {
+            try? FileManager.default.removeItem(at: blank)
+            try? FileManager.default.removeItem(at: mark)
+        }
+        let plate = Color.white.frame(width: 200, height: 100)
+        let letters = HStack(spacing: 40) {
+            Color.black.frame(width: 40)
+            Color.black.frame(width: 40)
+        }.frame(height: 60)
+        try XCTUnwrap(ImageRenderer(content: plate).nsImage?.tiffRepresentation).write(to: blank)
+        try XCTUnwrap(ImageRenderer(content: plate.overlay { letters }).nsImage?.tiffRepresentation).write(to: mark)
+        let window = offscreenWindow(size: CGSize(width: 320, height: 90))
+        defer { window.close() }
+        let host = NSHostingView(rootView: MacHeroWordmark(title: "", candidates: [.remote(blank), .remote(mark)],
+            size: .default, backdrop: nil).foregroundStyle(.white).background(.black).environment(session))
+        host.sizingOptions = []
+        window.contentView = host
+        window.orderBack(nil)
+        let deadline = ContinuousClock.now + .seconds(3)
+        repeat {
+            try await Task.sleep(for: .milliseconds(10))
+            let frame = try capture(host)
+            func red(_ x: Int) throws -> CGFloat {
+                try XCTUnwrap(frame.colorAt(x: x * frame.pixelsWide / 320, y: frame.pixelsHigh / 2)?.usingColorSpace(.sRGB)).redComponent
+            }
+            if try red(30) > 0.9 && red(150) > 0.9 && red(90) < 0.1 { return }
+        } while ContinuousClock.now < deadline
+        let shot = try capture(host)
+        add(XCTAttachment(image: NSImage(cgImage: try XCTUnwrap(shot.cgImage), size: host.bounds.size)))
+        XCTFail("Expected two light strokes with the dark hero visible between them")
+    }
+
     func testDelayedDetailFadesCastInUnlessMotionIsReduced() async throws {
         for reduced in [false, true] {
             let gate = AsyncStream.makeStream(of: Void.self)
@@ -419,8 +457,8 @@ final class MacPosterFadeTests: XCTestCase {
                 try await Task.sleep(for: .milliseconds(10))
             }
             let top = MacHero.detailHeight(width: size.width, viewport: size.height) + MacPageLayout.sectionSpacing
-            func headingBrightness() throws -> CGFloat {
-                let area = CGRect(x: MacPageLayout.inset, y: top, width: 110, height: 30)
+            func brightness(at y: CGFloat) throws -> CGFloat {
+                let area = CGRect(x: MacPageLayout.inset, y: y, width: 110, height: 30)
                 host.layoutSubtreeIfNeeded()
                 let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: area))
                 host.cacheDisplay(in: area, to: bitmap)
@@ -433,16 +471,23 @@ final class MacPosterFadeTests: XCTestCase {
                 }
                 return peak
             }
-            XCTAssertLessThan(try headingBrightness(), 0.1)
+            // The reserved genre line should update in place, not inherit the cast fade.
+            let genre = top - MacPageLayout.sectionSpacing - 24 - 36 - 12 - 24
+            XCTAssertLessThan(try brightness(at: top), 0.1)
+            XCTAssertLessThan(try brightness(at: genre), 0.1)
             gate.continuation.finish()
             var samples = [CGFloat]()
+            var genres = [CGFloat]()
             let deadline = ContinuousClock.now + .seconds(3)
             repeat {
                 try await Task.sleep(for: .milliseconds(10))
-                samples.append(try headingBrightness())
+                samples.append(try brightness(at: top))
+                genres.append(try brightness(at: genre))
             } while (samples.last ?? 0) < 0.85 && ContinuousClock.now < deadline
             XCTAssertGreaterThan(try XCTUnwrap(samples.last), 0.85)
             XCTAssertEqual(samples.contains { (0.1...0.8).contains($0) }, !reduced, "\(samples)")
+            XCTAssertGreaterThan(try XCTUnwrap(genres.last), 0.85)
+            XCTAssertFalse(genres.contains { (0.1...0.8).contains($0) }, "\(genres)")
         }
     }
 

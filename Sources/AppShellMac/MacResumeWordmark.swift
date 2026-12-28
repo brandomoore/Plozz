@@ -64,6 +64,7 @@ final class MacWordmarkSamples<Value: Sendable> {
     final class Sample {
         private(set) var value: Value?
         @ObservationIgnored private weak var image: CGImage?
+        @ObservationIgnored private var work: Task<Value?, Never>?
         private let measure: @Sendable (CGImage) -> Value?
 
         init(image: CGImage, measure: @escaping @Sendable (CGImage) -> Value?) {
@@ -72,9 +73,16 @@ final class MacWordmarkSamples<Value: Sendable> {
         }
 
         func resolve() async {
+            if let work {
+                value = await work.value
+                return
+            }
             guard let image, !Task.isCancelled else { return }
             self.image = nil
-            value = await Task.detached(priority: .utility) { [measure] in measure(image) }.value
+            let task = Task.detached(priority: .utility) { [measure] in measure(image) }
+            work = task
+            value = await task.value
+            work = nil
         }
     }
 

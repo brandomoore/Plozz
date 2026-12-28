@@ -1890,7 +1890,8 @@ struct MacHero: View {
                                         ratings: ratings, logoSize: logoSize, textSize: textSize, version: version,
                                         awaitingDetail: awaitingDetail,
                                         familyGuidanceAge: preferences.headerFamilyGuidanceAge(
-                                            from: item.familyGuidance?.recommendedAge, hidesRatings: hidesRatings))
+                                            from: item.familyGuidance?.recommendedAge, hidesRatings: hidesRatings),
+                                        backdrop: picture?.bitmap)
                         HStack(spacing: MacHeroButton.spacing) {
                             if [.movie, .episode, .video, .series, .season].contains(target.kind),
                                target.heroCTA(seerConnected: false) == .play, !target.opensExternalSource, !target.isUpcomingUnaired {
@@ -1998,7 +1999,7 @@ struct MacHeroCopy {
     let details: String
     let genres: String
     var facts: String { [details, genres].filter { !$0.isEmpty }.joined(separator: "  ·  ") }
-    let logoURL: URL?
+    let logoReferences: [ArtworkReference]
 
     static func formats(for item: MediaItem, version: MediaVersion?) -> [MediaBadge] {
         guard [.movie, .episode, .video].contains(item.kind),
@@ -2038,7 +2039,7 @@ struct MacHeroCopy {
         } else {
             title = detail ? item.title : HeroPresentation.normalizedTitle(for: item)
         }
-        logoURL = hidden ? nil : item.logoURL
+        logoReferences = hidden ? [] : item.artworkReferences(for: .logo)
 
         let metadata = Self.safeMetadata(item)
         details = ([item.seasonEpisodeLabel].compactMap { $0 } + metadata.metadataComponents(maxGenres: 0))
@@ -2105,6 +2106,7 @@ struct MacHeroMetadata: View {
     var version: MediaVersion?
     var awaitingDetail = false
     var familyGuidanceAge: Double?
+    var backdrop: CGImage?
     @Environment(\.plozzShowsContentRatings) private var showsContentRatings
     @Environment(\.themePalette) private var palette
     @ScaledMetric(relativeTo: .largeTitle) private var titleSize = MacPageLayout.heroTitleSize
@@ -2115,7 +2117,12 @@ struct MacHeroMetadata: View {
         let font = Font.system(size: bodySize * textSize.scale)
         let copyWidth = detail ? 480 : max(420, 320 * logoSize.scale)
         VStack(alignment: .leading, spacing: 9) {
-            MacHeroWordmark(title: copy.title, url: copy.logoURL, size: logoSize)
+            MacPreferredArtwork(item: item, area: detail ? .details : .home, placements: [.logo],
+                                local: copy.logoReferences,
+                                loading: spoilers.shouldHideText(for: item) ? .skipLookup : .showLibraryWhilePending) { candidates in
+                MacHeroWordmark(title: copy.title, candidates: candidates, size: logoSize, backdrop: backdrop)
+                    .id(item.stablePresentationID)
+            }
                 .frame(maxWidth: copyWidth, alignment: .leading)
                 .font(.system(size: titleSize * textSize.scale, weight: .bold))
                 .accessibilityAddTraits(.isHeader)
@@ -2203,54 +2210,89 @@ struct MacHeroOverview: View {
     }
 }
 
-private struct MacHeroWordmark: View {
+struct MacHeroWordmark: View {
     let title: String // l10n:content — fallback for provider artwork
-    let url: URL?
+    let candidates: [ArtworkReference]
     let size: HeroLogoSize
+    let backdrop: CGImage?
     @Environment(MacSession.self) private var session
+    @Environment(\.macArtworkSelectionPending) private var selectingArtwork
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    private struct Request: Equatable {
-        let url: URL
-        let owner: ObjectIdentifier
+    private static let logos = MacWordmarkSamples<HeroLogoBitmap> { HeroLogoBitmap.prepare($0) }
+    private static let backgrounds = MacWordmarkSamples<HeroBackgroundSample> {
+        ArtworkToneSampler.background($0, region: CGRect(x: 0, y: 0.28, width: 0.5, height: 0.4))
     }
-    @State private var resolved: (request: Request, image: Image?)?
+    private struct Request: Equatable {
+        let owner: UUID
+        let candidates: [ArtworkReference]
+    }
+    @State private var resolved: (request: Request, reference: ArtworkReference, logo: HeroLogoBitmap)?
+    @State private var unavailable: Request?
 
     var body: some View {
         let library = session.library
-        let request = library.flatMap { owner in url.map { Request(url: $0, owner: ObjectIdentifier(owner)) } }
-        let image = resolved?.request == request ? resolved?.image : url.flatMap { library?.artwork.cached($0, maxPixels: 920) }
-        // A request in flight is neither a failed logo nor a reason to delay any other foreground.
-        let pending = request != nil && resolved?.request != request && image == nil
-        ZStack(alignment: .bottomLeading) {
-            if let image {
-                image.resizable().scaledToFit()
-                    .frame(maxWidth: 320 * size.scale, maxHeight: 90 * size.scale, alignment: .bottomLeading)
-                    .shadow(color: .black.opacity(0.6), radius: 3, y: 1)
-            } else {
-                Text(verbatim: title).lineLimit(2).minimumScaleFactor(0.7).opacity(pending ? 0 : 1)
+        let request = library.flatMap { owner -> Request? in
+            guard owner.active, !candidates.isEmpty else { return nil }
+            for case let .networkFile(file) in candidates {
+                guard owner.shares?.artwork.owner(for: file, in: owner) != nil else { return nil }
             }
+            return Request(owner: owner.artwork.id, candidates: candidates)
+        }
+        let logo = resolved.flatMap { current in
+            current.request.owner == request?.owner && candidates.contains(current.reference) ? current.logo : nil
+        } ?? request?.candidates.lazy.compactMap { reference in
+            Self.logos.sample(for: library?.artwork.cachedBitmap(reference, maxPixels: 920, blurred: false))?.value
+        }.first
+        let background = Self.backgrounds.sample(for: request == nil ? nil : backdrop)
+        ZStack(alignment: .bottomLeading) {
+            if let logo {
+                let image = logo.image
+                let tone = logo.tone
+                let fitted = HeroLogoFit.fittedSize(for: CGSize(width: image.width, height: image.height),
+                    maxWidth: 320 * size.scale, maxHeight: 90 * size.scale, coverage: tone.coverage, constrainsToBounds: true)
+                let help = background?.value.map { 1 - ContinueWatchingCardShape.separation(logo: tone, background: $0) }
+                let halo = background?.value.map { tone.needsHeroHalo(on: $0) } ?? true
+                Image(decorative: image, scale: 1)
+                    .renderingMode(tone.isMonochrome ? .template : .original)
+                    .resizable().scaledToFit()
+                    .frame(width: fitted.width, height: fitted.height)
+                    .modifier(LogoToneLift(needsHelp: help, luminance: tone.luminance, active: !tone.isMonochrome))
+                    .modifier(LogoLegibilityHalo(active: !tone.isMonochrome && halo,
+                        scale: LogoLegibilityHalo.scale(forLogoHeight: fitted.height)))
+            } else if !selectingArtwork && (request == nil || unavailable == request) {
+                Text(verbatim: title).lineLimit(2).minimumScaleFactor(0.7)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .bottomLeading)
+        .frame(height: 90 * size.scale, alignment: .bottomLeading)
+        .animation(reduceMotion || logo == nil ? nil : MacDetail.revealAnimation, value: logo != nil)
+        .task(id: background.map(ObjectIdentifier.init)) { await background?.resolve() }
+        .task(id: request) {
+            guard let request, let library else { resolved = nil; unavailable = nil; return }
+            guard resolved?.request != request else { return }
+            unavailable = nil
+            for reference in request.candidates {
+                do {
+                    let image = try await library.artwork.image(reference: reference, maxPixels: 920, library: library)
+                    let sample = Self.logos.sample(for: image)
+                    await sample?.resolve()
+                    guard !Task.isCancelled, session.library === library, library.active else { return }
+                    guard let prepared = sample?.value else { continue }
+                    resolved = (request, reference, prepared)
+                    return
+                } catch is CancellationError {
+                    return
+                } catch {
+                    guard !Task.isCancelled, session.library === library, library.active else { return }
+                    PlozzLog.networking.error("Mac hero logo unavailable.")
+                    if (error as? AppError) == .unauthorized || (error as? AppError) == .accessRestricted { break }
+                }
+            }
+            unavailable = request
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: title))
         .help(title)
-        .task(id: request) {
-            guard let request, let library else { resolved = nil; return }
-            guard resolved?.request != request else { return }
-            if let image { resolved = (request, image); return }
-            let result: Image?
-            do {
-                let bitmap = try await library.artwork.image(url: request.url, maxPixels: 920, library: library)
-                result = Image(decorative: bitmap, scale: 1)
-            } catch is CancellationError {
-                return
-            } catch {
-                guard !Task.isCancelled else { return }
-                PlozzLog.networking.error("Mac hero logo unavailable.")
-                result = nil
-            }
-            guard !Task.isCancelled, session.library === library else { return }
-            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) { resolved = (request, result) }
-        }
     }
 }
 
@@ -4211,6 +4253,22 @@ struct MacDetail: View {
         PlayerVersionSelection.versions(for: heroItem)
     }
 
+    @ViewBuilder private func detailRows(for resolved: MediaItem, extras: [MediaExtra], version: MediaVersion?) -> some View {
+        MacDetailChildren(library: library, subject: resolved, items: children, episodes: episodes)
+        if !session.spoilers.shouldHideText(for: resolved) {
+            MacDetailCredits(owner: library, credits: resolved.detailCredits)
+            if !extras.isEmpty { MacDetailExtras(extras: extras) }
+            if library.hero.allowsDiscovery, session.viewer?.related.enabled == true, resolved.kind == .movie || resolved.kind == .series {
+                MacRelatedTitles(owner: library, item: resolved)
+                    .id(resolved.stablePresentationID)
+            }
+            if [.movie, .series, .episode, .video].contains(resolved.kind) {
+                MacDetailInformation(item: resolved, version: version ?? heroItem.selectedVersion,
+                                     spoilers: session.spoilers, tagLibrary: session.library, seed: item)
+            }
+        }
+    }
+
     private var heroItem: MediaItem {
         PlayerVersionSelection.item(opened: resolved ?? item, resolved: inventory, authoritativeVersions: true)
     }
@@ -4273,29 +4331,22 @@ struct MacDetail: View {
                         }
                     }
                 if versionError { Text("Couldn't load versions").padding(.horizontal, Self.pageInset) }
-                if let resolved = subject {
-                    MacDetailChildren(library: library, subject: resolved, items: children, episodes: episodes)
-                    if !session.spoilers.shouldHideText(for: resolved) {
-                        MacDetailCredits(owner: library, credits: resolved.detailCredits)
-                        if !visibleExtras.isEmpty { MacDetailExtras(extras: visibleExtras) }
-                        if library.hero.allowsDiscovery, session.viewer?.related.enabled == true, resolved.kind == .movie || resolved.kind == .series {
-                            MacRelatedTitles(owner: library, item: resolved)
-                                .id(resolved.stablePresentationID)
-                        }
-                        if [.movie, .series, .episode, .video].contains(resolved.kind) {
-                            MacDetailInformation(item: resolved, version: selectedVersion ?? heroItem.selectedVersion,
-                                                 spoilers: session.spoilers, tagLibrary: session.library, seed: item)
-                        }
+                VStack(alignment: .leading, spacing: MacPageLayout.sectionSpacing) {
+                    if let resolved = subject {
+                        detailRows(for: resolved, extras: visibleExtras, version: selectedVersion)
+                    }
+                    if let failure {
+                        HStack {
+                            Text(failure)
+                            if resolved == nil { serverPicker }
+                        }.padding(.horizontal, Self.pageInset)
+                    } else if resolved == nil {
+                        ProgressView().frame(maxWidth: .infinity).transition(.identity)
                     }
                 }
-                if let failure {
-                    HStack {
-                        Text(failure)
-                        if resolved == nil { serverPicker }
-                    }.padding(.horizontal, Self.pageInset)
-                } else if resolved == nil {
-                    ProgressView().frame(maxWidth: .infinity).transition(.identity)
-                }
+                .animation(subject == nil ? nil : reveal, value: subject != nil)
+                .animation(children.isEmpty ? nil : reveal, value: children.isEmpty)
+                .animation(visibleExtras.isEmpty ? nil : reveal, value: visibleExtras.isEmpty)
             }.padding(.bottom, 28)
         }
         .detailInventoryPreparation {
@@ -4320,19 +4371,19 @@ struct MacDetail: View {
             do {
                 let full = try await library.detail(for: item)
                 try Task.checkCancellation()
-                withAnimation(resolved == nil ? reveal : nil) { resolved = full }
+                resolved = full
                 async let membership: Void = refreshMembership(full)
                 async let enrichment = session.metadata.enrich(full, owner: library, session: session, language: locale.identifier)
                 guard full.locallyValidatedPlayableSource else { await membership; return }
                 if [.folder, .collection, .playlist].contains(full.kind) {
                     let results = try await provider.children(of: full.id)
                     try Task.checkCancellation()
-                    withAnimation(reveal) { children = results.map { $0.taggingSource(library.account.id) } }
+                    children = results.map { $0.taggingSource(library.account.id) }
                 }
                 if [.movie, .series, .episode].contains(full.kind) {
                     let videos = try await provider.extras(for: full.id)
                     try Task.checkCancellation()
-                    withAnimation(reveal) { extras = MediaExtra.ordered(videos.map { $0.taggingSource(library.account.id) }) }
+                    extras = MediaExtra.ordered(videos.map { $0.taggingSource(library.account.id) })
                 }
                 await membership
                 let enriched = await enrichment
@@ -4342,7 +4393,7 @@ struct MacDetail: View {
                       resolved?.id == full.id else { return }
                 var display = enriched
                 display.isFavorite = resolved?.isFavorite ?? full.isFavorite
-                withAnimation(reveal) { resolved = display }
+                resolved = display
             } catch {
                 if !Task.isCancelled { failure = (error as? AppError)?.userMessage ?? "Couldn’t load details." }
             }

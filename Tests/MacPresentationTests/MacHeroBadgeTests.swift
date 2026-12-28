@@ -280,12 +280,18 @@ final class MacHeroBadgeTests: XCTestCase {
             .frame(width: 1600, height: 900)
         try XCTUnwrap(ImageRenderer(content: sky).nsImage?.tiffRepresentation).write(to: url)
         _ = try await library.artwork.image(url: url, maxPixels: 2560, library: library)
+        let logo = url.deletingPathExtension().appendingPathExtension("logo.tiff")
+        defer { try? FileManager.default.removeItem(at: logo) }
+        let wordmark = Text(verbatim: "ACROSS THE BAY").font(.system(size: 62, weight: .bold, design: .serif))
+            .tracking(5).foregroundStyle(.black).padding(32).background(.white)
+        try XCTUnwrap(ImageRenderer(content: wordmark).nsImage?.tiffRepresentation).write(to: logo)
         var movie = MediaItem(id: "bay", title: "Across the Bay", kind: .movie,
                               overview: "A lighthouse keeper follows a forgotten route across the bay. A storm closes the harbor just as a light appears on the far shore. With the last ferry gone, the keeper sets out alone to find who is sending the signal.",
                               productionYear: 2025, officialRating: "PG-13", genres: ["Adventure", "Drama"],
                               runtime: 5_400, backdropURL: url)
         let thumb = ArtworkReference.remote(try XCTUnwrap(URL(string: "https://example.invalid/Images/Thumb")))
-        movie.artworkSelections = [.init(placement: .landscapeCard, references: [thumb]),
+        movie.artworkSelections = [.init(placement: .logo, references: [.remote(logo)]),
+                                   .init(placement: .landscapeCard, references: [thumb]),
                                    .init(placement: .detailBackdrop, references: [thumb, .remote(url)])]
         XCTAssertEqual(MacEpisodeArtwork(hero: movie, session: session, detail: true).candidates.first, .remote(url))
         movie.mediaInfo = .init(video: .init(width: 3840, videoRangeType: "DOVIWithHDR10"),
@@ -370,6 +376,7 @@ final class MacHeroBadgeTests: XCTestCase {
             }
             XCTAssertGreaterThanOrEqual(height, size.height * 0.78)
             XCTAssertLessThan(height, size.height)
+            _ = try await renderedPoint("ACROSS THE BAY", in: host)
             let bitmap = try await settledHero(in: host, scheme: scheme, playOrigin: .init(x: MacDetail.pageInset, y: height - 24 - 36))
             let scale = bitmap.pixelsWide / Int(size.width)
             for x in [8, Int(size.width / 2), Int(size.width) - 8] {
