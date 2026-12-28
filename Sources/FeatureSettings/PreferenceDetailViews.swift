@@ -1156,7 +1156,7 @@ struct PlaybackDetailView: View {
     }
 
     private var scrubbingRows: [SettingsSplitRow] {
-        var rows = [
+        [
             SettingsSplitRow(
                 id: "seek-without-pausing",
                 title: "Seek without pausing"
@@ -1165,17 +1165,6 @@ struct PlaybackDetailView: View {
                     .settingsSearchAnchor("seek-without-pausing")
             }
         ]
-        #if os(tvOS)
-        rows.append(SettingsSplitRow(id: "prevent-accidental-touches", title: "Prevent accidental touches") {
-            SettingsDescribedControl {
-                Toggle("Prevent accidental touches", isOn: $playback.settings.preventAccidentalTouches)
-                    .settingsSearchAnchor("prevent-accidental-touches")
-            } description: {
-                Text("Require a clearer swipe to open Info or seek during playback.")
-            }
-        })
-        #endif
-        return rows
     }
 
     private var displayFadeGroup: SettingsSplitRow {

@@ -34,7 +34,7 @@ struct LiveChannelTimelineScrub {
     mutating func change(
         translationX: Double, translationY: Double, speed: Double, windowSeconds: TimeInterval,
         isArchive: Bool = false, seekWithoutPausing: Bool = true, isPaused: Bool = false,
-        preventAccidentalTouches: Bool = true, contactDuration: TimeInterval
+        contactDuration: TimeInterval
     ) {
         lastSpeed = speed
         let elapsed = max(0, contactDuration - lastSampleTime)
@@ -42,8 +42,7 @@ struct LiveChannelTimelineScrub {
         let outcome = gesture.changed(
             translationX: translationX, translationY: translationY, velocityX: speed,
             isScrubbing: continuingFlick || behindLive != nil, seekWithoutPausing: seekWithoutPausing,
-            isPaused: isPaused, preventAccidentalTouches: preventAccidentalTouches,
-            elapsed: elapsed
+            isPaused: isPaused, elapsed: elapsed
         )
         if outcome == .flashAndSuppress || outcome == .pendingHorizontal { handledHorizontalPan = true }
         guard case let .advance(dx, smoothedSpeed, _, _) = outcome else { return }

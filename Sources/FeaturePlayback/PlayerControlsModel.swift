@@ -350,7 +350,6 @@ public final class SkipGestureModel {
     /// `beginScrub`, so you must pause first and a stray swipe can't move your
     /// position or pause playback.
     public var seekWithoutPausing: Bool = true
-    public var preventAccidentalTouches = true
     public var showsControlsOnTap = true
     public var jumpWithoutShowingControls = PlaybackSettings.default.jumpWithoutShowingControls
 

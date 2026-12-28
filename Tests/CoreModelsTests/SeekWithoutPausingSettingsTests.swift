@@ -42,9 +42,16 @@ final class SeekWithoutPausingSettingsTests: XCTestCase {
         let loaded = store.load()
         XCTAssertEqual(loaded.skipIntros, .on)
         XCTAssertFalse(loaded.syncWatchAcrossServers, "Existing fields still decode")
-        XCTAssertTrue(loaded.preventAccidentalTouches)
         XCTAssertTrue(loaded.seekWithoutPausing,
                       "Missing field must default to ON so upgrades keep current scrubbing")
+    }
+
+    func testLegacyTouchOptOutIsDiscardedWithoutChangingPausePreference() throws {
+        let data = Data(#"{"preventAccidentalTouches":false,"seekWithoutPausing":false}"#.utf8)
+        let settings = try JSONDecoder().decode(PlaybackSettings.self, from: data)
+        XCTAssertFalse(settings.seekWithoutPausing)
+        let saved = try JSONSerialization.jsonObject(with: JSONEncoder().encode(settings)) as? [String: Any]
+        XCTAssertNil(try XCTUnwrap(saved)["preventAccidentalTouches"])
     }
 
     func testPerProfileNamespacingIsIndependent() {
@@ -54,12 +61,6 @@ final class SeekWithoutPausingSettingsTests: XCTestCase {
         let guest = PlaybackSettingsStore(defaults: defaults, namespace: guestNS)
 
         var off = PlaybackSettings.default
-        off.preventAccidentalTouches = false
-        guest.save(off)
-        XCTAssertFalse(guest.load().preventAccidentalTouches)
-        XCTAssertTrue(guest.load().seekWithoutPausing)
-        XCTAssertTrue(primary.load().preventAccidentalTouches)
-
         off.seekWithoutPausing = false
         guest.save(off)
         XCTAssertFalse(guest.load().seekWithoutPausing, "Guest profile is OFF")

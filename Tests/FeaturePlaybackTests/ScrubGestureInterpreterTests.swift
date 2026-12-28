@@ -82,13 +82,12 @@ final class ScrubGestureInterpreterTests: XCTestCase {
         }
     }
 
-    func testShortSwipeStillWorksWhenOptedOutAndWhenContinuingAFlick() {
+    func testShortSwipeStillWorksWhenContinuingAFlick() {
         var g = makeInterpreter()
         g.begin()
-        XCTAssertEqual(g.changed(translationX: 25, translationY: 0, velocityX: 0,
-                                 isScrubbing: false, seekWithoutPausing: true, isPaused: false,
-                                 preventAccidentalTouches: false),
-                       .advance(deltaPoints: 7, smoothedSpeed: 0, beginScrub: true, continueTraversal: false))
+        XCTAssertEqual(g.changed(translationX: 90, translationY: 0, velocityX: 0,
+                                 isScrubbing: false, seekWithoutPausing: true, isPaused: false, elapsed: 0.050),
+                       .advance(deltaPoints: 72, smoothedSpeed: 0, beginScrub: true, continueTraversal: false))
         XCTAssertEqual(g.ended(gestureEnded: true, velocityX: 1_500, isScrubbing: true), .bridgeCommit)
         g.begin()
         XCTAssertEqual(g.changed(translationX: -25, translationY: 0, velocityX: 0,
@@ -226,22 +225,21 @@ final class ScrubGestureInterpreterTests: XCTestCase {
         XCTAssertTrue(beginScrub)
     }
 
-    func testUnprotectedVerticalSwipesKeepTheirOriginalNavigationDistance() {
-        for (sign, expected) in [(1.0, ScrubGestureInterpreter.PanOutcome.enterControlBar),
-                                 (-1.0, .moveUp)] {
+    func testDownRequiresMoreTravelThanUpEvenWithPauseToSeek() {
+        for (distance, expected) in [(90.0, ScrubGestureInterpreter.PanOutcome.enterControlBar),
+                                     (-54.0, .moveUp)] {
             var g = makeInterpreter()
             g.begin()
-            for y in [20.0, 53.9] {
+            for y in [distance / 2, distance * 0.99] {
                 XCTAssertEqual(
-                    g.changed(translationX: 2, translationY: sign * y, velocityX: 0,
+                    g.changed(translationX: 2, translationY: y, velocityX: 0,
                               isScrubbing: false, seekWithoutPausing: false, isPaused: false),
                     .ignore)
                 XCTAssertEqual(g.axis, .undecided)
             }
             XCTAssertEqual(
-                g.changed(translationX: 4, translationY: sign * 54, velocityX: 0,
-                          isScrubbing: false, seekWithoutPausing: false, isPaused: false,
-                          preventAccidentalTouches: false),
+                g.changed(translationX: 4, translationY: distance, velocityX: 0,
+                          isScrubbing: false, seekWithoutPausing: false, isPaused: false),
                 expected)
             XCTAssertEqual(g.axis, .verticalIgnored)
         }

@@ -41,7 +41,6 @@ public final class BorrowedTrailerPlayer: UIViewController {
         model.skipGesture.backwardInterval = settings.skipBackwardInterval
         model.skipGesture.forwardInterval = settings.skipForwardInterval
         model.skipGesture.seekWithoutPausing = settings.seekWithoutPausing
-        model.skipGesture.preventAccidentalTouches = settings.preventAccidentalTouches
         model.skipGesture.showsControlsOnTap = settings.showsControlsOnTap
         model.skipGesture.jumpWithoutShowingControls = settings.jumpWithoutShowingControls
         let actions = PlayerActions(

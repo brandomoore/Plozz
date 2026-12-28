@@ -1291,7 +1291,6 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
             isScrubbing: model.isScrubbing,
             seekWithoutPausing: model.skipGesture.seekWithoutPausing,
             isPaused: model.isPaused,
-            preventAccidentalTouches: model.skipGesture.preventAccidentalTouches,
             elapsed: elapsed)
         if HandoffDiagnostics.remoteTouchTrace, wasUndecided,
            scrubGesture.axis != .undecided || gesture.state == .ended,
@@ -1300,7 +1299,6 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
             HandoffDiagnostics.emit(
                 "input PAN id=\(start) ms=\((timestamp - start) * 1000) x=\(translation.x) y=\(translation.y)"
                     + " vx=\(speed.x) vy=\(speed.y) decision=\(outcome) paused=\(model.isPaused)"
-                    + " protected=\(model.skipGesture.preventAccidentalTouches)"
             )
         }
         if ScrubDiagnostics.enabled, wasUndecided, scrubGesture.axis != .undecided {

@@ -783,7 +783,6 @@ public struct LiveChannelPlayerView: View {
             canPause: sourceMatches && model.canPause, canGoLive: sourceMatches && model.canGoLive,
             seekWindowSeconds: sourceMatches ? seekSpan : nil,
             seekWithoutPausing: settings.seekWithoutPausing,
-            preventAccidentalTouches: settings.preventAccidentalTouches,
             onSeekBy: seek(by:), onSeekBehindLive: seek(behindLive:), focus: $focusedControl,
             onClose: dismissPlayer, onPrevious: channelPrevious, onPlayPause: togglePlayPause,
             onGoLive: goLive, onNext: channelNext,

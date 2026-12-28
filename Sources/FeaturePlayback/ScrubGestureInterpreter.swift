@@ -110,7 +110,6 @@ struct ScrubGestureInterpreter {
         isScrubbing: Bool,
         seekWithoutPausing: Bool,
         isPaused: Bool,
-        preventAccidentalTouches: Bool = true,
         elapsed: TimeInterval = 1.0 / 60.0
     ) -> PanOutcome {
         precondition(elapsed.isFinite && elapsed >= 0)
@@ -126,7 +125,7 @@ struct ScrubGestureInterpreter {
             if absX >= absY {
                 // Gate only entry. Keep the original dead-zone origin so a deliberate
                 // swipe (even one delivered entirely on lift) retains its travel.
-                if preventAccidentalTouches, !isScrubbing, !isPaused, seekWithoutPausing {
+                if !isScrubbing, !isPaused, seekWithoutPausing {
                     guard absX >= Self.protectedSwipeDistance,
                           absX >= Self.protectedDirectionRatio * absY else { return .pendingHorizontal }
                     // A brush can clear the entire distance in one sample. A resting
@@ -164,7 +163,7 @@ struct ScrubGestureInterpreter {
                 // there opened Info and the rest of the swipe moved focus to Cast.
                 guard absY >= verticalNavigationDistance else { return .ignore }
                 // Keep diagonal thumb rolls undecided so they can still become a seek.
-                if translationY > 0, opensInfoOnSwipeDown, preventAccidentalTouches {
+                if translationY > 0, opensInfoOnSwipeDown {
                     guard absY >= Self.protectedSwipeDistance,
                           absY >= Self.protectedDirectionRatio * absX else { return .ignore }
                 }

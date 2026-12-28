@@ -518,8 +518,6 @@ public enum SettingsSearchCatalog {
               keywords: "cinema trailers intros pre-roll pre-rolls server before movies episodes watched libraries order", requiresAdultProfile: true),
         .init("seek-without-pausing", page: .playback, title: "Seek without pausing",
               keywords: "scrub swipe accidentally jump timeline pause seeking"),
-        .init("prevent-accidental-touches", page: .playback, title: "Prevent accidental touches",
-              keywords: "Siri Remote swipe down Info sensitivity scrub seek seeking", platform: .television),
         .init("background-audio", page: .playback, title: "Background Audio",
               keywords: "keep sound playing locked screen other apps background playback", platform: .mobile),
         .init("player-orientation", page: .playback, title: "Player orientation",
